@@ -1,0 +1,6 @@
+[submodule "gxToGx2"]
+	path = gxToGx2
+	url = https://github.com/tucuxi-emu/tucuxi
+[submodule "vIOS"]
+	path = vIOS
+	url = https://github.com/tucuxi-emu/tucuxi
