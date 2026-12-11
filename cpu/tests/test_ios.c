@@ -79,7 +79,7 @@ WII_TEST(ios_open_es)
    uint32_t fd = 0xFFFFFFFFu;
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001008u, 4, &fd));
-   WII_CHECK_U32(result, 0u);
+   WII_CHECK_U32(result, 1u);
    WII_CHECK_U32(fd, 1u);
 
    uint32_t ctrl = 0;

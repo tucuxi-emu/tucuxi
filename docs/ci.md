@@ -35,7 +35,10 @@ It builds:
 - `tools/wiiprogs/wiimote` with the wut/Wii Makefile (`wiimote.dol`);
 - `gx2_triangle`, `cpu_probe`, `priv_probe` and `vm_test` with CMake and
   `wut.toolchain.cmake` (`.rpx` + `.wuhb`);
-- the Phase 1 guest fixture (`start.elf`, `start.dol`) with devkitPPC.
+- the hand-written guest fixtures and unmodified-libogc probe with devkitPPC.
+
+The job also builds the host VM inside the container and runs the libogc probe
+through `main`, checking the ES result and title-id words after its `sc` exit.
 
 `tools/ci-devkitpro.sh` asserts that every expected artifact exists and is
 non-empty. It builds into `build-ci/` so CI never touches a developer's

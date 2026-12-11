@@ -248,3 +248,30 @@ WII_TEST(supervisor_decrementer_runs_while_interrupts_disabled)
 
    fixture_free(&fixture);
 }
+
+WII_TEST(supervisor_exception_clears_and_restores_ri)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put32(&fixture, 0x80003100u, 0x60000000u); /* nop */
+   wii_irq irq;
+   wii_irq_init(&irq);
+   irq.mask = WII_IRQ_PI_ACR;
+   wii_cpu_attach_irq(&fixture.cpu, &irq);
+   fixture.cpu.msr = WII_MSR_EE | WII_MSR_RI;
+   wii_irq_raise(&irq, WII_IRQ_PI_ACR);
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000500u);
+   WII_CHECK((fixture.cpu.msr & (WII_MSR_EE | WII_MSR_RI)) == 0);
+   WII_CHECK((fixture.cpu.srr1 & (WII_MSR_EE | WII_MSR_RI)) ==
+             (WII_MSR_EE | WII_MSR_RI));
+
+   put32(&fixture, 0x80000500u, 0x4C000064u); /* rfi */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32(fixture.cpu.msr, WII_MSR_EE | WII_MSR_RI);
+
+   fixture_free(&fixture);
+}

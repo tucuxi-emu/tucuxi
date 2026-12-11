@@ -42,8 +42,10 @@ semantic versioning once there is a release to version.
 - CPU bring-up fixes for unmodified libogc: low physical MEM aliases, segment
   registers, HID/GQR storage, basic FPU loads/stores, indexed access, extra
   arithmetic/logical opcodes and branch prediction handling.
-- `cpu/tests/guest/libogc_probe`: minimal libogc app; reaches `KThreadIdleMain`
-  with IPC IRQ pending after DSP bootstrap.
+- `cpu/tests/guest/libogc_probe`: unmodified-libogc app reaches `main`, opens
+  `/dev/es`, reads the title ID and exits via `sc`; included in the pinned
+  devkitPro regression job.
+- High-word multiplies, timebase writes and the opcode-19 CR logical operations.
 - `wii_dsp` DSPCSR/ARAM readiness model and PI IRQ registers at
   `0xCC003000`/`0xCC003004`.
 
@@ -71,9 +73,10 @@ semantic versioning once there is a release to version.
 - IOS IPC rejects unaligned registers, unterminated paths and overflowing
   ioctlv vector offsets; completion addresses stay bound to their request and
   output vectors are validated before writing.
-- IOS models the second mailbox-acknowledge phase through the ACR register;
-  the libogc probe now completes two queued requests before the scheduler
-  stalls.
+- IOS models the second mailbox-acknowledge phase through the ACR register and
+  uses RI to keep completion timing aligned with libogc's nested `rfi` stubs.
+- Guest exceptions clear RI as well as EE, allowing libogc's IRQ-safe scheduler
+  path to run; OPEN replies return the new descriptor in `result`.
 - `vm_test` releases partial Wii U mappings and fallback allocations on every
   initialization and shutdown path.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.

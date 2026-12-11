@@ -57,8 +57,10 @@ exception must never crash the host.
 | Decrementer | +0x900 | SRR0, SRR1 |
 | System call | +0xC00 | SRR0 = pc + 4, SRR1 |
 
-On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, `MSR[EE]`
-cleared, `PC` = vector. `rfi` restores `PC = SRR0`, `MSR = SRR1`.
+On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, and both
+`MSR[EE]` and `MSR[RI]` are cleared before `PC` moves to the vector. Clearing
+RI is required by libogc's `PPCIsInExcpt()` and exception-safe scheduler path.
+`rfi` restores `PC = SRR0`, `MSR = SRR1`.
 
 The guest base is 0x80000000; the first vector (reset) begins at +0x100.
 This matches the Wii exception-handler area, not a separate 750 low-memory

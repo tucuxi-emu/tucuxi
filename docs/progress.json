@@ -70,7 +70,7 @@
         {"name": "In-app debug server", "status": "todo", "weight": 3},
         {"name": "Aroma and MCP bridge", "status": "todo", "weight": 2},
         {"name": "Launcher UI", "status": "todo", "weight": 3},
-        {"name": "libogc boot probe", "status": "partial", "weight": 4}
+        {"name": "libogc boot probe", "status": "done", "weight": 4}
       ]
     },
     {

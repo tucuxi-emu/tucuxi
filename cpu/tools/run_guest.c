@@ -74,7 +74,9 @@ static void
 ios_tick(void *ctx)
 {
    ios_tick_ctx *state = ctx;
-   wii_ios_set_irq_active(state->ios, state->cpu->in_irq);
+   /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
+    * clear throughout the dispatcher; the external-entry latch does not. */
+   wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
    wii_ios_tick(state->ios);
 }
 

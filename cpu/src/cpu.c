@@ -25,6 +25,8 @@
 #define SPR_SRR1  27u
 #define SPR_TBL   268u
 #define SPR_TBU   269u
+#define SPR_TBL_WRITE 284u
+#define SPR_TBU_WRITE 285u
 #define SPR_PVR   287u
 
 static uint32_t
@@ -73,6 +75,17 @@ static int
 cr_get(const wii_cpu *cpu, unsigned bit)
 {
    return (int) ((cpu->cr >> (31u - bit)) & 1u);
+}
+
+static void
+cr_set_bit(wii_cpu *cpu, unsigned bit, bool value)
+{
+   const uint32_t mask = 1u << (31u - bit);
+   if (value) {
+      cpu->cr |= mask;
+   } else {
+      cpu->cr &= ~mask;
+   }
 }
 
 static void
@@ -143,7 +156,7 @@ enter_exception(wii_cpu *cpu, uint32_t vector, uint32_t srr0, uint32_t srr1)
    cpu->exception_count++;
    cpu->srr0 = srr0;
    cpu->srr1 = srr1;
-   cpu->msr &= ~WII_MSR_EE;
+   cpu->msr &= ~(WII_MSR_EE | WII_MSR_RI);
    cpu->pc = WII_VECTOR_BASE + vector;
 }
 
@@ -640,6 +653,28 @@ wii_cpu_step(wii_cpu *cpu)
 
    case 19: { /* bclr / bcctr / mfcr / mtcrf */
       const unsigned xo = (instruction >> 1) & 0x3FFu;
+      if (xo == 33 || xo == 129 || xo == 193 || xo == 225 ||
+          xo == 257 || xo == 289 || xo == 417 || xo == 449) {
+         /* crnor/crandc/crxor/crnand/crand/creqv/corc/cror */
+         const unsigned crb_d = (instruction >> 21) & 0x1Fu;
+         const unsigned crb_a = (instruction >> 16) & 0x1Fu;
+         const unsigned crb_b = (instruction >> 11) & 0x1Fu;
+         const unsigned a = (unsigned) cr_get(cpu, crb_a);
+         const unsigned b = (unsigned) cr_get(cpu, crb_b);
+         unsigned result;
+         switch (xo) {
+         case 33:  result = !(a | b); break;
+         case 129: result = a & !b; break;
+         case 193: result = a ^ b; break;
+         case 225: result = !(a & b); break;
+         case 257: result = a & b; break;
+         case 289: result = !(a ^ b); break;
+         case 417: result = a | !b; break;
+         default:  result = a | b; break;
+         }
+         cr_set_bit(cpu, crb_d, result != 0);
+         break;
+      }
       if (xo == 16 || xo == 528) { /* bclr / bcctr */
          const unsigned bo = (instruction >> 21) & 0x1F;
          const unsigned bi = (instruction >> 16) & 0x1F;
@@ -660,6 +695,10 @@ wii_cpu_step(wii_cpu *cpu)
       }
       if (xo == 19) { /* mfcr */
          cpu->gpr[rd] = cpu->cr;
+         break;
+      }
+      if (xo == 33 || xo == 129 || xo == 193 || xo == 225 ||
+          xo == 257 || xo == 289 || xo == 417 || xo == 449) {
          break;
       }
       if (xo == 150) { /* isync */
@@ -799,6 +838,19 @@ wii_cpu_step(wii_cpu *cpu)
       case 235: /* mullw */
          cpu->gpr[rd] = cpu->gpr[ra] * cpu->gpr[rb];
          break;
+      case 11: { /* mulhwu */
+         const uint64_t product = (uint64_t) cpu->gpr[ra] * cpu->gpr[rb];
+         cpu->gpr[rd] = (uint32_t) (product >> 32);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
+         break;
+      }
+      case 75: { /* mulhw */
+         const int64_t product = (int64_t) (int32_t) cpu->gpr[ra] *
+                                 (int32_t) cpu->gpr[rb];
+         cpu->gpr[rd] = (uint32_t) ((uint64_t) product >> 32);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
+         break;
+      }
       case 26: { /* cntlzw */
          uint32_t value = cpu->gpr[rd];
          uint32_t count = 0;
@@ -1018,6 +1070,10 @@ wii_cpu_step(wii_cpu *cpu)
          } else if (spr == SPR_DEC) {
             cpu->dec = cpu->gpr[rd];
             cpu->dec_pending = false;
+         } else if (spr == SPR_TBL_WRITE) {
+            cpu->tb = (cpu->tb & 0xFFFFFFFF00000000ULL) | cpu->gpr[rd];
+         } else if (spr == SPR_TBU_WRITE) {
+            cpu->tb = (cpu->tb & 0xFFFFFFFFu) | ((uint64_t) cpu->gpr[rd] << 32);
          } else if (spr == SPR_SRR0) {
             cpu->srr0 = cpu->gpr[rd];
          } else if (spr == SPR_SRR1) {

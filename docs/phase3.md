@@ -123,12 +123,15 @@ core. This is why the IPC model has no locks and no host callbacks.
 ## libogc probe status
 
 `cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
-`/dev/es` and reads the title id. It now gets through DSP bootstrap, installs
-its exception vectors at the correct `0x80000000` base, handles the first IPC
-completion, and sends a second `IOS_Close` request. It still stops in the libogc
-scheduler before `main`, after two requests; SI/EXI are not reached yet. The
-next blocker is the reply/ack/scheduler handoff for queued requests, not the CPU
-instruction set.
+`/dev/es` and reads the title id. The host VM now reaches `main`, completes
+`IOS_Open` and `ES_GetTitleID`, writes the result words and exits through the
+fixture's intentional `sc`. This is host verification; the updated probe still
+needs a fresh Wii U hardware run.
+
+The final blockers were RI not clearing on exception entry, IOS using the
+external-entry latch instead of RI for dispatcher lifetime, missing high
+multiply and timebase-write instructions, and missing CR logical operations.
+The OPEN reply now returns its descriptor in `result`, where libogc reads it.
 
 Instructions added to get there: low physical MEM aliases, segment registers,
 HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
@@ -142,7 +145,8 @@ HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
   completion/IRQ, external IRQ delivery and the priority queue.
 - Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the
   async completion IRQ, clears the PPC flag and reports fd/open result/success.
-- CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.
+- CI: the host job runs the IOS tests; the devkitPro job builds `vm_test` and
+  runs the complete libogc probe against a native host build.
 
 ## Risks
 

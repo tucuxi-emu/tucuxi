@@ -191,7 +191,9 @@ handle_request(wii_ios *ios)
           strcmp(path, "/dev/fs") == 0 ||
           strcmp(path, "/dev/di") == 0) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
-         write_request_result(ios, request, 0, fd);
+         /* An OPEN reply returns the descriptor as the request result; libogc
+          * ignores the union/fd word when returning from IOS_Open. */
+         write_request_result(ios, request, fd, fd);
       } else {
          write_request_result(ios, request, IPC_RESULT_NOENT, 0);
       }

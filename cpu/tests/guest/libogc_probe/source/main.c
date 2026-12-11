@@ -20,6 +20,9 @@ main(void)
    out[2] = (u32) (title_id >> 32);
    out[3] = (u32) title_id;
 
+   /* The host and Wii U runners use sc as a successful fixture exit. */
+   __asm__ volatile("sc");
+
    for (;;) {
    }
    return 0;

@@ -44,6 +44,24 @@ done
 	elf2dol irq.elf irq.dol
 )
 
+# Unmodified-libogc regression: build the fixture with devkitPPC, then run it
+# through a native host build. It must reach main, finish ES_GetTitleID and
+# execute the fixture's successful sc exit.
+(
+	cd cpu/tests/guest/libogc_probe
+	make clean
+	make
+)
+cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
+cmake --build cpu/build-ci -j"$(nproc)"
+ctest --test-dir cpu/build-ci --output-on-failure
+probe_output="$(cpu/build-ci/run_guest \
+	cpu/tests/guest/libogc_probe/libogc_probe.dol 300000 0x80001000)"
+printf '%s\n' "$probe_output"
+grep -F 'mem[0x80001004] = 0x00000000' <<<"$probe_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000001' <<<"$probe_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000002' <<<"$probe_output" >/dev/null
+
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol
 test -s tools/wiiuprogs/gx2_triangle/build-ci/gx2_triangle.wuhb
@@ -53,5 +71,6 @@ test -s tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb
 test -s cpu/tests/guest/start.dol
 test -s cpu/tests/guest/ipc.dol
 test -s cpu/tests/guest/irq.dol
+test -s cpu/tests/guest/libogc_probe/libogc_probe.dol
 
 echo "devkitPro artifacts built"
