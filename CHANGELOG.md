@@ -11,11 +11,15 @@ semantic versioning once there is a release to version.
 - `gxToGx2` host library: GX command processor state shadow with vertex
   sizing, a GX FIFO/display-list decoder with bounded list nesting and
   command budgets, and capture of write-gather pipe writes with a command
-  histogram (42 host tests, run from `tools/check.sh`).
+  histogram (50 host tests, run from `tools/check.sh`).
 - `run_guest` attaches the GX capture hook and prints a command histogram
   per run.
 - `gx_raw_triangle`: a guest-side CP/VAT/triangle stream fixture that reaches
   `sc`; the host capture and FIFO decoder produce a three-vertex primitive.
+- `gx_vertex_decode`: converts a raw GX vertex's direct attributes (matrix
+  indices, position, normal/tangent/binormal, colors, texture coordinates)
+  into normalized floats with fixed-point and color-format handling.
+- `gxToGx2` host tests now total 50 (decoder, capture, packet and vertex).
 - `gx_draw_packet` and `gx_packet_builder`: normalize the first direct
   position/RGBA8 triangle into a host-testable draw packet.
 - Big-endian packet serialization/deserialization and `WII_GX_PACKET` output;

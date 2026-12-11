@@ -23,7 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 60 host C tests, 42 GX decoder/packet tests and 11 Python tests pass.
+- 60 host C tests, 50 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -45,7 +45,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 60 C tests, 42 GX decoder/packet tests, 11 Python
+`tools/check.sh` passes: 60 C tests, 50 GX decoder/packet/vertex tests, 11 Python
 tests and Doxygen.
 
 ## Completed — GX capture foundation
@@ -93,8 +93,13 @@ without a hand-written per-application renderer.
 ## P1 — GX state and vertex coverage
 
 - [ ] VCD/VAT decoding for position, normal, colors and texture coordinates.
+      Direct attributes decode to floats (`gx_vertex_decode`, 50 GX tests).
 - [ ] Direct and indexed attributes, 8/16-bit indices, array stride/base.
+      Indexed attributes are detected and sized (`gx_vertex_array_entry_size`)
+      but not resolved from guest arrays.
 - [ ] Fixed-point conversion and normalized attribute formats.
+      Done for direct components and all six color encodings; byte-dequantize
+      and reserved float encodings 5-7 are handled, not hardware-verified.
 - [ ] Indexed triangle, quad, strip, fan, line and point primitives.
 - [ ] Matrix index attributes and transform uniforms.
 - [ ] Primitive winding, culling and vertex-cache invalidation behavior.
