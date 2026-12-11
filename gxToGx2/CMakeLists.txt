@@ -11,6 +11,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 add_library(gx_to_gx2 STATIC
 	src/decode/cp_state.c
 	src/decode/fifo.c
+	src/capture/capture.c
 )
 
 target_include_directories(gx_to_gx2 PUBLIC include)
@@ -22,6 +23,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_main.c
 	tests/test_cp_state.c
 	tests/test_fifo.c
+	tests/test_capture.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

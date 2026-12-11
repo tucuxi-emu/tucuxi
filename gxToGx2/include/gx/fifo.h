@@ -147,6 +147,27 @@ gx_fifo_status
 gx_fifo_decode(gx_fifo_decoder *decoder, const uint8_t *bytes, uint32_t length);
 
 /**
+ * Decode a run of command bytes and report how many were consumed.
+ *
+ * Behaves like gx_fifo_decode() but also tells a streaming consumer where
+ * to resume: @p consumed is the number of bytes fully accounted for, which
+ * is where decoding stopped on error and the whole stream on success. Bytes
+ * after @p consumed are an incomplete or undecodable command.
+ *
+ * @param decoder        Decoder created by gx_fifo_decoder_init().
+ * @param bytes          Command bytes.
+ * @param length         Number of bytes available.
+ * @param[out] consumed Receives the number of bytes accounted for.
+ *
+ * @return A #gx_fifo_status describing how the run ended.
+ */
+gx_fifo_status
+gx_fifo_decode_run(gx_fifo_decoder *decoder,
+                                  const uint8_t *bytes,
+                                  uint32_t length,
+                                  uint32_t *consumed);
+
+/**
  * Nest into a display list. Call from on_display_list, which receives the
  * decoder to pass here.
  *

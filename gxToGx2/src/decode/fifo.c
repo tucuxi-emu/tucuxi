@@ -223,12 +223,16 @@ decode_command(gx_fifo_decoder *decoder,
 
 static
 gx_fifo_status
-run(gx_fifo_decoder *decoder, const uint8_t *bytes, uint32_t length)
+run(gx_fifo_decoder *decoder,
+    const uint8_t *bytes,
+    uint32_t length,
+    uint32_t *consumed)
 {
    uint32_t offset = 0;
 
    while (offset < length) {
       if (decoder->max_commands != 0 && decoder->command_count >= decoder->max_commands) {
+         *consumed = offset;
          return GX_FIFO_BUDGET;
       }
 
@@ -236,29 +240,44 @@ run(gx_fifo_decoder *decoder, const uint8_t *bytes, uint32_t length)
       const uint32_t used =
          decode_command(decoder, &bytes[offset], length - offset, &stopped);
       if (used == (uint32_t)-1) {
+         *consumed = offset;
          return GX_FIFO_BAD_VERTEX_SIZE;
       }
       if (used == 0) {
+         *consumed = offset;
          return GX_FIFO_TRUNCATED;
       }
 
       decoder->command_count++;
       offset += used;
       if (stopped) {
+         *consumed = offset;
          return GX_FIFO_STOPPED;
       }
    }
 
+   *consumed = offset;
    return GX_FIFO_OK;
+}
+
+gx_fifo_status
+gx_fifo_decode_run(gx_fifo_decoder *decoder,
+                                  const uint8_t *bytes,
+                                  uint32_t length,
+                                  uint32_t *consumed)
+{
+   if (decoder == NULL || consumed == NULL || (bytes == NULL && length != 0)) {
+      return GX_FIFO_INVALID_ARGUMENT;
+   }
+   *consumed = 0;
+   return run(decoder, bytes, length, consumed);
 }
 
 gx_fifo_status
 gx_fifo_decode(gx_fifo_decoder *decoder, const uint8_t *bytes, uint32_t length)
 {
-   if (decoder == NULL || (bytes == NULL && length != 0)) {
-      return GX_FIFO_INVALID_ARGUMENT;
-   }
-   return run(decoder, bytes, length);
+   uint32_t consumed = 0;
+   return gx_fifo_decode_run(decoder, bytes, length, &consumed);
 }
 
 gx_fifo_status
@@ -272,7 +291,8 @@ gx_fifo_decode_list(gx_fifo_decoder *decoder, const uint8_t *bytes, uint32_t len
    }
 
    decoder->list_depth++;
-   const gx_fifo_status status = run(decoder, bytes, length);
+   uint32_t consumed = 0;
+   const gx_fifo_status status = run(decoder, bytes, length, &consumed);
    decoder->list_depth--;
    return status;
 }

@@ -2,7 +2,7 @@
 
 GX-to-GX2 translation layer for WiiToWiiU.
 
-Status: host-side decoding started; no GX2 renderer code yet.
+Status: FIFO capture and host-side decoding started; no GX2 renderer code yet.
 
 The canonical design and phased plan lives in the parent repository:
 
@@ -45,6 +45,16 @@ C99 toolchain:
   primitive commands from the CP state, limits display-list nesting and
   optionally enforces a command budget.
 
+- `include/gx/capture.h` — capture of commands written through the write-gather
+  pipe at `0xCC008000`. `gx_mmio` is the Broadway MMIO hook that feeds a
+  caller-owned buffer and answers command processor reads; `gx_fifo_capture_drain`
+  decodes complete commands and keeps a partial one until it finishes. `gx_trace`
+  is a decoder that only counts commands by class, for command dumps.
+
+The parent's `run_guest` attaches the capture hook and prints a GX command
+histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
+decoder could not account for).
+
 The decoder never reads guest memory. A display list is reported to the caller,
 which fetches the bytes from an immutable snapshot and feeds them back through
 `gx_fifo_decode_list()`. That keeps the renderer free of live guest pointers.
@@ -65,7 +75,8 @@ submodule is initialized.
 
 ## Not implemented yet
 
-- MMIO capture of the write-gather pipe at `0xCC008000` (milestone 4B);
+- Following display lists into guest memory and the real command processor
+  register behaviour (milestone 4B);
 - XF and BP state decoding (TEV, texture and raster registers);
 - vertex attribute conversion, texture decoding and TEV lowering;
 - the GX2 renderer in `src/render`.
