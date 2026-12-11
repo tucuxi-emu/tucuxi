@@ -1,0 +1,86 @@
+{
+  "project": "WiiToWiiU",
+  "updated": "2026-12-11",
+  "areas": [
+    {
+      "id": "cpu",
+      "name": "CPU core",
+      "items": [
+        {"name": "Integer interpreter (Phase 1 subset)", "status": "done", "weight": 3},
+        {"name": "Branches, CR, LR/CTR and stack operations", "status": "done", "weight": 2},
+        {"name": "Floating point and paired-single", "status": "todo", "weight": 3},
+        {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "todo", "weight": 5},
+        {"name": "Guest threading and scheduling", "status": "todo", "weight": 4},
+        {"name": "Dynamic binary translator", "status": "todo", "weight": 5}
+      ]
+    },
+    {
+      "id": "memory",
+      "name": "Memory",
+      "items": [
+        {"name": "Guest RAM map and cached/uncached aliases", "status": "done", "weight": 3},
+        {"name": "Low-memory boot parameters", "status": "done", "weight": 2},
+        {"name": "MMIO hook framework", "status": "partial", "weight": 2},
+        {"name": "Uncached and DMA cache policy", "status": "partial", "weight": 2},
+        {"name": "Wii U OSMapMemory backend", "status": "todo", "weight": 5},
+        {"name": "Page pool and guest allocator", "status": "todo", "weight": 3}
+      ]
+    },
+    {
+      "id": "loader",
+      "name": "Loaders",
+      "items": [
+        {"name": "DOL loader", "status": "done", "weight": 3},
+        {"name": "ELF loader", "status": "done", "weight": 2},
+        {"name": "REL module loader", "status": "todo", "weight": 4},
+        {"name": "Apploader and disc boot metadata", "status": "todo", "weight": 3}
+      ]
+    },
+    {
+      "id": "ios",
+      "name": "IOS emulation",
+      "items": [
+        {"name": "IPC doorbell and message queue", "status": "todo", "weight": 5},
+        {"name": "ES titles, tickets and signature bypass", "status": "todo", "weight": 5},
+        {"name": "FS and NAND filesystem", "status": "todo", "weight": 5},
+        {"name": "DI and disc image access", "status": "todo", "weight": 5},
+        {"name": "SDIO and USB storage", "status": "todo", "weight": 4},
+        {"name": "Network sockets", "status": "todo", "weight": 3},
+        {"name": "AI, VI and DSP services", "status": "todo", "weight": 4},
+        {"name": "WPAD input bridge", "status": "todo", "weight": 3}
+      ]
+    },
+    {
+      "id": "gx",
+      "name": "GX to GX2",
+      "items": [
+        {"name": "GX FIFO capture", "status": "todo", "weight": 5},
+        {"name": "GX state decoding", "status": "todo", "weight": 5},
+        {"name": "GX2 command emission", "status": "todo", "weight": 5},
+        {"name": "Texture, EFB and XFB translation", "status": "todo", "weight": 5}
+      ]
+    },
+    {
+      "id": "platform",
+      "name": "Platform",
+      "items": [
+        {"name": "Host test harness", "status": "done", "weight": 2},
+        {"name": "Wii U app shell (wut host)", "status": "todo", "weight": 4},
+        {"name": "In-app debug server", "status": "todo", "weight": 3},
+        {"name": "Aroma and MCP bridge", "status": "todo", "weight": 2},
+        {"name": "Launcher UI", "status": "todo", "weight": 3}
+      ]
+    },
+    {
+      "id": "tooling",
+      "name": "Tooling and docs",
+      "items": [
+        {"name": "Pinned container builds", "status": "done", "weight": 2},
+        {"name": "Host unit tests", "status": "done", "weight": 2},
+        {"name": "Hardware probes", "status": "done", "weight": 2},
+        {"name": "Code standards and Doxygen", "status": "done", "weight": 1},
+        {"name": "CI for build, tests and docs", "status": "todo", "weight": 2}
+      ]
+    }
+  ]
+}

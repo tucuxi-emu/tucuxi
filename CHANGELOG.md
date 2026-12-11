@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to WiiToWiiU are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+semantic versioning once there is a release to version.
+
+## [Unreleased]
+
+### Added
+
+- Pinned devkitPro container build for the Wii Remote smoke test, with
+  byte-identical rebuilds.
+- Wii U GX2 triangle test built with wut and packaged as `.wuhb`.
+- Retail hardware probes for the virtual-memory window and process privilege.
+- CPU-side design: segment-table address translation, virtual supervisor, IOS
+  service emulation and the execution-engine roadmap.
+- Phase 1 host VM: guest memory map, DOL/ELF loaders, boot parameters and an
+  integer interpreter, with 16 host tests and a devkitPPC guest fixture.
+- Code standards, Doxygen configuration and API documentation.
+- `tools/progress.py` plus `docs/progress.json` for weighted progress
+  reporting by area.
+
+### Changed
+
+- `scripts/ppc_container.sh` now uses Apple's `container` CLI with a pinned
+  image.

@@ -21,6 +21,10 @@ Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegd
 - `docs/cpu-side.md` — CPU-side plan: memory translation, virtual supervisor,
   IOS emulation and the execution-engine roadmap.
 - `docs/phase1.md` — Phase 1 scope and implementation plan; code lives in `cpu/`.
+- `docs/README.md` — documentation index.
+- `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
+- `docs/progress.md` — implementation percentage by area, generated from
+  `docs/progress.json` by `tools/progress.py`.
 
 # Building the test programs
 

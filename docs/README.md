@@ -1,0 +1,40 @@
+# WiiToWiiU documentation
+
+This directory is the entry point for design, process and status documents. The
+machine-readable progress manifest is `progress.json`; `progress.md` is generated
+from it.
+
+## Design
+
+- [CPU side](cpu-side.md) — memory translation, virtual supervisor, IOS
+  emulation, execution engine, risks.
+- [Phase 1](phase1.md) — host VM, loaders and interpreter scope/status.
+- [Address translation ADR](decisions/0001-address-translation.md) — why the
+  guest address space is a segment table rather than a direct map.
+
+## Process
+
+- [Code standards](code-standards.md) — style, Doxygen, tests, commits,
+  bookkeeping.
+- [Progress](progress.md) — generated implementation percentage by area.
+- [Progress manifest](progress.json) — edit this, then regenerate the report.
+- `decisions/` — one ADR per non-obvious architectural decision.
+
+## Checks
+
+```sh
+tools/check.sh
+```
+
+Builds the host VM, runs the C and Python tests, validates the progress
+manifest and regenerates the Doxygen HTML.
+
+## API documentation
+
+Doxygen reads `cpu/include`, `cpu/src` and these markdown files:
+
+```sh
+doxygen Doxyfile
+```
+
+Output goes to `docs/doxygen/html/` (ignored by git).

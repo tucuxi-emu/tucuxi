@@ -17,3 +17,10 @@ cpu/tests/guest/start.dol
 
 # macOS
 .DS_Store
+
+# Doxygen output
+docs/doxygen/
+
+# Python
+__pycache__/
+*.pyc

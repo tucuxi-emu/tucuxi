@@ -1,0 +1,39 @@
+# Doxygen configuration for WiiToWiiU.
+# Run from the repository root: doxygen Doxyfile
+
+PROJECT_NAME           = "WiiToWiiU"
+PROJECT_BRIEF          = "Running Wii software on Wii U in Wii U mode"
+OUTPUT_DIRECTORY       = docs/doxygen
+
+INPUT                  = cpu/include \
+                         cpu/src \
+                         docs/README.md \
+                         docs/cpu-side.md \
+                         docs/phase1.md \
+                         docs/progress.md \
+                         docs/code-standards.md \
+                         docs/decisions
+RECURSIVE              = YES
+FILE_PATTERNS          = *.c *.h *.md
+EXCLUDE                = cpu/build
+EXCLUDE_PATTERNS       = */build/*
+
+USE_MDFILE_AS_MAINPAGE = docs/README.md
+OPTIMIZE_OUTPUT_FOR_C  = YES
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = NO
+JAVADOC_AUTOBRIEF      = YES
+
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_AS_ERROR          = NO
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HTML_OUTPUT            = html
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+HAVE_DOT               = NO
+TAB_SIZE               = 3

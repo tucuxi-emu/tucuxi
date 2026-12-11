@@ -1,7 +1,7 @@
 # ADR 0001 — Address translation for Wii software on Wii U
 
 Date: 2026-12-11
-Status: proposed
+Status: accepted (2026-12-11)
 
 ## Context
 
@@ -43,6 +43,9 @@ Start with an interpreter to validate the model. Build a PPC→PPC DBT once the
 interpreter runs test binaries; static relocation remains an experiment, not the
 plan.
 
+The retail probe later confirmed that app threads are user mode and that
+0x80000000/0x90000000 cannot be allocated, so this decision stands.
+
 ## Consequences
 
 - Every guest memory access in the DBT needs segment-base math; a register
@@ -50,5 +53,6 @@ plan.
 - Uncached aliases share backing pages but not cache attributes. The emulator
   must flush explicitly; `OSMapMemory` cannot express uncached mappings.
 - Guest RAM is not physically contiguous; each 128 KB page is mapped separately.
-- If the probe shows apps can program BATs, this ADR should be revisited: direct
-  mapping would remove the translation cost entirely.
+- The probe showed apps cannot program BATs (user mode), so the direct-map
+  alternative is closed for the userland design. A kernel exploit would reopen
+  it, but that is out of scope.
