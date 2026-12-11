@@ -36,6 +36,9 @@ done
 	powerpc-eabi-as -o start.o start.S
 	powerpc-eabi-ld -T link.ld -e _start -o start.elf start.o
 	elf2dol start.elf start.dol
+	powerpc-eabi-as -o ipc.o ipc.S
+	powerpc-eabi-ld -T link.ld -e _start -o ipc.elf ipc.o
+	elf2dol ipc.elf ipc.dol
 )
 
 # Fail loudly if a build silently produced nothing.
@@ -45,5 +48,6 @@ test -s tools/wiiuprogs/cpu_probe/build-ci/cpu_probe.wuhb
 test -s tools/wiiuprogs/priv_probe/build-ci/priv_probe.wuhb
 test -s tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb
 test -s cpu/tests/guest/start.dol
+test -s cpu/tests/guest/ipc.dol
 
 echo "devkitPro artifacts built"

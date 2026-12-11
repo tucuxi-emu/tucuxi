@@ -17,6 +17,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 		powerpc-eabi-as -o start.o start.S
 		powerpc-eabi-ld -T link.ld -e _start -o start.elf start.o
 		elf2dol start.elf start.dol
+		powerpc-eabi-as -o ipc.o ipc.S
+		powerpc-eabi-ld -T link.ld -e _start -o ipc.elf ipc.o
+		elf2dol ipc.elf ipc.dol
 	'
 
-ls -l "$here/start.elf" "$here/start.dol"
+ls -l "$here/start.elf" "$here/start.dol" "$here/ipc.elf" "$here/ipc.dol"

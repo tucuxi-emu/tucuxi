@@ -5,6 +5,7 @@
 
 #include "wii/cpu.h"
 #include "wii/dol.h"
+#include "wii/ios.h"
 #include "wii/memory.h"
 
 static uint8_t *
@@ -75,6 +76,9 @@ main(int argc, char **argv)
       return 2;
    }
 
+   wii_ios ios;
+   wii_ios_init(&ios, &memory);
+
    wii_image_info info;
    char error[128] = { 0 };
    const bool is_elf = file_size >= 4 && memcmp(file_data, "\x7f" "ELF", 4) == 0;
@@ -111,11 +115,13 @@ main(int argc, char **argv)
 
    if (argc == 4) {
       const uint32_t dump_address = (uint32_t) strtoul(argv[3], NULL, 0);
-      uint32_t word = 0;
-      if (wii_mem_read(&memory, dump_address, 4, &word)) {
-         printf("mem[0x%08X] = 0x%08X\n", dump_address, word);
-      } else {
-         printf("mem[0x%08X] = <fault>\n", dump_address);
+      for (unsigned i = 0; i < 4; i++) {
+         uint32_t word = 0;
+         if (wii_mem_read(&memory, dump_address + i * 4u, 4, &word)) {
+            printf("mem[0x%08X] = 0x%08X\n", dump_address + i * 4u, word);
+         } else {
+            printf("mem[0x%08X] = <fault>\n", dump_address + i * 4u);
+         }
       }
    }
 

@@ -152,7 +152,7 @@ fallback_program(wii_memory *memory)
 
 static void
 write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
-             uint32_t r3, uint32_t result)
+             uint32_t r3, const uint32_t words[4])
 {
    if (!WHBMountSdCard()) {
       return;
@@ -167,7 +167,10 @@ write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
       fprintf(file, "halt=%s\n", halt);
       fprintf(file, "pc=%08X\n", pc);
       fprintf(file, "r3=%08X\n", r3);
-      fprintf(file, "mem80001000=%08X\n", result);
+      fprintf(file, "mem80001000=%08X\n", words[0]);
+      fprintf(file, "mem80001004=%08X\n", words[1]);
+      fprintf(file, "mem80001008=%08X\n", words[2]);
+      fprintf(file, "mem8000100C=%08X\n", words[3]);
       fclose(file);
    }
    WHBUnmountSdCard();
@@ -226,15 +229,17 @@ main(int argc, char **argv)
          wii_cpu_init(&cpu, &guest, entry);
          const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);
 
-         uint32_t result = 0;
-         wii_mem_read(&guest, 0x80001000u, 4, &result);
+         uint32_t words[4] = { 0, 0, 0, 0 };
+         for (unsigned i = 0; i < 4; i++) {
+            wii_mem_read(&guest, 0x80001000u + i * 4u, 4, &words[i]);
+         }
 
          WHBLogPrintf("vm_test: halt=%s pc=%08X", wii_halt_reason_name(reason),
                       cpu.pc);
-         WHBLogPrintf("vm_test: r3=%08X mem[80001000]=%08X",
-                      cpu.gpr[3], result);
+         WHBLogPrintf("vm_test: r3=%08X mem=%08X %08X %08X %08X",
+                      cpu.gpr[3], words[0], words[1], words[2], words[3]);
          write_result(memory.mapped, loaded, wii_halt_reason_name(reason),
-                      cpu.pc, cpu.gpr[3], result);
+                      cpu.pc, cpu.gpr[3], words);
       }
    }
 
