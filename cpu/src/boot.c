@@ -1,0 +1,83 @@
+#include "wii/boot.h"
+
+#include <string.h>
+
+static bool
+write8(wii_memory *memory, uint32_t address, uint8_t value)
+{
+   return wii_mem_write(memory, address, 1, value);
+}
+
+static bool
+write16(wii_memory *memory, uint32_t address, uint16_t value)
+{
+   return wii_mem_write(memory, address, 2, value);
+}
+
+static bool
+write32(wii_memory *memory, uint32_t address, uint32_t value)
+{
+   return wii_mem_write(memory, address, 4, value);
+}
+
+bool
+wii_init_boot_info(wii_memory *memory, const char *game_id)
+{
+   char id[4] = { 'T', 'E', 'S', 'T' };
+
+   if (!memory) {
+      return false;
+   }
+
+   if (game_id) {
+      for (unsigned i = 0; i < 4 && game_id[i]; i++) {
+         id[i] = game_id[i];
+      }
+   }
+
+   if (!wii_mem_write_bytes(memory, WII_MEM1_BASE, id, sizeof(id))) {
+      return false;
+   }
+
+   /* Disc header. */
+   write16(memory, 0x80000004u, 0x3031u);       /* maker "01" */
+   write8(memory, 0x80000006u, 0);              /* disc number */
+   write8(memory, 0x80000007u, 0);              /* disc version */
+   write32(memory, 0x80000018u, 0x5D1C9EA3u);   /* Wii disc magic */
+   write32(memory, 0x80000020u, 0x0D15EA5Eu);   /* standard boot code */
+   write32(memory, 0x80000024u, 1u);            /* apploader version */
+   write32(memory, 0x80000028u, WII_MEM1_SIZE);
+   write32(memory, 0x8000002Cu, 0x23u);         /* board model */
+   write32(memory, 0x80000030u, 0x80004000u);   /* arena low */
+   write32(memory, 0x80000034u, 0x817FEC60u);   /* arena high */
+   write32(memory, 0x80000038u, 0x817FEC60u);   /* FST start */
+   write32(memory, 0x8000003Cu, 0x1394u);       /* FST size */
+
+   /* Clocks the guest should see: 243 MHz bus, 729 MHz core. */
+   write32(memory, 0x800000F8u, 0x0E7BE2C0u);
+   write32(memory, 0x800000FCu, 0x2B73A840u);
+
+   /* Memory bounds and IOS handshake values. */
+   write32(memory, 0x80003100u, WII_MEM1_SIZE);
+   write32(memory, 0x80003104u, WII_MEM1_SIZE);
+   write32(memory, 0x8000310Cu, 0x80004000u);
+   write32(memory, 0x80003110u, 0x817FEC60u);
+   write32(memory, 0x80003118u, WII_MEM2_SIZE);
+   write32(memory, 0x8000311Cu, WII_MEM2_SIZE);
+   write32(memory, 0x80003120u, 0x93400000u);
+   write32(memory, 0x80003124u, 0x90000800u);
+   write32(memory, 0x80003128u, 0x933E0000u);
+   write32(memory, 0x80003130u, 0x933E0000u);
+   write32(memory, 0x80003134u, 0x93400000u);
+   write32(memory, 0x80003138u, 0x11u);         /* Hollywood version */
+   write32(memory, 0x80003140u, 0x00090204u);   /* IOS version */
+   write32(memory, 0x80003144u, 0x00000000u);   /* IOS build date */
+   write32(memory, 0x80003148u, 0x93600000u);
+   write32(memory, 0x8000314Cu, 0x93620000u);
+   write8(memory, 0x8000315Cu, 0x80u);          /* loaded by boot program */
+   write8(memory, 0x8000315Du, 0x80u);          /* legacy DI enabled */
+   write16(memory, 0x8000315Eu, 0x0113u);       /* devkit boot version */
+   write8(memory, 0x80003184u, 0x80u);          /* application type: disc */
+
+   return true;
+}

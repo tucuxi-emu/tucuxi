@@ -9,5 +9,11 @@ tools/wiiuprogs/*/*.rpx
 tools/wiiuprogs/*/*.wuhb
 tools/wiiuprogs/*/*.elf
 
+# CPU host build and guest fixtures
+cpu/build/
+cpu/tests/guest/*.o
+cpu/tests/guest/start.elf
+cpu/tests/guest/start.dol
+
 # macOS
 .DS_Store

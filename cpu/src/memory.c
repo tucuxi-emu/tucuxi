@@ -1,0 +1,185 @@
+#include "wii/memory.h"
+
+#include <string.h>
+
+static bool
+find_ram(wii_memory *memory,
+         uint32_t address,
+         size_t size,
+         uint8_t **out)
+{
+   const uint64_t end = (uint64_t) address + size;
+
+   if (address >= WII_MEM1_BASE &&
+       end <= (uint64_t) WII_MEM1_BASE + memory->mem1_size) {
+      *out = memory->mem1 + (address - WII_MEM1_BASE);
+      return true;
+   }
+
+   if (address >= WII_MEM1_UNC_BASE &&
+       end <= (uint64_t) WII_MEM1_UNC_BASE + memory->mem1_size) {
+      *out = memory->mem1 + (address - WII_MEM1_UNC_BASE);
+      return true;
+   }
+
+   if (address >= WII_MEM2_BASE &&
+       end <= (uint64_t) WII_MEM2_BASE + memory->mem2_size) {
+      *out = memory->mem2 + (address - WII_MEM2_BASE);
+      return true;
+   }
+
+   if (address >= WII_MEM2_UNC_BASE &&
+       end <= (uint64_t) WII_MEM2_UNC_BASE + memory->mem2_size) {
+      *out = memory->mem2 + (address - WII_MEM2_UNC_BASE);
+      return true;
+   }
+
+   return false;
+}
+
+static bool
+find_mmio(uint32_t address, size_t size)
+{
+   const uint64_t end = (uint64_t) address + size;
+
+   return (address >= WII_MMIO_BROADWAY &&
+           end <= (uint64_t) WII_MMIO_BROADWAY + WII_MMIO_SIZE) ||
+          (address >= WII_MMIO_HOLLYWOOD &&
+           end <= (uint64_t) WII_MMIO_HOLLYWOOD + WII_MMIO_SIZE) ||
+          (address >= WII_MMIO_IPC &&
+           end <= (uint64_t) WII_MMIO_IPC + WII_MMIO_IPC_SIZE);
+}
+
+bool
+wii_memory_init(wii_memory *memory,
+                uint8_t *mem1,
+                size_t mem1_size,
+                uint8_t *mem2,
+                size_t mem2_size)
+{
+   if (!memory || !mem1 || !mem2) {
+      return false;
+   }
+   if (mem1_size == 0 || mem1_size > WII_MEM1_SIZE) {
+      return false;
+   }
+   if (mem2_size == 0 || mem2_size > WII_MEM2_SIZE) {
+      return false;
+   }
+
+   memory->mem1 = mem1;
+   memory->mem1_size = mem1_size;
+   memory->mem2 = mem2;
+   memory->mem2_size = mem2_size;
+   memory->mmio = NULL;
+   memory->mmio_ctx = NULL;
+   return true;
+}
+
+bool
+wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *value)
+{
+   uint8_t *ptr;
+   uint32_t result = 0;
+
+   if (!memory || !value || (size != 1 && size != 2 && size != 4)) {
+      return false;
+   }
+
+   if (find_ram(memory, address, size, &ptr)) {
+      for (unsigned i = 0; i < size; i++) {
+         result = (result << 8) | ptr[i];
+      }
+      *value = result;
+      return true;
+   }
+
+   if (find_mmio(address, size) && memory->mmio) {
+      result = 0;
+      if (!memory->mmio(memory->mmio_ctx, address, size, false, &result)) {
+         return false;
+      }
+      *value = result;
+      return true;
+   }
+
+   return false;
+}
+
+bool
+wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t value)
+{
+   uint8_t *ptr;
+
+   if (!memory || (size != 1 && size != 2 && size != 4)) {
+      return false;
+   }
+
+   if (find_ram(memory, address, size, &ptr)) {
+      for (unsigned i = 0; i < size; i++) {
+         ptr[size - 1 - i] = (uint8_t) (value >> (i * 8));
+      }
+      return true;
+   }
+
+   if (find_mmio(address, size) && memory->mmio) {
+      return memory->mmio(memory->mmio_ctx, address, size, true, &value);
+   }
+
+   return false;
+}
+
+bool
+wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size)
+{
+   uint8_t *out = dst;
+
+   for (size_t i = 0; i < size; i++) {
+      uint32_t byte;
+      if (!wii_mem_read(memory, address + (uint32_t) i, 1, &byte)) {
+         return false;
+      }
+      out[i] = (uint8_t) byte;
+   }
+   return true;
+}
+
+bool
+wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_t size)
+{
+   const uint8_t *in = src;
+
+   for (size_t i = 0; i < size; i++) {
+      if (!wii_mem_write(memory, address + (uint32_t) i, 1, in[i])) {
+         return false;
+      }
+   }
+   return true;
+}
+
+bool
+wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
+{
+   for (size_t i = 0; i < size; i++) {
+      if (!wii_mem_write(memory, address + (uint32_t) i, 1, 0)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+bool
+wii_mem_is_mapped(const wii_memory *memory, uint32_t address, size_t size)
+{
+   uint8_t *unused;
+
+   if (!memory) {
+      return false;
+   }
+
+   if (find_ram((wii_memory *) memory, address, size, &unused)) {
+      return true;
+   }
+
+   return find_mmio(address, size);
+}

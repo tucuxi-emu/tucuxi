@@ -20,6 +20,7 @@ Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegd
 
 - `docs/cpu-side.md` — CPU-side plan: memory translation, virtual supervisor,
   IOS emulation and the execution-engine roadmap.
+- `docs/phase1.md` — Phase 1 scope and implementation plan; code lives in `cpu/`.
 
 # Building the test programs
 
