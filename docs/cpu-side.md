@@ -19,9 +19,8 @@ that still need hardware confirmation are marked **probe**.
   privileges.
 - The Wii's memory cannot simply be mapped where the game expects it.
   `OSAllocVirtAddr`/`OSMapMemory` only allow mappings inside the app's virtual
-  map window (0xA0000000–0xDFFFFFFF in the decaf model), so 0x80000000 and
-  0x90000000 are out. This is the central constraint. **Probe** confirms the real
-  window on hardware.
+  map window, confirmed on hardware as `0xA0000000 + 1 GB`, so 0x80000000 and
+  0x90000000 are out. This is the central constraint.
 - Therefore the CPU side is a small system virtual machine:
   - guest RAM packed into the mappable window behind a segment table,
   - a virtual supervisor (MSR/SPRs/BATs/exceptions/decrementer),
@@ -111,6 +110,24 @@ allocations/mappings outside it. `pcsx_rearmed`'s Wii U backend
 range, allocates at `avail_va + n*0x200000`, and maps PSX RAM there with
 `OSMapMemory`. That is the pattern we will use.
 
+Retail hardware confirms the model (`cpu_probe`, 2026-12-11):
+
+| Call | Result |
+|---|---|
+| `OSGetMapVirtAddrRange` | `0xA0000000 + 0x40000000` (1 GiB) |
+| `OSAllocVirtAddr(0x80000000, 24 MiB)` | `0` (fails) |
+| `OSAllocVirtAddr(0x90000000, 64 MiB)` | `0` (fails) |
+| `OSAllocVirtAddr(NULL, 16 MiB)` | `0xDF000000` (allocator grows down) |
+| `OSAllocVirtAddr(0xA0000000, 128 KiB)` | `0xA0000000` |
+| `OSMapMemory` at `0xA0000000` | succeeds, write round-trip coherent |
+| `OSGetMemBound(OS_MEM1)` | `0xF4000000 + 32 MiB` |
+| `OSGetMemBound(OS_MEM2)` | `0x1054D000 + 922 MiB` |
+| foreground bucket | `0xE0000000 + 64 MiB` (40 MiB free) |
+
+`OSIsAddressValid(0x80000000)` returns true while `OSQueryVirtAddr` reports it
+invalid and both allocations fail. Do not use `OSIsAddressValid` as a mapping
+test; use `OSAllocVirtAddr`/`OSQueryVirtAddr`.
+
 Consequence: guest 0x80000000/0x90000000 cannot be mapped directly. Wii software
 must see translated addresses.
 
@@ -126,13 +143,15 @@ from the OS, not raw supervisor state.
 
 **Open question (probe):** is MSR[PR] actually set for app threads, and can an
 app write BATs/SPRs? If it can, a fast path exists (map 0x80000000 with BATs and
-run natively). Until the probe says otherwise, the plan assumes user mode.
+run natively). `tools/wiiuprogs/priv_probe` is built for this; it has not been
+run yet. Until it says otherwise, the plan assumes user mode.
 
 ### 2.5 ISA and clocks
 
 - Broadway: 729 MHz, 32-bit PPC 750CL, paired-single, 32 KB/32 KB L1, 256 KB L2.
 - Espresso: 1.24 GHz, three 750CL-derived cores, 3 MB shared L2, 8 IBAT/DBAT
   pairs, same user-visible instruction set.
+- Probe reports bus 248.625 MHz and core 1243.125 MHz (ratio 5).
 - The guest sees its clock through 0x800000F8 (bus) and 0x800000FC (core); we
   control those values.
 - 1.24 GHz / 729 MHz ≈ 1.7× headroom over the guest. A translator that costs
@@ -162,6 +181,17 @@ pages? Because `OSMapMemory` has no cache-attribute control. Two mappings of the
 same page are both cacheable from the OS's point of view, so the emulator must
 enforce uncached semantics in software (flush on uncached writes, flush before
 DMA), not rely on the hardware.
+
+Probe update: MEM1 is outside the map window but already mapped for the app at
+`0xF4000000`, 32 MiB, and has a normal MEM1 heap. Two layouts are therefore
+possible:
+
+- **A (phase 1):** all guest RAM in the window, MEM1 backed by DDR3. Simple, and
+  leaves MEM1 free for GX2/OSScreen.
+- **B (later):** guest MEM1 backed by native 1T-SRAM at `0xF4000000`, guest MEM2
+  in the window. The segment table gains a `0x8`/`0xC` entry pointing at
+  `0xF4000000`; the `0xC` alias still needs software flushes. MEM1 is shared
+  with graphics, so taking 24 of 32 MiB may starve GX2; measure before choosing.
 
 ### 3.2 MMIO
 
@@ -422,6 +452,10 @@ an interpreter without memory/register access is miserable.
 
 Exit: numbers recorded in this document; privileged-mode questions answered by a
 separate crash-tolerant probe.
+
+Status: the safe probe ran on retail hardware on 2026-12-11; results are in
+§2.3. `priv_probe` is built and waiting for a hardware run; it may hang, so it
+is deliberately a separate app.
 
 ### Phase 1 — VM + interpreter on the host
 
