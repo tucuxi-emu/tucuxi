@@ -6,6 +6,8 @@ or Cemu.
 
 - `gx2_triangle` — first GX2 smoke test: animated triangle, TV + GamePad, bundled
   GFD shader, `.wuhb` packaging.
+- `cpu_probe` — reports the real virtual-mapping window, memory bounds and
+  mapping behaviour the CPU-side VM design depends on.
 
 Each program has its own `build.sh` and README. Keep these programs small: they
 exist to prove a layer works before the `gxToGx2` translation layer depends on it.

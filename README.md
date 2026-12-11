@@ -16,6 +16,11 @@ As I am writing this version of the README no code has been written. I am formul
 # Will this work?
 Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegde but at the moment its just an idea.
 
+# Design
+
+- `docs/cpu-side.md` — CPU-side plan: memory translation, virtual supervisor,
+  IOS emulation and the execution-engine roadmap.
+
 # Building the test programs
 
 Test programs live under `tools/wiiprogs` (Wii) and `tools/wiiuprogs` (Wii U). Each builds inside the official devkitPro container, pinned by digest, so no devkitPro packages are needed on the host.
