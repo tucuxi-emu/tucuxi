@@ -34,6 +34,8 @@ semantic versioning once there is a release to version.
   retail Wii U (`fd=1`, title id `00000001:00000002`).
 - Async IPC completion, PPC IRQ flag/mask delivery through the guest external
   vector, and a fixed-capacity priority queue for IOS work.
+- Hardware verification: the IRQ fixture opened `/dev/es`, caught the async
+  completion IRQ and reported success (`mem80001008=1`).
 
 ### Changed
 

@@ -1,6 +1,6 @@
 # Phase 3 — IOS IPC and the boot path
 
-Status: 3A hardware-verified (2026-12-11), 3B partial, 3C IRQ/async implemented
+Status: 3A and IRQ/async hardware-verified (2026-12-11), 3B partial
 Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
 
 ## Goal
@@ -33,6 +33,19 @@ mem8000100C=00000002
 That is: `/dev/es` opened as fd 1 (`result=0`), and `ES_GetTitleId`
 returned `00000001:00000002`. It proves the mailbox, physical-pointer
 translation, ioctlv vector walk and the ES stub on real hardware.
+
+The follow-up IRQ fixture also passed:
+
+```
+halt=sc
+r3=00000001
+mem80001000=00000001
+mem80001004=00000000
+mem80001008=00000001
+```
+
+`mem80001008=1` is written by the external IRQ handler. That proves async
+completion, PPC flag delivery, W1C acknowledgement and guest resume.
 
 `cpu/src/ios.c` models the four IPC registers at `0xCD000000` (libogc's base)
 and the `0xCD800000` alias:
