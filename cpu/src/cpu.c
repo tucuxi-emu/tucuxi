@@ -233,6 +233,23 @@ wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest)
    }
 }
 
+void
+wii_cpu_attach_irq(wii_cpu *cpu, wii_irq *irq)
+{
+   if (cpu) {
+      cpu->irq = irq;
+   }
+}
+
+void
+wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx)
+{
+   if (cpu) {
+      cpu->tick = tick;
+      cpu->tick_ctx = ctx;
+   }
+}
+
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {
@@ -249,6 +266,17 @@ wii_cpu_step(wii_cpu *cpu)
       return WII_HALT_MEMORY_FAULT;
    }
    if (cpu->halt != WII_HALT_NONE) {
+      return cpu->halt;
+   }
+
+   if (cpu->tick) {
+      cpu->tick(cpu->tick_ctx);
+   }
+
+   if (cpu->guest_mode && !cpu->in_irq && cpu->irq &&
+       (cpu->msr & WII_MSR_EE) && wii_irq_pending(cpu->irq)) {
+      cpu->in_irq = true;
+      enter_exception(cpu, VECTOR_EXTERNAL, cpu->pc, cpu->msr);
       return cpu->halt;
    }
 
@@ -481,6 +509,7 @@ wii_cpu_step(wii_cpu *cpu)
       if (xo == 50) { /* rfi */
          cpu->pc = cpu->srr0;
          cpu->msr = cpu->srr1;
+         cpu->in_irq = false;
          return cpu->halt;
       }
       return unsupported(cpu);

@@ -32,6 +32,8 @@ semantic versioning once there is a release to version.
   a bad load and resume.
 - IPC hardware verification: `/dev/es` open and `ES_GetTitleId` succeed on a
   retail Wii U (`fd=1`, title id `00000001:00000002`).
+- Async IPC completion, PPC IRQ flag/mask delivery through the guest external
+  vector, and a fixed-capacity priority queue for IOS work.
 
 ### Changed
 

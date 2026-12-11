@@ -44,6 +44,12 @@ read_file(const char *path, size_t *out_size)
    return data;
 }
 
+static void
+ios_tick(void *ctx)
+{
+   wii_ios_tick((wii_ios *) ctx);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -99,6 +105,7 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   wii_cpu_set_tick(&cpu, ios_tick, &ios);
 
    const uint64_t max_steps = argc == 3 ? strtoull(argv[2], NULL, 0) : 1000000;
    const wii_halt_reason reason = wii_cpu_run(&cpu, max_steps);

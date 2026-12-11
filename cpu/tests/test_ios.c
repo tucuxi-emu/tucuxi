@@ -84,6 +84,11 @@ WII_TEST(ios_open_es)
 
    uint32_t ctrl = 0;
    WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK((ctrl & 0x02u) == 0x02u);
+   WII_CHECK((ctrl & 0x04u) == 0u);
+
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
    WII_CHECK((ctrl & 0x06u) == 0x06u);
 
    fixture_free(&fixture);
@@ -129,6 +134,31 @@ WII_TEST(ios_es_get_title_id)
    WII_CHECK_U32(result, 0u);
    WII_CHECK_U32(high, 1u);
    WII_CHECK_U32(low, 2u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_completion_raises_irq)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+
+   wii_irq irq;
+   wii_irq_init(&irq);
+   irq.mask = WII_IRQ_PI_ACR;
+   wii_ios_attach_irq(&fixture.ios, &irq);
+
+   const char path[] = "/dev/es";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   WII_CHECK(!wii_irq_pending(&irq));
+
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK(wii_irq_pending(&irq));
+
+   uint32_t value = WII_IRQ_PI_ACR;
+   WII_CHECK(wii_irq_mmio(&irq, WII_IRQ_FLAG, 4, true, &value));
+   WII_CHECK(!wii_irq_pending(&irq));
 
    fixture_free(&fixture);
 }

@@ -192,8 +192,9 @@ handle_request(wii_ios *ios)
    }
 
    ios->armmsg = ios->ppcmsg;
-   /* Acknowledge and publish the reply; preserve the interrupt-enable bits. */
-   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u | 0x04u;
+   /* Acknowledge now; the reply is published at the next safe point. */
+   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u;
+   ios->completion_pending = true;
 }
 
 bool
@@ -206,9 +207,33 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    memset(ios, 0, sizeof(*ios));
    ios->memory = memory;
    ios->next_fd = 1;
+   ios->completion_pending = false;
    memory->mmio = wii_ios_mmio;
    memory->mmio_ctx = ios;
    return true;
+}
+
+void
+wii_ios_attach_irq(wii_ios *ios, wii_irq *irq)
+{
+   if (ios) {
+      ios->irq = irq;
+   }
+}
+
+void
+wii_ios_tick(wii_ios *ios)
+{
+   if (!ios || !ios->completion_pending) {
+      return;
+   }
+
+   ios->completion_pending = false;
+   ios->armmsg = ios->ppcmsg;
+   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u | 0x04u;
+   if (ios->irq) {
+      wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
+   }
 }
 
 bool
@@ -216,6 +241,11 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
 {
    wii_ios *ios = ctx;
    unsigned reg;
+
+   if (ios && ios->irq &&
+       (address == WII_IRQ_FLAG || address == WII_IRQ_MASK)) {
+      return wii_irq_mmio(ios->irq, address, size, write, value);
+   }
 
    if (!ios || !value || size != 4 || !is_ipc_address(address, &reg)) {
       return false;

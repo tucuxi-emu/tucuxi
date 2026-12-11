@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "wii/irq.h"
 #include "wii/memory.h"
 
 #ifdef __cplusplus
@@ -41,6 +42,10 @@ typedef struct wii_ios
    uint32_t armctrl;
    /** Next file descriptor to hand out. */
    int next_fd;
+   /** Optional interrupt controller. */
+   wii_irq *irq;
+   /** True when a reply is waiting to be published. */
+   bool completion_pending;
 } wii_ios;
 
 /**
@@ -56,6 +61,24 @@ typedef struct wii_ios
  */
 bool
 wii_ios_init(wii_ios *ios, wii_memory *memory);
+
+/**
+ * @brief Attach an interrupt controller.
+ *
+ * When set, a completed request raises `WII_IRQ_PI_ACR`. The IRQ registers are
+ * also handled by the IOS MMIO hook so one memory hook covers both blocks.
+ */
+void
+wii_ios_attach_irq(wii_ios *ios, wii_irq *irq);
+
+/**
+ * @brief Publish a completed reply.
+ *
+ * Called at a safe point (CPU tick). Writes ARMMSG, sets the reply bits and
+ * raises the IPC IRQ if one is attached.
+ */
+void
+wii_ios_tick(wii_ios *ios);
 
 /**
  * @brief MMIO hook for the IPC registers.

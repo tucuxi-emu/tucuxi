@@ -1,6 +1,6 @@
 # Phase 3 — IOS IPC and the boot path
 
-Status: 3A implemented and hardware-verified (2026-12-11), 3B partial, 3C pending
+Status: 3A hardware-verified (2026-12-11), 3B partial, 3C IRQ/async implemented
 Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
 
 ## Goal
@@ -50,9 +50,10 @@ writes `result`/`fd` back before setting the reply bits. `/dev/es`, `/dev/fs`
 and `/dev/di` open successfully; unknown paths return `-6`; other commands
 return `-4` for now.
 
-This is synchronous. Real IOS is asynchronous and signals completion through
-Hollywood interrupts. A guest that polls the reply bits works today; libogc's
-interrupt-driven `IOS_*` calls will not until external interrupts are delivered.
+The mailbox is now asynchronous: the X1 write acknowledges the request and
+marks a completion pending; `wii_ios_tick` publishes ARMMSG/reply bits and
+raises `WII_IRQ_PI_ACR` at the next CPU safe point. A polling guest still works
+because the tick runs every instruction; libogc needs the IRQ path below.
 
 Tests (`cpu/tests/test_ios.c`) cover ES open, reply bits, close and an unknown
 path.
@@ -71,6 +72,18 @@ Next:
 2. `/dev/fs` + NAND mount: a small read-only tree backed by host files.
 3. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
 4. `/dev/sdio` and `/dev/usb` storage.
+
+## IRQ and scheduling (3C start)
+
+- `wii_irq` models PPCIRQFLAG/PPCIRQMASK at `0xCD000030`/`0xCD000034`, with
+  write-one-to-clear flags and the IPC/ACR bit at 14.
+- `wii_cpu` delivers a pending enabled IRQ through the guest external vector
+  `0x80000500`, latches until `rfi`, and calls an optional tick callback before
+  each instruction.
+- `wii_pqueue` is a fixed-capacity binary heap ordered by `(priority, sequence)`
+  for internal IOS work; it does not allocate and has no IRQ side effects yet.
+
+The mailbox stays FIFO; the heap is for internal service work and completions.
 
 ## 3C — libogc and interrupts
 
@@ -93,8 +106,9 @@ core. This is why the IPC model has no locks and no host callbacks.
 
 ## Tests
 
-- Host: `wii_cpu_tests` (currently 24 tests) including IOS open/close and
-ES `GetTitleId`.
+- Host: `wii_cpu_tests` (currently 32 tests) including IOS open/close,
+ES `GetTitleId`, async completion/IRQ, external IRQ delivery and the priority
+queue.
 - Hardware: `vm_test` runs with the IPC model attached; a future IPC guest
   fixture will print the returned fd.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.

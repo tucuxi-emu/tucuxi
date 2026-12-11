@@ -14,6 +14,7 @@
 #pragma once
 
 #include "wii/memory.h"
+#include "wii/irq.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,6 +77,14 @@ typedef struct wii_cpu
    uint32_t dec;
    /** Virtual timebase, incremented once per instruction. */
    uint64_t tb;
+   /** Optional interrupt controller. */
+   wii_irq *irq;
+   /** Optional safe-point callback, e.g. IOS completion publishing. */
+   void (*tick)(void *ctx);
+   /** Context for ::tick. */
+   void *tick_ctx;
+   /** True while the guest is inside an external-interrupt handler. */
+   bool in_irq;
    /** Guest BAT registers, stored but not yet used for translation. */
    uint32_t ibat[8][2];
    /** Guest data BAT registers. */
@@ -112,6 +121,19 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry);
  */
 void
 wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest);
+
+/** @brief Attach an interrupt controller for external IRQ delivery. */
+void
+wii_cpu_attach_irq(wii_cpu *cpu, wii_irq *irq);
+
+/**
+ * @brief Install a safe-point callback.
+ *
+ * The callback runs once per instruction, before IRQ delivery. IOS uses it to
+ * publish completed replies without running on another thread.
+ */
+void
+wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
 
 /**
  * @brief Execute exactly one instruction.

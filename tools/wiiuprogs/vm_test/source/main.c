@@ -151,6 +151,12 @@ fallback_program(wii_memory *memory)
 }
 
 static void
+ios_tick(void *ctx)
+{
+   wii_ios_tick((wii_ios *) ctx);
+}
+
+static void
 write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
              uint32_t r3, const uint32_t words[4])
 {
@@ -193,7 +199,10 @@ main(int argc, char **argv)
       } else {
          WHBLogPrintf("vm_test: memory %s", memory.mapped ? "mapped" : "flat");
          wii_ios ios;
+         wii_irq irq;
+         wii_irq_init(&irq);
          wii_ios_init(&ios, &guest);
+         wii_ios_attach_irq(&ios, &irq);
          wii_init_boot_info(&guest, "TEST");
 
          uint32_t entry = 0x80003100u;
@@ -227,6 +236,8 @@ main(int argc, char **argv)
 
          wii_cpu cpu;
          wii_cpu_init(&cpu, &guest, entry);
+         wii_cpu_attach_irq(&cpu, &irq);
+         wii_cpu_set_tick(&cpu, ios_tick, &ios);
          const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);
 
          uint32_t words[4] = { 0, 0, 0, 0 };
