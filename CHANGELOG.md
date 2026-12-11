@@ -11,7 +11,7 @@ semantic versioning once there is a release to version.
 - `gxToGx2` host library: GX command processor state shadow with vertex
   sizing, a GX FIFO/display-list decoder with bounded list nesting and
   command budgets, and capture of write-gather pipe writes with a command
-  histogram (39 host tests, run from `tools/check.sh`).
+  histogram (42 host tests, run from `tools/check.sh`).
 - `run_guest` attaches the GX capture hook and prints a command histogram
   per run.
 - `gx_raw_triangle`: a guest-side CP/VAT/triangle stream fixture that reaches
@@ -20,8 +20,8 @@ semantic versioning once there is a release to version.
   position/RGBA8 triangle into a host-testable draw packet.
 - Big-endian packet serialization/deserialization and `WII_GX_PACKET` output;
   the captured packet is byte-identical to `gx2_replay`'s bundled asset.
-- `gx2_replay`: a fixed-shader GX2 target using the normalized triangle's
-  vertex layout, built with the pinned devkitPro toolchain.
+- `gx2_replay`: a fixed-shader GX2 target that loads the serialized normalized
+  triangle from content, built with the pinned devkitPro toolchain.
 - Broadway MMIO window extended to 0xCC010000 so the GX pipe at `0xCC008000`
   is reachable; the IOS dispatcher forwards other Broadway registers to an
   optional hook.
