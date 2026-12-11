@@ -46,6 +46,26 @@ make_request(ios_fixture *fixture, uint32_t command, uint32_t path_physical)
    WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
 }
 
+static void
+make_ioctlv_request(ios_fixture *fixture, uint32_t ioctl)
+{
+   const uint32_t request = 0x90001000u;
+   const uint32_t vector = 0x90003000u;
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 0u, 4, 7u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 4u, 4, 0));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 8u, 4, 1u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 12u, 4, ioctl));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 16u, 4, 0u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 20u, 4, 1u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 24u, 4, 0x10003000u));
+
+   WII_CHECK(wii_mem_write(&fixture->memory, vector + 0u, 4, 0x10004000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, vector + 4u, 4, 8u));
+
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+}
+
 WII_TEST(ios_open_es)
 {
    ios_fixture fixture;
@@ -89,6 +109,26 @@ WII_TEST(ios_close_and_unknown_path)
    make_request(&fixture, 1u, 0x10002000u);
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
    WII_CHECK_U32(result, 0xFFFFFFFAu);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_es_get_title_id)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+
+   make_ioctlv_request(&fixture, 0x20u);
+
+   uint32_t result = 0xFFFFFFFFu;
+   uint32_t high = 0;
+   uint32_t low = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004000u, 4, &high));
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004004u, 4, &low));
+   WII_CHECK_U32(result, 0u);
+   WII_CHECK_U32(high, 1u);
+   WII_CHECK_U32(low, 2u);
 
    fixture_free(&fixture);
 }

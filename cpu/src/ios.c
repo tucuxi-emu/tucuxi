@@ -9,9 +9,11 @@
 
 #define IPC_CMD_OPEN  1u
 #define IPC_CMD_CLOSE 2u
+#define IPC_CMD_IOCTLV 7u
 
 #define IPC_RESULT_INVALID 0xFFFFFFFCu /* -4 */
 #define IPC_RESULT_NOENT   0xFFFFFFFAu /* -6 */
+#define IPC_RESULT_ES_INVALID 0xFFFFFC07u /* -1017 */
 
 static bool
 is_ipc_address(uint32_t address, unsigned *register_index)
@@ -71,6 +73,76 @@ write_request_result(wii_ios *ios, uint32_t request, uint32_t result, uint32_t f
    wii_mem_write(ios->memory, request + 8u, 4, fd);
 }
 
+static bool
+read_vector(wii_memory *memory, uint32_t address, uint32_t *data, uint32_t *length)
+{
+   return wii_mem_read(memory, address, 4, data) &&
+          wii_mem_read(memory, address + 4u, 4, length);
+}
+
+static void
+handle_ioctlv(wii_ios *ios, uint32_t request)
+{
+   uint32_t ioctl = 0;
+   uint32_t count_in = 0;
+   uint32_t count_io = 0;
+   uint32_t vector_physical = 0;
+
+   if (!wii_mem_read(ios->memory, request + 12u, 4, &ioctl) ||
+       !wii_mem_read(ios->memory, request + 16u, 4, &count_in) ||
+       !wii_mem_read(ios->memory, request + 20u, 4, &count_io) ||
+       !wii_mem_read(ios->memory, request + 24u, 4, &vector_physical)) {
+      write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+      return;
+   }
+
+   const uint32_t vectors = physical_to_guest(vector_physical);
+   if (!vectors) {
+      write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+      return;
+   }
+
+   /* ES_GetTitleId: one output vector of 8 bytes. */
+   if (ioctl == 0x20u && count_io >= 1) {
+      uint32_t data = 0;
+      uint32_t length = 0;
+      if (!read_vector(ios->memory, vectors + count_in * 8u, &data, &length) ||
+          length < 8) {
+         write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+         return;
+      }
+      const uint32_t guest = physical_to_guest(data);
+      if (!guest ||
+          !wii_mem_write(ios->memory, guest, 4, 0x00000001u) ||
+          !wii_mem_write(ios->memory, guest + 4u, 4, 0x00000002u)) {
+         write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+         return;
+      }
+      write_request_result(ios, request, 0, 0);
+      return;
+   }
+
+   /* ES_GetDeviceId: one output vector of 4 bytes. */
+   if (ioctl == 0x07u && count_io >= 1) {
+      uint32_t data = 0;
+      uint32_t length = 0;
+      if (!read_vector(ios->memory, vectors + count_in * 8u, &data, &length) ||
+          length < 4) {
+         write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+         return;
+      }
+      const uint32_t guest = physical_to_guest(data);
+      if (!guest || !wii_mem_write(ios->memory, guest, 4, 0u)) {
+         write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+         return;
+      }
+      write_request_result(ios, request, 0, 0);
+      return;
+   }
+
+   write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+}
+
 static void
 handle_request(wii_ios *ios)
 {
@@ -110,6 +182,9 @@ handle_request(wii_ios *ios)
    }
    case IPC_CMD_CLOSE:
       write_request_result(ios, request, 0, 0);
+      break;
+   case IPC_CMD_IOCTLV:
+      handle_ioctlv(ios, request);
       break;
    default:
       write_request_result(ios, request, IPC_RESULT_INVALID, 0);

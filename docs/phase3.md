@@ -40,16 +40,20 @@ interrupt-driven `IOS_*` calls will not until external interrupts are delivered.
 Tests (`cpu/tests/test_ios.c`) cover ES open, reply bits, close and an unknown
 path.
 
-## 3B — ES/FS/DI basics (next)
+## 3B — ES/FS/DI basics (in progress)
 
 Order of work, driven by what a boot needs:
 
-1. `IOS_Ioctl`/`IOS_Ioctlv` plumbing and request buffers.
-2. `/dev/es`: `GetVersion`, `GetTitleId`, `GetTMD`, `GetTicket`, `GetContent`;
-   signature checks are intentionally absent.
-3. `/dev/fs` + NAND mount: a small read-only tree backed by host files.
-4. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
-5. `/dev/sdio` and `/dev/usb` storage.
+Implemented: `IOS_Ioctlv` parsing plus ES `GetTitleId` (0x20) and
+`GetDeviceId` (0x07).
+
+Next:
+
+1. More ES ioctlvs: TMD, ticket and content reads; signature checks are
+   intentionally absent.
+2. `/dev/fs` + NAND mount: a small read-only tree backed by host files.
+3. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
+4. `/dev/sdio` and `/dev/usb` storage.
 
 ## 3C — libogc and interrupts
 
@@ -65,7 +69,8 @@ without them, which is the short-term test path.
 
 ## Tests
 
-- Host: `wii_cpu_tests` (currently 23 tests) including IOS open/close.
+- Host: `wii_cpu_tests` (currently 24 tests) including IOS open/close and
+ES `GetTitleId`.
 - Hardware: `vm_test` runs with the IPC model attached; a future IPC guest
   fixture will print the returned fd.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.
