@@ -12,6 +12,7 @@ add_library(gx_to_gx2 STATIC
 	src/decode/cp_state.c
 	src/decode/fifo.c
 	src/capture/capture.c
+	src/draw/packet.c
 )
 
 target_include_directories(gx_to_gx2 PUBLIC include)
@@ -24,6 +25,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_cp_state.c
 	tests/test_fifo.c
 	tests/test_capture.c
+	tests/test_packet.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

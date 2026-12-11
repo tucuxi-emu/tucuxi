@@ -183,7 +183,6 @@ gx_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
    if (value == NULL) {
       return false;
    }
-
    if (address >= GX_PIPE_BASE && address < GX_PIPE_BASE + GX_PIPE_SIZE) {
       if (!write || size != 4 || ((address - GX_PIPE_BASE) & 3u) != 0) {
          return false;
