@@ -91,6 +91,12 @@ WII_TEST(ios_open_es)
    WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
    WII_CHECK((ctrl & 0x06u) == 0x06u);
 
+   uint32_t acr = 0x40000000u;
+   WII_CHECK(wii_ios_mmio(&fixture.ios, 0xCD000030u, 4, true, &acr));
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK((ctrl & 0x22u) == 0x22u);
+
    fixture_free(&fixture);
 }
 

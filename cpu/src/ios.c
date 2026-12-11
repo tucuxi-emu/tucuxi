@@ -249,7 +249,20 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 void
 wii_ios_tick(wii_ios *ios)
 {
-   if (!ios || !ios->completion_pending) {
+   if (!ios) {
+      return;
+   }
+
+   if (ios->ack_pending) {
+      ios->ack_pending = false;
+      ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x22u;
+      if (ios->irq) {
+         wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
+      }
+      return;
+   }
+
+   if (!ios->completion_pending) {
       return;
    }
 
@@ -278,6 +291,16 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       return wii_dsp_mmio(ios->dsp, address, size, write, value);
    }
 
+   if (ios && value && size == 4 && address == 0xCD000030u) {
+      if (write && *value == 0x40000000u && (ios->ppcctrl & 0x04u)) {
+         /* libogc writes ACR after the reply phase. Hardware schedules a
+          * second mailbox interrupt; the guest's ack handler then releases
+          * the request slot and sends the next queued request. */
+         ios->ack_pending = true;
+      }
+      return true;
+   }
+
    if (!ios || !value || size != 4 || !is_ipc_address(address, &reg)) {
       return false;
    }
@@ -292,7 +315,7 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
          if (*value & 0x01u) {
             handle_request(ios);
          }
-         if ((*value & 0x0Cu) != 0 && ios->irq) {
+         if ((*value & 0x0Eu) != 0 && ios->irq) {
             /* The guest acknowledged the IPC reply; the PI cause clears. */
             wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);
          }

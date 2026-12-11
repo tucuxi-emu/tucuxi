@@ -76,15 +76,29 @@ map_region(uint32_t virtual_address, size_t size, uint8_t **out, void **backing_
    return true;
 }
 
+static void
+unmap_region(uint32_t virtual_address, size_t size, void *backing)
+{
+   for (size_t offset = 0; offset < size; offset += OS_PAGE_SIZE) {
+      OSUnmapMemory(virtual_address + (uint32_t) offset, OS_PAGE_SIZE);
+   }
+   OSFreeVirtAddr(virtual_address, (uint32_t) size);
+   free(backing);
+}
+
 static bool
 vm_memory_init(vm_memory *memory)
 {
    memset(memory, 0, sizeof(*memory));
 
-   if (map_region(VM_MEM1_VA, WII_MEM1_SIZE, &memory->mem1, &memory->backing1) &&
-       map_region(VM_MEM2_VA, WII_MEM2_SIZE, &memory->mem2, &memory->backing2)) {
-      memory->mapped = true;
-      return true;
+   if (map_region(VM_MEM1_VA, WII_MEM1_SIZE, &memory->mem1, &memory->backing1)) {
+      if (map_region(VM_MEM2_VA, WII_MEM2_SIZE, &memory->mem2, &memory->backing2)) {
+         memory->mapped = true;
+         return true;
+      }
+      unmap_region(VM_MEM1_VA, WII_MEM1_SIZE, memory->backing1);
+      memory->mem1 = NULL;
+      memory->backing1 = NULL;
    }
 
    /* Fallback: flat buffers. The interpreter never dereferences guest
@@ -95,12 +109,29 @@ vm_memory_init(vm_memory *memory)
    memory->mem1 = memalign(OS_PAGE_SIZE, WII_MEM1_SIZE);
    memory->mem2 = memalign(OS_PAGE_SIZE, WII_MEM2_SIZE);
    if (!memory->mem1 || !memory->mem2) {
+      free(memory->mem1);
+      free(memory->mem2);
+      memory->mem1 = NULL;
+      memory->mem2 = NULL;
       return false;
    }
    memset(memory->mem1, 0, WII_MEM1_SIZE);
    memset(memory->mem2, 0, WII_MEM2_SIZE);
    memory->mapped = false;
    return true;
+}
+
+static void
+vm_memory_destroy(vm_memory *memory)
+{
+   if (memory->mapped) {
+      unmap_region(VM_MEM1_VA, WII_MEM1_SIZE, memory->backing1);
+      unmap_region(VM_MEM2_VA, WII_MEM2_SIZE, memory->backing2);
+   } else {
+      free(memory->mem1);
+      free(memory->mem2);
+   }
+   memset(memory, 0, sizeof(*memory));
 }
 
 static uint8_t *
@@ -259,6 +290,8 @@ main(int argc, char **argv)
                       cpu.pc, cpu.gpr[3], words);
       }
    }
+
+   vm_memory_destroy(&memory);
 
    while (WHBProcIsRunning()) {
       WHBLogConsoleDraw();

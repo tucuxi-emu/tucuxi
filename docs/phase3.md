@@ -66,7 +66,10 @@ return `-4` for now.
 The mailbox is now asynchronous: the X1 write acknowledges the request and
 marks a completion pending; `wii_ios_tick` publishes ARMMSG/reply bits and
 raises `WII_IRQ_PI_ACR` at the next CPU safe point. A polling guest still works
-because the tick runs every instruction; libogc needs the IRQ path below.
+because the tick runs every instruction. libogc uses a two-phase handshake:
+the reply handler writes the reply acknowledge, then the ACR register at
+`0xCD000030` schedules a second mailbox interrupt. The tick publishes that
+acknowledge state so libogc can release the request and send the next one.
 
 Tests (`cpu/tests/test_ios.c`) cover ES open, reply bits, close and an unknown
 path.
@@ -120,9 +123,11 @@ core. This is why the IPC model has no locks and no host callbacks.
 ## libogc probe status
 
 `cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
-`/dev/es` and reads the title id. It now gets through DSP bootstrap, but ends in `KThreadIdleMain`
-with the IPC IRQ pending instead of reaching `main`. SI/EXI are not reached yet;
-the next blocker is IPC/IRQ acknowledgement and scheduler wakeup, not the CPU
+`/dev/es` and reads the title id. It now gets through DSP bootstrap, installs
+its exception vectors at the correct `0x80000000` base, handles the first IPC
+completion, and sends a second `IOS_Close` request. It still stops in the libogc
+scheduler before `main`, after two requests; SI/EXI are not reached yet. The
+next blocker is the reply/ack/scheduler handoff for queued requests, not the CPU
 instruction set.
 
 Instructions added to get there: low physical MEM aliases, segment registers,

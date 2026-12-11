@@ -55,6 +55,8 @@ typedef struct wii_ios
    bool completion_pending;
    /** Request address captured when the completion was queued. */
    uint32_t completion_request;
+   /** True when IOS needs to deliver the mailbox-acknowledge interrupt. */
+   bool ack_pending;
 } wii_ios;
 
 /**

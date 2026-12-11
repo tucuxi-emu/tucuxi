@@ -62,4 +62,15 @@ semantic versioning once there is a release to version.
   failures.
 - Bulk-memory host-pointer validation, MMIO mapping queries and boot-info write
   failure handling.
+- Guest exception vectors now use the standard 0x80000000 base; the
+  decrementer continues running while EE is disabled and retains a pending
+  exception until delivery.
+- IOS IPC rejects unaligned registers, unterminated paths and overflowing
+  ioctlv vector offsets; completion addresses stay bound to their request and
+  output vectors are validated before writing.
+- IOS models the second mailbox-acknowledge phase through the ACR register;
+  the libogc probe now completes two queued requests before the scheduler
+  stalls.
+- `vm_test` releases partial Wii U mappings and fallback allocations on every
+  initialization and shutdown path.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.
