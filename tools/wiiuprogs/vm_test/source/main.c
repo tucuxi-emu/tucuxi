@@ -198,6 +198,7 @@ main(int argc, char **argv)
          WHBLogPrint("vm_test: guest memory init failed");
       } else {
          WHBLogPrintf("vm_test: memory %s", memory.mapped ? "mapped" : "flat");
+         guest.permissive_mmio = true;
          wii_ios ios;
          wii_irq irq;
          wii_irq_init(&irq);

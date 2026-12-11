@@ -53,6 +53,10 @@ typedef struct wii_cpu
    wii_memory *memory;
    /** General-purpose registers r0..r31. */
    uint32_t gpr[32];
+   /** Floating-point registers f0..f31 (stored as doubles). */
+   double fpr[32];
+   /** Floating-point status and control register. */
+   uint32_t fpscr;
    /** Program counter. */
    uint32_t pc;
    /** Link register. */
@@ -87,6 +91,18 @@ typedef struct wii_cpu
    bool in_irq;
    /** True if sc halts instead of raising a guest syscall. */
    bool sc_halts;
+   /** Number of guest exceptions delivered. */
+   uint32_t exception_count;
+   /** PC of the first guest exception. */
+   uint32_t first_exception_pc;
+   /** Vector of the first guest exception. */
+   uint32_t first_exception_vector;
+   /** Segment registers, stored but not used for translation yet. */
+   uint32_t sr[16];
+   /** SPRG0..3 storage. */
+   uint32_t sprg[4];
+   /** HID/GQR/L2CR and related high SPR storage. */
+   uint32_t spr_high[0x40];
    /** Guest BAT registers, stored but not yet used for translation. */
    uint32_t ibat[8][2];
    /** Guest data BAT registers. */

@@ -117,6 +117,19 @@ IOS is single-threaded by decision; see
 state machine, while the GX2 renderer/shader worker owns the second usable
 core. This is why the IPC model has no locks and no host callbacks.
 
+## libogc probe status
+
+`cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
+`/dev/es` and reads the title id. It now gets through early CPU init, but stops
+in `SYS_Init` polling SI registers around `0xCC005000`. The interpreter has no
+SI/EXI hardware model yet, so the next blocker is device registers, not
+instructions.
+
+Instructions added to get there: low physical MEM aliases, segment registers,
+HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
+`mtcrf`, `cntlzw`, `divwu`, `subfe`, `subfc`, `adde`, `addic.`,
+`subfic`, `mftb`, and the branch-prediction bit in `bc`.
+
 ## Tests
 
 - Host: `wii_cpu_tests` (currently 32 tests) including IOS open/close,

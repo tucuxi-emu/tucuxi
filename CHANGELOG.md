@@ -36,6 +36,11 @@ semantic versioning once there is a release to version.
   vector, and a fixed-capacity priority queue for IOS work.
 - Hardware verification: the IRQ fixture opened `/dev/es`, caught the async
   completion IRQ and reported success (`mem80001008=1`).
+- CPU bring-up fixes for unmodified libogc: low physical MEM aliases, segment
+  registers, HID/GQR storage, basic FPU loads/stores, indexed access, extra
+  arithmetic/logical opcodes and branch prediction handling.
+- `cpu/tests/guest/libogc_probe`: minimal libogc app; reaches `SYS_Init`, which
+  now blocks on missing SI register emulation.
 
 ### Changed
 

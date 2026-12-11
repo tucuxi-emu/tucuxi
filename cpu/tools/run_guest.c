@@ -82,6 +82,7 @@ main(int argc, char **argv)
       return 2;
    }
 
+   memory.permissive_mmio = true;
    wii_ios ios;
    wii_irq irq;
    wii_irq_init(&irq);
@@ -125,6 +126,9 @@ main(int argc, char **argv)
    }
    printf("lr = 0x%08X ctr = 0x%08X cr = 0x%08X\n",
           cpu.lr, cpu.ctr, cpu.cr);
+   printf("exceptions = %u first pc 0x%08X vector 0x%08X\n",
+          cpu.exception_count, cpu.first_exception_pc,
+          cpu.first_exception_vector);
 
    if (argc == 4) {
       const uint32_t dump_address = (uint32_t) strtoul(argv[3], NULL, 0);

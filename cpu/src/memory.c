@@ -10,6 +10,18 @@ find_ram(wii_memory *memory,
 {
    const uint64_t end = (uint64_t) address + size;
 
+   /* Low physical aliases used during early boot and by exception vectors. */
+   if (end <= memory->mem1_size) {
+      *out = memory->mem1 + address;
+      return true;
+   }
+
+   if (address >= 0x10000000u &&
+       end <= 0x10000000u + memory->mem2_size) {
+      *out = memory->mem2 + (address - 0x10000000u);
+      return true;
+   }
+
    if (address >= WII_MEM1_BASE &&
        end <= (uint64_t) WII_MEM1_BASE + memory->mem1_size) {
       *out = memory->mem1 + (address - WII_MEM1_BASE);
@@ -73,6 +85,7 @@ wii_memory_init(wii_memory *memory,
    memory->mem2_size = mem2_size;
    memory->mmio = NULL;
    memory->mmio_ctx = NULL;
+   memory->permissive_mmio = false;
    return true;
 }
 
@@ -97,6 +110,10 @@ wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *valu
    if (find_mmio(address, size) && memory->mmio) {
       result = 0;
       if (!memory->mmio(memory->mmio_ctx, address, size, false, &result)) {
+         if (memory->permissive_mmio) {
+            *value = 0;
+            return true;
+         }
          return false;
       }
       *value = result;
@@ -123,7 +140,10 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
    }
 
    if (find_mmio(address, size) && memory->mmio) {
-      return memory->mmio(memory->mmio_ctx, address, size, true, &value);
+      if (memory->mmio(memory->mmio_ctx, address, size, true, &value)) {
+         return true;
+      }
+      return memory->permissive_mmio;
    }
 
    return false;

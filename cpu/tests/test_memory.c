@@ -102,6 +102,23 @@ WII_TEST(memory_byte_order)
    test_memory_teardown(&setup);
 }
 
+WII_TEST(memory_low_physical_aliases)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+
+   WII_CHECK(wii_mem_write(&setup.memory, 0x80000010u, 4, 0xCAFEBABEu));
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&setup.memory, 0x00000010u, 4, &value));
+   WII_CHECK_U32(value, 0xCAFEBABEu);
+
+   WII_CHECK(wii_mem_write(&setup.memory, 0x90000020u, 4, 0x12345678u));
+   WII_CHECK(wii_mem_read(&setup.memory, 0x10000020u, 4, &value));
+   WII_CHECK_U32(value, 0x12345678u);
+
+   test_memory_teardown(&setup);
+}
+
 WII_TEST(memory_bounds_fault)
 {
    test_memory setup;

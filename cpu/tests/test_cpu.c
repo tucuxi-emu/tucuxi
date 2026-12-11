@@ -161,7 +161,8 @@ WII_TEST(cpu_unimplemented_opcode)
 WII_TEST(cpu_memory_fault)
 {
    const uint32_t code[] = {
-      0x80600000u, /* lwz r3, 0(r0) -> address 0 */
+      0x3C607000u, /* lis r3, 0x7000 */
+      0x80630000u, /* lwz r3, 0(r3) -> unmapped */
    };
    cpu_fixture fixture;
    fixture_init(&fixture, code, WII_ARRAY_SIZE(code));

@@ -69,16 +69,17 @@ WII_TEST(supervisor_dsi_handler_resumes)
 
    put_skip_handler(&fixture, 0x80000400u, 0x80000480u, 0x80002000u);
 
-   put32(&fixture, 0x80003100u, 0x80600000u); /* lwz r3, 0(r0) -> faults */
-   put32(&fixture, 0x80003104u, 0x38800011u); /* li r4, 0x11 */
-   put32(&fixture, 0x80003108u, 0x3CA08000u); /* lis r5, 0x8000 */
-   put32(&fixture, 0x8000310Cu, 0x90852004u); /* stw r4, 0x2004(r5) */
-   put32(&fixture, 0x80003110u, 0x48000000u); /* b . */
+   put32(&fixture, 0x80003100u, 0x3C607000u); /* lis r3, 0x7000 */
+   put32(&fixture, 0x80003104u, 0x80630000u); /* lwz r3, 0(r3) -> faults */
+   put32(&fixture, 0x80003108u, 0x38800011u); /* li r4, 0x11 */
+   put32(&fixture, 0x8000310Cu, 0x3CA08000u); /* lis r5, 0x8000 */
+   put32(&fixture, 0x80003110u, 0x90852004u); /* stw r4, 0x2004(r5) */
+   put32(&fixture, 0x80003114u, 0x48000000u); /* b . */
 
    WII_CHECK(wii_cpu_run(&fixture.cpu, 40) == WII_HALT_STEP_LIMIT);
-   WII_CHECK_U32(fixture.cpu.dar, 0u);
+   WII_CHECK_U32(fixture.cpu.dar, 0x70000000u);
    WII_CHECK_U32(fixture.cpu.dsisr, WII_DSISR_NOT_FOUND);
-   WII_CHECK_U32(fixture.cpu.srr0, 0x80003104u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003108u);
 
    uint32_t value = 0;
    WII_CHECK(wii_mem_read(&fixture.memory, 0x80002000u, 4, &value));

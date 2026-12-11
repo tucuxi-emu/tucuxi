@@ -17,6 +17,8 @@ cpu/tests/guest/start.elf
 cpu/tests/guest/start.dol
 cpu/tests/guest/ipc.elf
 cpu/tests/guest/ipc.dol
+cpu/tests/guest/irq.elf
+cpu/tests/guest/irq.dol
 
 # macOS
 .DS_Store
@@ -30,3 +32,8 @@ __pycache__/
 
 # Local test kits
 /dist/
+
+# libogc probe artifacts
+cpu/tests/guest/libogc_probe/build/
+cpu/tests/guest/libogc_probe/*.dol
+cpu/tests/guest/libogc_probe/*.elf

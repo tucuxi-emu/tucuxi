@@ -88,6 +88,8 @@ struct wii_memory
    wii_mmio_fn mmio;
    /** Opaque context passed to @ref mmio. */
    void *mmio_ctx;
+   /** If true, unhandled MMIO reads return 0 and writes are ignored. */
+   bool permissive_mmio;
 };
 
 /**
