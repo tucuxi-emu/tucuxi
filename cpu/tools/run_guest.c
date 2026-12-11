@@ -11,6 +11,7 @@
 
 #ifdef WII_HAVE_GXTOGX2
 #include "gx/capture.h"
+#include "gx/draw.h"
 #endif
 
 static uint8_t *
@@ -185,6 +186,7 @@ main(int argc, char **argv)
    printf("exceptions = %u first pc 0x%08X vector 0x%08X\n",
           cpu.exception_count, cpu.first_exception_pc,
           cpu.first_exception_vector);
+   printf("dar=0x%08X dsisr=0x%08X\n", cpu.dar, cpu.dsisr);
    printf("ipc msg=%08X ctrl=%08X arm=%08X irq=%08X/%08X msr=%08X\n",
           ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
    printf("ios requests=%u last=%s\n", ios.request_count, ios.last_path);
@@ -198,6 +200,7 @@ main(int argc, char **argv)
    gx_fifo_decoder gx_trace_decoder;
    gx_trace gx_trace;
 
+   const uint32_t gx_captured_bytes = gx_capture.length;
    gx_trace_init(&gx_trace, &gx_trace_decoder);
    const gx_fifo_status gx_status = gx_fifo_capture_drain(&gx_capture, &gx_trace_decoder);
    printf("gx decode status=%d cp=%u xf=%u indexed=%u bp=%u primitives=%u lists=%u "
@@ -205,6 +208,53 @@ main(int argc, char **argv)
           (int) gx_status, gx_trace.cp, gx_trace.xf, gx_trace.indexed, gx_trace.bp,
           gx_trace.primitives, gx_trace.lists, gx_trace.misc, gx_trace.unknown,
           gx_trace.vertices);
+
+   gx_fifo_decoder packet_decoder;
+   gx_fifo_callbacks packet_callbacks;
+   gx_packet_builder packet_builder;
+   gx_draw_packet packet;
+   memset(&packet_callbacks, 0, sizeof(packet_callbacks));
+   gx_fifo_decoder_init(&packet_decoder, &packet_callbacks);
+   gx_packet_builder_init(&packet_builder, &packet_decoder, &packet);
+   packet_callbacks.user = &packet_builder;
+   packet_callbacks.on_primitive = gx_packet_builder_on_primitive;
+   gx_fifo_decoder_init(&packet_decoder, &packet_callbacks);
+   gx_packet_builder_init(&packet_builder, &packet_decoder, &packet);
+   const gx_fifo_status packet_status =
+      gx_fifo_decode(&packet_decoder, gx_capture_bytes, gx_captured_bytes);
+   printf("gx packet status=%d failed=%d primitive=%u vertices=%u stride=%u\n",
+          (int) packet_status, packet_builder.failed ? 1 : 0,
+          packet.primitive, packet.vertex_count, packet.vertex_stride);
+   if (packet.vertex_count > 0) {
+      printf("gx packet v0=(%.1f,%.1f,%.1f) rgba=%u,%u,%u,%u\n",
+             packet.vertices[0].position[0], packet.vertices[0].position[1],
+             packet.vertices[0].position[2], packet.vertices[0].color[0],
+             packet.vertices[0].color[1], packet.vertices[0].color[2],
+             packet.vertices[0].color[3]);
+   }
+   const char *packet_path = getenv("WII_GX_PACKET");
+   if (packet_path) {
+      uint8_t packet_bytes[GX_PACKET_HEADER_SIZE +
+                          GX_PACKET_MAX_VERTICES * 16u];
+      size_t packet_size = 0;
+      if (!gx_packet_serialize(&packet, packet_bytes, sizeof(packet_bytes),
+                               &packet_size)) {
+         fprintf(stderr, "failed to serialize GX packet\n");
+      } else {
+         FILE *packet_file = fopen(packet_path, "wb");
+         if (!packet_file ||
+             fwrite(packet_bytes, 1, packet_size, packet_file) != packet_size) {
+            fprintf(stderr, "failed to write GX packet\n");
+            if (packet_file) {
+               fclose(packet_file);
+            }
+         } else {
+            fclose(packet_file);
+            printf("gx packet written to %s (%zu bytes)\n", packet_path,
+                   packet_size);
+         }
+      }
+   }
    gx_fifo_capture_reset(&gx_capture);
 
    const char *gx_trace_path = getenv("WII_GX_TRACE");

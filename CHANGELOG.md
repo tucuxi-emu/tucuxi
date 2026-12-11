@@ -14,6 +14,14 @@ semantic versioning once there is a release to version.
   histogram (39 host tests, run from `tools/check.sh`).
 - `run_guest` attaches the GX capture hook and prints a command histogram
   per run.
+- `gx_raw_triangle`: a guest-side CP/VAT/triangle stream fixture that reaches
+  `sc`; the host capture and FIFO decoder produce a three-vertex primitive.
+- `gx_draw_packet` and `gx_packet_builder`: normalize the first direct
+  position/RGBA8 triangle into a host-testable draw packet.
+- Big-endian packet serialization/deserialization and `WII_GX_PACKET` output;
+  the captured packet is byte-identical to `gx2_replay`'s bundled asset.
+- `gx2_replay`: a fixed-shader GX2 target using the normalized triangle's
+  vertex layout, built with the pinned devkitPro toolchain.
 - Broadway MMIO window extended to 0xCC010000 so the GX pipe at `0xCC008000`
   is reachable; the IOS dispatcher forwards other Broadway registers to an
   optional hook.

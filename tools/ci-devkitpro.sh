@@ -17,9 +17,14 @@ cd "$root"
 	make clean
 	make
 )
+(
+	cd tools/wiiprogs/gx_raw_triangle
+	make clean
+	make
+)
 
 # Wii U: wut + CMake, same pinned image.
-for program in gx2_triangle cpu_probe priv_probe vm_test; do
+for program in gx2_triangle gx2_replay cpu_probe priv_probe vm_test; do
 	(
 		cd "tools/wiiuprogs/${program}"
 		cmake -S . -B build-ci \
@@ -64,7 +69,9 @@ grep -F 'mem[0x8000100C] = 0x00000002' <<<"$probe_output" >/dev/null
 
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol
+test -s tools/wiiprogs/gx_raw_triangle/gx_raw_triangle.dol
 test -s tools/wiiuprogs/gx2_triangle/build-ci/gx2_triangle.wuhb
+test -s tools/wiiuprogs/gx2_replay/build-ci/gx2_replay.wuhb
 test -s tools/wiiuprogs/cpu_probe/build-ci/cpu_probe.wuhb
 test -s tools/wiiuprogs/priv_probe/build-ci/priv_probe.wuhb
 test -s tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb

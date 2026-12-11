@@ -107,6 +107,15 @@ cd tools/wiiuprogs/gx2_triangle
 This produces `build/gx2_triangle.rpx` and `build/gx2_triangle.wuhb`; see
 `tools/wiiuprogs/gx2_triangle/README.md` for details.
 
+The first GX replay target:
+
+```sh
+cd tools/wiiuprogs/gx2_replay
+./build.sh
+```
+
+The raw GX capture fixture is under `tools/wiiprogs/gx_raw_triangle`.
+
 ## AI disclosure
 
 This project uses AI assistance for design review, implementation,

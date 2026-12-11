@@ -1,9 +1,8 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: `9fbfcc1` (loader/FPSCR cleanup)
-Latest successful CI run: 95 (host checks, Wii and Wii U builds; rerun after
-the cleanup commit)
+Baseline commit: current capture/triangle branch
+Latest successful CI run: 98 before the capture and replay additions
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
@@ -24,8 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 60 host C tests, 39 GX decoder tests and 11 Python tests pass; the latest
-  committed CI run passed.
+- 60 host C tests, 42 GX decoder/packet tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -37,11 +35,18 @@ usable, what is in the working tree, and what must happen next.
 - Parent `wii_ios` Broadway MMIO hook routes `0xCC000000`–`0xCC00FFFF` accesses
   to the GX capture layer and has a regression test.
 - `run_guest` attaches the GX capture hook and prints a command histogram.
+- `gx_raw_triangle` emits a real guest CP/VAT/triangle stream; the host
+  captures 64 bytes and decodes two CP commands, one primitive and three
+  vertices.
+- `gx_packet_builder` normalizes that triangle into a `gx_draw_packet` with
+  three positions and RGBA colours.
+- `gx2_replay` builds a fixed-shader GX2 target with the normalized packet's
+  vertex layout.
 
 ### Current checks
 
-`tools/check.sh` passes: 60 C tests, 39 GX decoder tests, 11 Python tests and
-Doxygen. The working tree is clean after the loader/FPSCR cleanup.
+`tools/check.sh` passes: 60 C tests, 42 GX decoder/packet tests, 11 Python
+tests and Doxygen.
 
 ## Completed — GX capture foundation
 
@@ -67,17 +72,17 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
 
 ## P1 — first end-to-end GX triangle
 
-- [ ] Add a small libogc GX fixture that initializes GX, sets a simple vertex
-      format and draws a triangle.
-- [ ] Capture its FIFO/display-list stream through the VM.
-- [ ] Normalize CP state and primitive commands into a draw packet.
-- [ ] Implement the first GX2 renderer path:
-      - GX2 context on the renderer core;
-      - fixed fetch shader and attribute streams;
-      - fixed vertex shader;
-      - fixed pixel shader;
-      - one draw to a 640×528 offscreen color buffer;
-      - copy to the TV/GamePad scan buffers.
+- [x] Add a raw guest GX stream fixture that reaches `sc` and captures a
+      triangle.
+- [x] Normalize CP state and primitive commands into a draw packet.
+- [x] Add a fixed-shader GX2 target and build it with the pinned toolchain.
+- [ ] Replace the raw fixture with a libogc GX triangle. `GX_Init` currently
+      stalls in the device model before the draw, so the raw fixture isolates
+      the capture/decoder path until that is fixed.
+- [x] Load a serialized packet from target content instead of an embedded
+      table.
+- [ ] Capture the full libogc FIFO/display-list stream and replay it through
+      GX2 in the target app.
 - [ ] Compare the result on Cemu and Wii U against the GX fixture reference.
 - [ ] Add the fixture to the hardware test kit only after the host trace and
       Cemu replay are stable.
@@ -161,10 +166,10 @@ Current weighted manifest:
 | Memory | 70.6% |
 | Loaders | 41.7% |
 | IOS emulation | 28.4% |
-| GX to GX2 | 25.0% |
+| GX to GX2 | 37.5% |
 | Platform | 55.6% |
 | Tooling and docs | 88.9% |
-| **Overall** | **45.9%** |
+| **Overall** | **47.8%** |
 
 The percentages count checklist items, not whether a game is playable. The
 libogc `main` result is a major integration milestone, but the GX renderer,
@@ -172,7 +177,6 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-Add the libogc GX triangle fixture, capture its FIFO/display-list stream and
-replay it through the first fixed-shader GX2 path. That produces the first
-end-to-end graphics proof and a meaningful point for the next hardware test
-trip.
+Replace the raw GX stream with the libogc GX fixture once `GX_Init` is
+stable, then serialize the captured packet into content and feed it to
+`gx2_replay`. That produces the first true guest-to-GX2 graphics proof.

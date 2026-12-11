@@ -6,6 +6,8 @@ or Cemu.
 
 - `gx2_triangle` — first GX2 smoke test: animated triangle, TV + GamePad, bundled
   GFD shader, `.wuhb` packaging.
+- `gx2_replay` — fixed-shader GX2 target consuming the first normalized GX
+  triangle packet.
 - `cpu_probe` — reports the real virtual-mapping window, memory bounds and
   mapping behaviour the CPU-side VM design depends on.
 - `priv_probe` — risky: tests whether app threads can trap-and-resume, execute

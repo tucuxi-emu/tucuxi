@@ -1,8 +1,28 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: research and proposal with the first host code, 2026-12-11
+Status: research and first capture/replay spike, 2026-12-11
 Scope: translating the Wii GX command stream and fixed-function pipeline to
 Wii U GX2/Latte, starting with homebrew and a single triangle.
+
+## 0. Current spike status
+
+The host side now has a real capture path:
+
+- `tools/wiiprogs/gx_raw_triangle` writes a minimal CP/VAT/triangle stream to
+  `0xCC008000` and reaches `sc` in the VM.
+- The host capture records 64 bytes and the decoder reports two CP commands,
+  one primitive and three vertices.
+- `gxToGx2/include/gx/draw.h` normalizes that stream into a `gx_draw_packet`.
+- `tools/wiiuprogs/gx2_replay` builds a fixed-shader GX2 target, loads a
+  serialized `triangle.gxp`, and consumes the same vertex layout.
+- `run_guest` can write the normalized packet with `WII_GX_PACKET`; the
+  generated asset is byte-identical to the target's checked-in triangle packet.
+
+The direct libogc `GX_Init` path is not in the host fixture yet: it stalls in
+the current device model before the draw, so the raw fixture isolates the
+capture/decoder milestone. The next work is to load a serialized packet from
+target content and replace the raw stream with the libogc fixture once the
+`GX_Init` path is stable.
 
 ## 1. Why this phase exists
 
