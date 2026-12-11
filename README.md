@@ -60,6 +60,8 @@ guarantee.
 - `docs/phase1.md` — host VM and interpreter scope.
 - `docs/phase2.md` — virtual supervisor and Wii U VM host.
 - `docs/phase3.md` — IOS IPC and the boot path.
+- `docs/phase4-gx2.md` — GX capture, TEV/vertex translation and GX2 renderer
+  plan.
 - `docs/README.md` — documentation index.
 - `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
 - `docs/progress.md` — implementation progress generated from
