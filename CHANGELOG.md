@@ -9,8 +9,14 @@ semantic versioning once there is a release to version.
 ### Added
 
 - `gxToGx2` host library: GX command processor state shadow with vertex
-  sizing, and a GX FIFO/display-list decoder with bounded list nesting and
-  command budgets (29 host tests, run from `tools/check.sh`).
+  sizing, a GX FIFO/display-list decoder with bounded list nesting and
+  command budgets, and capture of write-gather pipe writes with a command
+  histogram (39 host tests, run from `tools/check.sh`).
+- `run_guest` attaches the GX capture hook and prints a command histogram
+  per run.
+- Broadway MMIO window extended to 0xCC010000 so the GX pipe at `0xCC008000`
+  is reachable; the IOS dispatcher forwards other Broadway registers to an
+  optional hook.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.

@@ -82,8 +82,9 @@ translate guest resources.
 - `tools/wiiuprogs/gx2_triangle/` — existing WHBGfx/GFD triangle smoke test.
 - `gxToGx2/` — the translation layer. It currently provides the host-testable
   CP state shadow (`include/gx/cp_state.h`) and the GX FIFO/display-list
-  decoder (`include/gx/fifo.h`) with host tests. Capture, XF/BP state,
-  vertex conversion, shaders, textures and the renderer are not started.
+  decoder (`include/gx/fifo.h`) with host tests, plus the pipe capture hook and
+  command histogram (`include/gx/capture.h`). Following display lists, XF/BP
+  state, vertex conversion, shaders, textures and the renderer are not started.
 - `docs/cpu-side.md` — CPU-side assumptions and the Phase 5 hand-off point.
 - `docs/decisions/0002-core-allocation.md` — one renderer thread, guest
   snapshots, no live guest pointers in the renderer.
@@ -421,9 +422,13 @@ guest core still owns the immutable snapshot and the queue.
 | 4H Shader cache | state-key generation, GFD cache, fallback | repeated frames do not regenerate identical shaders |
 | 4I Retail probe | run a small retail/homebrew GX scene | no fatal parser errors; known rendering gaps are logged |
 
-Status as of 2026-12-11: milestone 4A is complete and the parser skeleton
-for 4B exists in `gxToGx2` (CP state shadow and stream decoder, host-tested).
-The MMIO capture hook at `0xCC008000` and the command dump are not started.
+Status as of 2026-12-11: milestone 4A is complete and most of 4B exists in
+`gxToGx2`, host-tested: the CP state shadow, the stream decoder, the write-gather
+pipe capture hook and a command histogram that `run_guest` prints after a run.
+Still open for 4B: following display lists into guest memory, modelling the real
+command processor registers, and recording a trace from a libogc GX triangle
+(the libogc probe does not issue GX commands yet). The Wii U `vm_test` host
+does not attach the capture hook yet.
 
 Milestone 4C is the first useful end-to-end proof: a GX command stream produced
 by a Wii binary is replayed through GX2 without a hand-written per-application

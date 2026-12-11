@@ -8,9 +8,9 @@ Generated from `docs/progress.json` by `tools/progress.py`; last manifest update
 | Memory | 3 | 2 | 1 | 70.6% |
 | Loaders | 2 | 0 | 2 | 41.7% |
 | IOS emulation | 2 | 1 | 6 | 28.4% |
-| GX to GX2 | 0 | 1 | 3 | 12.5% |
+| GX to GX2 | 0 | 2 | 2 | 25.0% |
 | Platform | 3 | 0 | 3 | 55.6% |
 | Tooling and docs | 4 | 1 | 0 | 88.9% |
-| **Overall** | **17** | **6** | **17** | **44.1%** |
+| **Overall** | **17** | **7** | **16** | **45.9%** |
 
 Scores are weighted by item weight; a partial item counts half. The overall score is weighted across all items, not an average of the area scores.

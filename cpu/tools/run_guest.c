@@ -9,6 +9,10 @@
 #include "wii/ios.h"
 #include "wii/memory.h"
 
+#ifdef WII_HAVE_GXTOGX2
+#include "gx/capture.h"
+#endif
+
 static uint8_t *
 read_file(const char *path, size_t *out_size)
 {
@@ -133,6 +137,14 @@ main(int argc, char **argv)
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
 
+#ifdef WII_HAVE_GXTOGX2
+   /* Capture GX commands written through the write-gather pipe. */
+   static uint8_t gx_capture_bytes[256 * 1024];
+   gx_fifo_capture gx_capture;
+   gx_fifo_capture_init(&gx_capture, gx_capture_bytes, sizeof(gx_capture_bytes));
+   wii_ios_attach_broadway(&ios, gx_mmio, &gx_capture);
+#endif
+
    wii_image_info info;
    char error[128] = { 0 };
    const bool is_elf = file_size >= 4 && memcmp(file_data, "\x7f" "ELF", 4) == 0;
@@ -177,6 +189,34 @@ main(int argc, char **argv)
           ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
    printf("ios requests=%u last=%s\n", ios.request_count, ios.last_path);
    printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
+#ifdef WII_HAVE_GXTOGX2
+   printf("gx pipe writes=%u captured=%u bytes lost=%u bytes\n",
+          gx_capture.write_count, gx_capture.length, gx_capture.lost_bytes);
+
+   /* Decode the trace into a command histogram. The decoder keeps CP state,
+    * so primitive commands are sized the way the hardware would size them. */
+   gx_fifo_decoder gx_trace_decoder;
+   gx_trace gx_trace;
+
+   gx_trace_init(&gx_trace, &gx_trace_decoder);
+   const gx_fifo_status gx_status = gx_fifo_capture_drain(&gx_capture, &gx_trace_decoder);
+   printf("gx decode status=%d cp=%u xf=%u indexed=%u bp=%u primitives=%u lists=%u "
+          "misc=%u unknown=%u vertices=%u\n",
+          (int) gx_status, gx_trace.cp, gx_trace.xf, gx_trace.indexed, gx_trace.bp,
+          gx_trace.primitives, gx_trace.lists, gx_trace.misc, gx_trace.unknown,
+          gx_trace.vertices);
+   gx_fifo_capture_reset(&gx_capture);
+
+   const char *gx_trace_path = getenv("WII_GX_TRACE");
+   if (gx_trace_path) {
+      /* The file holds the bytes the decoder could not account for, if any. */
+      FILE *trace = fopen(gx_trace_path, "wb");
+      if (trace) {
+         fwrite(gx_capture_bytes, 1, gx_capture.length, trace);
+         fclose(trace);
+      }
+   }
+#endif
    printf("cpu in_irq=%d ios completion=%d ack=%d irq_active=%d\n", cpu.in_irq,
           ios.completion_pending, ios.ack_pending, ios.irq_active);
 

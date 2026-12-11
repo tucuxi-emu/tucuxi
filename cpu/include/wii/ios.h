@@ -51,6 +51,10 @@ typedef struct wii_ios
    wii_irq *irq;
    /** Optional DSP register model. */
    wii_dsp *dsp;
+   /** Optional hook for other Broadway registers (GX capture), or NULL. */
+   wii_mmio_fn broadway;
+   /** Context for @ref broadway. */
+   void *broadway_ctx;
    /** True when a reply is waiting to be published. */
    bool completion_pending;
    /** Request address captured when the completion was queued. */
@@ -108,6 +112,21 @@ wii_ios_tick(wii_ios *ios);
  */
 void
 wii_ios_set_irq_active(wii_ios *ios, bool active);
+
+/**
+ * @brief Attach an extra hook for Broadway registers the CPU core does not model.
+ *
+ * The hook is consulted before the IPC, IRQ and DSP handlers for accesses in
+ * the Broadway window (0xCC000000-0xCC007FFF). It lets the GX capture layer
+ * own the command processor and write-gather pipe without the CPU core knowing
+ * about GX.
+ *
+ * @param ios  Mailbox state.
+ * @param hook Hook matching the ::wii_mmio_fn signature, or NULL to detach.
+ * @param ctx  Context passed to @p hook.
+ */
+void
+wii_ios_attach_broadway(wii_ios *ios, wii_mmio_fn hook, void *ctx);
 
 /**
  * @brief MMIO hook for the IPC registers.

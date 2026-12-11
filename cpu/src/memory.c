@@ -55,7 +55,7 @@ find_mmio(uint32_t address, size_t size)
    const uint64_t end = (uint64_t) address + size;
 
    return (address >= WII_MMIO_BROADWAY &&
-           end <= (uint64_t) WII_MMIO_BROADWAY + WII_MMIO_SIZE) ||
+           end <= (uint64_t) WII_MMIO_BROADWAY + WII_MMIO_BROADWAY_SIZE) ||
           (address >= WII_MMIO_HOLLYWOOD &&
            end <= (uint64_t) WII_MMIO_HOLLYWOOD + WII_MMIO_SIZE) ||
           (address >= WII_MMIO_IPC &&

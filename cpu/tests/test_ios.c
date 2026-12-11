@@ -32,6 +32,44 @@ fixture_free(ios_fixture *fixture)
    free(fixture->mem2);
 }
 
+static uint32_t s_broadway_hits;
+
+static bool
+count_broadway(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
+{
+   (void)ctx;
+   (void)address;
+   (void)size;
+   (void)value;
+   s_broadway_hits++;
+   return write;
+}
+
+WII_TEST(ios_broadway_hook_sees_gx_registers)
+{
+   ios_fixture fixture;
+   uint32_t value = 0;
+
+   fixture_init(&fixture);
+   s_broadway_hits = 0;
+   wii_ios_attach_broadway(&fixture.ios, count_broadway, NULL);
+
+   /* A handled write reaches the hook and succeeds. */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0xCC008000u, 4, 0x61200000u));
+   WII_CHECK(s_broadway_hits == 1);
+
+   /* A refused access falls through to the dispatcher's own handling. */
+   fixture.memory.permissive_mmio = false;
+   WII_CHECK(!wii_mem_read(&fixture.memory, 0xCC008004u, 4, &value));
+   WII_CHECK(s_broadway_hits == 2);
+
+   /* Hollywood IPC addresses never reach the Broadway hook. */
+   value = 0;
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE, 4, 0x1234));
+   WII_CHECK(s_broadway_hits == 2);
+   fixture_free(&fixture);
+}
+
 static void
 make_request(ios_fixture *fixture, uint32_t command, uint32_t path_physical)
 {

@@ -249,6 +249,15 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 }
 
 void
+wii_ios_attach_broadway(wii_ios *ios, wii_mmio_fn hook, void *ctx)
+{
+   if (ios) {
+      ios->broadway = hook;
+      ios->broadway_ctx = ctx;
+   }
+}
+
+void
 wii_ios_set_irq_active(wii_ios *ios, bool active)
 {
    if (ios) {
@@ -291,6 +300,16 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
 {
    wii_ios *ios = ctx;
    unsigned reg;
+
+   if (ios && ios->broadway && value && address >= 0xCC000000u &&
+       address < 0xCD000000u &&
+       !(ios->irq && (address == WII_IRQ_FLAG || address == WII_IRQ_MASK)) &&
+       !(ios->dsp && address >= WII_DSP_BASE && address < WII_DSP_BASE + WII_DSP_SIZE)) {
+      /* GX and other unmodelled Broadway devices get first refusal. */
+      if (ios->broadway(ios->broadway_ctx, address, size, write, value)) {
+         return true;
+      }
+   }
 
    if (ios && ios->irq &&
        (address == WII_IRQ_FLAG || address == WII_IRQ_MASK)) {

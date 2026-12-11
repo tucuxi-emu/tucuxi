@@ -20,9 +20,18 @@ add_library(wii_cpu STATIC
 target_include_directories(wii_cpu PUBLIC include)
 target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
 
+
 add_executable(run_guest tools/run_guest.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
+
+# When the gxToGx2 submodule is initialized, run_guest links its capture layer
+# so guest GX command streams can be recorded on the host.
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2/CMakeLists.txt)
+   add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2 ${CMAKE_CURRENT_BINARY_DIR}/gxToGx2)
+   target_link_libraries(run_guest PRIVATE gx_to_gx2)
+   target_compile_definitions(run_guest PRIVATE WII_HAVE_GXTOGX2=1)
+endif()
 
 enable_testing()
 

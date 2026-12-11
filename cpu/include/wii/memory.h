@@ -11,7 +11,7 @@
  *   0xC0000000  24 MiB  MEM1 uncached
  *   0x90000000  64 MiB  MEM2 cached      (same bytes as 0xD0000000)
  *   0xD0000000  64 MiB  MEM2 uncached
- *   0xCC000000  32 KiB  Broadway MMIO
+ *   0xCC000000  64 KiB  Broadway MMIO (CP, VI, PI, DSP, GX pipe)
  *   0xCD000000  32 KiB  Hollywood MMIO
  *   0xCD800000  16 B    IPC registers
  *
@@ -44,6 +44,9 @@ extern "C" {
 /** @brief Guest base of the Hollywood hardware register block. */
 #define WII_MMIO_HOLLYWOOD   0xCD000000u
 /** @brief Size of each Hollywood/Broadway register block. */
+/** @brief Size of the Broadway MMIO block; covers the GX pipe at 0xCC008000. */
+#define WII_MMIO_BROADWAY_SIZE 0x10000u
+/** @brief Size of the Hollywood MMIO block. */
 #define WII_MMIO_SIZE        0x8000u
 /** @brief Guest base of the IPC doorbell registers. */
 #define WII_MMIO_IPC         0xCD800000u
