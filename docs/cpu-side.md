@@ -370,6 +370,42 @@ Host threads we do want:
 Core affinity: pin the guest to one core (Wii had one), leave the other two for
 services. Cafe OS may migrate threads; use `OSSetThreadAffinity`.
 
+## 8.5 Debug interface (planned)
+
+Cafe OS gives each title its own address space. An Aroma plugin runs in a
+different process, so it **cannot** read or break the VM's memory; a plugin-only
+MCP server would expose launch/reboot/files but not the thing we need to debug.
+
+The useful split is:
+
+1. **In-app debug server (must-have).** The VM app hosts a small TCP server:
+   line-delimited JSON, token-authenticated, bound to the LAN. Commands: `ping`,
+   `info`, `read_mem`, `write_mem`, `regs`, `set_reg`, `break`, `continue`,
+   `step`, `log_tail`, `perf`, `screenshot`, `exit`. Because it lives in the VM
+   process it can inspect guest memory, the block cache and the virtual
+   supervisor directly — exactly what a plugin cannot do.
+2. **Aroma plugin (nice-to-have).** Lifecycle and system access: launch/stop the
+   VM title, reboot the console, capture a crash, pull files from SD, report
+   firmware/Aroma version. It can also proxy to the in-app server so one
+   connection covers both.
+3. **MCP server on the host.** The console speaks the simple protocol above; a
+   small MCP stdio server on the Mac exposes it to the agent as tools
+   (`wiiu_status`, `wiiu_read_mem`, `wiiu_break`, …). Keeping MCP on the host
+   avoids implementing a full protocol stack on the console and keeps auth and
+   auditing in one place.
+
+Prior art worth reusing: the TCPGecko/JGecko U command set is a de-facto
+standard for Wii U memory access. If compatibility is cheap, the plugin can
+speak it and existing clients keep working; our in-app server can use the same
+command numbers with a JSON wrapper.
+
+Security defaults: LAN bind only, per-session token, read-only until an explicit
+`enable_writes` call, and every write logged. An MCP tool that can write guest
+memory is a loaded gun; treat it like one.
+
+Build the in-app server in Phase 1, before the interpreter is useful. Debugging
+an interpreter without memory/register access is miserable.
+
 ## 9. Phases and exit criteria
 
 ### Phase 0 — probes (this week)
