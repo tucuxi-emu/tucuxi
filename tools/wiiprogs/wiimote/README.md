@@ -1,0 +1,79 @@
+# wiimote — WPAD smoke test
+
+The first end-to-end check for WiiToWiiU: a minimal libogc program that brings up
+video, the console and the Wii Remote subsystem, then prints live IR and button
+state for all four remote slots. It is the unmodified devkitPro WPAD example
+(`wiimote.c`), kept small on purpose — if this runs, the toolchain, libogc and
+container build path are sound.
+
+## Build
+
+Requirements: Apple's `container` CLI (macOS 26 or newer). Docker or Podman work
+too; see `CONTAINER_ENGINE` below.
+
+```sh
+./build.sh
+```
+
+First run pulls the image. Output:
+
+- `wiimote.dol` — bootable Wii executable (what you copy to hardware)
+- `wiimote.elf` — linked ELF with debug symbols
+- `build/` — object files
+
+Clean with `./build.sh clean`.
+
+### Reproducibility
+
+The build runs in `devkitpro/devkitppc`, pinned by digest in `build.sh`:
+
+```
+docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
+```
+
+That image ships devkitPPC r51-1 and libogc 3.2.1-1, so the compiler and libraries
+do not drift between machines or over time. Nothing is installed on the host. Two
+clean builds from the same source produce byte-identical output (`wiimote.dol`
+sha256 `385fa650…`, verified 2026-12-11). To use a different pin, override
+`DEVKITPPC_IMAGE`; to use another engine, set
+`CONTAINER_ENGINE=docker` (or `podman`):
+
+```sh
+DEVKITPPC_IMAGE=docker.io/devkitpro/devkitppc@sha256:<digest> ./build.sh
+CONTAINER_ENGINE=docker ./build.sh
+```
+
+The Makefile names its output after the working directory (`$(notdir $(CURDIR))`).
+`build.sh` mounts the project as `/work/wiimote` so the artifacts keep the
+`wiimote` name; running `make` by hand from a differently named path would
+produce differently named outputs.
+
+## Run
+
+On a Wii with the Homebrew Channel:
+
+1. Copy `wiimote.dol` to the SD card as `apps/wiimote/boot.dol`.
+2. Launch it from the Homebrew Channel.
+3. Or, with network enabled in HBC: `wiiload wiimote.dol`.
+
+In Dolphin:
+
+```sh
+open -a Dolphin wiimote.dol
+# or: /Applications/Dolphin.app/Contents/MacOS/Dolphin -e wiimote.dol
+```
+
+Controls:
+
+- `+` — toggle searching for additional Wii Remotes (all remotes disconnect
+  while searching; searching stops after about a minute)
+- `HOME` — exit back to the launcher
+
+The screen shows `x`, `y` and `angle` for each connected remote, or
+`Disconnected` for empty slots.
+
+## Scope
+
+Verified here: the container build produces a valid PowerPC DOL and Dolphin
+boots it. Real Wii Remote pairing needs actual hardware; Dolphin's emulated
+remotes work for a first look but do not prove Bluetooth behaviour on a console.

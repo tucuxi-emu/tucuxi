@@ -1,3 +1,7 @@
-tools/wiiprogs/wiimote/build
-tools/wiiprogs/wiimote/wiimote.dol
-tools/wiiprogs/wiimote/wiimote.elf
+# Wii build artifacts
+tools/wiiprogs/*/build/
+tools/wiiprogs/*/*.dol
+tools/wiiprogs/*/*.elf
+
+# macOS
+.DS_Store

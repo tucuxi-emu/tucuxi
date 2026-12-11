@@ -16,6 +16,17 @@ As I am writing this version of the README no code has been written. I am formul
 # Will this work?
 Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegde but at the moment its just an idea.
 
+# Building the test programs
+
+Test programs live under `tools/wiiprogs`. Each builds inside the official devkitPro container, pinned by digest, so no devkitPro packages are needed on the host. For the first one (Wii Remote smoke test):
+
+```sh
+cd tools/wiiprogs/wiimote
+./build.sh
+```
+
+That produces `wiimote.dol`; see `tools/wiiprogs/wiimote/README.md` for details.
+
 # AI Disclosure 
 
 This project intends to use AI models in order to help achieve this goal. Firstly, I am in the commits going to attempt to make it clear when AI was used and why it was used. This project would be possible without AI but most would not even attempt it due to how much time it would take. The return on doing a project such as this is limited dolphin already allows great emulated graphics and the Wii U is a weak device that has a graphics pipeline that is not portable thus this project without AI assistence would be an irrational use of time and resources for no good reason. Secondly, a compatability layer often has a large amount of boilerplate and redundant code that while boring and tedious to write is extremely necessery and thus a burden by using AI is lifted.  
