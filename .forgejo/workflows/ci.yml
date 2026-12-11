@@ -47,6 +47,8 @@ jobs:
           git -c http.extraheader="Authorization: Basic ${auth}" \
             fetch --depth 1 origin "${ref}"
           git checkout --detach FETCH_HEAD
+          git -c http.extraheader="Authorization: Basic ${auth}" \
+            submodule update --init --recursive
 
       - name: Build Wii and Wii U artifacts
         run: tools/ci-devkitpro.sh
