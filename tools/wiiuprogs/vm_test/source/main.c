@@ -236,6 +236,8 @@ main(int argc, char **argv)
 
          wii_cpu cpu;
          wii_cpu_init(&cpu, &guest, entry);
+         wii_cpu_set_guest_mode(&cpu, true);
+         wii_cpu_set_sc_halt(&cpu, true);
          wii_cpu_attach_irq(&cpu, &irq);
          wii_cpu_set_tick(&cpu, ios_tick, &ios);
          const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);

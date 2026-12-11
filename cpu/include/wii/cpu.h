@@ -85,6 +85,8 @@ typedef struct wii_cpu
    void *tick_ctx;
    /** True while the guest is inside an external-interrupt handler. */
    bool in_irq;
+   /** True if sc halts instead of raising a guest syscall. */
+   bool sc_halts;
    /** Guest BAT registers, stored but not yet used for translation. */
    uint32_t ibat[8][2];
    /** Guest data BAT registers. */
@@ -121,6 +123,10 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry);
  */
 void
 wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest);
+
+/** @brief Override whether `sc` halts even in guest mode (test harness). */
+void
+wii_cpu_set_sc_halt(wii_cpu *cpu, bool halt);
 
 /** @brief Attach an interrupt controller for external IRQ delivery. */
 void

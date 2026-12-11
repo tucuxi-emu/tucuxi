@@ -83,7 +83,10 @@ main(int argc, char **argv)
    }
 
    wii_ios ios;
+   wii_irq irq;
+   wii_irq_init(&irq);
    wii_ios_init(&ios, &memory);
+   wii_ios_attach_irq(&ios, &irq);
 
    wii_image_info info;
    char error[128] = { 0 };
@@ -105,6 +108,9 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   wii_cpu_set_guest_mode(&cpu, true);
+   wii_cpu_set_sc_halt(&cpu, true);
+   wii_cpu_attach_irq(&cpu, &irq);
    wii_cpu_set_tick(&cpu, ios_tick, &ios);
 
    const uint64_t max_steps = argc == 3 ? strtoull(argv[2], NULL, 0) : 1000000;

@@ -223,6 +223,7 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry)
    cpu->memory = memory;
    cpu->pc = entry;
    cpu->halt = WII_HALT_NONE;
+   cpu->sc_halts = true;
 }
 
 void
@@ -230,6 +231,15 @@ wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest)
 {
    if (cpu) {
       cpu->guest_mode = guest;
+      cpu->sc_halts = !guest;
+   }
+}
+
+void
+wii_cpu_set_sc_halt(wii_cpu *cpu, bool halt)
+{
+   if (cpu) {
+      cpu->sc_halts = halt;
    }
 }
 
@@ -475,7 +485,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 17: /* sc */
-      if (cpu->guest_mode) {
+      if (cpu->guest_mode && !cpu->sc_halts) {
          enter_exception(cpu, VECTOR_SYSCALL, next_pc, cpu->msr);
          return cpu->halt;
       }

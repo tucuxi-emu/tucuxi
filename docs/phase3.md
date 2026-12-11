@@ -109,8 +109,8 @@ core. This is why the IPC model has no locks and no host callbacks.
 - Host: `wii_cpu_tests` (currently 32 tests) including IOS open/close,
 ES `GetTitleId`, async completion/IRQ, external IRQ delivery and the priority
 queue.
-- Hardware: `vm_test` runs with the IPC model attached; a future IPC guest
-  fixture will print the returned fd.
+- Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the
+  async completion IRQ, clears the PPC flag and reports fd/open result/success.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.
 
 ## Risks
