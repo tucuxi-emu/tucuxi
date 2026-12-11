@@ -143,8 +143,19 @@ from the OS, not raw supervisor state.
 
 **Open question (probe):** is MSR[PR] actually set for app threads, and can an
 app write BATs/SPRs? If it can, a fast path exists (map 0x80000000 with BATs and
-run natively). `tools/wiiuprogs/priv_probe` is built for this; it has not been
-run yet. Until it says otherwise, the plan assumes user mode.
+run natively). `priv_probe` answered the main part on 2026-12-11:
+
+- an unconditional trap (`tw 31,0,0`) was caught by the program callback and the
+  app resumed, so trap-and-resume works;
+- `mfmsr` trapped, so app threads are **user mode** — no BAT fast path;
+- `dcbi` did not trap (permitted on this core);
+- a read of 0x80000000 succeeded and returned `0x45585048` ("EXPH"), even though
+  `OSQueryVirtAddr` reports it invalid and `OSAllocVirtAddr` refuses it. The
+  first DSI test was therefore invalid; the revised probe uses 0xA0000000 as the
+  guaranteed-unmapped target.
+
+Conclusion: the plan assumes user mode, and the segment-table/DBT path is the
+one to build. Fault-driven MMIO still needs a confirmed DSI resume.
 
 ### 2.5 ISA and clocks
 
@@ -491,8 +502,9 @@ is deliberately a separate app.
 
 ## 10. Risks and open questions
 
-1. **Privilege.** If app threads can write BATs, the whole translation layer can
-   be skipped. Probe first; do not design around the dream.
+1. **Privilege.** Answered: user mode, no BAT fast path. The remaining question
+   is whether DSI callbacks can resume; if they cannot, MMIO needs explicit
+   dispatch instead of faults.
 2. **Cache coherency.** `OSMapMemory` has no cache attributes. Uncached aliases
    and DMA may produce subtle corruption. Budget time for a cache test suite.
 3. **Interrupt latency.** Callback-based exception delivery may be too slow or

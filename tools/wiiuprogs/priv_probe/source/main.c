@@ -25,6 +25,7 @@
 
 #include <coreinit/context.h>
 #include <coreinit/exception.h>
+#include <coreinit/memorymap.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <whb/log.h>
@@ -114,6 +115,10 @@ main(int argc, char **argv)
    OSSetExceptionCallback(OS_EXCEPTION_TYPE_PROGRAM, programHandler);
    OSSetExceptionCallback(OS_EXCEPTION_TYPE_DSI, dsiHandler);
    report("handlers installed");
+   report("query: 80000000=%X 90000000=%X A0000000=%X",
+          (unsigned) OSQueryVirtAddr(0x80000000u),
+          (unsigned) OSQueryVirtAddr(0x90000000u),
+          (unsigned) OSQueryVirtAddr(0xA0000000u));
 
    uint32_t before = sTrapCount;
    report("test tw: start");
@@ -133,12 +138,18 @@ main(int argc, char **argv)
    asm volatile("dcbi 0,%0" :: "r"(buffer) : "memory");
    report("dcbi: traps=%u", sTrapCount - before);
 
-   uint32_t value = 0;
+   uint32_t value = 0x80000000u;
    before = sTrapCount;
-   report("test dsi: start");
+   report("control read 80000000: start");
    value = *(volatile uint32_t *) 0x80000000u;
-   report("dsi: traps=%u dar=%08X val=%08X",
-          sTrapCount - before, sLastDar, value);
+   report("read 80000000: traps=%u val=%08X", sTrapCount - before, value);
+
+   value = 0;
+   before = sTrapCount;
+   report("test dsi A0000000: start");
+   value = *(volatile uint32_t *) 0xA0000000u;
+   report("dsi: traps=%u dar=%08X dsisr=%08X val=%08X",
+          sTrapCount - before, sLastDar, sLastDsisr, value);
 
    report("done; HOME to exit");
 
