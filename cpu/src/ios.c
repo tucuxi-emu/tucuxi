@@ -1,5 +1,6 @@
 #include "wii/ios.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #define IPC_REG_PPCMSG  0u
@@ -156,6 +157,8 @@ handle_request(wii_ios *ios)
       return;
    }
 
+   ios->request_count++;
+
    switch (command) {
    case IPC_CMD_OPEN: {
       char path[64];
@@ -169,6 +172,7 @@ handle_request(wii_ios *ios)
          write_request_result(ios, request, IPC_RESULT_INVALID, 0);
          break;
       }
+      snprintf(ios->last_path, sizeof(ios->last_path), "%s", path);
 
       if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||

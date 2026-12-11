@@ -14,11 +14,15 @@ Implemented:
 - DOL and ELF loaders with validation;
 - low-memory boot info (`wii_init_boot_info`);
 - interpreter for the integer subset listed in `docs/phase1.md`;
+- virtual supervisor state, guest exceptions and external/decrementer delivery;
+- asynchronous IOS IPC with a minimal `/dev/es` implementation;
+- DSP readiness registers used by early libogc startup;
 - host test suite and a `run_guest` tool;
 - a devkitPPC guest smoke test that loads as DOL and ELF and writes a known word.
 
-Not implemented: floating point, exceptions/interrupts, virtual supervisor,
-IOS, threads, GX, performance.
+Not implemented: complete floating point and paired singles, most IOS services,
+guest thread scheduling, GX translation, dynamic binary translation and retail
+game boot.
 
 ## Build and test
 
@@ -55,6 +59,9 @@ cpu/tests/guest/build.sh
 | 0xCD000000 + 32 KiB | Hollywood MMIO hook |
 | 0xCD800000 + 16 B | IPC registers |
 
+Low physical aliases for MEM1 (`0x00000000`) and MEM2 (`0x10000000`) are also
+available for early boot code.
+
 Guest memory is stored big-endian. Accessors convert to host order; on a
 big-endian host (Wii U) the conversion compiles away.
 
@@ -65,11 +72,12 @@ CR/CA and effective addresses. Unsupported opcodes halt with
 `WII_HALT_UNIMPLEMENTED` and leave `last_instruction` for diagnosis, rather than
 executing garbage.
 
-`sc` is the Phase 1 halt hook. Phase 2 turns it into a syscall entry.
+By default `sc` is a test-harness halt hook. With guest mode enabled and the
+halt override disabled, it enters the guest syscall vector instead.
 
 ## Next
 
-1. Floating point and paired-single (games use them early).
-2. Virtual supervisor: SPRs, BATs, exceptions, decrementer.
-3. MMIO device models: IPC first, then VI/AI.
-4. Wii U port of the memory backend (`OSMapMemory` pages).
+1. Complete floating point and paired-single (games use them early).
+2. MMIO device models beyond IPC/DSP readiness, especially SI/EXI and VI/AI.
+3. More IOS services and the libogc boot path.
+4. Dynamic binary translation after the interpreter coverage is trustworthy.

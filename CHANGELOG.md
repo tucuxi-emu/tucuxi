@@ -48,3 +48,18 @@ semantic versioning once there is a release to version.
 
 - `scripts/ppc_container.sh` now uses Apple's `container` CLI with a pinned
   image.
+- Refreshed the README and phase/API documentation to distinguish the working
+  host VM and hardware harnesses from the unfinished launcher, IOS and GX work.
+
+### Fixed
+
+- CPU record-form CR0 results, wide/arithmetic shifts and carry reporting,
+  linked `bclr` targets, floating-point load/store displacements, `dcbz` cache
+  block zeroing and `stwcx.` reservation-address checks.
+- Signed multiply/divide overflow no longer invokes host C undefined behavior.
+- `run_guest` validates numeric arguments, honors a step limit when a dump
+  address is also supplied, reports abnormal guest exits and cleans up setup
+  failures.
+- Bulk-memory host-pointer validation, MMIO mapping queries and boot-info write
+  failure handling.
+- Progress-manifest type validation and finite, bounded `--fail-under` values.

@@ -1,6 +1,6 @@
 /**
  * @file ios.h
- * @brief Minimal synchronous IPC/IOS front-end.
+ * @brief Minimal asynchronous IPC/IOS front-end.
  *
  * @defgroup wii_ios IOS IPC
  * @{
@@ -9,8 +9,8 @@
  * 0xCD800000 alias. Phase 3A implements the mailbox and enough of `/dev/es` to
  * open and close it; other commands return -4 for now.
  *
- * The model is synchronous: when the guest writes X1 to PPCCTRL, the request is
- * decoded, answered and the reply bits are set before the MMIO write returns.
+ * The X1 write decodes and acknowledges a request. ::wii_ios_tick publishes the
+ * reply and raises its IRQ at the next CPU safe point.
  */
 
 #pragma once
@@ -43,6 +43,10 @@ typedef struct wii_ios
    uint32_t armctrl;
    /** Next file descriptor to hand out. */
    int next_fd;
+   /** Number of requests handled. */
+   uint32_t request_count;
+   /** Last opened path, for diagnostics. */
+   char last_path[64];
    /** Optional interrupt controller. */
    wii_irq *irq;
    /** Optional DSP register model. */

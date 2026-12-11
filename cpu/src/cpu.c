@@ -82,11 +82,13 @@ cr_set_field(wii_cpu *cpu, unsigned field, uint32_t value)
 }
 
 static void
-cr_set0(wii_cpu *cpu, bool less, bool greater, bool equal)
+cr_set0(wii_cpu *cpu, uint32_t result)
 {
+   const int32_t signed_result = (int32_t) result;
    const uint32_t so = (cpu->xer >> 31) & 1u;
-   const uint32_t value = (less ? 8u : 0u) | (greater ? 4u : 0u) |
-                          (equal ? 2u : 0u) | so;
+   const uint32_t value = ((signed_result < 0) ? 8u : 0u) |
+                          ((signed_result > 0) ? 4u : 0u) |
+                          ((signed_result == 0) ? 2u : 0u) | so;
    cr_set_field(cpu, 0, value);
 }
 
@@ -105,6 +107,28 @@ static uint32_t
 effective_address(const wii_cpu *cpu, unsigned ra, uint32_t displacement)
 {
    return (ra ? cpu->gpr[ra] : 0u) + displacement;
+}
+
+static uint32_t
+arithmetic_shift_right(wii_cpu *cpu, uint32_t value, unsigned shift)
+{
+   const bool negative = (value & 0x80000000u) != 0;
+   uint32_t result;
+   bool discarded_one;
+
+   if (shift >= 32) {
+      result = negative ? UINT32_MAX : 0u;
+      discarded_one = negative;
+   } else {
+      result = value >> shift;
+      if (negative && shift != 0) {
+         result |= UINT32_MAX << (32u - shift);
+      }
+      discarded_one = negative && (value & ((1u << shift) - 1u)) != 0;
+   }
+
+   set_xer_ca(cpu, discarded_one);
+   return result;
 }
 
 static void
@@ -381,7 +405,7 @@ wii_cpu_step(wii_cpu *cpu)
                            (uint32_t) (int32_t) (int16_t) (instruction & 0xFFFFu);
       cpu->gpr[rd] = (uint32_t) sum;
       set_xer_ca(cpu, (sum >> 32) != 0);
-      cr_set0(cpu, (int32_t) cpu->gpr[rd] < 0, cpu->gpr[rd] != 0, cpu->gpr[rd] == 0);
+      cr_set0(cpu, cpu->gpr[rd]);
       break;
    }
 
@@ -394,7 +418,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 7: /* mulli */
-      cpu->gpr[rd] = (uint32_t) ((int32_t) cpu->gpr[ra] * (int32_t) simm);
+      cpu->gpr[rd] = cpu->gpr[ra] * simm;
       break;
 
    case 11: { /* cmpi / cmpwi */
@@ -431,11 +455,11 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    case 28: /* andi. */
       cpu->gpr[ra] = cpu->gpr[rd] & uimm;
-      cr_set0(cpu, false, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+      cr_set0(cpu, cpu->gpr[ra]);
       break;
    case 29: /* andis. */
       cpu->gpr[ra] = cpu->gpr[rd] & (uimm << 16);
-      cr_set0(cpu, false, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+      cr_set0(cpu, cpu->gpr[ra]);
       break;
 
    case 32: /* lwz */
@@ -510,7 +534,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 48: { /* lfs */
-      const uint32_t address = effective_address(cpu, ra, sign_extend16(instruction & 0xFFFCu));
+      const uint32_t address = effective_address(cpu, ra, simm);
       uint32_t bits = 0;
       if (!cpu_mem_read(cpu, address, 4, &bits)) {
          return cpu->halt;
@@ -522,7 +546,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 50: { /* lfd */
-      const uint32_t address = effective_address(cpu, ra, sign_extend16(instruction & 0xFFFCu));
+      const uint32_t address = effective_address(cpu, ra, simm);
       uint64_t bits = 0;
       if (!cpu_mem_read64(cpu, address, &bits)) {
          return cpu->halt;
@@ -532,7 +556,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 52: { /* stfs */
-      const uint32_t address = effective_address(cpu, ra, sign_extend16(instruction & 0xFFFCu));
+      const uint32_t address = effective_address(cpu, ra, simm);
       const float value = (float) cpu->fpr[rd];
       uint32_t bits = 0;
       memcpy(&bits, &value, sizeof(bits));
@@ -543,7 +567,7 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 54: { /* stfd */
-      const uint32_t address = effective_address(cpu, ra, sign_extend16(instruction & 0xFFFCu));
+      const uint32_t address = effective_address(cpu, ra, simm);
       uint64_t bits = 0;
       memcpy(&bits, &cpu->fpr[rd], sizeof(bits));
       if (!cpu_mem_write64(cpu, address, bits)) {
@@ -617,11 +641,12 @@ wii_cpu_step(wii_cpu *cpu)
          if (!branch_condition(cpu, bo, bi, &taken)) {
             return unsupported(cpu);
          }
+         const uint32_t target = (xo == 16) ? cpu->lr : cpu->ctr;
          if (link) {
             cpu->lr = next_pc;
          }
          if (taken) {
-            next_pc = (xo == 16) ? cpu->lr : cpu->ctr;
+            next_pc = target & ~3u;
          }
          break;
       }
@@ -658,7 +683,7 @@ wii_cpu_step(wii_cpu *cpu)
       const uint32_t mask = mask_mb_me(mb, me);
       uint32_t value = rotate_left(cpu->gpr[rd], sh) & mask;
       if (instruction & 1u) {
-         cr_set0(cpu, (int32_t) value < 0, value != 0, value == 0);
+         cr_set0(cpu, value);
       }
       cpu->gpr[ra] = value;
       break;
@@ -670,7 +695,7 @@ wii_cpu_step(wii_cpu *cpu)
       const uint32_t mask = mask_mb_me(mb, me);
       uint32_t value = rotate_left(cpu->gpr[rd], cpu->gpr[rb]) & mask;
       if (instruction & 1u) {
-         cr_set0(cpu, (int32_t) value < 0, value != 0, value == 0);
+         cr_set0(cpu, value);
       }
       cpu->gpr[ra] = value;
       break;
@@ -696,16 +721,17 @@ wii_cpu_step(wii_cpu *cpu)
          }
          cpu->gpr[rd] = value;
          cpu->reservation = true;
+         cpu->reservation_address = address;
          break;
       }
       case 150: { /* stwcx. */
          const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
-         bool stored = cpu->reservation;
+         const bool stored = cpu->reservation && cpu->reservation_address == address;
          cpu->reservation = false;
          if (stored && !cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
             return cpu->halt;
          }
-         cr_set_field(cpu, 0, stored ? 0x2u : 0u);
+         cr_set_field(cpu, 0, (stored ? 0x2u : 0u) | ((cpu->xer >> 31) & 1u));
          break;
       }
       case 19: /* mfcr */
@@ -763,8 +789,7 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[rd] = 0u - cpu->gpr[ra];
          break;
       case 235: /* mullw */
-         cpu->gpr[rd] = (uint32_t) ((int32_t) cpu->gpr[ra] *
-                                    (int32_t) cpu->gpr[rb]);
+         cpu->gpr[rd] = cpu->gpr[ra] * cpu->gpr[rb];
          break;
       case 26: { /* cntlzw */
          uint32_t value = cpu->gpr[rd];
@@ -774,7 +799,7 @@ wii_cpu_step(wii_cpu *cpu)
             count++;
          }
          cpu->gpr[ra] = count;
-         if (instruction & 1u) cr_set0(cpu, false, count != 0, count == 0);
+         if (instruction & 1u) cr_set0(cpu, count);
          break;
       }
       case 23: { /* lwzx */
@@ -846,7 +871,7 @@ wii_cpu_step(wii_cpu *cpu)
             cpu->halt = WII_HALT_INVALID_INSTRUCTION;
             return cpu->halt;
          }
-         cpu->gpr[rd] = (uint32_t) ((int32_t) cpu->gpr[ra] /
+         cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
                                     (int32_t) cpu->gpr[rb]);
          break;
       case 266: /* add */
@@ -854,41 +879,47 @@ wii_cpu_step(wii_cpu *cpu)
          break;
       case 28: /* and */
          cpu->gpr[ra] = cpu->gpr[rd] & cpu->gpr[rb];
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 60: /* andc */
          cpu->gpr[ra] = cpu->gpr[rd] & ~cpu->gpr[rb];
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 444: /* or */
          cpu->gpr[ra] = cpu->gpr[rd] | cpu->gpr[rb];
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 316: /* xor */
          cpu->gpr[ra] = cpu->gpr[rd] ^ cpu->gpr[rb];
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 124: /* nor */
          cpu->gpr[ra] = ~(cpu->gpr[rd] | cpu->gpr[rb]);
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 476: /* nand */
          cpu->gpr[ra] = ~(cpu->gpr[rd] & cpu->gpr[rb]);
-         if (instruction & 1u) cr_set0(cpu, (int32_t) cpu->gpr[ra] < 0, cpu->gpr[ra] != 0, cpu->gpr[ra] == 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 24: /* slw */
-         cpu->gpr[ra] = cpu->gpr[rd] << (cpu->gpr[rb] & 0x1Fu);
+         cpu->gpr[ra] = (cpu->gpr[rb] & 0x20u)
+            ? 0u : cpu->gpr[rd] << (cpu->gpr[rb] & 0x1Fu);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 536: /* srw */
-         cpu->gpr[ra] = cpu->gpr[rd] >> (cpu->gpr[rb] & 0x1Fu);
+         cpu->gpr[ra] = (cpu->gpr[rb] & 0x20u)
+            ? 0u : cpu->gpr[rd] >> (cpu->gpr[rb] & 0x1Fu);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 792: /* sraw */
-         cpu->gpr[ra] = (uint32_t) ((int32_t) cpu->gpr[rd] >>
-                                    (cpu->gpr[rb] & 0x1Fu));
+         cpu->gpr[ra] = arithmetic_shift_right(cpu, cpu->gpr[rd],
+                                               cpu->gpr[rb] & 0x3Fu);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       case 824: { /* srawi */
          const unsigned sh = (instruction >> 11) & 0x1F;
-         cpu->gpr[ra] = (uint32_t) ((int32_t) cpu->gpr[rd] >> sh);
+         cpu->gpr[ra] = arithmetic_shift_right(cpu, cpu->gpr[rd], sh);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
       }
       case 210: /* mtsr */
@@ -996,12 +1027,20 @@ wii_cpu_step(wii_cpu *cpu)
       case 86:   /* dcbf */
       case 470:  /* dcbi */
       case 982:  /* icbi */
-      case 1014: /* dcbz */
       case 278:  /* dcbt */
       case 246:  /* dcbtst */
       case 598:  /* sync */
       case 854:  /* eieio */
          break;
+      case 1014: { /* dcbz */
+         const uint32_t address = ((ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]) & ~31u;
+         for (unsigned offset = 0; offset < 32; offset += 4) {
+            if (!cpu_mem_write(cpu, address + offset, 4, 0)) {
+               return cpu->halt;
+            }
+         }
+         break;
+      }
       default:
          return unsupported(cpu);
       }

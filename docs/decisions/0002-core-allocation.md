@@ -48,5 +48,5 @@ Rules:
   there is no out-of-order execution to lean on.
 - If profiling shows IOS blocking the guest for too long, move one service to a
   worker with an explicit mailbox; do not make IOS globally multithreaded.
-- Core 2 is unavailable to the VM; any GX2 work that needs guest memory must
-  consume a snapshot, not a live pointer.
+- The guest core never accesses the GX2 worker's state; any GX2 work that needs
+  guest memory must consume a snapshot, not a live pointer.

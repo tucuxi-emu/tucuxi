@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,7 @@ read_file(const char *path, size_t *out_size)
    }
    rewind(file);
 
-   uint8_t *data = malloc((size_t) length);
+   uint8_t *data = malloc(length ? (size_t) length : 1u);
    if (!data) {
       fclose(file);
       return NULL;
@@ -44,6 +45,25 @@ read_file(const char *path, size_t *out_size)
    return data;
 }
 
+static bool
+parse_number(const char *text, uint64_t maximum, uint64_t *result)
+{
+   char *end = NULL;
+
+   if (!text || text[0] == '\0' || text[0] == '-') {
+      return false;
+   }
+
+   errno = 0;
+   const unsigned long long value = strtoull(text, &end, 0);
+   if (errno == ERANGE || !end || *end != '\0' || value > maximum) {
+      return false;
+   }
+
+   *result = (uint64_t) value;
+   return true;
+}
+
 static void
 ios_tick(void *ctx)
 {
@@ -53,10 +73,18 @@ ios_tick(void *ctx)
 int
 main(int argc, char **argv)
 {
+   uint64_t max_steps = 1000000;
+   uint64_t dump_address = 0;
+
    if (argc < 2 || argc > 4) {
       fprintf(stderr,
               "usage: %s <guest.dol|guest.elf> [max_steps] [dump_address]\n",
               argv[0]);
+      return 2;
+   }
+   if ((argc >= 3 && !parse_number(argv[2], UINT64_MAX, &max_steps)) ||
+       (argc == 4 && !parse_number(argv[3], UINT32_MAX, &dump_address))) {
+      fprintf(stderr, "invalid numeric argument\n");
       return 2;
    }
 
@@ -79,6 +107,9 @@ main(int argc, char **argv)
    wii_memory memory;
    if (!wii_memory_init(&memory, mem1, WII_MEM1_SIZE, mem2, WII_MEM2_SIZE)) {
       fprintf(stderr, "failed to initialise guest memory\n");
+      free(file_data);
+      free(mem1);
+      free(mem2);
       return 2;
    }
 
@@ -117,7 +148,6 @@ main(int argc, char **argv)
    wii_cpu_attach_irq(&cpu, &irq);
    wii_cpu_set_tick(&cpu, ios_tick, &ios);
 
-   const uint64_t max_steps = argc == 3 ? strtoull(argv[2], NULL, 0) : 1000000;
    const wii_halt_reason reason = wii_cpu_run(&cpu, max_steps);
 
    printf("halt: %s after %llu instructions, pc 0x%08X\n",
@@ -134,21 +164,24 @@ main(int argc, char **argv)
           cpu.first_exception_vector);
    printf("ipc msg=%08X ctrl=%08X arm=%08X irq=%08X/%08X msr=%08X\n",
           ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
+   printf("ios requests=%u last=%s\n", ios.request_count, ios.last_path);
+   printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
 
    if (argc == 4) {
-      const uint32_t dump_address = (uint32_t) strtoul(argv[3], NULL, 0);
       for (unsigned i = 0; i < 4; i++) {
          uint32_t word = 0;
-         if (wii_mem_read(&memory, dump_address + i * 4u, 4, &word)) {
-            printf("mem[0x%08X] = 0x%08X\n", dump_address + i * 4u, word);
+         const uint32_t address = (uint32_t) dump_address + i * 4u;
+         if (wii_mem_read(&memory, address, 4, &word)) {
+            printf("mem[0x%08X] = 0x%08X\n", address, word);
          } else {
-            printf("mem[0x%08X] = <fault>\n", dump_address + i * 4u);
+            printf("mem[0x%08X] = <fault>\n", address);
          }
       }
    }
 
+   const int result = reason == WII_HALT_SC ? 0 : 1;
    free(file_data);
    free(mem1);
    free(mem2);
-   return 0;
+   return result;
 }

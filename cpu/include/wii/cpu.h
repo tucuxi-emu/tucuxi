@@ -5,10 +5,10 @@
  * @defgroup wii_cpu CPU
  * @{
  *
- * Phase 1 implements the integer subset needed to bring up the memory model
- * and loaders. Floating point, exceptions and the virtual supervisor arrive in
- * Phase 2; unsupported opcodes halt with @ref WII_HALT_UNIMPLEMENTED instead of
- * executing something undefined.
+ * The interpreter implements the bring-up instruction subset, virtual
+ * supervisor state and guest exception delivery. Unsupported opcodes halt with
+ * @ref WII_HALT_UNIMPLEMENTED in harness mode, or raise a guest program
+ * exception in guest mode.
  */
 
 #pragma once
@@ -77,7 +77,7 @@ typedef struct wii_cpu
    uint32_t dsisr;
    /** Data address register. */
    uint32_t dar;
-   /** Decrementer, decremented once per instruction while EE is set. */
+   /** Decrementer, using the current instruction-count timing model. */
    uint32_t dec;
    /** Virtual timebase, incremented once per instruction. */
    uint64_t tb;
@@ -93,6 +93,8 @@ typedef struct wii_cpu
    bool sc_halts;
    /** Reservation flag for lwarx/stwcx. */
    bool reservation;
+   /** Guest address associated with ::reservation. */
+   uint32_t reservation_address;
    /** Number of guest exceptions delivered. */
    uint32_t exception_count;
    /** PC of the first guest exception. */

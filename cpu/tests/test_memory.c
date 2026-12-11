@@ -170,3 +170,35 @@ WII_TEST(memory_init_validation)
    WII_CHECK(!wii_memory_init(&memory, buffer, 0, buffer, 16));
    WII_CHECK(!wii_memory_init(&memory, buffer, WII_MEM1_SIZE + 1, buffer, 16));
 }
+
+WII_TEST(memory_bulk_rejects_invalid_host_buffers)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   uint8_t byte = 0;
+
+   WII_CHECK(!wii_mem_read_bytes(NULL, WII_MEM1_BASE, &byte, 1));
+   WII_CHECK(!wii_mem_read_bytes(&setup.memory, WII_MEM1_BASE, NULL, 1));
+   WII_CHECK(!wii_mem_write_bytes(&setup.memory, WII_MEM1_BASE, NULL, 1));
+   WII_CHECK(!wii_mem_zero(NULL, WII_MEM1_BASE, 0));
+   WII_CHECK(wii_mem_read_bytes(&setup.memory, WII_MEM1_BASE, NULL, 0));
+   WII_CHECK(wii_mem_write_bytes(&setup.memory, WII_MEM1_BASE, NULL, 0));
+
+   test_memory_teardown(&setup);
+}
+
+WII_TEST(memory_mapping_status_requires_mmio_handler)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+
+   WII_CHECK(!wii_mem_is_mapped(&setup.memory, WII_MMIO_HOLLYWOOD, 4));
+   mmio_state state = { 0 };
+   setup.memory.mmio = mmio_hook;
+   setup.memory.mmio_ctx = &state;
+   WII_CHECK(wii_mem_is_mapped(&setup.memory, WII_MMIO_HOLLYWOOD, 4));
+   WII_CHECK(!wii_mem_is_mapped(&setup.memory,
+                                WII_MMIO_HOLLYWOOD + WII_MMIO_SIZE, 4));
+
+   test_memory_teardown(&setup);
+}

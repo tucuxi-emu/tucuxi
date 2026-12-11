@@ -1,3 +1,6 @@
+import argparse
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -69,8 +72,45 @@ class ManifestTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             progress.load_manifest(self.write_manifest(payload))
 
+    def test_invalid_field_types_rejected_without_traceback(self):
+        cases = (
+            ("areas", []),
+            ("status", []),
+            ("name", {}),
+        )
+        for field, value in cases:
+            with self.subTest(field=field):
+                payload = self.base()
+                if field == "areas":
+                    payload["areas"][0]["id"] = value
+                else:
+                    payload["areas"][0]["items"][0][field] = value
+                with contextlib.redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit):
+                        progress.load_manifest(self.write_manifest(payload))
+
+    def test_boolean_weight_rejected(self):
+        payload = self.base()
+        payload["areas"][0]["items"][0]["weight"] = True
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                progress.load_manifest(self.write_manifest(payload))
+
     def test_repository_manifest_is_valid(self):
         progress.load_manifest(progress.DEFAULT_MANIFEST)
+
+
+class PercentageTests(unittest.TestCase):
+    def test_valid_percentages(self):
+        self.assertEqual(progress.percentage("0"), 0.0)
+        self.assertEqual(progress.percentage("37.5"), 37.5)
+        self.assertEqual(progress.percentage("100"), 100.0)
+
+    def test_invalid_percentages(self):
+        for value in ("nan", "inf", "-inf", "-0.1", "100.1", "nope"):
+            with self.subTest(value=value):
+                with self.assertRaises(argparse.ArgumentTypeError):
+                    progress.percentage(value)
 
 
 if __name__ == "__main__":

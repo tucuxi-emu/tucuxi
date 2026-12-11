@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -48,6 +49,10 @@ def load_manifest(path: Path) -> dict:
     for key in ("project", "updated", "areas"):
         if key not in data:
             fail(f"missing top-level key: {key}")
+    if not isinstance(data["project"], str) or not data["project"]:
+        fail("project must be a non-empty string")
+    if not isinstance(data["updated"], str) or not data["updated"]:
+        fail("updated must be a non-empty string")
     if not isinstance(data["areas"], list) or not data["areas"]:
         fail("areas must be a non-empty list")
 
@@ -58,6 +63,10 @@ def load_manifest(path: Path) -> dict:
         for key in ("id", "name", "items"):
             if key not in area:
                 fail(f"area missing key: {key}")
+        if not isinstance(area["id"], str) or not area["id"]:
+            fail("area id must be a non-empty string")
+        if not isinstance(area["name"], str) or not area["name"]:
+            fail(f"area {area['id']}: name must be a non-empty string")
         if area["id"] in seen_ids:
             fail(f"duplicate area id: {area['id']}")
         seen_ids.add(area["id"])
@@ -70,10 +79,14 @@ def load_manifest(path: Path) -> dict:
             for key in ("name", "status", "weight"):
                 if key not in item:
                     fail(f"area {area['id']}: item missing key: {key}")
+            if not isinstance(item["name"], str) or not item["name"]:
+                fail(f"area {area['id']}: item name must be a non-empty string")
+            if not isinstance(item["status"], str):
+                fail(f"area {area['id']}: status for {item['name']!r} must be a string")
             if item["status"] not in STATUS_WEIGHT:
                 fail(f"area {area['id']}: bad status for {item['name']!r}: "
                      f"{item['status']!r} (expected done, partial or todo)")
-            if not isinstance(item["weight"], int) or item["weight"] <= 0:
+            if type(item["weight"]) is not int or item["weight"] <= 0:
                 fail(f"area {area['id']}: weight for {item['name']!r} must be a positive integer")
 
     return data
@@ -177,6 +190,16 @@ def print_json(data: dict, areas: list[dict], overall: dict) -> None:
     print(json.dumps(payload, indent=2))
 
 
+def percentage(value: str) -> float:
+    try:
+        result = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a number") from exc
+    if not math.isfinite(result) or not 0.0 <= result <= 100.0:
+        raise argparse.ArgumentTypeError("must be a finite percentage from 0 to 100")
+    return result
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--file", type=Path, default=DEFAULT_MANIFEST,
@@ -185,8 +208,8 @@ def main() -> int:
     parser.add_argument("--json", action="store_true", help="machine-readable output")
     parser.add_argument("--markdown", action="store_true", help="markdown report")
     parser.add_argument("--check", action="store_true", help="validate and exit")
-    parser.add_argument("--fail-under", type=float, metavar="PERCENT",
-                        help="exit 1 if the overall score is below PERCENT")
+    parser.add_argument("--fail-under", type=percentage, metavar="PERCENT",
+                        help="exit 1 if the overall score is below PERCENT (0 to 100)")
     args = parser.parse_args()
 
     data = load_manifest(args.file)

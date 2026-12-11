@@ -8,7 +8,7 @@
       "items": [
         {"name": "Integer interpreter (Phase 1 subset)", "status": "done", "weight": 3},
         {"name": "Branches, CR, LR/CTR and stack operations", "status": "done", "weight": 2},
-        {"name": "Floating point and paired-single", "status": "todo", "weight": 3},
+        {"name": "Floating point and paired-single", "status": "partial", "weight": 3},
         {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "done", "weight": 5},
         {"name": "Guest threading and scheduling", "status": "todo", "weight": 4},
         {"name": "Dynamic binary translator", "status": "todo", "weight": 5}
@@ -22,7 +22,7 @@
         {"name": "Low-memory boot parameters", "status": "done", "weight": 2},
         {"name": "MMIO hook framework", "status": "partial", "weight": 2},
         {"name": "Uncached and DMA cache policy", "status": "partial", "weight": 2},
-        {"name": "Wii U OSMapMemory backend", "status": "todo", "weight": 5},
+        {"name": "Wii U OSMapMemory backend", "status": "done", "weight": 5},
         {"name": "Page pool and guest allocator", "status": "todo", "weight": 3}
       ]
     },

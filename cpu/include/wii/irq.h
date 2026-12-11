@@ -32,6 +32,10 @@ typedef struct wii_irq
    uint32_t flags;
    /** Enabled bits. */
    uint32_t mask;
+   /** Number of raise calls (diagnostic). */
+   uint32_t raise_count;
+   /** Number of clear calls (diagnostic). */
+   uint32_t clear_count;
 } wii_irq;
 
 /** @brief Reset flags and mask to zero. */

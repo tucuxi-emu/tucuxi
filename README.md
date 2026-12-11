@@ -1,37 +1,85 @@
-# WiiToWiiU 
+# WiiToWiiU
 
-This is a project to allow running wii games in wii u mode on the wii u.
+WiiToWiiU is an experimental compatibility layer for running Wii software in
+Wii U mode, without switching to vWii. The long-term goal is native-adjacent
+performance with GX graphics translated to GX2.
 
-# Why? 
+## Status
 
-The Wii U has native backwards compatability to the Wii but destroys the video quality meaning often it is better to just play with high quality cables on the Wii than to play on the Wii U. It would be possible however to run higher quality videoin Wii U mode but due to the differences between gx2 and gx this requires a compatability layer to achieve. 
+This is an early bring-up project, **not a game launcher yet**.
 
-# How? 
+Implemented foundations include:
 
-As I am writing this version of the README no code has been written. I am formulating a plan first but here is how I intend to handle this:
-- A virtual or emulated ios will be necessery as running in Wii U mode loses the vWii and the ios that comes with it. For memory allocation, controls, and general i/o to work and thus for any wii software to work the ios functions will need to be converted (likely in realtime; possibly on a different thread) to be compatable with the wii u system functions. This in of itself will be a large portion of work but the Wii powerpc machine code should be compatably with the wii u so this should still possible with full performance (maybe?). 
-- The primary sauce of this project will be the gxTogx2 layer. To achieve this I plan on having a seperate thread for drawing if the wii us multitasking os doesn't fight too hard that should in theory allow the gx calls to be captured and for equivilant calls to be emited in gx2. In the best case this could possibly allow higher resolutions and other features but before that the primary goal will be native adjacent compatability and speed. 
-- The overall idea is to either have a recompiler that converts a wii game into a wii u app statically or a realtime launcher that allows launching of wii games. The first target shall be a launcher but if performance is an issue static restructuring of ios and gx functions in the binary elf may still be an option
+- a portable host-side PowerPC interpreter and guest memory model;
+- DOL/ELF loaders and low-memory boot information;
+- a virtual supervisor with SPR/BAT storage, guest exceptions and interrupt
+  delivery;
+- a minimal asynchronous IOS IPC mailbox with a few ES operations;
+- Wii U hardware probes and a `vm_test` application, with recorded hardware
+  results in the phase documentation;
+- host tests and pinned devkitPro container builds.
 
-# Will this work?
-Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegde but at the moment its just an idea.
+Major pieces still missing include complete floating-point and paired-single
+support, most IOS services and devices, a dynamic binary translator, the GX to
+GX2 layer, and a retail-game boot path. The `gxToGx2` and `vIOS` submodules are
+not required for the current host tests.
 
-# Design
+## Why?
 
-- `docs/cpu-side.md` — CPU-side plan: memory translation, virtual supervisor,
-  IOS emulation and the execution-engine roadmap.
-- `docs/phase1.md` — Phase 1 scope and implementation plan; code lives in `cpu/`.
+The Wii U supports Wii software through vWii, but its video output can be worse
+than a Wii with high-quality cables. Wii U mode offers a possible path to better
+video, but GX and GX2 are different enough that a translation layer is required.
+
+The project also has to reproduce the environment around the CPU: Wii software
+expects supervisor privileges, fixed memory addresses, direct hardware access
+and Wii IOS services. None of those are directly available to an ordinary Wii U
+application.
+
+## Approach
+
+1. **Correctness first:** use a portable interpreter as the bring-up engine and
+   correctness reference.
+2. **Recreate the guest environment:** translate guest memory accesses, model
+   supervisor state and hardware registers, and implement IOS services behind
+   the existing IPC interface.
+3. **Translate graphics:** capture GX command streams and emit equivalent GX2
+   work on a separate renderer thread.
+4. **Optimize after correctness:** move from interpretation to PPC-to-PPC
+   dynamic binary translation. Static rewriting remains an experiment, not the
+   foundation, because retail binaries and self-modifying code make reliable
+   static relocation difficult.
+
+Whether the finished system can reach full speed is still unknown. The hardware
+headroom is limited, so performance is a design constraint rather than a
+guarantee.
+
+## Design and progress
+
+- `docs/cpu-side.md` — memory translation, virtual supervisor, IOS emulation
+  and the execution-engine roadmap.
+- `docs/phase1.md` — host VM and interpreter scope.
 - `docs/phase2.md` — virtual supervisor and Wii U VM host.
 - `docs/phase3.md` — IOS IPC and the boot path.
 - `docs/README.md` — documentation index.
 - `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
-- `docs/progress.md` — implementation percentage by area, generated from
+- `docs/progress.md` — implementation progress generated from
   `docs/progress.json` by `tools/progress.py`.
 - `docs/ci.md` — Forgejo Actions build and check jobs.
 
-# Building the test programs
+## Host build and checks
 
-Test programs live under `tools/wiiprogs` (Wii) and `tools/wiiuprogs` (Wii U). Each builds inside the official devkitPro container, pinned by digest, so no devkitPro packages are needed on the host.
+```sh
+tools/check.sh
+```
+
+This builds the host VM, runs the C and Python tests, validates the progress
+manifest, and runs Doxygen when installed. No devkitPro installation is needed
+for these host-side checks.
+
+## Building the test programs
+
+Test programs live under `tools/wiiprogs` (Wii) and `tools/wiiuprogs` (Wii U).
+Each builds inside the official devkitPro container, pinned by digest.
 
 Wii Remote smoke test:
 
@@ -40,7 +88,7 @@ cd tools/wiiprogs/wiimote
 ./build.sh
 ```
 
-That produces `wiimote.dol`; see `tools/wiiprogs/wiimote/README.md` for details.
+This produces `wiimote.dol`; see `tools/wiiprogs/wiimote/README.md` for details.
 
 Wii U GX2 smoke test:
 
@@ -49,11 +97,15 @@ cd tools/wiiuprogs/gx2_triangle
 ./build.sh
 ```
 
-That produces `build/gx2_triangle.rpx` and `build/gx2_triangle.wuhb`; see
+This produces `build/gx2_triangle.rpx` and `build/gx2_triangle.wuhb`; see
 `tools/wiiuprogs/gx2_triangle/README.md` for details.
 
-# AI Disclosure 
+## AI disclosure
 
-This project intends to use AI models in order to help achieve this goal. Firstly, I am in the commits going to attempt to make it clear when AI was used and why it was used. This project would be possible without AI but most would not even attempt it due to how much time it would take. The return on doing a project such as this is limited dolphin already allows great emulated graphics and the Wii U is a weak device that has a graphics pipeline that is not portable thus this project without AI assistence would be an irrational use of time and resources for no good reason. Secondly, a compatability layer often has a large amount of boilerplate and redundant code that while boring and tedious to write is extremely necessery and thus a burden by using AI is lifted.  
-
-
+This project uses AI assistance for design review, implementation,
+documentation and repetitive compatibility-layer code. Commits should disclose
+when AI was used and why. Dolphin already provides excellent emulated graphics,
+and the Wii U's limited, non-portable graphics pipeline makes the practical
+return on this project uncertain; AI assistance makes the large amount of
+tedious exploration and boilerplate more tractable. It does not replace code
+review, testing or verification on real hardware.

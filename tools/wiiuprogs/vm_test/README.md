@@ -9,8 +9,8 @@ Runs the Phase 2 virtual-machine core on hardware. It:
   three-instruction program that writes 42 to `0x80001000`;
 - prints the halt reason, `r3` and the result word on the TV/GamePad console.
 
-It is the Phase 2B hardware harness, not a launcher: IOS, GX and threads are not
-implemented yet.
+It is the Phase 2B hardware harness, not a launcher: full IOS services, GX and
+guest thread scheduling are not implemented yet.
 
 ## Build
 

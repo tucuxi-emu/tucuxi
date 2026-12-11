@@ -154,6 +154,10 @@ wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size)
 {
    uint8_t *out = dst;
 
+   if (!memory || (!dst && size != 0)) {
+      return false;
+   }
+
    for (size_t i = 0; i < size; i++) {
       uint32_t byte;
       if (!wii_mem_read(memory, address + (uint32_t) i, 1, &byte)) {
@@ -169,6 +173,10 @@ wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_
 {
    const uint8_t *in = src;
 
+   if (!memory || (!src && size != 0)) {
+      return false;
+   }
+
    for (size_t i = 0; i < size; i++) {
       if (!wii_mem_write(memory, address + (uint32_t) i, 1, in[i])) {
          return false;
@@ -180,6 +188,10 @@ wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_
 bool
 wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
 {
+   if (!memory) {
+      return false;
+   }
+
    for (size_t i = 0; i < size; i++) {
       if (!wii_mem_write(memory, address + (uint32_t) i, 1, 0)) {
          return false;
@@ -201,5 +213,5 @@ wii_mem_is_mapped(const wii_memory *memory, uint32_t address, size_t size)
       return true;
    }
 
-   return find_mmio(address, size);
+   return memory->mmio && find_mmio(address, size);
 }

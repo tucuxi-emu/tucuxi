@@ -121,9 +121,9 @@ core. This is why the IPC model has no locks and no host callbacks.
 
 `cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
 `/dev/es` and reads the title id. It now gets through DSP bootstrap, but ends in `KThreadIdleMain`
-with the IPC IRQ pending instead of reaching `main`. The interpreter has no
-SI/EXI hardware model yet, so the next blocker is device registers, not
-instructions.
+with the IPC IRQ pending instead of reaching `main`. SI/EXI are not reached yet;
+the next blocker is IPC/IRQ acknowledgement and scheduler wakeup, not the CPU
+instruction set.
 
 Instructions added to get there: low physical MEM aliases, segment registers,
 HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
@@ -133,17 +133,16 @@ HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
 
 ## Tests
 
-- Host: `wii_cpu_tests` (currently 35 tests) including IOS open/close,
-ES `GetTitleId`, async completion/IRQ, external IRQ delivery and the priority
-queue.
+- Host: `wii_cpu_tests`, including IOS open/close, ES `GetTitleId`, async
+  completion/IRQ, external IRQ delivery and the priority queue.
 - Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the
   async completion IRQ, clears the PPC flag and reports fd/open result/success.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.
 
 ## Risks
 
-- IPC bit semantics are easy to get wrong; the synchronous model is deliberately
-  simpler than IOS and must be revisited for libogc.
+- IPC bit semantics are easy to get wrong; the single outstanding completion is
+  deliberately simpler than IOS and must be revisited for concurrent requests.
 - Physical-pointer translation assumes the Wii MEM1/MEM2 layout; keep it in one
   helper.
 - Without interrupts, libogc will block in `IOS_*`; do not treat that as an IPC

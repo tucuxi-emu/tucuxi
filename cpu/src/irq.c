@@ -1,11 +1,12 @@
 #include "wii/irq.h"
 
+#include <string.h>
+
 void
 wii_irq_init(wii_irq *irq)
 {
    if (irq) {
-      irq->flags = 0;
-      irq->mask = 0;
+      memset(irq, 0, sizeof(*irq));
    }
 }
 
@@ -14,6 +15,7 @@ wii_irq_raise(wii_irq *irq, uint32_t bits)
 {
    if (irq) {
       irq->flags |= bits;
+      irq->raise_count++;
    }
 }
 
@@ -22,6 +24,7 @@ wii_irq_clear(wii_irq *irq, uint32_t bits)
 {
    if (irq) {
       irq->flags &= ~bits;
+      irq->clear_count++;
    }
 }
 

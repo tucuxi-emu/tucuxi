@@ -33,3 +33,13 @@ WII_TEST(boot_info_defaults)
    free(mem1);
    free(mem2);
 }
+
+WII_TEST(boot_info_rejects_truncated_memory)
+{
+   uint8_t mem1[16] = { 0 };
+   uint8_t mem2[16] = { 0 };
+   wii_memory memory;
+   WII_CHECK(wii_memory_init(&memory, mem1, sizeof(mem1), mem2, sizeof(mem2)));
+
+   WII_CHECK(!wii_init_boot_info(&memory, "TEST"));
+}
