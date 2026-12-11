@@ -79,6 +79,8 @@ typedef struct wii_cpu
    uint32_t dar;
    /** Decrementer, using the current instruction-count timing model. */
    uint32_t dec;
+   /** A zero decrementer is waiting for MSR[EE] to allow delivery. */
+   bool dec_pending;
    /** Virtual timebase, incremented once per instruction. */
    uint64_t tb;
    /** Optional interrupt controller. */
@@ -135,7 +137,7 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry);
  * @brief Enable or disable guest exception delivery.
  *
  * Phase 1 tests run with guest mode off: `sc`, traps and memory faults halt.
- * Guest mode turns them into exceptions at the Wii vector base 0x80000100 and
+ * Guest mode turns them into exceptions at the Wii vector base 0x80000000 and
  * makes `sc` a syscall. `rfi` is available in both modes.
  *
  * @param cpu   CPU to configure.

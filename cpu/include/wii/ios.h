@@ -53,6 +53,8 @@ typedef struct wii_ios
    wii_dsp *dsp;
    /** True when a reply is waiting to be published. */
    bool completion_pending;
+   /** Request address captured when the completion was queued. */
+   uint32_t completion_request;
 } wii_ios;
 
 /**

@@ -46,7 +46,7 @@ interpreter returned the expected value. Phase 2 exit criteria are met.
 The guest owns supervisor state; the interpreter owns the host process. A guest
 exception must never crash the host.
 
-| Exception | Vector (guest base 0x80000100) | State |
+| Exception | Vector (guest base 0x80000000) | State |
 |---|---|---|
 | DSI | +0x300 | DAR, DSISR, SRR0, SRR1 |
 | ISI | +0x400 | SRR0, SRR1 |
@@ -60,8 +60,9 @@ exception must never crash the host.
 On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, `MSR[EE]`
 cleared, `PC` = vector. `rfi` restores `PC = SRR0`, `MSR = SRR1`.
 
-The guest base is 0x80000100, matching the Wii exception-handler area, not the
-raw 750 low-memory vectors. Wii software installs its handlers there.
+The guest base is 0x80000000; the first vector (reset) begins at +0x100.
+This matches the Wii exception-handler area, not a separate 750 low-memory
+table. Wii software installs its handlers there.
 
 ### MSR and SPRs
 
@@ -73,9 +74,10 @@ raw 750 low-memory vectors. Wii software installs its handlers there.
 
 ### Decrementer
 
-Guest `DEC` decrements once per interpreted instruction while `MSR[EE]` is set.
-When it reaches zero, the decrementer vector runs. This is a testable model, not
-cycle-accurate time; real timing arrives with the scheduler.
+Guest `DEC` decrements once per interpreted instruction regardless of `MSR[EE]`.
+When it reaches zero, an exception is pending until `MSR[EE]` allows delivery to
+the decrementer vector. This is a testable model, not cycle-accurate time; real
+timing arrives with the scheduler.
 
 ## API changes
 

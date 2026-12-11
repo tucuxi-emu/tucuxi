@@ -5,7 +5,9 @@
 #define SPR_LR  8u
 #define SPR_CTR 9u
 
-#define WII_VECTOR_BASE 0x80000100u
+/* PowerPC exception vectors begin at 0x80000000; the first entry (reset)
+ * starts at offset 0x100. */
+#define WII_VECTOR_BASE 0x80000000u
 
 #define VECTOR_DSI         0x300u
 #define VECTOR_ISI         0x400u
@@ -355,9 +357,15 @@ wii_cpu_step(wii_cpu *cpu)
 
    cpu->tb++;
 
-   if (cpu->guest_mode && (cpu->msr & WII_MSR_EE) && cpu->dec > 0) {
-      cpu->dec--;
-      if (cpu->dec == 0) {
+   if (cpu->guest_mode) {
+      if (cpu->dec > 0) {
+         cpu->dec--;
+         if (cpu->dec == 0) {
+            cpu->dec_pending = true;
+         }
+      }
+      if (cpu->dec_pending && (cpu->msr & WII_MSR_EE)) {
+         cpu->dec_pending = false;
          enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
          return cpu->halt;
       }
@@ -1009,6 +1017,7 @@ wii_cpu_step(wii_cpu *cpu)
             cpu->dar = cpu->gpr[rd];
          } else if (spr == SPR_DEC) {
             cpu->dec = cpu->gpr[rd];
+            cpu->dec_pending = false;
          } else if (spr == SPR_SRR0) {
             cpu->srr0 = cpu->gpr[rd];
          } else if (spr == SPR_SRR1) {

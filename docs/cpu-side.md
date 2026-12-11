@@ -134,7 +134,7 @@ must see translated addresses.
 ### 2.4 Privilege
 
 Wii software is the kernel: it runs in supervisor state, writes BATs and SPRs,
-installs exception vectors at 0x80000100, and drives devices through MMIO.
+installs exception vectors at 0x80000000, and drives devices through MMIO.
 
 Wii U RPX apps run under Cafe OS, which owns the MMU and the exception vectors.
 `OSSetExceptionCallback`/`OSSetExceptionCallbackEx` let an app observe DSI, ISI,
@@ -229,7 +229,7 @@ GQR), exception vectors and interrupt state. Privileged instructions
 (`mfmsr/mtmsr`, `mtspr/mfspr`, `rfi`, `tlbie`, `dcbi`, `sc`, …) are executed by
 the engine, not the host.
 
-Guest exceptions are delivered to the guest's own vectors at 0x80000100 etc. A
+Guest exceptions are delivered to the guest's own vectors at 0x80000000 etc. A
 DSI caused by a guest bad pointer must not kill the host app; it must become a
 guest DSI with DSISR/DAR set and SRR0/SRR1 saved. This is a hard requirement for
 running real software.

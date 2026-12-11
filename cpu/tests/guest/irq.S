@@ -1,6 +1,6 @@
 # Phase 3 IRQ guest test.
 #
-# Installs an external-interrupt handler at 0x80000600, enables MSR[EE],
+# Installs an external-interrupt handler at 0x80000500, enables MSR[EE],
 # opens /dev/es through IPC, and waits for the handler to report success.
 # The handler clears the PPC IRQ flag and writes 1 to 0x80001008.
 #
@@ -12,37 +12,37 @@ _start:
 	lis	1, 0x8000
 	addi	1, 1, 0x7FF0
 
-	# external IRQ vector 0x80000600 -> handler 0x80000680
+	# external IRQ vector 0x80000500 -> handler 0x80000580
 	lis	4, 0x8000
 	lis	5, 0x4800
 	ori	5, 5, 0x0080
-	stw	5, 0x600(4)
+	stw	5, 0x500(4)
 
-	# handler at 0x80000680
+	# handler at 0x80000580
 	lis	6, 0x38A0
 	ori	6, 6, 0x0001
-	stw	6, 0x680(4)		# li r5, 1
+	stw	6, 0x580(4)		# li r5, 1
 	lis	6, 0x3CC0
 	ori	6, 6, 0x8000
-	stw	6, 0x684(4)		# lis r6, 0x8000
+	stw	6, 0x584(4)		# lis r6, 0x8000
 	lis	6, 0x38C6
 	ori	6, 6, 0x1000
-	stw	6, 0x688(4)		# addi r6, r6, 0x1000
+	stw	6, 0x588(4)		# addi r6, r6, 0x1000
 	lis	6, 0x90A6
 	ori	6, 6, 0x0008
-	stw	6, 0x68C(4)		# stw r5, 8(r6)
+	stw	6, 0x58C(4)		# stw r5, 8(r6)
 	lis	6, 0x3CE0
 	ori	6, 6, 0xCC00
-	stw	6, 0x690(4)		# lis r7, 0xCC00
+	stw	6, 0x590(4)		# lis r7, 0xCC00
 	lis	6, 0x38A0
 	ori	6, 6, 0x4000
-	stw	6, 0x694(4)		# li r5, 0x4000
+	stw	6, 0x594(4)		# li r5, 0x4000
 	lis	6, 0x90A7
 	ori	6, 6, 0x3000
-	stw	6, 0x698(4)		# stw r5, 0x3000(r7)
+	stw	6, 0x598(4)		# stw r5, 0x3000(r7)
 	lis	6, 0x4C00
 	ori	6, 6, 0x0064
-	stw	6, 0x69C(4)		# rfi
+	stw	6, 0x59C(4)		# rfi
 
 	# enable MSR[EE]
 	mfmsr	3

@@ -67,7 +67,7 @@ WII_TEST(supervisor_dsi_handler_resumes)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   put_skip_handler(&fixture, 0x80000400u, 0x80000480u, 0x80002000u);
+   put_skip_handler(&fixture, 0x80000300u, 0x80000380u, 0x80002000u);
 
    put32(&fixture, 0x80003100u, 0x3C607000u); /* lis r3, 0x7000 */
    put32(&fixture, 0x80003104u, 0x80630000u); /* lwz r3, 0(r3) -> faults */
@@ -95,8 +95,8 @@ WII_TEST(supervisor_syscall_vector)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   const uint32_t vector = 0x80000D00u; /* 0x80000100 + 0xC00 */
-   const uint32_t handler = 0x80000D80u;
+   const uint32_t vector = 0x80000C00u; /* 0x80000000 + 0xC00 */
+   const uint32_t handler = 0x80000C80u;
    put32(&fixture, vector, put_branch(vector, handler));
    put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
    put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
@@ -125,8 +125,8 @@ WII_TEST(supervisor_decrementer_vector)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   const uint32_t vector = 0x80000A00u; /* 0x80000100 + 0x900 */
-   const uint32_t handler = 0x80000A80u;
+   const uint32_t vector = 0x80000900u; /* 0x80000000 + 0x900 */
+   const uint32_t handler = 0x80000980u;
    put32(&fixture, vector, put_branch(vector, handler));
    put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
    put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
@@ -155,7 +155,7 @@ WII_TEST(supervisor_unknown_spr_traps)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   put_skip_handler(&fixture, 0x80000800u, 0x80000880u, 0x80002030u);
+   put_skip_handler(&fixture, 0x80000700u, 0x80000780u, 0x80002030u);
 
    put32(&fixture, 0x80003100u, 0x7C67FAA6u); /* mfspr r3, 999 (unsupported) */
    put32(&fixture, 0x80003104u, 0x48000000u); /* b . */
@@ -192,8 +192,8 @@ WII_TEST(supervisor_external_irq)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   const uint32_t vector = 0x80000600u; /* 0x80000100 + 0x500 */
-   const uint32_t handler = 0x80000680u;
+   const uint32_t vector = 0x80000500u; /* 0x80000000 + 0x500 */
+   const uint32_t handler = 0x80000580u;
    put32(&fixture, vector, put_branch(vector, handler));
    put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
    put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
@@ -220,6 +220,31 @@ WII_TEST(supervisor_external_irq)
    WII_CHECK_U32(value, 1u);
    WII_CHECK_U32(irq.flags, 0u);
    WII_CHECK(!fixture.cpu.in_irq);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(supervisor_decrementer_runs_while_interrupts_disabled)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put32(&fixture, 0x80003100u, 0x60000000u); /* nop */
+   put32(&fixture, 0x80003104u, 0x60000000u); /* nop */
+   fixture.cpu.dec = 2;
+   fixture.cpu.msr = 0;
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.dec, 0u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003108u);
+   WII_CHECK(fixture.cpu.dec_pending);
+
+   fixture.cpu.msr = WII_MSR_EE;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000900u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003108u);
+   WII_CHECK(!fixture.cpu.dec_pending);
 
    fixture_free(&fixture);
 }

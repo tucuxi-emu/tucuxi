@@ -19,6 +19,9 @@
 static bool
 is_ipc_address(uint32_t address, unsigned *register_index)
 {
+   if ((address & 3u) != 0) {
+      return false;
+   }
    if (address >= WII_IPC_BASE && address < WII_IPC_BASE + 0x10u) {
       *register_index = (address - WII_IPC_BASE) / 4u;
       return true;
@@ -64,7 +67,7 @@ read_string(wii_memory *memory, uint32_t address, char *out, size_t capacity)
       }
    }
    out[capacity - 1] = '\0';
-   return true;
+   return false;
 }
 
 static void
@@ -102,18 +105,24 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       write_request_result(ios, request, IPC_RESULT_INVALID, 0);
       return;
    }
+   const uint64_t output_address = (uint64_t) vectors + (uint64_t) count_in * 8u;
+   if (output_address > UINT32_MAX) {
+      write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
+      return;
+   }
+   const uint32_t output_vectors = (uint32_t) output_address;
 
    /* ES_GetTitleId: one output vector of 8 bytes. */
    if (ioctl == 0x20u && count_io >= 1) {
       uint32_t data = 0;
       uint32_t length = 0;
-      if (!read_vector(ios->memory, vectors + count_in * 8u, &data, &length) ||
+      if (!read_vector(ios->memory, output_vectors, &data, &length) ||
           length < 8) {
          write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
          return;
       }
       const uint32_t guest = physical_to_guest(data);
-      if (!guest ||
+      if (!guest || !wii_mem_is_mapped(ios->memory, guest, 8) ||
           !wii_mem_write(ios->memory, guest, 4, 0x00000001u) ||
           !wii_mem_write(ios->memory, guest + 4u, 4, 0x00000002u)) {
          write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
@@ -127,13 +136,14 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
    if (ioctl == 0x07u && count_io >= 1) {
       uint32_t data = 0;
       uint32_t length = 0;
-      if (!read_vector(ios->memory, vectors + count_in * 8u, &data, &length) ||
+      if (!read_vector(ios->memory, output_vectors, &data, &length) ||
           length < 4) {
          write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
          return;
       }
       const uint32_t guest = physical_to_guest(data);
-      if (!guest || !wii_mem_write(ios->memory, guest, 4, 0u)) {
+      if (!guest || !wii_mem_is_mapped(ios->memory, guest, 4) ||
+          !wii_mem_write(ios->memory, guest, 4, 0u)) {
          write_request_result(ios, request, IPC_RESULT_ES_INVALID, 0);
          return;
       }
@@ -165,7 +175,10 @@ handle_request(wii_ios *ios)
       const uint32_t path_address = physical_to_guest(argument);
       uint32_t mode = 0;
 
-      wii_mem_read(ios->memory, request + 16u, 4, &mode);
+      if (!wii_mem_read(ios->memory, request + 16u, 4, &mode)) {
+         write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+         break;
+      }
       (void) mode;
 
       if (!path_address || !read_string(ios->memory, path_address, path, sizeof(path))) {
@@ -195,7 +208,7 @@ handle_request(wii_ios *ios)
       break;
    }
 
-   ios->armmsg = ios->ppcmsg;
+   ios->completion_request = ios->ppcmsg;
    /* Acknowledge now; the reply is published at the next safe point. */
    ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u;
    ios->completion_pending = true;
@@ -241,7 +254,8 @@ wii_ios_tick(wii_ios *ios)
    }
 
    ios->completion_pending = false;
-   ios->armmsg = ios->ppcmsg;
+   ios->armmsg = ios->completion_request;
+   ios->completion_request = 0;
    ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u | 0x04u;
    if (ios->irq) {
       wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
