@@ -247,9 +247,17 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 }
 
 void
+wii_ios_set_irq_active(wii_ios *ios, bool active)
+{
+   if (ios) {
+      ios->irq_active = active;
+   }
+}
+
+void
 wii_ios_tick(wii_ios *ios)
 {
-   if (!ios) {
+   if (!ios || ios->irq_active) {
       return;
    }
 

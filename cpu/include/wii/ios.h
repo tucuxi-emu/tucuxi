@@ -57,6 +57,8 @@ typedef struct wii_ios
    uint32_t completion_request;
    /** True when IOS needs to deliver the mailbox-acknowledge interrupt. */
    bool ack_pending;
+   /** True while the guest is inside an interrupt handler. */
+   bool irq_active;
 } wii_ios;
 
 /**
@@ -94,6 +96,16 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp);
  */
 void
 wii_ios_tick(wii_ios *ios);
+
+/**
+ * @brief Tell the mailbox whether the guest is currently in an IRQ handler.
+ *
+ * Completions are held until the handler returns, matching hardware latency
+ * and preventing the handler's final acknowledge write from clearing the next
+ * interrupt before it is delivered.
+ */
+void
+wii_ios_set_irq_active(wii_ios *ios, bool active);
 
 /**
  * @brief MMIO hook for the IPC registers.

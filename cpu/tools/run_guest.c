@@ -64,10 +64,18 @@ parse_number(const char *text, uint64_t maximum, uint64_t *result)
    return true;
 }
 
+typedef struct ios_tick_ctx
+{
+   wii_ios *ios;
+   wii_cpu *cpu;
+} ios_tick_ctx;
+
 static void
 ios_tick(void *ctx)
 {
-   wii_ios_tick((wii_ios *) ctx);
+   ios_tick_ctx *state = ctx;
+   wii_ios_set_irq_active(state->ios, state->cpu->in_irq);
+   wii_ios_tick(state->ios);
 }
 
 int
@@ -146,7 +154,8 @@ main(int argc, char **argv)
    wii_cpu_set_guest_mode(&cpu, true);
    wii_cpu_set_sc_halt(&cpu, true);
    wii_cpu_attach_irq(&cpu, &irq);
-   wii_cpu_set_tick(&cpu, ios_tick, &ios);
+   ios_tick_ctx tick_ctx = { &ios, &cpu };
+   wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
 
    const wii_halt_reason reason = wii_cpu_run(&cpu, max_steps);
 
