@@ -162,6 +162,10 @@ build, and fault-driven MMIO is viable.
 - Broadway: 729 MHz, 32-bit PPC 750CL, paired-single, 32 KB/32 KB L1, 256 KB L2.
 - Espresso: 1.24 GHz, three 750CL-derived cores, 3 MB shared L2, 8 IBAT/DBAT
   pairs, same user-visible instruction set.
+- Both are **in-order, dual-issue superscalar**; neither has out-of-order
+  execution. Paired-single is the CPU SIMD subset (two 32-bit floats); there is
+  no AltiVec. The development Mac is out-of-order and wider, but that says
+  nothing about target performance.
 - Probe reports bus 248.625 MHz and core 1243.125 MHz (ratio 5).
 - The guest sees its clock through 0x800000F8 (bus) and 0x800000FC (core); we
   control those values.

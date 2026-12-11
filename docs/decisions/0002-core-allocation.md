@@ -44,7 +44,8 @@ Rules:
 - The guest core must fit the interpreter/DBT and IOS into one core. Espresso's
   1.24 GHz versus Broadway's 729 MHz gives about 1.7× headroom, so the DBT budget
   is roughly 70% overhead. That is tight but plausible with a block cache and
-  inlined address translation.
+  inlined address translation. Dual issue can hide some scheduling gaps, but
+  there is no out-of-order execution to lean on.
 - If profiling shows IOS blocking the guest for too long, move one service to a
   worker with an explicit mailbox; do not make IOS globally multithreaded.
 - Core 2 is unavailable to the VM; any GX2 work that needs guest memory must
