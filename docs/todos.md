@@ -1,8 +1,8 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: current capture/triangle branch
-Latest successful CI run: 98 before the capture and replay additions
+Baseline commit: `f907334` (standalone GX2 replay target)
+Latest successful CI run: 103 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
