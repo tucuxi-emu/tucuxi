@@ -25,6 +25,7 @@ Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegd
 - `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
 - `docs/progress.md` — implementation percentage by area, generated from
   `docs/progress.json` by `tools/progress.py`.
+- `docs/ci.md` — Forgejo Actions build and check jobs.
 
 # Building the test programs
 

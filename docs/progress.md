@@ -10,7 +10,7 @@ Generated from `docs/progress.json` by `tools/progress.py`; last manifest update
 | IOS emulation | 0 | 0 | 8 | 0.0% |
 | GX to GX2 | 0 | 0 | 4 | 0.0% |
 | Platform | 1 | 0 | 4 | 14.3% |
-| Tooling and docs | 4 | 0 | 1 | 77.8% |
-| **Overall** | **11** | **2** | **25** | **20.3%** |
+| Tooling and docs | 4 | 1 | 0 | 88.9% |
+| **Overall** | **11** | **3** | **24** | **21.1%** |
 
 Scores are weighted by item weight; a partial item counts half. The overall score is weighted across all items, not an average of the area scores.

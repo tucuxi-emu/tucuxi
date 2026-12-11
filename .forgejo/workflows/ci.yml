@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  host:
+    name: Host VM, tests and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake doxygen python3
+
+      - name: Run repository checks
+        run: tools/check.sh
+
+  devkitpro:
+    name: Wii and Wii U builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
+    steps:
+      - name: Checkout
+        # The devkitPro image has no Node, so use git directly instead of a
+        # JavaScript checkout action. FORGEJO_TOKEN is provided by the runner.
+        run: |
+          set -euo pipefail
+          : "${GITHUB_SERVER_URL:?GITHUB_SERVER_URL is not set}"
+          : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
+          server="${GITHUB_SERVER_URL%/}"
+          git init .
+          git remote remove origin 2>/dev/null || true
+          git remote add origin "${server}/${GITHUB_REPOSITORY}.git"
+          ref="${GITHUB_REF:-${GITHUB_SHA:-HEAD}}"
+          auth="$(printf 'x-access-token:%s' "${FORGEJO_TOKEN}" | base64 | tr -d '\n')"
+          git -c http.extraheader="Authorization: Basic ${auth}" \
+            fetch --depth 1 origin "${ref}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Build Wii and Wii U artifacts
+        run: tools/ci-devkitpro.sh

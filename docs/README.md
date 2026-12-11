@@ -16,6 +16,7 @@ from it.
 
 - [Code standards](code-standards.md) — style, Doxygen, tests, commits,
   bookkeeping.
+- [CI](ci.md) — Forgejo Actions jobs, runner requirements, local equivalents.
 - [Progress](progress.md) — generated implementation percentage by area.
 - [Progress manifest](progress.json) — edit this, then regenerate the report.
 - `decisions/` — one ADR per non-obvious architectural decision.

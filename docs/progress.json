@@ -79,7 +79,7 @@
         {"name": "Host unit tests", "status": "done", "weight": 2},
         {"name": "Hardware probes", "status": "done", "weight": 2},
         {"name": "Code standards and Doxygen", "status": "done", "weight": 1},
-        {"name": "CI for build, tests and docs", "status": "todo", "weight": 2}
+        {"name": "CI for build, tests and docs", "status": "partial", "weight": 2}
       ]
     }
   ]

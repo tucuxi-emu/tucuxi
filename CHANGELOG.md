@@ -19,6 +19,8 @@ semantic versioning once there is a release to version.
 - Code standards, Doxygen configuration and API documentation.
 - `tools/progress.py` plus `docs/progress.json` for weighted progress
   reporting by area.
+- Forgejo Actions workflow that runs host checks and builds the Wii/Wii U
+  artifacts in the pinned devkitPro image.
 
 ### Changed
 
