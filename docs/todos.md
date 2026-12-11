@@ -23,7 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 60 host C tests, 50 GX decoder/packet/vertex tests and 11 Python tests pass.
+- 66 host C tests, 50 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -45,7 +45,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 60 C tests, 50 GX decoder/packet/vertex tests, 11 Python
+`tools/check.sh` passes: 66 C tests, 50 GX decoder/packet/vertex tests, 11 Python
 tests and Doxygen.
 
 ## Completed — GX capture foundation
@@ -128,7 +128,10 @@ the same visible state as the GX reference.
 
 ## P1 — CPU completeness for real software
 
-- [ ] Complete floating-point and paired-single support.
+- [x] Basic double/single arithmetic, fused multiply-add, unary operations,
+      compares, conversions and FPSCR status.
+- [ ] Complete FPU exception/trap behavior and exact estimate instructions.
+- [ ] Paired-single arithmetic, compares, loads/stores and quantized formats.
 - [ ] Guest threading and scheduler hardening beyond the current libogc
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter

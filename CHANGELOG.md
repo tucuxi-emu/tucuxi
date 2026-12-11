@@ -30,6 +30,10 @@ semantic versioning once there is a release to version.
 - Broadway MMIO window extended to 0xCC010000 so the GX pipe at `0xCC008000`
   is reachable; the IOS dispatcher forwards other Broadway registers to an
   optional hook.
+- CPU FPU arithmetic: double/single add, subtract, multiply, divide, fused
+  multiply-add family, `fsel`, reciprocal estimates, unary operations,
+  compares, `fctiw`/`fctiwz`, `mcrfs` and FPSCR status summaries; host tests
+  cover the new paths.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.

@@ -19,6 +19,7 @@ add_library(wii_cpu STATIC
 
 target_include_directories(wii_cpu PUBLIC include)
 target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
+target_link_libraries(wii_cpu PUBLIC m)
 
 
 add_executable(run_guest tools/run_guest.c)

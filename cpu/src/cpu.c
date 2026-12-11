@@ -1,5 +1,7 @@
 #include "wii/cpu.h"
 
+#include <float.h>
+#include <math.h>
 #include <string.h>
 
 #define SPR_LR  8u
@@ -28,6 +30,26 @@
 #define SPR_TBL_WRITE 284u
 #define SPR_TBU_WRITE 285u
 #define SPR_PVR   287u
+
+/* FPSCR exception and status bits, in PowerPC bit-number order. Only the
+ * numeric status needed by the interpreter is modelled; instruction-generated
+ * overflow/underflow/inexact traps remain future work. */
+#define FPSCR_FX     0x80000000u
+#define FPSCR_FEX    0x40000000u
+#define FPSCR_VX     0x20000000u
+#define FPSCR_OX     0x10000000u
+#define FPSCR_UX     0x08000000u
+#define FPSCR_ZX     0x04000000u
+#define FPSCR_XX     0x02000000u
+#define FPSCR_VXSNAN 0x01000000u
+#define FPSCR_VXISI  0x00800000u
+#define FPSCR_VXIDI  0x00400000u
+#define FPSCR_VXZDZ  0x00200000u
+#define FPSCR_VXIMZ  0x00100000u
+#define FPSCR_VXVC   0x00080000u
+#define FPSCR_VX_MASK (FPSCR_VXSNAN | FPSCR_VXISI | FPSCR_VXIDI | \
+                       FPSCR_VXZDZ | FPSCR_VXIMZ | FPSCR_VXVC)
+#define FPSCR_FPRF_MASK 0x0001F000u
 
 static uint32_t
 sign_extend16(uint32_t value)
@@ -116,6 +138,104 @@ set_xer_ca(wii_cpu *cpu, bool carry)
    } else {
       cpu->xer &= ~mask;
    }
+}
+
+static uint32_t
+fpu_result_class(double value)
+{
+   if (isnan(value)) {
+      return 0x11u; /* QNaN; signaling NaNs are folded into this class. */
+   }
+   if (isinf(value)) {
+      return signbit(value) ? 0x02u : 0x10u;
+   }
+   if (value == 0.0) {
+      return signbit(value) ? 0x08u : 0x0Au;
+   }
+   if (fabs(value) < DBL_MIN) {
+      return signbit(value) ? 0x06u : 0x0Cu;
+   }
+   return signbit(value) ? 0x04u : 0x0Eu;
+}
+
+static void
+fpu_update_summary(wii_cpu *cpu)
+{
+   if ((cpu->fpscr & FPSCR_VX_MASK) != 0) {
+      cpu->fpscr |= FPSCR_VX;
+   } else {
+      cpu->fpscr &= ~FPSCR_VX;
+   }
+
+   if ((cpu->fpscr & (FPSCR_VX | FPSCR_OX | FPSCR_UX | FPSCR_ZX |
+                      FPSCR_XX)) != 0) {
+      cpu->fpscr |= FPSCR_FEX;
+   } else {
+      cpu->fpscr &= ~FPSCR_FEX;
+   }
+}
+
+static void
+fpu_set_result(wii_cpu *cpu, unsigned frd, double value, bool single)
+{
+   if (single) {
+      value = (double) (float) value;
+   }
+   if (isnan(value)) {
+      cpu->fpscr |= FPSCR_VXSNAN;
+   }
+   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) | fpu_result_class(value);
+   cpu->fpr[frd] = value;
+   fpu_update_summary(cpu);
+}
+
+static void
+fpu_set_integer_result(wii_cpu *cpu, unsigned frd, int32_t value)
+{
+   /* fctiw/fctiwz define only the low word. Keep a deterministic sign-extended
+    * value so integer consumers and debugging see stable bits. */
+   const uint64_t raw = (uint64_t) (int64_t) value;
+   memcpy(&cpu->fpr[frd], &raw, sizeof(raw));
+   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
+                fpu_result_class((double) value);
+   fpu_update_summary(cpu);
+}
+
+static int32_t
+fpu_round_to_i32(wii_cpu *cpu, double value, bool truncate)
+{
+   if (isnan(value)) {
+      cpu->fpscr |= FPSCR_VXSNAN;
+      return 0;
+   }
+   if (value >= 2147483647.0) {
+      return INT32_MAX;
+   }
+   if (value <= -2147483648.0) {
+      return INT32_MIN;
+   }
+
+   int32_t result = (int32_t) value; /* truncation toward zero */
+   if (truncate) {
+      return result;
+   }
+
+   const double fraction = value - (double) result;
+   const unsigned rounding = (cpu->fpscr >> 10) & 3u;
+   if (rounding == 0) { /* round to nearest, ties to even */
+      if (fraction > 0.5 ||
+          (fraction == 0.5 && (result & 1) != 0)) {
+         result++;
+      } else if (fraction < -0.5 ||
+                 (fraction == -0.5 && (result & 1) != 0)) {
+         result--;
+      }
+   } else if (rounding == 2 && fraction > 0.0) {
+      result++;
+   } else if (rounding == 3 && fraction < 0.0) {
+      result--;
+   }
+   return result;
 }
 
 static uint32_t
@@ -597,11 +717,193 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    }
 
-   case 63: { /* FPU control */
+   case 59:   /* single-precision arithmetic */
+   case 63: { /* double-precision arithmetic and FPU control */
       const unsigned xo = (instruction >> 1) & 0x3FFu;
-      if (xo == 711) { /* mtfsf */
+      const unsigned arithmetic_xo = xo & 0x1Fu;
+      const unsigned frd = (instruction >> 21) & 0x1Fu;
+      const unsigned fra = (instruction >> 16) & 0x1Fu;
+      /* A-form assembly names the third operand FRC and the fourth FRB. */
+      const unsigned frc = (instruction >> 11) & 0x1Fu;
+      const unsigned frb = (instruction >> 6) & 0x1Fu;
+
+      /* A-form arithmetic: fadd, fsub, fmul, fdiv, the fused operations,
+       * fsel, fres and frsqrte. Opcode 59 selects the single-precision
+       * variant; the estimate instructions are single-precision by design. */
+      if (arithmetic_xo == 18 || arithmetic_xo == 20 ||
+          arithmetic_xo == 21 || arithmetic_xo == 23 ||
+          arithmetic_xo == 24 || arithmetic_xo == 25 ||
+          arithmetic_xo == 26 || arithmetic_xo == 28 ||
+          arithmetic_xo == 29 || arithmetic_xo == 30 ||
+          arithmetic_xo == 31) {
+         const double a = cpu->fpr[fra];
+         const double b = cpu->fpr[frc];
+         const double c = cpu->fpr[frb];
+         double result = 0.0;
+         bool single = opcode == 59;
+         bool invalid_zero_divide = false;
+
+         switch (arithmetic_xo) {
+         case 18: /* fdiv / fdivs */
+            if (b == 0.0) {
+               if (a == 0.0) {
+                  cpu->fpscr |= FPSCR_VXZDZ;
+               } else {
+                  cpu->fpscr |= FPSCR_ZX;
+               }
+            }
+            result = a / b;
+            break;
+         case 20: /* fsub / fsubs */
+            result = a - b;
+            break;
+         case 21: /* fadd / fadds */
+            result = a + b;
+            break;
+         case 23: /* fsel */
+            single = false;
+            result = (a >= 0.0) ? c : b;
+            break;
+         case 24: /* fres */
+            single = true;
+            if (b == 0.0) {
+               cpu->fpscr |= FPSCR_ZX;
+               invalid_zero_divide = (a == 0.0);
+            }
+            result = 1.0 / b;
+            break;
+         case 25: /* fmul / fmuls */
+            result = a * b;
+            break;
+         case 26: /* frsqrte */
+            single = true;
+            if (b < 0.0) {
+               cpu->fpscr |= FPSCR_VX;
+               result = NAN;
+            } else if (b == 0.0) {
+               cpu->fpscr |= FPSCR_ZX;
+               result = INFINITY;
+            } else {
+               result = 1.0 / sqrt(b);
+            }
+            break;
+         case 28: /* fmsub / fmsubs */
+            result = a * c - b;
+            break;
+         case 29: /* fmadd / fmadds */
+            result = a * c + b;
+            break;
+         case 30: /* fnmsub / fnmsubs */
+            result = -(a * c - b);
+            break;
+         case 31: /* fnmadd / fnmadds */
+            result = -(a * c + b);
+            break;
+         }
+
+         if (isnan(a) || isnan(b) || isnan(c) || invalid_zero_divide) {
+            cpu->fpscr |= FPSCR_VXSNAN;
+         }
+         fpu_set_result(cpu, frd, result, single);
+         break;
+      }
+
+      switch (xo) {
+      case 0: { /* fcmpu */
+         const unsigned crfd = (instruction >> 23) & 7u;
+         const double a = cpu->fpr[fra];
+         const double b = cpu->fpr[frc];
+         uint32_t value = (cpu->xer >> 31) & 1u;
+         if (isnan(a) || isnan(b)) {
+            value |= 1u;
+            cpu->fpscr |= FPSCR_VXSNAN;
+         } else if (a < b) {
+            value |= 8u;
+         } else if (a > b) {
+            value |= 4u;
+         } else {
+            value |= 2u;
+         }
+         cr_set_field(cpu, crfd, value);
+         fpu_update_summary(cpu);
+         break;
+      }
+      case 32: { /* fcmpo */
+         const unsigned crfd = (instruction >> 23) & 7u;
+         const double a = cpu->fpr[fra];
+         const double b = cpu->fpr[frc];
+         uint32_t value = (cpu->xer >> 31) & 1u;
+         if (isnan(a) || isnan(b)) {
+            value |= 1u;
+            cpu->fpscr |= FPSCR_VXSNAN;
+         } else if (a < b) {
+            value |= 8u;
+         } else if (a > b) {
+            value |= 4u;
+         } else {
+            value |= 2u;
+         }
+         cr_set_field(cpu, crfd, value);
+         fpu_update_summary(cpu);
+         break;
+      }
+      case 12: /* frsp */
+         fpu_set_result(cpu, frd, cpu->fpr[frc], true);
+         break;
+      case 14: /* fctiw */
+         fpu_set_integer_result(cpu, frd,
+                                fpu_round_to_i32(cpu, cpu->fpr[frc], false));
+         break;
+      case 15: /* fctiwz */
+         fpu_set_integer_result(cpu, frd,
+                                fpu_round_to_i32(cpu, cpu->fpr[frc], true));
+         break;
+      case 38: /* mtfsb1 */
+      case 70: { /* mtfsb0 */
+         const unsigned bit = (instruction >> 21) & 0x1Fu;
+         const uint32_t mask = 1u << (31u - bit);
+         if (xo == 38) {
+            cpu->fpscr |= mask;
+         } else {
+            cpu->fpscr &= ~mask;
+         }
+         fpu_update_summary(cpu);
+         break;
+      }
+      case 40: /* fneg */
+         fpu_set_result(cpu, frd, -cpu->fpr[frc], false);
+         break;
+      case 64: { /* mcrfs */
+         const unsigned crfd = (instruction >> 23) & 7u;
+         const unsigned crfs = (instruction >> 18) & 7u;
+         const unsigned shift = 28u - crfs * 4u;
+         const uint32_t value = (cpu->fpscr >> shift) & 0xFu;
+         cr_set_field(cpu, crfd, value);
+         cpu->fpscr &= ~(0xFu << shift);
+         fpu_update_summary(cpu);
+         break;
+      }
+      case 72: /* fmr */
+         cpu->fpr[frd] = cpu->fpr[frc];
+         cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
+                      fpu_result_class(cpu->fpr[frd]);
+         break;
+      case 136: /* fnabs */
+         fpu_set_result(cpu, frd, -fabs(cpu->fpr[frc]), false);
+         break;
+      case 264: /* fabs */
+         fpu_set_result(cpu, frd, fabs(cpu->fpr[frc]), false);
+         break;
+      case 583: { /* mffs */
+         /* mffs transfers raw FPSCR bits into the low word; it is not a
+          * floating-point numeric conversion. The high word is zero. */
+         const uint64_t raw = cpu->fpscr;
+         memcpy(&cpu->fpr[frd], &raw, sizeof(raw));
+         break;
+      }
+      case 711: { /* mtfsf */
          uint64_t raw = 0;
-         memcpy(&raw, &cpu->fpr[(instruction >> 11) & 0x1Fu], sizeof(raw));
+         memcpy(&raw, &cpu->fpr[frc], sizeof(raw));
          const uint32_t value = (uint32_t) raw;
          const unsigned field_mask = (instruction >> 17) & 0xFFu;
          for (unsigned field = 0; field < 8; field++) {
@@ -611,14 +913,10 @@ wii_cpu_step(wii_cpu *cpu)
                cpu->fpscr = (cpu->fpscr & ~mask) | (value & mask);
             }
          }
-      } else if (xo == 38) { /* mtfsb1 */
-         /* Control-bit updates are not modelled yet. */
-      } else if (xo == 583) { /* mffs */
-         /* mffs transfers raw FPSCR bits into the low word; it is not a
-          * floating-point numeric conversion. The high word is zero. */
-         const uint64_t raw = cpu->fpscr;
-         memcpy(&cpu->fpr[rd], &raw, sizeof(raw));
-      } else {
+         fpu_update_summary(cpu);
+         break;
+      }
+      default:
          return unsupported(cpu);
       }
       break;
@@ -1116,6 +1414,15 @@ wii_cpu_step(wii_cpu *cpu)
             if (!cpu_mem_write(cpu, address + offset, 4, 0)) {
                return cpu->halt;
             }
+         }
+         break;
+      }
+      case 663: { /* stfiwx: store the register's low 32 bits without converting */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint64_t bits = 0;
+         memcpy(&bits, &cpu->fpr[rd], sizeof(bits));
+         if (!cpu_mem_write(cpu, address, 4, (uint32_t)bits)) {
+            return cpu->halt;
          }
          break;
       }

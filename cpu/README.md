@@ -1,8 +1,9 @@
 # wii_cpu — Phase 1 host VM
 
 Portable C implementation of the guest memory model, DOL/ELF loaders and an
-integer interpreter. It builds and runs on macOS today; the Wii U port replaces
-the flat memory buffers with mapped pages but keeps the interfaces.
+interpreter for integer and basic floating-point code. It builds and runs on
+macOS today; the Wii U port replaces the flat memory buffers with mapped pages
+but keeps the interfaces.
 
 Plan and scope: `docs/phase1.md`. Larger design: `docs/cpu-side.md`.
 
@@ -13,16 +14,18 @@ Implemented:
 - guest memory map with cached/uncached aliases and MMIO hooks;
 - DOL and ELF loaders with validation;
 - low-memory boot info (`wii_init_boot_info`);
-- interpreter for the integer subset listed in `docs/phase1.md`;
+- interpreter for the integer subset listed in `docs/phase1.md`, plus basic
+  double/single arithmetic, fused multiply-add, unary operations, compares,
+  float-to-integer conversion and FPSCR status;
 - virtual supervisor state, guest exceptions and external/decrementer delivery;
 - asynchronous IOS IPC with a minimal `/dev/es` implementation;
 - DSP readiness registers used by early libogc startup;
 - host test suite and a `run_guest` tool;
 - a devkitPPC guest smoke test that loads as DOL and ELF and writes a known word.
 
-Not implemented: complete floating point and paired singles, most IOS services,
-guest thread scheduling, GX translation, dynamic binary translation and retail
-game boot.
+Not implemented: complete floating-point exception/trap behavior, paired
+singles, most IOS services, guest thread scheduling, GX translation, dynamic
+binary translation and retail game boot.
 
 ## Build and test
 
@@ -77,7 +80,8 @@ halt override disabled, it enters the guest syscall vector instead.
 
 ## Next
 
-1. Complete floating point and paired-single (games use them early).
+1. Complete paired-single support and FPU exception behavior (games use them
+   early).
 2. MMIO device models beyond IPC/DSP readiness, especially SI/EXI and VI/AI.
 3. More IOS services and the libogc boot path.
 4. Dynamic binary translation after the interpreter coverage is trustworthy.
