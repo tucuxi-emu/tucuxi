@@ -56,7 +56,7 @@
       "name": "GX to GX2",
       "items": [
         {"name": "GX FIFO capture", "status": "todo", "weight": 5},
-        {"name": "GX state decoding", "status": "todo", "weight": 5},
+        {"name": "GX state decoding", "status": "partial", "weight": 5},
         {"name": "GX2 command emission", "status": "todo", "weight": 5},
         {"name": "Texture, EFB and XFB translation", "status": "todo", "weight": 5}
       ]

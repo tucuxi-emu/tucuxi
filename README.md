@@ -21,8 +21,12 @@ Implemented foundations include:
 
 Major pieces still missing include complete floating-point and paired-single
 support, most IOS services and devices, a dynamic binary translator, the GX to
-GX2 layer, and a retail-game boot path. The `gxToGx2` and `vIOS` submodules are
-not required for the current host tests.
+GX2 layer, and a retail-game boot path. The `vIOS` submodule is not required
+for the host tests.
+
+The `gxToGx2` submodule holds the start of the GX to GX2 layer: a host-tested
+decoder for GX command streams. Capture, rendering and the rest of the
+translation are not started.
 
 ## Why?
 
@@ -74,8 +78,8 @@ guarantee.
 tools/check.sh
 ```
 
-This builds the host VM, runs the C and Python tests, validates the progress
-manifest, and runs Doxygen when installed. No devkitPro installation is needed
+This builds the host VM and the `gxToGx2` decoder library, runs the C and
+Python tests, validates the progress manifest, and runs Doxygen when installed. No devkitPro installation is needed
 for these host-side checks.
 
 ## Building the test programs

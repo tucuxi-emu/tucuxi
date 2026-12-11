@@ -9,6 +9,14 @@ cmake -S cpu -B cpu/build -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build
 ctest --test-dir cpu/build --output-on-failure
 
+# The gxToGx2 submodule is optional for the host VM; run its decoder tests
+# whenever it is initialized.
+if [ -f gxToGx2/CMakeLists.txt ]; then
+	cmake -S gxToGx2 -B gxToGx2/build -DCMAKE_BUILD_TYPE=Debug >/dev/null
+	cmake --build gxToGx2/build
+	ctest --test-dir gxToGx2/build --output-on-failure
+fi
+
 python3 tools/progress.py --check
 python3 -m unittest discover -s tools/tests
 

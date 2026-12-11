@@ -1,6 +1,6 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: research and proposal, 2026-12-11
+Status: research and proposal with the first host code, 2026-12-11
 Scope: translating the Wii GX command stream and fixed-function pipeline to
 Wii U GX2/Latte, starting with homebrew and a single triangle.
 
@@ -39,8 +39,9 @@ translate guest resources.
   - `0x44` metrics (can be ignored/logged);
   - `0x48` invalidate vertex cache;
   - `0x61` load BP register (TEV, texture, raster, EFB state);
-  - `0x80`–`0xbf` primitive commands, with the low three bits selecting the
-    vertex format (VAT).
+  - `0x80`–`0xbf` primitive commands: bits 6-3 select the primitive type,
+    the low three bits select the vertex format (VAT), and a big-endian
+    16-bit vertex count follows the opcode byte before the raw vertex bytes.
   This classification is the same one Dolphin's GX opcode decoder uses; see
   the sources at the end of this document.
 - The CPU writes GX commands through the write-gather pipe at `0xCC008000`.
@@ -79,8 +80,10 @@ translate guest resources.
 ### 2.3 Repository assets
 
 - `tools/wiiuprogs/gx2_triangle/` — existing WHBGfx/GFD triangle smoke test.
-- `gxToGx2/` — currently an empty submodule placeholder for the translation
-  layer.
+- `gxToGx2/` — the translation layer. It currently provides the host-testable
+  CP state shadow (`include/gx/cp_state.h`) and the GX FIFO/display-list
+  decoder (`include/gx/fifo.h`) with host tests. Capture, XF/BP state,
+  vertex conversion, shaders, textures and the renderer are not started.
 - `docs/cpu-side.md` — CPU-side assumptions and the Phase 5 hand-off point.
 - `docs/decisions/0002-core-allocation.md` — one renderer thread, guest
   snapshots, no live guest pointers in the renderer.
@@ -417,6 +420,10 @@ guest core still owns the immutable snapshot and the queue.
 | 4G EFB/presentation | EFB color/depth, copy to TV/GamePad, XFB path | GX frame is visible on both targets; EFB-copy texture works |
 | 4H Shader cache | state-key generation, GFD cache, fallback | repeated frames do not regenerate identical shaders |
 | 4I Retail probe | run a small retail/homebrew GX scene | no fatal parser errors; known rendering gaps are logged |
+
+Status as of 2026-12-11: milestone 4A is complete and the parser skeleton
+for 4B exists in `gxToGx2` (CP state shadow and stream decoder, host-tested).
+The MMIO capture hook at `0xCC008000` and the command dump are not started.
 
 Milestone 4C is the first useful end-to-end proof: a GX command stream produced
 by a Wii binary is replayed through GX2 without a hand-written per-application
