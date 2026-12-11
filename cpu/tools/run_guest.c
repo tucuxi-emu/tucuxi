@@ -233,7 +233,16 @@ main(int argc, char **argv)
    wii_cpu_set_guest_mode(&cpu, true);
    wii_cpu_set_sc_halt(&cpu, true);
    wii_cpu_attach_irq(&cpu, &irq);
-   ios_tick_ctx tick_ctx = { &ios, &cpu, &irq, &gx_capture, &gx_trace_decoder, &gx_trace };
+   /* Keep the optional GX fields out of the no-submodule build used by CI. */
+   ios_tick_ctx tick_ctx = { 0 };
+   tick_ctx.ios = &ios;
+   tick_ctx.cpu = &cpu;
+#ifdef WII_HAVE_GXTOGX2
+   tick_ctx.irq = &irq;
+   tick_ctx.capture = &gx_capture;
+   tick_ctx.trace = &gx_trace_decoder;
+   tick_ctx.counts = &gx_trace;
+#endif
    wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */
