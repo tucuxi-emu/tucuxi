@@ -279,6 +279,7 @@ wii_ios_tick(wii_ios *ios)
    ios->completion_request = 0;
    ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u | 0x04u;
    if (ios->irq) {
+      ios->completion_latched = true;
       wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
    }
 }
@@ -323,8 +324,18 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
          if (*value & 0x01u) {
             handle_request(ios);
          }
+         if (*value & 0x04u) {
+            /* The guest accepted the completion; a later reply can latch a
+             * new completion interrupt. */
+            ios->completion_latched = false;
+         }
          if ((*value & 0x0Eu) != 0 && ios->irq) {
-            /* The guest acknowledged the IPC reply; the PI cause clears. */
+            /* The guest acknowledged the IPC reply; the PI cause clears,
+             * unless its final control write belongs to a handler that has
+             * already queued the next completion. */
+            if ((*value & 0x08u) && ios->completion_latched) {
+               break;
+            }
             wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);
          }
          break;

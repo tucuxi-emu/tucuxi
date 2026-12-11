@@ -175,6 +175,8 @@ main(int argc, char **argv)
           ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
    printf("ios requests=%u last=%s\n", ios.request_count, ios.last_path);
    printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
+   printf("cpu in_irq=%d ios completion=%d ack=%d irq_active=%d\n", cpu.in_irq,
+          ios.completion_pending, ios.ack_pending, ios.irq_active);
 
    if (argc == 4) {
       for (unsigned i = 0; i < 4; i++) {

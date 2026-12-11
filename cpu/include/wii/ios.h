@@ -59,6 +59,8 @@ typedef struct wii_ios
    bool ack_pending;
    /** True while the guest is inside an interrupt handler. */
    bool irq_active;
+   /** True when the current completion IRQ has not been acknowledged. */
+   bool completion_latched;
 } wii_ios;
 
 /**
