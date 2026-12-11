@@ -48,6 +48,10 @@ jobs:
             fetch --depth 1 origin "${ref}"
           git checkout --detach FETCH_HEAD
           host_port="${server#*://}"
+          git config submodule.gxToGx2.url \
+            "http://x-access-token:${FORGEJO_TOKEN}@${host_port}/aidenross/gxToGx2"
+          git config submodule.vIOS.url \
+            "http://x-access-token:${FORGEJO_TOKEN}@${host_port}/aidenross/vIOS"
           git config --global \
             url."http://x-access-token:${FORGEJO_TOKEN}@${host_port}/".insteadOf \
             "${server}/"
