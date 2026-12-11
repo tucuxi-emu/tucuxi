@@ -28,6 +28,7 @@ add_executable(wii_cpu_tests
 	tests/test_loader.c
 	tests/test_boot.c
 	tests/test_cpu.c
+	tests/test_supervisor.c
 )
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)
 target_include_directories(wii_cpu_tests PRIVATE tests)

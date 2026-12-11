@@ -1,0 +1,122 @@
+# Phase 2 — virtual supervisor and Wii U VM host
+
+Status: 2A implemented (host), 2B builds (hardware run pending)
+Parent: `docs/cpu-side.md`, follows `docs/phase1.md`
+
+## Goal
+
+Turn the Phase 1 interpreter into something that can run supervisor-level Wii
+code, and put the VM on Wii U hardware.
+
+Phase 2 is split so the hard logic can be tested on the host before it depends
+on a console:
+
+- **2A — virtual supervisor (host).** MSR, SPRs, BATs, guest exception vectors,
+  `rfi`, `sc`, decrementer, DSI/ISI/program exceptions, and tests where guest
+  handlers catch faults and resume.
+- **2B — Wii U VM host.** The same CPU core running in a wut app, with guest RAM
+  mapped through `OSAllocVirtAddr`/`OSMapMemory` and a small DOL loader.
+
+Exit criteria:
+
+1. Host tests prove a guest DSI handler catches a bad load, fixes SRR0 and
+   resumes; `sc` reaches a guest syscall vector; the decrementer reaches its
+   vector.
+2. The Wii U app builds in the pinned container and CI.
+3. On hardware, the app loads a test DOL, runs it, and prints the result.
+
+## Virtual supervisor model
+
+The guest owns supervisor state; the interpreter owns the host process. A guest
+exception must never crash the host.
+
+| Exception | Vector (guest base 0x80000100) | State |
+|---|---|---|
+| DSI | +0x300 | DAR, DSISR, SRR0, SRR1 |
+| ISI | +0x400 | SRR0, SRR1 |
+| External | +0x500 | SRR0, SRR1 (queued later) |
+| Alignment | +0x600 | DAR, DSISR |
+| Program | +0x700 | SRR0, SRR1 |
+| FP unavailable | +0x800 | SRR0, SRR1 |
+| Decrementer | +0x900 | SRR0, SRR1 |
+| System call | +0xC00 | SRR0 = pc + 4, SRR1 |
+
+On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, `MSR[EE]`
+cleared, `PC` = vector. `rfi` restores `PC = SRR0`, `MSR = SRR1`.
+
+The guest base is 0x80000100, matching the Wii exception-handler area, not the
+raw 750 low-memory vectors. Wii software installs its handlers there.
+
+### MSR and SPRs
+
+- `MSR[EE]` (bit 15) gates decrementer delivery.
+- `SRR0/1`, `DSISR`, `DAR`, `DEC`, `TBL/TBU` are implemented.
+- BAT SPRs (IBAT0-7, DBAT0-7) are stored/returned; Phase 2 does not translate
+  through them yet. They exist so guest setup code does not fault.
+- Unknown SPR access in guest mode raises a program exception.
+
+### Decrementer
+
+Guest `DEC` decrements once per interpreted instruction while `MSR[EE]` is set.
+When it reaches zero, the decrementer vector runs. This is a testable model, not
+cycle-accurate time; real timing arrives with the scheduler.
+
+## API changes
+
+`wii_cpu` gains:
+
+```c
+uint32_t msr, srr0, srr1, dsisr, dar;
+uint32_t dec;
+uint64_t tb;
+uint32_t ibat[8][2], dbat[8][2];
+bool guest_mode;   // deliver exceptions instead of halting
+```
+
+- `wii_cpu_init` keeps Phase 1 behaviour: `guest_mode = false`, `sc` halts.
+- `wii_cpu_set_guest_mode(cpu, true)` enables exception delivery and makes `sc`
+  a guest syscall.
+- Memory faults, traps and unimplemented opcodes become guest exceptions in
+  guest mode; otherwise they halt as before.
+
+## 2B — Wii U host
+
+`tools/wiiuprogs/vm_test`:
+
+- allocates guest MEM1 (24 MiB) and MEM2 (64 MiB) from the app heap in 128 KiB
+  pages;
+- maps them at `0xA0000000` and `0xA2000000` with `OSAllocVirtAddr` +
+  `OSMapMemory`;
+- points `wii_memory` at the mapped bases and uses the segment-table translation
+  from `docs/cpu-side.md`;
+- loads a DOL from `sd:/wiiu/vm/test.dol` (or an embedded fallback), runs it with
+  the interpreter, and prints registers/result on the console;
+- writes a short result file to SD so a hardware run leaves evidence.
+
+The host memory implementation stays flat; the Wii U backend is a separate
+`wii_memory` constructor so the CPU core does not grow platform `#ifdef`s.
+
+Not in Phase 2B: IOS services, GX, threads, FPU. The test DOL only exercises the
+supervisor and memory path.
+
+## Tests
+
+Host tests added in `cpu/tests/test_supervisor.c`:
+
+- DSI handler catches a load from 0, edits SRR0, `rfi`, main continues;
+- `sc` reaches the syscall vector and returns after it;
+- decrementer reaches its vector and can be rearmed by the handler;
+- unknown SPR raises a program exception in guest mode;
+- `rfi` restores MSR.
+
+Wii U smoke test: `vm_test` runs a small DOL that installs a DSI handler,
+faults, resumes, and writes a known word.
+
+## Risks
+
+- Vector base and SRR semantics are easy to get subtly wrong; tests pin them.
+- Decrementer-per-instruction is not real time; do not build game timing on it.
+- BATs are stored but not applied; any guest code that relies on BAT translation
+  will still see the flat guest map.
+- The Wii U mapping assumes `OSMapMemory` accepts our page layout; the hardware
+  probe already confirmed the mechanism, but not this exact size/placement.

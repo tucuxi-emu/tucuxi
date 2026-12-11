@@ -9,7 +9,7 @@
         {"name": "Integer interpreter (Phase 1 subset)", "status": "done", "weight": 3},
         {"name": "Branches, CR, LR/CTR and stack operations", "status": "done", "weight": 2},
         {"name": "Floating point and paired-single", "status": "todo", "weight": 3},
-        {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "todo", "weight": 5},
+        {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "done", "weight": 5},
         {"name": "Guest threading and scheduling", "status": "todo", "weight": 4},
         {"name": "Dynamic binary translator", "status": "todo", "weight": 5}
       ]
@@ -65,7 +65,7 @@
       "name": "Platform",
       "items": [
         {"name": "Host test harness", "status": "done", "weight": 2},
-        {"name": "Wii U app shell (wut host)", "status": "todo", "weight": 4},
+        {"name": "Wii U VM host (Phase 2B)", "status": "partial", "weight": 4},
         {"name": "In-app debug server", "status": "todo", "weight": 3},
         {"name": "Aroma and MCP bridge", "status": "todo", "weight": 2},
         {"name": "Launcher UI", "status": "todo", "weight": 3}

@@ -19,6 +19,9 @@
 extern "C" {
 #endif
 
+/** @brief MSR external-interrupt enable bit. */
+#define WII_MSR_EE (1u << 15)
+
 /** @brief Why the interpreter stopped. */
 typedef enum wii_halt_reason
 {
@@ -55,6 +58,26 @@ typedef struct wii_cpu
    uint32_t cr;
    /** Fixed-point exception register; only CA/SO are used in Phase 1. */
    uint32_t xer;
+   /** Machine state register. */
+   uint32_t msr;
+   /** Save/restore register 0 (exception return address). */
+   uint32_t srr0;
+   /** Save/restore register 1 (exception MSR snapshot). */
+   uint32_t srr1;
+   /** Data storage interrupt status. */
+   uint32_t dsisr;
+   /** Data address register. */
+   uint32_t dar;
+   /** Decrementer, decremented once per instruction while EE is set. */
+   uint32_t dec;
+   /** Virtual timebase, incremented once per instruction. */
+   uint64_t tb;
+   /** Guest BAT registers, stored but not yet used for translation. */
+   uint32_t ibat[8][2];
+   /** Guest data BAT registers. */
+   uint32_t dbat[8][2];
+   /** When true, faults become guest exceptions instead of halts. */
+   bool guest_mode;
    /** Instructions executed since initialisation. */
    uint64_t instructions;
    /** Last fetched instruction, for diagnostics. */
@@ -72,6 +95,19 @@ typedef struct wii_cpu
  */
 void
 wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry);
+
+/**
+ * @brief Enable or disable guest exception delivery.
+ *
+ * Phase 1 tests run with guest mode off: `sc`, traps and memory faults halt.
+ * Guest mode turns them into exceptions at the Wii vector base 0x80000100 and
+ * makes `sc` a syscall. `rfi` is available in both modes.
+ *
+ * @param cpu   CPU to configure.
+ * @param guest True to deliver guest exceptions.
+ */
+void
+wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest);
 
 /**
  * @brief Execute exactly one instruction.

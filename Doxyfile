@@ -10,6 +10,7 @@ INPUT                  = cpu/include \
                          docs/README.md \
                          docs/cpu-side.md \
                          docs/phase1.md \
+                         docs/phase2.md \
                          docs/progress.md \
                          docs/ci.md \
                          docs/code-standards.md \

@@ -10,6 +10,8 @@ or Cemu.
   mapping behaviour the CPU-side VM design depends on.
 - `priv_probe` — risky: tests whether app threads can trap-and-resume, execute
   privileged instructions, and recover from a DSI.
+- `vm_test` — Phase 2 VM host: maps guest RAM, loads a DOL from SD and runs the
+  interpreter on hardware.
 
 Each program has its own `build.sh` and README. Keep these programs small: they
 exist to prove a layer works before the `gxToGx2` translation layer depends on it.

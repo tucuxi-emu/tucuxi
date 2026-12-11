@@ -19,7 +19,7 @@ cd "$root"
 )
 
 # Wii U: wut + CMake, same pinned image.
-for program in gx2_triangle cpu_probe priv_probe; do
+for program in gx2_triangle cpu_probe priv_probe vm_test; do
 	(
 		cd "tools/wiiuprogs/${program}"
 		cmake -S . -B build-ci \
@@ -43,6 +43,7 @@ test -s tools/wiiprogs/wiimote/wiimote.dol
 test -s tools/wiiuprogs/gx2_triangle/build-ci/gx2_triangle.wuhb
 test -s tools/wiiuprogs/cpu_probe/build-ci/cpu_probe.wuhb
 test -s tools/wiiuprogs/priv_probe/build-ci/priv_probe.wuhb
+test -s tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb
 test -s cpu/tests/guest/start.dol
 
 echo "devkitPro artifacts built"

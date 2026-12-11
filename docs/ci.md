@@ -33,7 +33,7 @@ docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996
 It builds:
 
 - `tools/wiiprogs/wiimote` with the wut/Wii Makefile (`wiimote.dol`);
-- `gx2_triangle`, `cpu_probe` and `priv_probe` with CMake and
+- `gx2_triangle`, `cpu_probe`, `priv_probe` and `vm_test` with CMake and
   `wut.toolchain.cmake` (`.rpx` + `.wuhb`);
 - the Phase 1 guest fixture (`start.elf`, `start.dol`) with devkitPPC.
 
@@ -87,4 +87,5 @@ builds are wanted, add an artifact action and upload:
 - `tools/wiiprogs/wiimote/wiimote.dol`
 - `tools/wiiuprogs/*/build-ci/*.rpx`
 - `tools/wiiuprogs/*/build-ci/*.wuhb`
+- `tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb`
 - `cpu/tests/guest/start.dol`

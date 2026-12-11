@@ -5,6 +5,27 @@
 #define SPR_LR  8u
 #define SPR_CTR 9u
 
+#define WII_VECTOR_BASE 0x80000100u
+#define WII_DSISR_STORE 0x02000000u
+
+#define VECTOR_DSI         0x300u
+#define VECTOR_ISI         0x400u
+#define VECTOR_EXTERNAL    0x500u
+#define VECTOR_ALIGNMENT   0x600u
+#define VECTOR_PROGRAM     0x700u
+#define VECTOR_FP          0x800u
+#define VECTOR_DECREMENTER 0x900u
+#define VECTOR_SYSCALL     0xC00u
+
+#define SPR_DSISR 18u
+#define SPR_DAR   19u
+#define SPR_DEC   22u
+#define SPR_SRR0  26u
+#define SPR_SRR1  27u
+#define SPR_TBL   268u
+#define SPR_TBU   269u
+#define SPR_PVR   287u
+
 static uint32_t
 sign_extend16(uint32_t value)
 {
@@ -87,6 +108,89 @@ effective_address(const wii_cpu *cpu, unsigned ra, uint32_t displacement)
    return (ra ? cpu->gpr[ra] : 0u) + displacement;
 }
 
+static void
+enter_exception(wii_cpu *cpu, uint32_t vector, uint32_t srr0, uint32_t srr1)
+{
+   cpu->srr0 = srr0;
+   cpu->srr1 = srr1;
+   cpu->msr &= ~WII_MSR_EE;
+   cpu->pc = WII_VECTOR_BASE + vector;
+}
+
+static void
+raise_dsi(wii_cpu *cpu, uint32_t address, bool store, uint32_t pc)
+{
+   cpu->dar = address;
+   cpu->dsisr = store ? WII_DSISR_STORE : 0u;
+   enter_exception(cpu, VECTOR_DSI, pc, cpu->msr);
+}
+
+static bool
+cpu_mem_read(wii_cpu *cpu, uint32_t address, unsigned size, uint32_t *value)
+{
+   if (wii_mem_read(cpu->memory, address, size, value)) {
+      return true;
+   }
+
+   if (cpu->guest_mode) {
+      raise_dsi(cpu, address, false, cpu->pc);
+      return false;
+   }
+
+   cpu->halt = WII_HALT_MEMORY_FAULT;
+   return false;
+}
+
+static bool
+cpu_mem_write(wii_cpu *cpu, uint32_t address, unsigned size, uint32_t value)
+{
+   if (wii_mem_write(cpu->memory, address, size, value)) {
+      return true;
+   }
+
+   if (cpu->guest_mode) {
+      raise_dsi(cpu, address, true, cpu->pc);
+      return false;
+   }
+
+   cpu->halt = WII_HALT_MEMORY_FAULT;
+   return false;
+}
+
+static wii_halt_reason
+unsupported(wii_cpu *cpu)
+{
+   if (cpu->guest_mode) {
+      enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr);
+      return cpu->halt;
+   }
+
+   cpu->halt = WII_HALT_UNIMPLEMENTED;
+   return cpu->halt;
+}
+
+static uint32_t *
+bat_slot(wii_cpu *cpu, unsigned spr)
+{
+   if (spr >= 0x210u && spr <= 0x217u) {
+      const unsigned index = spr - 0x210u;
+      return &cpu->ibat[index / 2][index % 2];
+   }
+   if (spr >= 0x230u && spr <= 0x237u) {
+      const unsigned index = spr - 0x230u;
+      return &cpu->ibat[4 + index / 2][index % 2];
+   }
+   if (spr >= 0x218u && spr <= 0x21Fu) {
+      const unsigned index = spr - 0x218u;
+      return &cpu->dbat[index / 2][index % 2];
+   }
+   if (spr >= 0x238u && spr <= 0x23Fu) {
+      const unsigned index = spr - 0x238u;
+      return &cpu->dbat[4 + index / 2][index % 2];
+   }
+   return NULL;
+}
+
 static bool
 branch_condition(wii_cpu *cpu, unsigned bo, unsigned bi, bool *taken)
 {
@@ -122,6 +226,14 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry)
    cpu->halt = WII_HALT_NONE;
 }
 
+void
+wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest)
+{
+   if (cpu) {
+      cpu->guest_mode = guest;
+   }
+}
+
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {
@@ -141,7 +253,21 @@ wii_cpu_step(wii_cpu *cpu)
       return cpu->halt;
    }
 
+   cpu->tb++;
+
+   if (cpu->guest_mode && (cpu->msr & WII_MSR_EE) && cpu->dec > 0) {
+      cpu->dec--;
+      if (cpu->dec == 0) {
+         enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
+         return cpu->halt;
+      }
+   }
+
    if (!wii_mem_read(cpu->memory, cpu->pc, 4, &instruction)) {
+      if (cpu->guest_mode) {
+         enter_exception(cpu, VECTOR_ISI, cpu->pc, cpu->msr);
+         return cpu->halt;
+      }
       cpu->halt = WII_HALT_MEMORY_FAULT;
       return cpu->halt;
    }
@@ -233,8 +359,7 @@ wii_cpu_step(wii_cpu *cpu)
                             (opcode == 40 || opcode == 41) ? 2 : 2;
       uint32_t value;
 
-      if (!wii_mem_read(cpu->memory, address, size, &value)) {
-         cpu->halt = WII_HALT_MEMORY_FAULT;
+      if (!cpu_mem_read(cpu, address, size, &value)) {
          return cpu->halt;
       }
       if (size == 1) {
@@ -260,8 +385,7 @@ wii_cpu_step(wii_cpu *cpu)
       const uint32_t address = effective_address(cpu, ra, simm);
       const unsigned size = (opcode == 36 || opcode == 37) ? 4 :
                             (opcode == 38 || opcode == 39) ? 1 : 2;
-      if (!wii_mem_write(cpu->memory, address, size, cpu->gpr[rd])) {
-         cpu->halt = WII_HALT_MEMORY_FAULT;
+      if (!cpu_mem_write(cpu, address, size, cpu->gpr[rd])) {
          return cpu->halt;
       }
       if (opcode == 37 || opcode == 39 || opcode == 45) {
@@ -274,8 +398,7 @@ wii_cpu_step(wii_cpu *cpu)
       const uint32_t address = effective_address(cpu, ra, simm);
       for (unsigned i = rd; i < 32; i++) {
          uint32_t value;
-         if (!wii_mem_read(cpu->memory, address + (i - rd) * 4, 4, &value)) {
-            cpu->halt = WII_HALT_MEMORY_FAULT;
+         if (!cpu_mem_read(cpu, address + (i - rd) * 4, 4, &value)) {
             return cpu->halt;
          }
          cpu->gpr[i] = value;
@@ -286,8 +409,7 @@ wii_cpu_step(wii_cpu *cpu)
    case 47: { /* stmw */
       const uint32_t address = effective_address(cpu, ra, simm);
       for (unsigned i = rd; i < 32; i++) {
-         if (!wii_mem_write(cpu->memory, address + (i - rd) * 4, 4, cpu->gpr[i])) {
-            cpu->halt = WII_HALT_MEMORY_FAULT;
+         if (!cpu_mem_write(cpu, address + (i - rd) * 4, 4, cpu->gpr[i])) {
             return cpu->halt;
          }
       }
@@ -314,8 +436,7 @@ wii_cpu_step(wii_cpu *cpu)
       bool taken;
 
       if (!branch_condition(cpu, bo, bi, &taken)) {
-         cpu->halt = WII_HALT_UNIMPLEMENTED;
-         return cpu->halt;
+         return unsupported(cpu);
       }
       if (link) {
          cpu->lr = next_pc;
@@ -327,6 +448,10 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    case 17: /* sc */
+      if (cpu->guest_mode) {
+         enter_exception(cpu, VECTOR_SYSCALL, next_pc, cpu->msr);
+         return cpu->halt;
+      }
       cpu->pc = next_pc;
       cpu->halt = WII_HALT_SC;
       return cpu->halt;
@@ -340,8 +465,7 @@ wii_cpu_step(wii_cpu *cpu)
          bool taken;
 
          if (!branch_condition(cpu, bo, bi, &taken)) {
-            cpu->halt = WII_HALT_UNIMPLEMENTED;
-            return cpu->halt;
+            return unsupported(cpu);
          }
          if (link) {
             cpu->lr = next_pc;
@@ -355,8 +479,12 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[rd] = cpu->cr;
          break;
       }
-      cpu->halt = WII_HALT_UNIMPLEMENTED;
-      return cpu->halt;
+      if (xo == 50) { /* rfi */
+         cpu->pc = cpu->srr0;
+         cpu->msr = cpu->srr1;
+         return cpu->halt;
+      }
+      return unsupported(cpu);
    }
 
    case 20: { /* rlwimi */
@@ -416,6 +544,10 @@ wii_cpu_step(wii_cpu *cpu)
          break;
       }
       case 4: /* tw */
+         if (cpu->guest_mode) {
+            enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr);
+            return cpu->halt;
+         }
          cpu->halt = WII_HALT_TRAP;
          return cpu->halt;
 
@@ -476,29 +608,65 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[ra] = (uint32_t) ((int32_t) cpu->gpr[rd] >> sh);
          break;
       }
+      case 83: /* mfmsr */
+         cpu->gpr[rd] = cpu->msr;
+         break;
+      case 146: /* mtmsr */
+         cpu->msr = cpu->gpr[rd];
+         break;
       case 339: { /* mfspr */
          unsigned spr = ((instruction >> 11) & 0x1F) << 5;
+         uint32_t *slot;
          spr |= (instruction >> 16) & 0x1F;
          if (spr == SPR_LR) {
             cpu->gpr[rd] = cpu->lr;
          } else if (spr == SPR_CTR) {
             cpu->gpr[rd] = cpu->ctr;
+         } else if (spr == SPR_DSISR) {
+            cpu->gpr[rd] = cpu->dsisr;
+         } else if (spr == SPR_DAR) {
+            cpu->gpr[rd] = cpu->dar;
+         } else if (spr == SPR_DEC) {
+            cpu->gpr[rd] = cpu->dec;
+         } else if (spr == SPR_SRR0) {
+            cpu->gpr[rd] = cpu->srr0;
+         } else if (spr == SPR_SRR1) {
+            cpu->gpr[rd] = cpu->srr1;
+         } else if (spr == SPR_TBL) {
+            cpu->gpr[rd] = (uint32_t) cpu->tb;
+         } else if (spr == SPR_TBU) {
+            cpu->gpr[rd] = (uint32_t) (cpu->tb >> 32);
+         } else if (spr == SPR_PVR) {
+            cpu->gpr[rd] = 0x00083214u;
+         } else if ((slot = bat_slot(cpu, spr)) != NULL) {
+            cpu->gpr[rd] = *slot;
          } else {
-            cpu->halt = WII_HALT_UNIMPLEMENTED;
-            return cpu->halt;
+            return unsupported(cpu);
          }
          break;
       }
       case 467: { /* mtspr */
          unsigned spr = ((instruction >> 11) & 0x1F) << 5;
+         uint32_t *slot;
          spr |= (instruction >> 16) & 0x1F;
          if (spr == SPR_LR) {
             cpu->lr = cpu->gpr[rd];
          } else if (spr == SPR_CTR) {
             cpu->ctr = cpu->gpr[rd];
+         } else if (spr == SPR_DSISR) {
+            cpu->dsisr = cpu->gpr[rd];
+         } else if (spr == SPR_DAR) {
+            cpu->dar = cpu->gpr[rd];
+         } else if (spr == SPR_DEC) {
+            cpu->dec = cpu->gpr[rd];
+         } else if (spr == SPR_SRR0) {
+            cpu->srr0 = cpu->gpr[rd];
+         } else if (spr == SPR_SRR1) {
+            cpu->srr1 = cpu->gpr[rd];
+         } else if ((slot = bat_slot(cpu, spr)) != NULL) {
+            *slot = cpu->gpr[rd];
          } else {
-            cpu->halt = WII_HALT_UNIMPLEMENTED;
-            return cpu->halt;
+            return unsupported(cpu);
          }
          break;
       }
@@ -508,15 +676,13 @@ wii_cpu_step(wii_cpu *cpu)
       case 854: /* eieio */
          break;
       default:
-         cpu->halt = WII_HALT_UNIMPLEMENTED;
-         return cpu->halt;
+         return unsupported(cpu);
       }
       break;
    }
 
    default:
-      cpu->halt = WII_HALT_UNIMPLEMENTED;
-      return cpu->halt;
+      return unsupported(cpu);
    }
 
    cpu->pc = next_pc;

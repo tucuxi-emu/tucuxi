@@ -1,0 +1,186 @@
+#include "test.h"
+
+#include <stdlib.h>
+
+#include "wii/cpu.h"
+
+typedef struct supervisor_fixture
+{
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_cpu cpu;
+} supervisor_fixture;
+
+static void
+fixture_init(supervisor_fixture *fixture)
+{
+   fixture->mem1 = calloc(1, 0x100000);
+   fixture->mem2 = calloc(1, 0x100000);
+   WII_CHECK(fixture->mem1 != NULL);
+   WII_CHECK(fixture->mem2 != NULL);
+   WII_CHECK(wii_memory_init(&fixture->memory, fixture->mem1, 0x100000,
+                             fixture->mem2, 0x100000));
+   wii_cpu_init(&fixture->cpu, &fixture->memory, 0x80003100u);
+   wii_cpu_set_guest_mode(&fixture->cpu, true);
+}
+
+static void
+fixture_free(supervisor_fixture *fixture)
+{
+   free(fixture->mem1);
+   free(fixture->mem2);
+}
+
+static void
+put32(supervisor_fixture *fixture, uint32_t address, uint32_t value)
+{
+   WII_CHECK(wii_mem_write(&fixture->memory, address, 4, value));
+}
+
+static uint32_t
+put_branch(uint32_t from, uint32_t to)
+{
+   const int32_t offset = (int32_t) (to - from);
+   return 0x48000000u | ((uint32_t) offset & 0x03FFFFFCu);
+}
+
+/* Handler that records a flag and skips the faulting instruction. */
+static void
+put_skip_handler(supervisor_fixture *fixture, uint32_t vector, uint32_t handler,
+                 uint32_t flag_address)
+{
+   put32(fixture, vector, put_branch(vector, handler));
+
+   uint32_t pc = handler;
+   put32(fixture, pc, 0x38A00001u); pc += 4; /* li r5, 1 */
+   put32(fixture, pc, 0x3CC08000u); pc += 4; /* lis r6, 0x8000 */
+   put32(fixture, pc, 0x90A60000u | (flag_address & 0xFFFFu)); pc += 4; /* stw r5, flag(r6) */
+   put32(fixture, pc, 0x7CFA02A6u); pc += 4; /* mfspr r7, 26 (SRR0) */
+   put32(fixture, pc, 0x38E70004u); pc += 4; /* addi r7, r7, 4 */
+   put32(fixture, pc, 0x7CFA03A6u); pc += 4; /* mtspr 26, r7 */
+   put32(fixture, pc, 0x4C000064u);          /* rfi */
+}
+
+WII_TEST(supervisor_dsi_handler_resumes)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put_skip_handler(&fixture, 0x80000400u, 0x80000480u, 0x80002000u);
+
+   put32(&fixture, 0x80003100u, 0x80600000u); /* lwz r3, 0(r0) -> faults */
+   put32(&fixture, 0x80003104u, 0x38800011u); /* li r4, 0x11 */
+   put32(&fixture, 0x80003108u, 0x3CA08000u); /* lis r5, 0x8000 */
+   put32(&fixture, 0x8000310Cu, 0x90852004u); /* stw r4, 0x2004(r5) */
+   put32(&fixture, 0x80003110u, 0x48000000u); /* b . */
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 40) == WII_HALT_STEP_LIMIT);
+   WII_CHECK_U32(fixture.cpu.dar, 0u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003104u);
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002000u, 4, &value));
+   WII_CHECK_U32(value, 1u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002004u, 4, &value));
+   WII_CHECK_U32(value, 0x11u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(supervisor_syscall_vector)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   const uint32_t vector = 0x80000D00u; /* 0x80000100 + 0xC00 */
+   const uint32_t handler = 0x80000D80u;
+   put32(&fixture, vector, put_branch(vector, handler));
+   put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
+   put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
+   put32(&fixture, handler + 0x08u, 0x90A62010u); /* stw r5, 0x2010(r6) */
+   put32(&fixture, handler + 0x0Cu, 0x4C000064u); /* rfi */
+
+   put32(&fixture, 0x80003100u, 0x44000002u); /* sc */
+   put32(&fixture, 0x80003104u, 0x38800022u); /* li r4, 0x22 */
+   put32(&fixture, 0x80003108u, 0x3CA08000u); /* lis r5, 0x8000 */
+   put32(&fixture, 0x8000310Cu, 0x90852014u); /* stw r4, 0x2014(r5) */
+   put32(&fixture, 0x80003110u, 0x48000000u); /* b . */
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_STEP_LIMIT);
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002010u, 4, &value));
+   WII_CHECK_U32(value, 1u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002014u, 4, &value));
+   WII_CHECK_U32(value, 0x22u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(supervisor_decrementer_vector)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   const uint32_t vector = 0x80000A00u; /* 0x80000100 + 0x900 */
+   const uint32_t handler = 0x80000A80u;
+   put32(&fixture, vector, put_branch(vector, handler));
+   put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
+   put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
+   put32(&fixture, handler + 0x08u, 0x90A62020u); /* stw r5, 0x2020(r6) */
+   put32(&fixture, handler + 0x0Cu, 0x38E00064u); /* li r7, 100 */
+   put32(&fixture, handler + 0x10u, 0x7CF603A6u); /* mtspr 22 (DEC), r7 */
+   put32(&fixture, handler + 0x14u, 0x4C000064u); /* rfi */
+
+   put32(&fixture, 0x80003100u, 0x48000000u); /* b . */
+
+   fixture.cpu.msr = WII_MSR_EE;
+   fixture.cpu.dec = 3;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_STEP_LIMIT);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002020u, 4, &value));
+   WII_CHECK_U32(value, 1u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(supervisor_unknown_spr_traps)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put_skip_handler(&fixture, 0x80000800u, 0x80000880u, 0x80002030u);
+
+   put32(&fixture, 0x80003100u, 0x7C67FAA6u); /* mfspr r3, 999 (unsupported) */
+   put32(&fixture, 0x80003104u, 0x48000000u); /* b . */
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_STEP_LIMIT);
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80002030u, 4, &value));
+   WII_CHECK_U32(value, 1u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(supervisor_bat_spr_roundtrip)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put32(&fixture, 0x80003100u, 0x3C601234u); /* lis r3, 0x1234 */
+   put32(&fixture, 0x80003104u, 0x7C7883A6u); /* mtspr 0x218 (DBAT0U), r3 */
+   put32(&fixture, 0x80003108u, 0x7C9882A6u); /* mfspr r4, 0x218 */
+   put32(&fixture, 0x8000310Cu, 0x44000002u); /* sc (halt, guest mode off) */
+
+   wii_cpu_set_guest_mode(&fixture.cpu, false);
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.dbat[0][0], 0x12340000u);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x12340000u);
+
+   fixture_free(&fixture);
+}

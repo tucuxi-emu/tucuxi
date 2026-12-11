@@ -21,6 +21,10 @@ semantic versioning once there is a release to version.
   reporting by area.
 - Forgejo Actions workflow that runs host checks and builds the Wii/Wii U
   artifacts in the pinned devkitPro image.
+- Phase 2 virtual supervisor: MSR, SPRs, BATs, guest exception vectors,
+  `rfi`, `sc`, DSI/ISI/program exceptions and the decrementer, with host tests.
+- `vm_test` Wii U host: maps or allocates guest RAM, loads a DOL from SD and
+  runs the interpreter on hardware.
 
 ### Changed
 

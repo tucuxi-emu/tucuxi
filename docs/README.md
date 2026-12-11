@@ -9,6 +9,7 @@ from it.
 - [CPU side](cpu-side.md) — memory translation, virtual supervisor, IOS
   emulation, execution engine, risks.
 - [Phase 1](phase1.md) — host VM, loaders and interpreter scope/status.
+- [Phase 2](phase2.md) — virtual supervisor and Wii U VM host.
 - [Address translation ADR](decisions/0001-address-translation.md) — why the
   guest address space is a segment table rather than a direct map.
 
