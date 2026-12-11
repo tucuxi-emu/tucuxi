@@ -1,8 +1,9 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: `4130b61` (`Run the unmodified-libogc probe through main`)
-Latest successful CI run: 95 (host checks, Wii and Wii U builds)
+Baseline commit: `9fbfcc1` (loader/FPSCR cleanup)
+Latest successful CI run: 95 (host checks, Wii and Wii U builds; rerun after
+the cleanup commit)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
@@ -23,54 +24,42 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 56 host C tests pass directly; the latest committed CI run passed.
+- 60 host C tests, 39 GX decoder tests and 11 Python tests pass; the latest
+  committed CI run passed.
 
-### In the working tree, not yet committed
+### Integrated since the previous status snapshot
 
-- `gxToGx2` capture work:
+- `gxToGx2` capture work is committed:
   - write-gather pipe capture at `0xCC008000`;
   - command-processor MMIO hook;
   - streaming FIFO decode with consumed-byte reporting;
-  - capture tests.
-- Parent `wii_ios` Broadway MMIO hook to route `0xCC000000`–`0xCC007FFF`
-  accesses to the GX capture layer.
-- These files are uncommitted and are not part of the latest CI run.
+  - 39 host decoder/capture tests.
+- Parent `wii_ios` Broadway MMIO hook routes `0xCC000000`–`0xCC00FFFF` accesses
+  to the GX capture layer and has a regression test.
+- `run_guest` attaches the GX capture hook and prints a command histogram.
 
-### Current red check
+### Current checks
 
-`tools/check.sh` currently fails in the GX submodule:
+`tools/check.sh` passes: 60 C tests, 39 GX decoder tests, 11 Python tests and
+Doxygen. The working tree is clean after the loader/FPSCR cleanup.
 
-- `gx_to_gx2_tests` reports **39 tests, 4 failures**.
-- All four failures are in `tests/test_capture.c`, test
-  `capture_trace_counts_classes`:
-  - drain status is not `GX_FIFO_OK`;
-  - primitive count is not 2;
-  - vertex count is not 3;
-  - unknown-command count is not 0.
-- The test stream appears to set CP VCD/VAT registers with the wrong CP
-  sub-command bytes, so the position attribute is absent and the primitive
-  cannot be sized. This is a fixture/decoder integration issue to fix before
-  committing the capture work.
+## Completed — GX capture foundation
 
-Do not use the current working tree as a release state until this is green.
-
-## P0 — finish and merge the GX capture foundation
-
-- [ ] Fix `capture_trace_counts_classes` and make the GX decoder test fixture
+- [x] Fix `capture_trace_counts_classes` and make the GX decoder test fixture
       encode a real position/VAT state.
-- [ ] Add the missing capture coverage that the WIP expects:
+- [x] Add the capture coverage:
       - partial command retained across drains;
       - overflow accounting;
       - pipe slot mask and unsupported accesses;
       - CP read behavior;
       - trace counts for CP/BP/XF/display-list/primitive commands.
-- [ ] Run `gx_to_gx2_tests` to 39/0 and run the parent `tools/check.sh`.
-- [ ] Commit the GX submodule capture implementation and update the parent
+- [x] Run `gx_to_gx2_tests` to 39/0 and run the parent `tools/check.sh`.
+- [x] Commit the GX submodule capture implementation and update the parent
       submodule pointer.
-- [ ] Commit the parent Broadway hook with a regression test proving that
+- [x] Commit the parent Broadway hook with a regression test proving that
       `0xCC008000` routes to GX while IOS, IRQ and DSP accesses still route to
       their existing handlers.
-- [ ] Re-run CI and update `docs/progress.json` if the capture item becomes
+- [x] Re-run CI and update `docs/progress.json` if the capture item becomes
       genuinely usable.
 
 Exit criterion: `tools/check.sh` is green, the GX capture tests pass, and a
@@ -172,10 +161,10 @@ Current weighted manifest:
 | Memory | 70.6% |
 | Loaders | 41.7% |
 | IOS emulation | 28.4% |
-| GX to GX2 | 12.5% |
+| GX to GX2 | 25.0% |
 | Platform | 55.6% |
 | Tooling and docs | 88.9% |
-| **Overall** | **44.1%** |
+| **Overall** | **45.9%** |
 
 The percentages count checklist items, not whether a game is playable. The
 libogc `main` result is a major integration milestone, but the GX renderer,
@@ -183,7 +172,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-Finish the capture fixture and make `tools/check.sh` green first. Then add the
-GX triangle fixture and the fixed-shader GX2 replay. That produces the first
+Add the libogc GX triangle fixture, capture its FIFO/display-list stream and
+replay it through the first fixed-shader GX2 path. That produces the first
 end-to-end graphics proof and a meaningful point for the next hardware test
 trip.

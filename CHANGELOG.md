@@ -83,6 +83,10 @@ semantic versioning once there is a release to version.
   uses RI to keep completion timing aligned with libogc's nested `rfi` stubs.
 - Guest exceptions clear RI as well as EE, allowing libogc's IRQ-safe scheduler
   path to run; OPEN replies return the new descriptor in `result`.
+- `mtfsf` applies only the selected FPSCR fields and `mffs` transfers raw
+  status bits rather than performing a floating-point conversion.
+- DOL and ELF loaders validate all sections/segments before modifying guest
+  RAM, so a malformed later section cannot leave a partial image.
 - `vm_test` releases partial Wii U mappings and fallback allocations on every
   initialization and shutdown path.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.
