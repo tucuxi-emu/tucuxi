@@ -25,3 +25,6 @@ docs/doxygen/
 # Python
 __pycache__/
 *.pyc
+
+# Local test kits
+/dist/

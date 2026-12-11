@@ -149,6 +149,29 @@ fallback_program(wii_memory *memory)
    }
 }
 
+static void
+write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
+             uint32_t r3, uint32_t result)
+{
+   if (!WHBMountSdCard()) {
+      return;
+   }
+
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_test.txt", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "w");
+   if (file) {
+      fprintf(file, "memory=%s\n", mapped ? "mapped" : "flat");
+      fprintf(file, "program=%s\n", loaded ? "dol" : "fallback");
+      fprintf(file, "halt=%s\n", halt);
+      fprintf(file, "pc=%08X\n", pc);
+      fprintf(file, "r3=%08X\n", r3);
+      fprintf(file, "mem80001000=%08X\n", result);
+      fclose(file);
+   }
+   WHBUnmountSdCard();
+}
+
 int
 main(int argc, char **argv)
 {
@@ -207,6 +230,8 @@ main(int argc, char **argv)
                       cpu.pc);
          WHBLogPrintf("vm_test: r3=%08X mem[80001000]=%08X",
                       cpu.gpr[3], result);
+         write_result(memory.mapped, loaded, wii_halt_reason_name(reason),
+                      cpu.pc, cpu.gpr[3], result);
       }
    }
 

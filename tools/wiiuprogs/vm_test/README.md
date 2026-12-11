@@ -41,3 +41,6 @@ vm_test: r3=0000002A mem[80001000]=0000002A
 
 If the mapping fails, the first line says `flat`; the interpreter result should
 be identical. If the DOL is missing or malformed, the fallback program runs.
+
+The same fields are written to `sd:/vm_test.txt`, so a hardware run leaves a
+file to copy back.
