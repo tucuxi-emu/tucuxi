@@ -2,7 +2,7 @@
 
 GX-to-GX2 translation layer for WiiToWiiU.
 
-Status: research, no renderer code yet.
+Status: host-side decoding started; no GX2 renderer code yet.
 
 The canonical design and phased plan lives in the parent repository:
 
@@ -30,3 +30,42 @@ renderer core described in `docs/decisions/0002-core-allocation.md`.
 Capture a libogc GX triangle, normalize the command stream, and replay it
 through GX2 with a fixed vertex/pixel shader. No retail content or generic TEV
 support is required for that milestone.
+
+## What builds today
+
+The host-testable part of the module builds without wut and runs in a plain
+C99 toolchain:
+
+- `include/gx/cp_state.h` — shadow of the CP state that sizes and interprets
+  vertices: vertex descriptors (VCD), the eight vertex attribute tables
+  (VAT A/B/C) and the array base/stride registers. Provides normalized
+  attribute descriptions and the vertex size for a VAT.
+- `include/gx/fifo.h` — decoder for GX FIFO and display-list byte streams. It
+  frames every opcode class, reports each command through callbacks, sizes
+  primitive commands from the CP state, limits display-list nesting and
+  optionally enforces a command budget.
+
+The decoder never reads guest memory. A display list is reported to the caller,
+which fetches the bytes from an immutable snapshot and feeds them back through
+`gx_fifo_decode_list()`. That keeps the renderer free of live guest pointers.
+
+Frame sizes follow Dolphin's `OpcodeDecoder`, which matches the hardware
+stream emitted by libogc and the official SDK.
+
+## Build and test
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The parent repository runs the same steps from `tools/check.sh` when the
+submodule is initialized.
+
+## Not implemented yet
+
+- MMIO capture of the write-gather pipe at `0xCC008000` (milestone 4B);
+- XF and BP state decoding (TEV, texture and raster registers);
+- vertex attribute conversion, texture decoding and TEV lowering;
+- the GX2 renderer in `src/render`.
