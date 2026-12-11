@@ -67,6 +67,13 @@ Running unmodified libogc needs more than IPC:
 Those belong in 3C/Phase 4. A hand-written polling guest can exercise 3A/3B
 without them, which is the short-term test path.
 
+## Threading and core allocation
+
+IOS is single-threaded by decision; see
+[ADR 0002](decisions/0002-core-allocation.md). The guest core advances the IOS
+state machine, while the GX2 renderer/shader worker owns the second usable
+core. This is why the IPC model has no locks and no host callbacks.
+
 ## Tests
 
 - Host: `wii_cpu_tests` (currently 24 tests) including IOS open/close and

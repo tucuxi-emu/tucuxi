@@ -13,6 +13,8 @@ from it.
 - [Phase 3](phase3.md) — IOS IPC, ES/FS/DI and the boot path.
 - [Address translation ADR](decisions/0001-address-translation.md) — why the
   guest address space is a segment table rather than a direct map.
+- [Core allocation ADR](decisions/0002-core-allocation.md) — guest + IOS on one
+  core, GX2 worker on another.
 
 ## Process
 
