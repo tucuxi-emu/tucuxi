@@ -1,8 +1,8 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: `f907334` (standalone GX2 replay target)
-Latest successful CI run: 107 (host checks, Wii and Wii U builds)
+Baseline commit: `8c60d8a` (CPU floating-point arithmetic)
+Latest successful CI run: 109 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
