@@ -17,10 +17,6 @@ wut_create_wuhb(${PROJECT_NAME}
 	CONTENT    ${PROJECT_NAME}_content
 )
 
-target_include_directories(${PROJECT_NAME} PRIVATE
-	"${CMAKE_CURRENT_SOURCE_DIR}/../../../gxToGx2/include"
-)
-
 target_compile_options(${PROJECT_NAME} PRIVATE
 	-Wall
 	$<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions -fno-rtti>
@@ -28,5 +24,4 @@ target_compile_options(${PROJECT_NAME} PRIVATE
 
 target_sources(${PROJECT_NAME} PRIVATE
 	source/main.c
-	../../../gxToGx2/src/draw/packet.c
 )

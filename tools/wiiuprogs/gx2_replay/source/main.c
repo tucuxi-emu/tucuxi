@@ -15,9 +15,44 @@
 
 #include <coreinit/debug.h>
 
-#include "gx/draw.h"
+/* Keep the target's packet reader standalone: the devkitPro CI job can build
+ * this app without cloning the host-only gxToGx2 submodule. The wire format
+ * is kept in sync with gxToGx2/include/gx/draw.h. */
+#define GX_PACKET_MAGIC 0x47585031u
+#define GX_PACKET_VERSION 1u
+#define GX_PACKET_HEADER_SIZE 20u
+#define GX_PACKET_MAX_VERTICES 64u
 
-static gx_draw_packet s_packet;
+typedef struct replay_vertex
+{
+   float position[3];
+   uint8_t color[4];
+} replay_vertex;
+
+typedef struct replay_packet
+{
+   uint32_t primitive;
+   uint32_t vertex_count;
+   uint32_t vertex_stride;
+   replay_vertex vertices[GX_PACKET_MAX_VERTICES];
+} replay_packet;
+
+static replay_packet s_packet;
+
+static uint32_t
+read_be32(const uint8_t *bytes)
+{
+   return ((uint32_t) bytes[0] << 24) | ((uint32_t) bytes[1] << 16) |
+          ((uint32_t) bytes[2] << 8) | (uint32_t) bytes[3];
+}
+
+static bool
+read_float(const uint8_t *bytes, float *value)
+{
+   const uint32_t bits = read_be32(bytes);
+   memcpy(value, &bits, sizeof(*value));
+   return true;
+}
 
 static bool
 load_packet(void)
@@ -29,7 +64,28 @@ load_packet(void)
    uint8_t bytes[GX_PACKET_HEADER_SIZE + GX_PACKET_MAX_VERTICES * 16u];
    const size_t length = fread(bytes, 1, sizeof(bytes), file);
    fclose(file);
-   return gx_packet_deserialize(&s_packet, bytes, length);
+   if (length < GX_PACKET_HEADER_SIZE ||
+       read_be32(bytes + 0) != GX_PACKET_MAGIC ||
+       read_be32(bytes + 4) != GX_PACKET_VERSION) {
+      return false;
+   }
+   s_packet.primitive = read_be32(bytes + 8);
+   s_packet.vertex_count = read_be32(bytes + 12);
+   s_packet.vertex_stride = read_be32(bytes + 16);
+   if (s_packet.primitive > 7u || s_packet.vertex_count > GX_PACKET_MAX_VERTICES ||
+       s_packet.vertex_stride != 16u ||
+       length < GX_PACKET_HEADER_SIZE + s_packet.vertex_count * 16u) {
+      return false;
+   }
+   for (uint32_t i = 0; i < s_packet.vertex_count; i++) {
+      const uint8_t *vertex = bytes + GX_PACKET_HEADER_SIZE + i * 16u;
+      for (unsigned component = 0; component < 3; component++) {
+         read_float(vertex + component * 4u,
+                    &s_packet.vertices[i].position[component]);
+      }
+      memcpy(s_packet.vertices[i].color, vertex + 12u, 4);
+   }
+   return true;
 }
 
 static bool
