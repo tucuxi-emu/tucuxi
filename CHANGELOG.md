@@ -25,7 +25,8 @@ semantic versioning once there is a release to version.
 - Big-endian packet serialization/deserialization and `WII_GX_PACKET` output;
   the captured packet is byte-identical to `gx2_replay`'s bundled asset.
 - `gx2_replay`: a fixed-shader GX2 target that loads the serialized normalized
-  triangle from content, built with the pinned devkitPro toolchain.
+  triangle from content, built with the pinned devkitPro toolchain and
+  verified visually on Cemu 2.6 (TV and GamePad).
 - Broadway MMIO window extended to 0xCC010000 so the GX pipe at `0xCC008000`
   is reachable; the IOS dispatcher forwards other Broadway registers to an
   optional hook.

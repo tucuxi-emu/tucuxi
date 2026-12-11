@@ -17,6 +17,8 @@ The host side now has a real capture path:
   serialized `triangle.gxp`, and consumes the same vertex layout.
 - `run_guest` can write the normalized packet with `WII_GX_PACKET`; the
   generated asset is byte-identical to the target's checked-in triangle packet.
+- Cemu 2.6 renders the target on TV and GamePad; real-hardware verification is
+  the next check.
 
 The direct libogc `GX_Init` path is not in the host fixture yet: it stalls in
 the current device model before the draw, so the raw fixture isolates the

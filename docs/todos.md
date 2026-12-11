@@ -2,7 +2,7 @@
 
 Updated: 2026-12-11
 Baseline commit: `f907334` (standalone GX2 replay target)
-Latest successful CI run: 103 (host checks, Wii and Wii U builds)
+Latest successful CI run: 107 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
@@ -76,6 +76,7 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
       triangle.
 - [x] Normalize CP state and primitive commands into a draw packet.
 - [x] Add a fixed-shader GX2 target and build it with the pinned toolchain.
+- [x] Verify the serialized packet target renders on Cemu 2.6 (TV and GamePad).
 - [ ] Replace the raw fixture with a libogc GX triangle. `GX_Init` currently
       stalls in the device model before the draw, so the raw fixture isolates
       the capture/decoder path until that is fixed.
