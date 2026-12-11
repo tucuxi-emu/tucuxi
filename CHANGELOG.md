@@ -30,6 +30,8 @@ semantic versioning once there is a release to version.
   `GetTitleId`/`GetDeviceId`; host tests.
 - Hardware verification: `vm_test` runs from mapped memory; DSI callbacks catch
   a bad load and resume.
+- IPC hardware verification: `/dev/es` open and `ES_GetTitleId` succeed on a
+  retail Wii U (`fd=1`, title id `00000001:00000002`).
 
 ### Changed
 

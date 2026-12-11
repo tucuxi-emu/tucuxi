@@ -1,6 +1,6 @@
 # Phase 3 — IOS IPC and the boot path
 
-Status: 3A implemented (host + vm_test), 3B/3C pending
+Status: 3A implemented and hardware-verified (2026-12-11), 3B partial, 3C pending
 Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
 
 ## Goal
@@ -15,7 +15,24 @@ The hardware probe settled two prerequisites:
 - `vm_test` runs a DOL from mapped MEM1/MEM2 on hardware, so the VM host is
   sound.
 
-## 3A — IPC mailbox (implemented)
+## 3A — IPC mailbox (implemented, hardware-verified)
+
+The IPC guest fixture ran on a retail Wii U:
+
+```
+memory=mapped
+program=dol
+halt=sc
+r3=00000001
+mem80001000=00000001
+mem80001004=00000000
+mem80001008=00000001
+mem8000100C=00000002
+```
+
+That is: `/dev/es` opened as fd 1 (`result=0`), and `ES_GetTitleId`
+returned `00000001:00000002`. It proves the mailbox, physical-pointer
+translation, ioctlv vector walk and the ES stub on real hardware.
 
 `cpu/src/ios.c` models the four IPC registers at `0xCD000000` (libogc's base)
 and the `0xCD800000` alias:

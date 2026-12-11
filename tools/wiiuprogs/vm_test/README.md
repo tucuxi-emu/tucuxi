@@ -30,14 +30,19 @@ Launcher. To run the Phase 1 guest fixture instead of the fallback:
 cp cpu/tests/guest/start.dol /path/to/sd/wiiu/vm/test.dol
 ```
 
-Expected output:
+Expected output with the IPC fixture (`sd:/wiiu/vm/test.dol`):
 
 ```
 vm_test: memory mapped
 vm_test: loaded sd:/wiiu/vm/test.dol
-vm_test: halt=sc pc=8000311C
-vm_test: r3=0000002A mem[80001000]=0000002A
+vm_test: halt=sc pc=80003210
+vm_test: r3=00000001 mem=00000001 00000000 00000001 00000002
 ```
+
+fd=1, open result=0, ES title id `00000001:00000002`.
+
+With the Phase 2 fixture instead, the result is `r3=0000002A` and
+`mem[80001000]=0000002A`.
 
 If the mapping fails, the first line says `flat`; the interpreter result should
 be identical. If the DOL is missing or malformed, the fallback program runs.
