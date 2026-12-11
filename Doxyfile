@@ -11,6 +11,7 @@ INPUT                  = cpu/include \
                          docs/cpu-side.md \
                          docs/phase1.md \
                          docs/phase2.md \
+                         docs/phase3.md \
                          docs/progress.md \
                          docs/ci.md \
                          docs/code-standards.md \

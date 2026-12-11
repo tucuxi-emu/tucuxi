@@ -1,6 +1,6 @@
 # Phase 2 — virtual supervisor and Wii U VM host
 
-Status: 2A implemented (host), 2B builds (hardware run pending)
+Status: 2A implemented (host), 2B verified on hardware (2026-12-11)
 Parent: `docs/cpu-side.md`, follows `docs/phase1.md`
 
 ## Goal
@@ -24,6 +24,22 @@ Exit criteria:
    vector.
 2. The Wii U app builds in the pinned container and CI.
 3. On hardware, the app loads a test DOL, runs it, and prints the result.
+
+## Hardware result (2026-12-11)
+
+`vm_test` ran on a retail Wii U with the guest fixture:
+
+```
+memory=mapped
+program=dol
+halt=sc
+pc=8000311C
+r3=0000002A
+mem80001000=0000002A
+```
+
+MEM1/MEM2 mapped through `OSMapMemory`, the DOL loaded from SD, and the
+interpreter returned the expected value. Phase 2 exit criteria are met.
 
 ## Virtual supervisor model
 

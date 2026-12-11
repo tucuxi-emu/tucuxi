@@ -25,6 +25,10 @@ semantic versioning once there is a release to version.
   `rfi`, `sc`, DSI/ISI/program exceptions and the decrementer, with host tests.
 - `vm_test` Wii U host: maps or allocates guest RAM, loads a DOL from SD and
   runs the interpreter on hardware.
+- Phase 3A IPC mailbox at 0xCD000000 and the 0xCD800000 alias, with `/dev/es`,
+  `/dev/fs` and `/dev/di` open/close handling; host tests.
+- Hardware verification: `vm_test` runs from mapped memory; DSI callbacks catch
+  a bad load and resume.
 
 ### Changed
 

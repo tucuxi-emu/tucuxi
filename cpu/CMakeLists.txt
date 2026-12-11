@@ -9,6 +9,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 add_library(wii_cpu STATIC
 	src/memory.c
 	src/dol.c
+	src/ios.c
 	src/boot.c
 	src/cpu.c
 )
@@ -26,6 +27,7 @@ add_executable(wii_cpu_tests
 	tests/test_main.c
 	tests/test_memory.c
 	tests/test_loader.c
+	tests/test_ios.c
 	tests/test_boot.c
 	tests/test_cpu.c
 	tests/test_supervisor.c

@@ -1,0 +1,80 @@
+/**
+ * @file ios.h
+ * @brief Minimal synchronous IPC/IOS front-end.
+ *
+ * @defgroup wii_ios IOS IPC
+ * @{
+ *
+ * The guest sees the Wii IPC registers at 0xCD000000 (libogc) and the alternate
+ * 0xCD800000 alias. Phase 3A implements the mailbox and enough of `/dev/es` to
+ * open and close it; other commands return -4 for now.
+ *
+ * The model is synchronous: when the guest writes X1 to PPCCTRL, the request is
+ * decoded, answered and the reply bits are set before the MMIO write returns.
+ */
+
+#pragma once
+
+#include "wii/memory.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief Primary IPC register base used by libogc and Wii software. */
+#define WII_IPC_BASE     0xCD000000u
+/** @brief Alternate IPC register alias. */
+#define WII_IPC_ALT_BASE 0xCD800000u
+
+/** @brief IPC mailbox state. */
+typedef struct wii_ios
+{
+   /** Guest address space; not owned. */
+   wii_memory *memory;
+   /** Last value written to HW_IPC_PPCMSG. */
+   uint32_t ppcmsg;
+   /** HW_IPC_PPCCTRL flags. */
+   uint32_t ppcctrl;
+   /** Last value written to HW_IPC_ARMMSG. */
+   uint32_t armmsg;
+   /** HW_IPC_ARMCTRL flags. */
+   uint32_t armctrl;
+   /** Next file descriptor to hand out. */
+   int next_fd;
+} wii_ios;
+
+/**
+ * @brief Initialise the IPC model and attach it to a memory object.
+ *
+ * Sets `memory->mmio` and `memory->mmio_ctx`; the memory object must outlive the
+ * IOS object.
+ *
+ * @param ios    IPC state to initialise.
+ * @param memory Guest address space.
+ *
+ * @return true on success.
+ */
+bool
+wii_ios_init(wii_ios *ios, wii_memory *memory);
+
+/**
+ * @brief MMIO hook for the IPC registers.
+ *
+ * Matches the ::wii_mmio_fn signature.
+ *
+ * @param ctx     Pointer to ::wii_ios.
+ * @param address Guest address.
+ * @param size    Access size.
+ * @param write   True for a write.
+ * @param value   Value to read/write.
+ *
+ * @return true if the access was an IPC register access.
+ */
+bool
+wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value);
+
+#ifdef __cplusplus
+}
+#endif
+
+/** @} */

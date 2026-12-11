@@ -25,6 +25,7 @@
 #include "wii/boot.h"
 #include "wii/cpu.h"
 #include "wii/dol.h"
+#include "wii/ios.h"
 #include "wii/memory.h"
 
 #define VM_MEM1_VA 0xA0000000u
@@ -188,6 +189,8 @@ main(int argc, char **argv)
          WHBLogPrint("vm_test: guest memory init failed");
       } else {
          WHBLogPrintf("vm_test: memory %s", memory.mapped ? "mapped" : "flat");
+         wii_ios ios;
+         wii_ios_init(&ios, &guest);
          wii_init_boot_info(&guest, "TEST");
 
          uint32_t entry = 0x80003100u;

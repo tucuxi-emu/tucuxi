@@ -10,6 +10,7 @@ from it.
   emulation, execution engine, risks.
 - [Phase 1](phase1.md) — host VM, loaders and interpreter scope/status.
 - [Phase 2](phase2.md) — virtual supervisor and Wii U VM host.
+- [Phase 3](phase3.md) — IOS IPC, ES/FS/DI and the boot path.
 - [Address translation ADR](decisions/0001-address-translation.md) — why the
   guest address space is a segment table rather than a direct map.
 

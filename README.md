@@ -22,6 +22,7 @@ Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegd
   IOS emulation and the execution-engine roadmap.
 - `docs/phase1.md` — Phase 1 scope and implementation plan; code lives in `cpu/`.
 - `docs/phase2.md` — virtual supervisor and Wii U VM host.
+- `docs/phase3.md` — IOS IPC and the boot path.
 - `docs/README.md` — documentation index.
 - `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
 - `docs/progress.md` — implementation percentage by area, generated from

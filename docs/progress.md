@@ -7,10 +7,10 @@ Generated from `docs/progress.json` by `tools/progress.py`; last manifest update
 | CPU core | 3 | 0 | 3 | 45.5% |
 | Memory | 2 | 2 | 2 | 41.2% |
 | Loaders | 2 | 0 | 2 | 41.7% |
-| IOS emulation | 0 | 0 | 8 | 0.0% |
+| IOS emulation | 0 | 2 | 6 | 14.7% |
 | GX to GX2 | 0 | 0 | 4 | 0.0% |
-| Platform | 1 | 1 | 3 | 28.6% |
+| Platform | 2 | 0 | 3 | 42.9% |
 | Tooling and docs | 4 | 1 | 0 | 88.9% |
-| **Overall** | **12** | **4** | **22** | **26.6%** |
+| **Overall** | **13** | **5** | **20** | **32.0%** |
 
 Scores are weighted by item weight; a partial item counts half. The overall score is weighted across all items, not an average of the area scores.

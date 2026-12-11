@@ -1,0 +1,189 @@
+#include "wii/ios.h"
+
+#include <string.h>
+
+#define IPC_REG_PPCMSG  0u
+#define IPC_REG_PPCCTRL 1u
+#define IPC_REG_ARMMSG  2u
+#define IPC_REG_ARMCTRL 3u
+
+#define IPC_CMD_OPEN  1u
+#define IPC_CMD_CLOSE 2u
+
+#define IPC_RESULT_INVALID 0xFFFFFFFCu /* -4 */
+#define IPC_RESULT_NOENT   0xFFFFFFFAu /* -6 */
+
+static bool
+is_ipc_address(uint32_t address, unsigned *register_index)
+{
+   if (address >= WII_IPC_BASE && address < WII_IPC_BASE + 0x10u) {
+      *register_index = (address - WII_IPC_BASE) / 4u;
+      return true;
+   }
+   if (address >= WII_IPC_ALT_BASE && address < WII_IPC_ALT_BASE + 0x10u) {
+      *register_index = (address - WII_IPC_ALT_BASE) / 4u;
+      return true;
+   }
+   return false;
+}
+
+/* Wii software stores physical addresses in IPC messages. */
+static uint32_t
+physical_to_guest(uint32_t address)
+{
+   if (address >= WII_MEM1_BASE || address >= WII_MEM2_BASE) {
+      return address;
+   }
+   if (address < WII_MEM1_SIZE) {
+      return WII_MEM1_BASE + address;
+   }
+   if (address >= 0x10000000u && address < 0x10000000u + WII_MEM2_SIZE) {
+      return WII_MEM2_BASE + (address - 0x10000000u);
+   }
+   return 0;
+}
+
+static bool
+read_string(wii_memory *memory, uint32_t address, char *out, size_t capacity)
+{
+   if (!address || capacity == 0) {
+      return false;
+   }
+
+   for (size_t i = 0; i + 1 < capacity; i++) {
+      uint32_t byte = 0;
+      if (!wii_mem_read(memory, address + (uint32_t) i, 1, &byte)) {
+         return false;
+      }
+      out[i] = (char) byte;
+      if (byte == 0) {
+         return i > 0;
+      }
+   }
+   out[capacity - 1] = '\0';
+   return true;
+}
+
+static void
+write_request_result(wii_ios *ios, uint32_t request, uint32_t result, uint32_t fd)
+{
+   wii_mem_write(ios->memory, request + 4u, 4, result);
+   wii_mem_write(ios->memory, request + 8u, 4, fd);
+}
+
+static void
+handle_request(wii_ios *ios)
+{
+   const uint32_t request = physical_to_guest(ios->ppcmsg);
+   uint32_t command = 0;
+   uint32_t argument = 0;
+
+   if (!request ||
+       !wii_mem_read(ios->memory, request, 4, &command) ||
+       !wii_mem_read(ios->memory, request + 12u, 4, &argument)) {
+      return;
+   }
+
+   switch (command) {
+   case IPC_CMD_OPEN: {
+      char path[64];
+      const uint32_t path_address = physical_to_guest(argument);
+      uint32_t mode = 0;
+
+      wii_mem_read(ios->memory, request + 16u, 4, &mode);
+      (void) mode;
+
+      if (!path_address || !read_string(ios->memory, path_address, path, sizeof(path))) {
+         write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+         break;
+      }
+
+      if (strcmp(path, "/dev/es") == 0 ||
+          strcmp(path, "/dev/fs") == 0 ||
+          strcmp(path, "/dev/di") == 0) {
+         const uint32_t fd = (uint32_t) ios->next_fd++;
+         write_request_result(ios, request, 0, fd);
+      } else {
+         write_request_result(ios, request, IPC_RESULT_NOENT, 0);
+      }
+      break;
+   }
+   case IPC_CMD_CLOSE:
+      write_request_result(ios, request, 0, 0);
+      break;
+   default:
+      write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+      break;
+   }
+
+   ios->armmsg = ios->ppcmsg;
+   /* Acknowledge and publish the reply; preserve the interrupt-enable bits. */
+   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u | 0x04u;
+}
+
+bool
+wii_ios_init(wii_ios *ios, wii_memory *memory)
+{
+   if (!ios || !memory) {
+      return false;
+   }
+
+   memset(ios, 0, sizeof(*ios));
+   ios->memory = memory;
+   ios->next_fd = 1;
+   memory->mmio = wii_ios_mmio;
+   memory->mmio_ctx = ios;
+   return true;
+}
+
+bool
+wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
+{
+   wii_ios *ios = ctx;
+   unsigned reg;
+
+   if (!ios || !value || size != 4 || !is_ipc_address(address, &reg)) {
+      return false;
+   }
+
+   if (write) {
+      switch (reg) {
+      case IPC_REG_PPCMSG:
+         ios->ppcmsg = *value;
+         break;
+      case IPC_REG_PPCCTRL:
+         ios->ppcctrl = *value;
+         if (*value & 0x01u) {
+            handle_request(ios);
+         }
+         break;
+      case IPC_REG_ARMMSG:
+         ios->armmsg = *value;
+         break;
+      case IPC_REG_ARMCTRL:
+         ios->armctrl = *value;
+         break;
+      default:
+         break;
+      }
+      return true;
+   }
+
+   switch (reg) {
+   case IPC_REG_PPCMSG:
+      *value = ios->ppcmsg;
+      break;
+   case IPC_REG_PPCCTRL:
+      *value = ios->ppcctrl;
+      break;
+   case IPC_REG_ARMMSG:
+      *value = ios->armmsg;
+      break;
+   case IPC_REG_ARMCTRL:
+      *value = ios->armctrl;
+      break;
+   default:
+      return false;
+   }
+   return true;
+}

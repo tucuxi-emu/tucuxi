@@ -21,6 +21,10 @@ extern "C" {
 
 /** @brief MSR external-interrupt enable bit. */
 #define WII_MSR_EE (1u << 15)
+/** @brief DSISR bit set when a translation for the access was not found. */
+#define WII_DSISR_NOT_FOUND (1u << 30)
+/** @brief DSISR bit set for a store-side data storage interrupt. */
+#define WII_DSISR_STORE (1u << 25)
 
 /** @brief Why the interpreter stopped. */
 typedef enum wii_halt_reason

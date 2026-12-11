@@ -6,7 +6,6 @@
 #define SPR_CTR 9u
 
 #define WII_VECTOR_BASE 0x80000100u
-#define WII_DSISR_STORE 0x02000000u
 
 #define VECTOR_DSI         0x300u
 #define VECTOR_ISI         0x400u
@@ -121,7 +120,7 @@ static void
 raise_dsi(wii_cpu *cpu, uint32_t address, bool store, uint32_t pc)
 {
    cpu->dar = address;
-   cpu->dsisr = store ? WII_DSISR_STORE : 0u;
+   cpu->dsisr = WII_DSISR_NOT_FOUND | (store ? WII_DSISR_STORE : 0u);
    enter_exception(cpu, VECTOR_DSI, pc, cpu->msr);
 }
 

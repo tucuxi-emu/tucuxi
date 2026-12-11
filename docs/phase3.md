@@ -1,0 +1,82 @@
+# Phase 3 — IOS IPC and the boot path
+
+Status: 3A implemented (host + vm_test), 3B/3C pending
+Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
+
+## Goal
+
+Give guest software a working IOS: the IPC mailbox first, then enough of ES, FS
+and DI for libogc homebrew, then a first retail boot path.
+
+The hardware probe settled two prerequisites:
+
+- guest DSI callbacks catch a fault and resume (`dar=A0000000`,
+  `dsisr=40000000`), so fault-driven MMIO remains viable;
+- `vm_test` runs a DOL from mapped MEM1/MEM2 on hardware, so the VM host is
+  sound.
+
+## 3A — IPC mailbox (implemented)
+
+`cpu/src/ios.c` models the four IPC registers at `0xCD000000` (libogc's base)
+and the `0xCD800000` alias:
+
+| Offset | Register | Behaviour |
+|---|---|---|
+| 0x0 | PPCMSG | guest request pointer (physical address) |
+| 0x4 | PPCCTRL | X1 starts a request; reply sets Y1/Y2 |
+| 0x8 | ARMMSG | request pointer echoed on completion |
+| 0xC | ARMCTRL | stored |
+
+On an X1 write the model reads the 32-bit request header from guest memory,
+translates the physical pointer to a guest address, handles open/close and
+writes `result`/`fd` back before setting the reply bits. `/dev/es`, `/dev/fs`
+and `/dev/di` open successfully; unknown paths return `-6`; other commands
+return `-4` for now.
+
+This is synchronous. Real IOS is asynchronous and signals completion through
+Hollywood interrupts. A guest that polls the reply bits works today; libogc's
+interrupt-driven `IOS_*` calls will not until external interrupts are delivered.
+
+Tests (`cpu/tests/test_ios.c`) cover ES open, reply bits, close and an unknown
+path.
+
+## 3B — ES/FS/DI basics (next)
+
+Order of work, driven by what a boot needs:
+
+1. `IOS_Ioctl`/`IOS_Ioctlv` plumbing and request buffers.
+2. `/dev/es`: `GetVersion`, `GetTitleId`, `GetTMD`, `GetTicket`, `GetContent`;
+   signature checks are intentionally absent.
+3. `/dev/fs` + NAND mount: a small read-only tree backed by host files.
+4. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
+5. `/dev/sdio` and `/dev/usb` storage.
+
+## 3C — libogc and interrupts
+
+Running unmodified libogc needs more than IPC:
+
+- external interrupt delivery at vector `0x80000500`;
+- Hollywood IRQ cause registers in the MMIO map;
+- guest threads/scheduler (libogc waits on LWP queues inside the IRQ handler);
+- FPU instructions used by the C runtime.
+
+Those belong in 3C/Phase 4. A hand-written polling guest can exercise 3A/3B
+without them, which is the short-term test path.
+
+## Tests
+
+- Host: `wii_cpu_tests` (currently 23 tests) including IOS open/close.
+- Hardware: `vm_test` runs with the IPC model attached; a future IPC guest
+  fixture will print the returned fd.
+- CI: the host job runs the IOS tests; the devkitPro job builds `vm_test`.
+
+## Risks
+
+- IPC bit semantics are easy to get wrong; the synchronous model is deliberately
+  simpler than IOS and must be revisited for libogc.
+- Physical-pointer translation assumes the Wii MEM1/MEM2 layout; keep it in one
+  helper.
+- Without interrupts, libogc will block in `IOS_*`; do not treat that as an IPC
+  bug.
+- ES signature bypass is a compatibility decision, not an accident: document it
+  per service.

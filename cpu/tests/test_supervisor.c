@@ -77,6 +77,7 @@ WII_TEST(supervisor_dsi_handler_resumes)
 
    WII_CHECK(wii_cpu_run(&fixture.cpu, 40) == WII_HALT_STEP_LIMIT);
    WII_CHECK_U32(fixture.cpu.dar, 0u);
+   WII_CHECK_U32(fixture.cpu.dsisr, WII_DSISR_NOT_FOUND);
    WII_CHECK_U32(fixture.cpu.srr0, 0x80003104u);
 
    uint32_t value = 0;

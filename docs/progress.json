@@ -40,8 +40,8 @@
       "id": "ios",
       "name": "IOS emulation",
       "items": [
-        {"name": "IPC doorbell and message queue", "status": "todo", "weight": 5},
-        {"name": "ES titles, tickets and signature bypass", "status": "todo", "weight": 5},
+        {"name": "IPC doorbell and message queue", "status": "partial", "weight": 5},
+        {"name": "ES titles, tickets and signature bypass", "status": "partial", "weight": 5},
         {"name": "FS and NAND filesystem", "status": "todo", "weight": 5},
         {"name": "DI and disc image access", "status": "todo", "weight": 5},
         {"name": "SDIO and USB storage", "status": "todo", "weight": 4},
@@ -65,7 +65,7 @@
       "name": "Platform",
       "items": [
         {"name": "Host test harness", "status": "done", "weight": 2},
-        {"name": "Wii U VM host (Phase 2B)", "status": "partial", "weight": 4},
+        {"name": "Wii U VM host (Phase 2B)", "status": "done", "weight": 4},
         {"name": "In-app debug server", "status": "todo", "weight": 3},
         {"name": "Aroma and MCP bridge", "status": "todo", "weight": 2},
         {"name": "Launcher UI", "status": "todo", "weight": 3}

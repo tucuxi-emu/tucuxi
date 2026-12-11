@@ -11,6 +11,7 @@ add_executable(${PROJECT_NAME}
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/cpu.c
 	${CPU_DIR}/src/dol.c
+	${CPU_DIR}/src/ios.c
 	${CPU_DIR}/src/memory.c
 )
 
