@@ -70,6 +70,7 @@ guarantee.
 - `docs/code-standards.md` — style, Doxygen, tests, commits and bookkeeping.
 - `docs/progress.md` — implementation progress generated from
   `docs/progress.json` by `tools/progress.py`.
+- `docs/todos.md` — current status, prioritized TODOs and exit criteria.
 - `docs/ci.md` — Forgejo Actions build and check jobs.
 
 ## Host build and checks

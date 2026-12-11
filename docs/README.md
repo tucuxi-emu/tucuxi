@@ -25,6 +25,8 @@ from it.
 - [CI](ci.md) — Forgejo Actions jobs, runner requirements, local equivalents.
 - [Progress](progress.md) — generated implementation percentage by area.
 - [Progress manifest](progress.json) — edit this, then regenerate the report.
+- [TODO and project status](todos.md) — current working state, priorities and
+  exit criteria.
 - `decisions/` — one ADR per non-obvious architectural decision.
 
 ## Checks
