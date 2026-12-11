@@ -51,6 +51,12 @@ C99 toolchain:
   decodes complete commands and keeps a partial one until it finishes. `gx_trace`
   is a decoder that only counts commands by class, for command dumps.
 
+- `include/gx/vertex.h` — converts one raw vertex's directly supplied attributes
+  (matrix indices, position, normal/tangent/binormal, colors, texture
+  coordinates) into normalized floats, applying fixed-point shifts and color
+  encodings. Indexed attributes are reported, not resolved; the array entry
+  size helper supports resolving them from guest arrays.
+
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
 decoder could not account for).
