@@ -73,12 +73,73 @@ typedef struct ios_tick_ctx
 {
    wii_ios *ios;
    wii_cpu *cpu;
+#ifdef WII_HAVE_GXTOGX2
+   wii_irq *irq;
+   gx_fifo_capture *capture;
+   gx_fifo_decoder *trace;
+   gx_trace *counts;
+#endif
 } ios_tick_ctx;
+
+/* PI interrupt bit for the pixel engine finish signal. */
+#define PI_PE_FINISH (1u << 30)
 
 static void
 ios_tick(void *ctx)
 {
    ios_tick_ctx *state = ctx;
+
+   /* WII_WATCH=<addr>[,<expected>] reports the first tick at which the word at
+    * an address differs from the expected value (default 0). */
+   static uint32_t watch_address;
+   static uint32_t watch_expected;
+   static bool watch_armed;
+   if (!watch_armed) {
+      const char *watch_env = getenv("WII_WATCH");
+      watch_expected = 0;
+      watch_armed = true;
+      if (watch_env) {
+         unsigned long address = 0;
+         unsigned long expected = 0;
+         if (sscanf(watch_env, "%lx,%lx", &address, &expected) >= 1) {
+            watch_address = (uint32_t)address;
+            watch_expected = (uint32_t)expected;
+            watch_armed = false;
+         }
+      }
+   }
+   /* Report the first unimplemented guest instruction of the run. */
+   static uint32_t seen_unsupported;
+   if (state->cpu->unsupported_count > seen_unsupported && seen_unsupported == 0) {
+      printf("first unsupported: pc 0x%08X instruction 0x%08X lr 0x%08X r1 0x%08X\n",
+             state->cpu->last_unsupported_pc, state->cpu->last_unsupported_instruction,
+             state->cpu->lr, state->cpu->gpr[1]);
+   }
+   seen_unsupported = state->cpu->unsupported_count;
+
+   if (!watch_armed && state->ios && state->ios->memory) {
+      uint32_t word = 0;
+      if (wii_mem_read(state->ios->memory, watch_address, 4, &word) &&
+          word != watch_expected) {
+         printf("watch: mem[0x%08X] = 0x%08X at pc 0x%08X after %llu instructions\n",
+                watch_address, word, state->cpu->pc,
+                (unsigned long long)state->cpu->instructions);
+         watch_armed = true;
+      }
+   }
+
+#ifdef WII_HAVE_GXTOGX2
+   /* Keep up with the guest's GX stream. GX_DrawDone sleeps until the pixel
+    * engine reports finish, which real hardware raises after the draw-done
+    * register write; deliver it once that write has been seen. */
+   if (state->capture != NULL) {
+      const uint32_t before = state->counts->draw_done;
+      gx_fifo_capture_drain(state->capture, state->trace);
+      if (state->counts->draw_done != before && state->irq != NULL) {
+         wii_irq_raise(state->irq, PI_PE_FINISH);
+      }
+   }
+#endif
    /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
     * clear throughout the dispatcher; the external-entry latch does not. */
    wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
@@ -144,6 +205,9 @@ main(int argc, char **argv)
    gx_fifo_capture gx_capture;
    gx_fifo_capture_init(&gx_capture, gx_capture_bytes, sizeof(gx_capture_bytes));
    wii_ios_attach_broadway(&ios, gx_mmio, &gx_capture);
+   gx_fifo_decoder gx_trace_decoder;
+   gx_trace gx_trace;
+   gx_trace_init(&gx_trace, &gx_trace_decoder);
 #endif
 
    wii_image_info info;
@@ -169,10 +233,58 @@ main(int argc, char **argv)
    wii_cpu_set_guest_mode(&cpu, true);
    wii_cpu_set_sc_halt(&cpu, true);
    wii_cpu_attach_irq(&cpu, &irq);
-   ios_tick_ctx tick_ctx = { &ios, &cpu };
+   ios_tick_ctx tick_ctx = { &ios, &cpu, &irq, &gx_capture, &gx_trace_decoder, &gx_trace };
    wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
 
-   const wii_halt_reason reason = wii_cpu_run(&cpu, max_steps);
+   /* WII_TRACE=<n> keeps the last n program counters before the halt. */
+   uint32_t trace_size = 0;
+   uint32_t trace_count = 0;
+   static uint32_t trace_pcs[4096];
+   const char *trace_env = getenv("WII_TRACE");
+   if (trace_env) {
+      trace_size = (uint32_t)strtoul(trace_env, NULL, 10);
+      if (trace_size == 0 || trace_size > 4096) {
+         trace_size = 64;
+      }
+   }
+
+   wii_halt_reason reason = WII_HALT_NONE;
+   for (uint64_t step = 0; reason == WII_HALT_NONE; step++) {
+      if (step >= max_steps) {
+         reason = WII_HALT_STEP_LIMIT;
+         break;
+      }
+      /* WII_TRACE_IGNORE=<lo>,<hi> leaves an address range out of the trace,
+       * such as a dispatcher the guest re-enters constantly. */
+      static uint32_t ignore_lo;
+      static uint32_t ignore_hi;
+      static bool ignore_ready;
+      if (!ignore_ready) {
+         const char *ignore_env = getenv("WII_TRACE_IGNORE");
+         ignore_ready = true;
+         if (ignore_env && sscanf(ignore_env, "%x,%x", &ignore_lo, &ignore_hi) == 2) {
+            ignore_hi = ignore_hi < ignore_lo ? ignore_lo : ignore_hi;
+         } else {
+            ignore_lo = ignore_hi + 1;
+         }
+      }
+      /* WII_TRACE_CALLS=<addr> prints the caller's link register on entry. */
+      static uint32_t call_site;
+      static bool call_ready;
+      if (!call_ready) {
+         const char *call_env = getenv("WII_TRACE_CALLS");
+         call_ready = true;
+         call_site = call_env ? (uint32_t)strtoul(call_env, NULL, 16) : 0;
+      }
+      if (call_site != 0 && cpu.pc == call_site) {
+         printf("call %08X from lr=%08X r1=%08X\n", cpu.pc, cpu.lr, cpu.gpr[1]);
+      }
+      if (trace_size != 0 && !(cpu.pc >= ignore_lo && cpu.pc <= ignore_hi)) {
+         trace_pcs[trace_count++ % trace_size] = cpu.pc;
+      }
+      wii_cpu_step(&cpu);
+      reason = cpu.halt;
+   }
 
    printf("halt: %s after %llu instructions, pc 0x%08X\n",
           wii_halt_reason_name(reason), (unsigned long long) cpu.instructions,
@@ -183,9 +295,21 @@ main(int argc, char **argv)
    }
    printf("lr = 0x%08X ctr = 0x%08X cr = 0x%08X\n",
           cpu.lr, cpu.ctr, cpu.cr);
+   printf("unsupported instructions=%u last pc 0x%08X instruction 0x%08X\n",
+          cpu.unsupported_count, cpu.last_unsupported_pc,
+          cpu.last_unsupported_instruction);
    printf("exceptions = %u first pc 0x%08X vector 0x%08X\n",
           cpu.exception_count, cpu.first_exception_pc,
           cpu.first_exception_vector);
+   for (uint32_t i = 0; i < trace_count && i < trace_size; i++) {
+      if (i % 8 == 0) {
+         printf("trace:");
+      }
+      printf(" %08X", trace_pcs[(trace_count + i) % trace_size]);
+      if (i % 8 == 7) {
+         printf("\n");
+      }
+   }
    printf("dar=0x%08X dsisr=0x%08X\n", cpu.dar, cpu.dsisr);
    printf("ipc msg=%08X ctrl=%08X arm=%08X irq=%08X/%08X msr=%08X\n",
           ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
@@ -197,17 +321,19 @@ main(int argc, char **argv)
 
    /* Decode the trace into a command histogram. The decoder keeps CP state,
     * so primitive commands are sized the way the hardware would size them. */
-   gx_fifo_decoder gx_trace_decoder;
-   gx_trace gx_trace;
-
    const uint32_t gx_captured_bytes = gx_capture.length;
-   gx_trace_init(&gx_trace, &gx_trace_decoder);
+   if (getenv("WII_GX_DUMP")) {
+      /* Undrained bytes are shown first; the rest was consumed by the tick. */
+      for (unsigned i = 0; i < gx_capture.length; i++) {
+         printf("%02X%s", gx_capture_bytes[i], i % 16 == 15 ? "\n" : " ");
+      }
+   }
    const gx_fifo_status gx_status = gx_fifo_capture_drain(&gx_capture, &gx_trace_decoder);
    printf("gx decode status=%d cp=%u xf=%u indexed=%u bp=%u primitives=%u lists=%u "
-          "misc=%u unknown=%u vertices=%u\n",
+          "misc=%u unknown=%u vertices=%u draw_done=%u\n",
           (int) gx_status, gx_trace.cp, gx_trace.xf, gx_trace.indexed, gx_trace.bp,
           gx_trace.primitives, gx_trace.lists, gx_trace.misc, gx_trace.unknown,
-          gx_trace.vertices);
+          gx_trace.vertices, gx_trace.draw_done);
 
    gx_fifo_decoder packet_decoder;
    gx_fifo_callbacks packet_callbacks;

@@ -587,3 +587,112 @@ WII_TEST(cpu_fpu_division_flags)
 
    fixture_free(&fixture);
 }
+
+WII_TEST(cpu_string_moves_use_consecutive_registers)
+{
+   const uint32_t source[] = {0x11223344u, 0x55667788u, 0x99AABBCCu};
+   cpu_fixture fixture;
+   fixture_init(&fixture, NULL, 0);
+
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u + i * 4, 4, source[i]));
+   }
+   fixture_free(&fixture);
+
+   /* lswi r3, r5, 12 then sc: three full words into r3, r4, r5. */
+   const uint32_t load[] = {
+      0x3CA08000u, /* lis r5, 0x8000 */
+      0x38A50200u, /* addi r5, r5, 0x200 */
+      0xE065000Cu, /* lswi r3, r5, 12 */
+      0x44000002u, /* sc */
+   };
+   fixture_init(&fixture, load, WII_ARRAY_SIZE(load));
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u + i * 4, 4, source[i]));
+   }
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[3], 0x11223344u);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x55667788u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x99AABBCCu);
+   fixture_free(&fixture);
+
+   /* A partial final register takes its bytes from the most significant end. */
+   const uint32_t partial[] = {
+      0x3CA08000u, 0x38A50200u,
+      0x38E00009u, /* li r7, 9 */
+      0xE8653800u, /* lswx r3, r5, r7 */
+      0x44000002u,
+   };
+   fixture_init(&fixture, partial, WII_ARRAY_SIZE(partial));
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u + i * 4, 4, source[i]));
+   }
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x55667788u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x99000000u);
+
+   /* stswi r3, r6, 6 writes the top six bytes of r3 and r4. */
+   const uint32_t store[] = {
+      0x3C63AABBu, 0x6063CCDDu, /* r3 = 0xAABBCCDD */
+      0x3C84EEFFu, 0x60840011u, /* r4 = 0xEEFF0011 */
+      0x3CC08000u, 0x38C60200u, /* r6 = 0x80000200 */
+      0xE4660006u,              /* stswi r3, r6, 6 */
+      0x44000002u,
+   };
+   fixture_init(&fixture, store, WII_ARRAY_SIZE(store));
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   uint32_t word = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000200u, 4, &word));
+   WII_CHECK_U32(word, 0xAABBCCDDu);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000204u, 2, &word));
+   WII_CHECK_U32(word, 0xEEFFu);
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_stfiwx_stores_register_bits_unconverted)
+{
+   const uint32_t code[] = {
+      0x3C808000u, /* lis r4, 0x8000 */
+      0x38840200u, /* addi r4, r4, 0x200 */
+      0x7CA407AEu, /* stfiwx f5, r4, r0 */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+   uint64_t bits = 0x3FF80000DEADBEEFull;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   memcpy(&fixture.cpu.fpr[5], &bits, sizeof(bits));
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000200u, 4, &word));
+   WII_CHECK_U32(word, 0xDEADBEEFu);
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_addze_extsh_and_stwux)
+{
+   const uint32_t code[] = {
+      0x3C608000u,              /* lis r3, 0x8000 */
+      0x60638000u,              /* ori r3, r3, 0x8000: r3 = 0x80008000 */
+      0x7C640734u, /* extsh r4, r3 -> 0xFFFF8000 */
+      0x60635678u,              /* ori r3, r3, 0x5678 -> 0x8000D678 */
+      0x3CA08000u,              /* lis r5, 0x8000 */
+      0x38C00200u,              /* li r6, 0x200 */
+      0x7C65316Eu, /* stwux r3, r5, r6 */
+      0x38600005u,              /* li r3, 5 */
+      0x7C630194u, /* addze r3, r3: adds XER[CA] */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.xer = 1u << 29;
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[3], 6u);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0xFFFF8000u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000200u, 4, &word));
+   WII_CHECK_U32(word, 0x8000D678u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x80000200u);
+   fixture_free(&fixture);
+}

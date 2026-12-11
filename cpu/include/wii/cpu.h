@@ -105,6 +105,12 @@ typedef struct wii_cpu
    uint32_t first_exception_pc;
    /** Vector of the first guest exception. */
    uint32_t first_exception_vector;
+   /** Number of instructions rejected as unimplemented while in guest mode. */
+   uint32_t unsupported_count;
+   /** PC of the most recent unimplemented instruction. */
+   uint32_t last_unsupported_pc;
+   /** Instruction word at ::last_unsupported_pc. */
+   uint32_t last_unsupported_instruction;
    /** Segment registers, stored but not used for translation yet. */
    uint32_t sr[16];
    /** SPRG0..3 storage. */

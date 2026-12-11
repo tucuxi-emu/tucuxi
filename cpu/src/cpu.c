@@ -340,9 +340,46 @@ cpu_mem_write64(wii_cpu *cpu, uint32_t address, uint64_t value)
           cpu_mem_write(cpu, address + 4u, 4, (uint32_t) value);
 }
 
+/* Load or store `count` bytes between memory and consecutive GPRs, starting
+ * at `reg`; each register is filled or read most significant byte first. */
+static bool
+cpu_move_string(wii_cpu *cpu, uint32_t address, unsigned reg, unsigned count, bool loading)
+{
+   unsigned remaining = count;
+
+   for (unsigned offset = 0; remaining > 0; offset += 4) {
+      const unsigned bytes = (remaining < 4) ? remaining : 4;
+      uint32_t value = loading ? 0 : cpu->gpr[reg];
+
+      for (unsigned b = 0; b < bytes; b++) {
+         uint32_t byte = (value >> (8 * (3 - b))) & 0xFFu;
+         if (loading) {
+            if (!cpu_mem_read(cpu, address + offset + b, 1, &byte)) {
+               return false;
+            }
+            value = (value & ~(0xFFu << (8 * (3 - b)))) | ((byte & 0xFFu) << (8 * (3 - b)));
+         } else {
+            if (!cpu_mem_write(cpu, address + offset + b, 1, byte)) {
+               return false;
+            }
+         }
+      }
+
+      if (loading) {
+         cpu->gpr[reg] = value;
+      }
+      remaining -= bytes;
+      reg = (reg + 1) & 0x1F;
+   }
+   return true;
+}
+
 static wii_halt_reason
 unsupported(wii_cpu *cpu)
 {
+   cpu->unsupported_count++;
+   cpu->last_unsupported_pc = cpu->pc;
+   cpu_mem_read(cpu, cpu->pc, 4, &cpu->last_unsupported_instruction);
    if (cpu->guest_mode) {
       enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr);
       return cpu->halt;
@@ -670,6 +707,31 @@ wii_cpu_step(wii_cpu *cpu)
          if (!cpu_mem_write(cpu, address + (i - rd) * 4, 4, cpu->gpr[i])) {
             return cpu->halt;
          }
+      }
+      break;
+   }
+
+   case 56:            /* lswi and stswi take a byte count from the instruction */
+   case 57:
+   case 58:            /* lswx and stswx take it from GPR RB */
+   case 60: {
+      /* Move 1..32 bytes through consecutive GPRs, most significant byte of
+       * each register first, wrapping from r31 to r0. libogc uses these to
+       * move small structures such as clear colours. */
+      const unsigned rb = (instruction >> 11) & 0x1Fu;
+      unsigned count;
+      if (opcode == 56 || opcode == 57) {
+         count = (instruction & 0xFu) ? (instruction & 0xFu) : 32;
+      } else {
+         /* The architecture uses the low five bits of RB; zero means 32. */
+         count = cpu->gpr[rb] & 31u;
+         if (count == 0) {
+            count = 32;
+         }
+      }
+      if (!cpu_move_string(cpu, effective_address(cpu, ra, 0), rd, count,
+                           (opcode == 56 || opcode == 58))) {
+         return cpu->halt;
       }
       break;
    }
@@ -1209,6 +1271,16 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[rd] = (uint32_t) (int32_t) (int16_t) value;
          break;
       }
+      case 183: { /* stwux: store and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
       case 151: { /* stwx */
          const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
          if (!cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
@@ -1245,6 +1317,45 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
                                     (int32_t) cpu->gpr[rb]);
          break;
+      case 200: /* subfze */
+      case 202: /* addze */
+      case 232: /* subfme */
+      case 234: { /* addme */
+         /* Add zero or minus one, or subtract them, with XER[CA] as carry in.
+          * Subtraction is computed as ~rd + operand + carry. */
+         const uint32_t carry = (cpu->xer >> 29) & 1u;
+         const uint32_t a = (xo == 200 || xo == 232) ? ~cpu->gpr[rd] : cpu->gpr[rd];
+         const uint32_t b = (xo == 232 || xo == 234) ? ~0u : 0u;
+         const uint64_t sum = (uint64_t)a + b + carry;
+         const uint32_t result = (uint32_t)sum;
+
+         cpu->gpr[rd] = result;
+         set_xer_ca(cpu, (sum >> 32) != 0);
+         if (xo & 0x200u) {
+            /* Signed overflow: the operands agree in sign but the result
+             * does not. */
+            if (~(a ^ b) & (a ^ result) & 0x80000000u) {
+               cpu->xer |= (1u << 30) | (1u << 31);
+            }
+         }
+         if (instruction & 1u) cr_set0(cpu, result);
+         break;
+      }
+      case 922: /* extsh */
+      case 954: { /* extsb */
+         /* Sign-extend the low half or low byte to a word. */
+         const uint32_t value = cpu->gpr[rd];
+         const unsigned bits = (xo == 954) ? 8 : 16;
+         uint32_t sign_extended;
+         if (bits == 16) {
+            sign_extended = (uint32_t)(int32_t)(int16_t)(value & 0xFFFFu);
+         } else {
+            sign_extended = (uint32_t)(int32_t)(int8_t)(value & 0xFFu);
+         }
+         cpu->gpr[ra] = sign_extended;
+         if (instruction & 1u) cr_set0(cpu, sign_extended);
+         break;
+      }
       case 266: /* add */
          cpu->gpr[rd] = cpu->gpr[ra] + cpu->gpr[rb];
          break;
@@ -1417,7 +1528,7 @@ wii_cpu_step(wii_cpu *cpu)
          }
          break;
       }
-      case 663: { /* stfiwx: store the register's low 32 bits without converting */
+      case 983: { /* stfiwx: store the register's low 32 bits without converting */
          const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
          uint64_t bits = 0;
          memcpy(&bits, &cpu->fpr[rd], sizeof(bits));

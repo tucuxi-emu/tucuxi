@@ -8,6 +8,14 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one
+  triangle through the libogc GX API (does not complete on the host yet; see
+  `docs/phase4-gx2.md`).
+- `run_guest` raises the pixel engine finish interrupt when the guest writes
+  the draw-done register, so `GX_DrawDone` can return. Diagnostics:
+  `WII_TRACE`, `WII_TRACE_IGNORE`, `WII_TRACE_CALLS`, `WII_WATCH`, a
+  command histogram drawn from the live capture, and the first and last
+  unimplemented instruction.
 - `gxToGx2` host library: GX command processor state shadow with vertex
   sizing, a GX FIFO/display-list decoder with bounded list nesting and
   command budgets, and capture of write-gather pipe writes with a command
@@ -81,6 +89,12 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- The GX pipe capture hook dropped 8- and 16-bit writes, which libogc uses for
+  every command's opcode and register bytes; it now records the pipe as a byte
+  stream, so libogc's `GX_Init` command stream decodes.
+- Interpreter: `stfiwx` had the wrong opcode number and never ran; added
+  `lswi`/`stswi`/`lswx`/`stswx`, `addze`/`addme`/`subfze`/`subfme`, `extsb`,
+  `extsh` and `stwux`, all exercised by libogc on the GX path.
 - CPU record-form CR0 results, wide/arithmetic shifts and carry reporting,
   linked `bclr` targets, floating-point load/store displacements, `dcbz` cache
   block zeroing and `stwcx.` reservation-address checks.

@@ -77,9 +77,10 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
 - [x] Normalize CP state and primitive commands into a draw packet.
 - [x] Add a fixed-shader GX2 target and build it with the pinned toolchain.
 - [x] Verify the serialized packet target renders on Cemu 2.6 (TV and GamePad).
-- [ ] Replace the raw fixture with a libogc GX triangle. `GX_Init` currently
-      stalls in the device model before the draw, so the raw fixture isolates
-      the capture/decoder path until that is fixed.
+- [ ] Replace the raw fixture with a libogc GX triangle.
+      `gx_libogc_triangle` exists; `GX_Init` now runs and its stream decodes
+      (pipe fixed as a byte stream, missing interpreter instructions added),
+      but the guest then loops re-sending GX state before the draw.
 - [x] Load a serialized packet from target content instead of an embedded
       table.
 - [ ] Capture the full libogc FIFO/display-list stream and replay it through

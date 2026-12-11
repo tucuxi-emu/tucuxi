@@ -20,8 +20,11 @@ The host side now has a real capture path:
 - Cemu 2.6 renders the target on TV and GamePad; real-hardware verification is
   the next check.
 
-The direct libogc `GX_Init` path is not in the host fixture yet: it stalls in
-the current device model before the draw, so the raw fixture isolates the
+The direct libogc `GX_Init` path is in `tools/wiiprogs/gx_libogc_triangle`
+but does not complete on the host yet. With the pipe recorded as a byte
+stream, `GX_Init` runs and its command stream decodes (CP, XF and BP loads).
+The guest then loops re-sending GX state instead of reaching the triangle.
+The raw fixture still isolates the
 capture/decoder milestone. The next work is to load a serialized packet from
 target content and replace the raw stream with the libogc fixture once the
 `GX_Init` path is stable.
