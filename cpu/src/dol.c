@@ -29,6 +29,29 @@ is_ram(const wii_memory *memory, uint32_t address, uint32_t size)
 }
 
 static bool
+validate_section(const wii_memory *memory,
+                 size_t file_size,
+                 uint32_t file_offset,
+                 uint32_t address,
+                 uint32_t size,
+                 char *error,
+                 size_t error_size)
+{
+   if (size == 0) {
+      return true;
+   }
+   if ((uint64_t) file_offset + size > file_size) {
+      set_error(error, error_size, "section extends past end of file");
+      return false;
+   }
+   if (!is_ram(memory, address, size)) {
+      set_error(error, error_size, "section outside guest RAM");
+      return false;
+   }
+   return true;
+}
+
+static bool
 copy_section(wii_memory *memory,
              const uint8_t *file,
              size_t file_size,
@@ -40,18 +63,12 @@ copy_section(wii_memory *memory,
              char *error,
              size_t error_size)
 {
+   if (!validate_section(memory, file_size, file_offset, address, size,
+                         error, error_size)) {
+      return false;
+   }
    if (size == 0) {
       return true;
-   }
-
-   if ((uint64_t) file_offset + size > file_size) {
-      set_error(error, error_size, "section extends past end of file");
-      return false;
-   }
-
-   if (!is_ram(memory, address, size)) {
-      set_error(error, error_size, "section outside guest RAM");
-      return false;
    }
 
    if (!wii_mem_write_bytes(memory, address, file + file_offset, size)) {
@@ -120,6 +137,28 @@ wii_load_dol(wii_memory *memory,
    info->text_min = UINT32_MAX;
    info->data_min = UINT32_MAX;
 
+   /* Reject the whole image before modifying guest RAM. */
+   for (unsigned i = 0; i < 7; i++) {
+      if (!validate_section(memory, size, text_offset[i], text_address[i],
+                            text_size[i], error, error_size)) {
+         return false;
+      }
+   }
+   for (unsigned i = 0; i < 11; i++) {
+      if (!validate_section(memory, size, data_offset[i], data_address[i],
+                            data_size[i], error, error_size)) {
+         return false;
+      }
+   }
+   if (bss_size && !is_ram(memory, bss_address, bss_size)) {
+      set_error(error, error_size, "BSS outside guest RAM");
+      return false;
+   }
+   if (!is_ram(memory, entry, 4)) {
+      set_error(error, error_size, "entry point outside guest RAM");
+      return false;
+   }
+
    for (unsigned i = 0; i < 7; i++) {
       if (!copy_section(memory, file, size, text_offset[i], text_address[i],
                         text_size[i], &info->text_min, &info->text_max,
@@ -137,19 +176,10 @@ wii_load_dol(wii_memory *memory,
    }
 
    if (bss_size) {
-      if (!is_ram(memory, bss_address, bss_size)) {
-         set_error(error, error_size, "BSS outside guest RAM");
-         return false;
-      }
       if (!wii_mem_zero(memory, bss_address, bss_size)) {
          set_error(error, error_size, "failed to zero BSS");
          return false;
       }
-   }
-
-   if (!is_ram(memory, entry, 4)) {
-      set_error(error, error_size, "entry point outside guest RAM");
-      return false;
    }
 
    if (info->text_min == UINT32_MAX) {
@@ -223,6 +253,41 @@ wii_load_elf(wii_memory *memory,
    info->text_min = UINT32_MAX;
    info->data_min = UINT32_MAX;
 
+   /* Validate every loadable segment and the entry point before changing
+    * guest RAM, so a malformed later segment cannot leave a partial image. */
+   for (uint16_t i = 0; i < program_count; i++) {
+      const uint8_t *header = file + program_offset + i * program_entry_size;
+      const uint32_t type = wii_load_be32(header + 0x00);
+      const uint32_t offset = wii_load_be32(header + 0x04);
+      const uint32_t virtual_address = wii_load_be32(header + 0x08);
+      const uint32_t physical_address = wii_load_be32(header + 0x0C);
+      const uint32_t file_size = wii_load_be32(header + 0x10);
+      const uint32_t memory_size = wii_load_be32(header + 0x14);
+      const uint32_t address = physical_address ? physical_address
+                                                : virtual_address;
+
+      if (type != 1) {
+         continue;
+      }
+      if ((uint64_t) offset + file_size > size) {
+         set_error(error, error_size, "segment extends past end of file");
+         return false;
+      }
+      if (memory_size < file_size) {
+         set_error(error, error_size,
+                   "segment memory size smaller than file size");
+         return false;
+      }
+      if (!is_ram(memory, address, memory_size)) {
+         set_error(error, error_size, "segment outside guest RAM");
+         return false;
+      }
+   }
+   if (!is_ram(memory, entry, 4)) {
+      set_error(error, error_size, "entry point outside guest RAM");
+      return false;
+   }
+
    for (uint16_t i = 0; i < program_count; i++) {
       const uint8_t *header = file + program_offset + i * program_entry_size;
       uint32_t type = wii_load_be32(header + 0x00);
@@ -238,19 +303,6 @@ wii_load_elf(wii_memory *memory,
       }
 
       address = physical_address ? physical_address : virtual_address;
-
-      if ((uint64_t) offset + file_size > size) {
-         set_error(error, error_size, "segment extends past end of file");
-         return false;
-      }
-      if (memory_size < file_size) {
-         set_error(error, error_size, "segment memory size smaller than file size");
-         return false;
-      }
-      if (!is_ram(memory, address, memory_size)) {
-         set_error(error, error_size, "segment outside guest RAM");
-         return false;
-      }
 
       if (file_size &&
           !wii_mem_write_bytes(memory, address, file + offset, file_size)) {
@@ -269,11 +321,6 @@ wii_load_elf(wii_memory *memory,
       if (address + memory_size > info->text_max) {
          info->text_max = address + memory_size;
       }
-   }
-
-   if (!is_ram(memory, entry, 4)) {
-      set_error(error, error_size, "entry point outside guest RAM");
-      return false;
    }
 
    if (info->text_min == UINT32_MAX) {

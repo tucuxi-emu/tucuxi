@@ -110,3 +110,72 @@ WII_TEST(dol_rejects_bad_input)
    free(mem1);
    free(mem2);
 }
+
+WII_TEST(dol_invalid_later_section_does_not_modify_ram)
+{
+   uint8_t dol[DOL_SIZE];
+   const size_t size = make_test_dol(dol);
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   char error[128];
+
+   setup_image(&memory, &mem1, &mem2);
+   WII_CHECK(wii_mem_write(&memory, 0x80003100u, 4, 0xCAFEBABEu));
+   write_be32(dol, 0x64, 0x70000000u); /* data[0] follows valid text[0] */
+
+   WII_CHECK(!wii_load_dol(&memory, dol, size, &info, error, sizeof(error)));
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80003100u, 4, &value));
+   WII_CHECK_U32(value, 0xCAFEBABEu);
+
+   free(mem1);
+   free(mem2);
+}
+
+WII_TEST(elf_invalid_later_segment_does_not_modify_ram)
+{
+   uint8_t elf[0x78];
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   char error[128];
+
+   memset(elf, 0, sizeof(elf));
+   memcpy(elf, "\x7f" "ELF", 4);
+   elf[4] = 1; /* ELF32 */
+   elf[5] = 2; /* Big-endian */
+   wii_store_be16(elf + 0x10, 2);  /* ET_EXEC */
+   wii_store_be16(elf + 0x12, 20); /* PowerPC */
+   write_be32(elf, 0x18, 0x80003100u);
+   write_be32(elf, 0x1C, 0x34);
+   wii_store_be16(elf + 0x2A, 0x20);
+   wii_store_be16(elf + 0x2C, 2);
+
+   for (unsigned i = 0; i < 2; i++) {
+      const size_t header = 0x34 + i * 0x20;
+      write_be32(elf, header + 0x00, 1); /* PT_LOAD */
+      write_be32(elf, header + 0x04, 0x74);
+      write_be32(elf, header + 0x08, 0x80003100u + i * 4u);
+      write_be32(elf, header + 0x0C, 0x80003100u + i * 4u);
+      write_be32(elf, header + 0x10, 4);
+      write_be32(elf, header + 0x14, 4);
+   }
+   write_be32(elf, 0x74, 0xDEADBEEFu);
+   /* Second segment is outside RAM but otherwise matches the first. */
+   write_be32(elf, 0x54 + 0x08, 0x70000000u);
+   write_be32(elf, 0x54 + 0x0C, 0x70000000u);
+
+   setup_image(&memory, &mem1, &mem2);
+   WII_CHECK(wii_mem_write(&memory, 0x80003100u, 4, 0xCAFEBABEu));
+   WII_CHECK(!wii_load_elf(&memory, elf, sizeof(elf), &info, error, sizeof(error)));
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80003100u, 4, &value));
+   WII_CHECK_U32(value, 0xCAFEBABEu);
+
+   free(mem1);
+   free(mem2);
+}

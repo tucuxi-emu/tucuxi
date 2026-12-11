@@ -600,11 +600,24 @@ wii_cpu_step(wii_cpu *cpu)
    case 63: { /* FPU control */
       const unsigned xo = (instruction >> 1) & 0x3FFu;
       if (xo == 711) { /* mtfsf */
-         cpu->fpscr = (uint32_t) cpu->fpr[(instruction >> 11) & 0x1Fu];
+         uint64_t raw = 0;
+         memcpy(&raw, &cpu->fpr[(instruction >> 11) & 0x1Fu], sizeof(raw));
+         const uint32_t value = (uint32_t) raw;
+         const unsigned field_mask = (instruction >> 17) & 0xFFu;
+         for (unsigned field = 0; field < 8; field++) {
+            if (field_mask & (0x80u >> field)) {
+               const unsigned shift = 28u - field * 4u;
+               const uint32_t mask = 0xFu << shift;
+               cpu->fpscr = (cpu->fpscr & ~mask) | (value & mask);
+            }
+         }
       } else if (xo == 38) { /* mtfsb1 */
          /* Control-bit updates are not modelled yet. */
       } else if (xo == 583) { /* mffs */
-         cpu->fpr[rd] = (double) cpu->fpscr;
+         /* mffs transfers raw FPSCR bits into the low word; it is not a
+          * floating-point numeric conversion. The high word is zero. */
+         const uint64_t raw = cpu->fpscr;
+         memcpy(&cpu->fpr[rd], &raw, sizeof(raw));
       } else {
          return unsupported(cpu);
       }

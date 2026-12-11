@@ -411,3 +411,32 @@ WII_TEST(cpu_condition_register_logical_ops)
 
    fixture_free(&fixture);
 }
+
+WII_TEST(cpu_fpscr_raw_bits_and_field_mask)
+{
+   const uint32_t code[] = {
+      0xFDE0158Eu, /* mtfsf 240, f2 */
+      0xFC60048Eu, /* mffs f3 */
+      0xFC1E158Eu, /* mtfsf 15, f2 */
+      0xFC80048Eu, /* mffs f4 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   const uint64_t raw = 0x00000000DEADBEEFULL;
+   memcpy(&fixture.cpu.fpr[2], &raw, sizeof(raw));
+   fixture.cpu.fpscr = 0x12345678u;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0xDEADBEEFu);
+
+   uint64_t high_only = 0;
+   uint64_t both_halves = 0;
+   memcpy(&high_only, &fixture.cpu.fpr[3], sizeof(high_only));
+   memcpy(&both_halves, &fixture.cpu.fpr[4], sizeof(both_halves));
+   WII_CHECK(high_only == 0x00000000DEAD5678ULL);
+   WII_CHECK(both_halves == 0x00000000DEADBEEFULL);
+
+   fixture_free(&fixture);
+}
