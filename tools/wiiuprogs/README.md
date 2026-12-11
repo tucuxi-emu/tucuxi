@@ -1,0 +1,11 @@
+# Wii U Programs
+
+Target-side test programs for WiiToWiiU, mirroring `tools/wiiprogs`. They build
+with the pinned devkitPro container (`devkitPPC` + wut) and run on Wii U hardware
+or Cemu.
+
+- `gx2_triangle` — first GX2 smoke test: animated triangle, TV + GamePad, bundled
+  GFD shader, `.wuhb` packaging.
+
+Each program has its own `build.sh` and README. Keep these programs small: they
+exist to prove a layer works before the `gxToGx2` translation layer depends on it.

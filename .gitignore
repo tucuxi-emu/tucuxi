@@ -3,5 +3,11 @@ tools/wiiprogs/*/build/
 tools/wiiprogs/*/*.dol
 tools/wiiprogs/*/*.elf
 
+# Wii U build artifacts
+tools/wiiuprogs/*/build/
+tools/wiiuprogs/*/*.rpx
+tools/wiiuprogs/*/*.wuhb
+tools/wiiuprogs/*/*.elf
+
 # macOS
 .DS_Store

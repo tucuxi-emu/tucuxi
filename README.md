@@ -18,7 +18,9 @@ Maybe? possibly, but no gurantee. I am gonna give it a shot using my CS knowlegd
 
 # Building the test programs
 
-Test programs live under `tools/wiiprogs`. Each builds inside the official devkitPro container, pinned by digest, so no devkitPro packages are needed on the host. For the first one (Wii Remote smoke test):
+Test programs live under `tools/wiiprogs` (Wii) and `tools/wiiuprogs` (Wii U). Each builds inside the official devkitPro container, pinned by digest, so no devkitPro packages are needed on the host.
+
+Wii Remote smoke test:
 
 ```sh
 cd tools/wiiprogs/wiimote
@@ -26,6 +28,16 @@ cd tools/wiiprogs/wiimote
 ```
 
 That produces `wiimote.dol`; see `tools/wiiprogs/wiimote/README.md` for details.
+
+Wii U GX2 smoke test:
+
+```sh
+cd tools/wiiuprogs/gx2_triangle
+./build.sh
+```
+
+That produces `build/gx2_triangle.rpx` and `build/gx2_triangle.wuhb`; see
+`tools/wiiuprogs/gx2_triangle/README.md` for details.
 
 # AI Disclosure 
 
