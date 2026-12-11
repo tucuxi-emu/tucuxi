@@ -174,9 +174,9 @@ GX_TEST(mmio_rejects_unsupported_accesses)
    uint32_t value = 1;
 
    gx_fifo_capture_init(&capture, storage, sizeof(storage));
-   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 2, true, &value));
+   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 3, true, &value));
    GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 4, false, &value));
-   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE + 2, 4, true, &value));
+   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 8, true, &value));
    GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE + GX_PIPE_SIZE, 4, true, &value));
    GX_CHECK(!gx_mmio(NULL, GX_PIPE_BASE, 4, true, &value));
    GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 4, true, NULL));
@@ -228,4 +228,37 @@ GX_TEST(capture_trace_counts_classes)
    GX_CHECK(trace.xf == 0 && trace.lists == 0 && trace.misc == 0);
    GX_CHECK(gx_trace_init(&trace, &decoder));
    GX_CHECK(trace.cp == 0);
+}
+
+GX_TEST(capture_appends_partial_pipe_writes)
+{
+   gx_fifo_capture capture;
+   uint8_t storage[16];
+   uint32_t opcode = 0x61;
+   uint32_t value = 0x20ABCDEF;
+
+   gx_fifo_capture_init(&capture, storage, sizeof(storage));
+
+   /* libogc writes the opcode as a byte and the value as a word. The pipe is
+    * a byte stream, so a five-byte command is followed directly by the next. */
+   GX_CHECK(gx_mmio(&capture, GX_PIPE_BASE, 1, true, &opcode));
+   GX_CHECK(gx_mmio(&capture, GX_PIPE_BASE, 4, true, &value));
+   GX_CHECK(capture.length == 5);
+   GX_CHECK(storage[0] == 0x61 && storage[1] == 0x20 && storage[2] == 0xAB);
+   GX_CHECK(storage[4] == 0xEF);
+
+   opcode = 0x08;
+   GX_CHECK(gx_mmio(&capture, GX_PIPE_BASE, 1, true, &opcode));
+   GX_CHECK(capture.length == 6 && storage[5] == 0x08);
+
+   /* A 16-bit write appends its low two bytes, most significant first. */
+   uint32_t half = 0x1234;
+   GX_CHECK(gx_mmio(&capture, GX_PIPE_BASE + 0x1Cu, 2, true, &half));
+   GX_CHECK(capture.length == 8);
+   GX_CHECK(storage[6] == 0x12 && storage[7] == 0x34);
+
+   /* Zero-sized, oversized and unbacked accesses are refused. */
+   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 0, true, &half));
+   GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 8, true, &half));
+   GX_CHECK(!gx_mmio(NULL, GX_PIPE_BASE, 1, true, &half));
 }

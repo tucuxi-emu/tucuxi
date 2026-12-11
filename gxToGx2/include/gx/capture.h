@@ -59,6 +59,22 @@ void
 gx_fifo_capture_reset(gx_fifo_capture *capture);
 
 /**
+ * Append an 8- or 16-bit pipe write to the capture.
+ *
+ * The pipe is a byte stream: libogc writes an opcode and register byte
+ * before each value word, and the bytes simply follow the previous command's
+ * bytes. This appends the value's low bytes, most significant first.
+ *
+ * @param capture Capture state.
+ * @param value   Value written by the guest.
+ * @param size    1 or 2.
+ *
+ * @return true if the bytes were stored, false if invalid or the buffer is full.
+ */
+bool
+gx_fifo_capture_write_partial(gx_fifo_capture *capture, uint32_t value, unsigned size);
+
+/**
  * Record one 32-bit pipe write.
  *
  * The value is stored big-endian, the order the hardware sees it. When the
@@ -104,10 +120,14 @@ typedef struct gx_trace
    uint32_t lists;     /**< Display-list calls (0x40); bytes are not captured. */
    uint32_t misc;      /**< Metrics and cache invalidates. */
    uint32_t unknown;   /**< Opcodes outside the known classes. */
+   /** Writes of BP register 0x45 (draw done/token), one per GX_SetDrawDone. */
+   uint32_t draw_done;
 } gx_trace;
 
 /**
- * Build a decoder that only counts commands into a ::gx_trace.
+ * Build a decoder that counts commands into a ::gx_trace. The count of
+ * draw-done writes lets a device model raise the pixel engine finish
+ * interrupt that GX_DrawDone waits for.
  *
  * @param trace   Counts, zeroed by this call.
  * @param decoder Decoder to initialize with the counting callbacks.
@@ -121,8 +141,10 @@ gx_trace_init(gx_trace *trace, gx_fifo_decoder *decoder);
 /**
  * Broadway MMIO hook: write-gather pipe writes and CP register reads.
  *
- * Matches the parent repository's MMIO hook signature. Pipe writes of other
- * sizes and any access outside the two GX blocks is refused so the access
+ * Matches the parent repository's MMIO hook signature. Pipe writes of 1, 2
+ * or 4 bytes append their bytes at any pipe address, as the hardware does.
+ * Reads of
+ * the pipe and any access outside the two GX blocks are refused so the access
  * faults or falls through to the caller's policy.
  *
  * @note CP reads report an empty, never-full FIFO. Real command processor

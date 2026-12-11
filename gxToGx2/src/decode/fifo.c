@@ -91,7 +91,7 @@ decode_primitive(gx_fifo_decoder *decoder,
    command.count = (uint16_t)read_be16(&bytes[1]);
    command.vertex_size = gx_cp_vertex_size(&decoder->cp, command.vat);
 
-   if (command.vertex_size == 0) {
+   if (command.vertex_size == 0 && command.count != 0) {
       return (uint32_t)-1;
    }
 

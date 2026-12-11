@@ -46,7 +46,8 @@ C99 toolchain:
   optionally enforces a command budget.
 
 - `include/gx/capture.h` — capture of commands written through the write-gather
-  pipe at `0xCC008000`. `gx_mmio` is the Broadway MMIO hook that feeds a
+  pipe at `0xCC008000`. The pipe is a byte stream: 8-, 16- and 32-bit writes
+  append their bytes in order, which is how libogc emits commands. `gx_mmio` is the Broadway MMIO hook that feeds a
   caller-owned buffer and answers command processor reads; `gx_fifo_capture_drain`
   decodes complete commands and keeps a partial one until it finishes. `gx_trace`
   is a decoder that only counts commands by class, for command dumps.

@@ -31,23 +31,50 @@ gx_fifo_capture_reset(gx_fifo_capture *capture)
    }
 }
 
+/**
+ * Append the low bytes of a pipe value to the capture, most significant first.
+ */
+static
 bool
-gx_fifo_capture_write(gx_fifo_capture *capture, uint32_t value)
+capture_bytes(gx_fifo_capture *capture, uint32_t value, unsigned count)
 {
-   if (capture == NULL || capture->bytes == NULL || capture->length > capture->capacity ||
-       capture->capacity - capture->length < 4) {
+   if (capture == NULL || capture->bytes == NULL || count == 0 || count > 4 ||
+       capture->length > capture->capacity) {
       if (capture != NULL) {
-         capture->lost_bytes += 4;
+         capture->lost_bytes += count;
       }
       return false;
    }
+   if (capture->capacity - capture->length < count) {
+      capture->lost_bytes += count;
+      return false;
+   }
 
-   uint8_t *slot = &capture->bytes[capture->length];
-   slot[0] = (uint8_t)(value >> 24);
-   slot[1] = (uint8_t)(value >> 16);
-   slot[2] = (uint8_t)(value >> 8);
-   slot[3] = (uint8_t)value;
-   capture->length += 4;
+   for (unsigned i = 0; i < count; i++) {
+      capture->bytes[capture->length + i] = (uint8_t)(value >> (8 * (3 - i)));
+   }
+   capture->length += count;
+   return true;
+}
+
+bool
+gx_fifo_capture_write_partial(gx_fifo_capture *capture, uint32_t value, unsigned size)
+{
+   if (capture == NULL || (size != 1 && size != 2)) {
+      return false;
+   }
+   return capture_bytes(capture, value << (8 * (4 - size)), size);
+}
+
+bool
+gx_fifo_capture_write(gx_fifo_capture *capture, uint32_t value)
+{
+   if (capture == NULL) {
+      return false;
+   }
+   if (!capture_bytes(capture, value, 4)) {
+      return false;
+   }
    capture->write_count++;
    return true;
 }
@@ -110,9 +137,10 @@ static void
 trace_bp(void *user, uint8_t command, uint32_t value)
 {
    gx_trace *trace = user;
-   (void)command;
-   (void)value;
    count(&trace->bp);
+   if (command == 0x45 && (value & 0x02u) != 0) {
+      count(&trace->draw_done);
+   }
 }
 
 static void
@@ -184,15 +212,18 @@ gx_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
       return false;
    }
    if (address >= GX_PIPE_BASE && address < GX_PIPE_BASE + GX_PIPE_SIZE) {
-      if (!write || size != 4 || ((address - GX_PIPE_BASE) & 3u) != 0) {
+      /* The pipe is a byte stream: a write appends its low bytes in order,
+       * at any pipe address, exactly as the next command's bytes follow the
+       * previous ones. */
+      if (!write || size == 0 || size == 3 || size > 4 || capture == NULL) {
          return false;
       }
-      if (capture == NULL) {
-         return false;
-      }
-      const uint32_t slot = (address - GX_PIPE_BASE) / 4;
-      capture->pipe_slot_mask |= 1u << slot;
-      gx_fifo_capture_write(capture, *value);
+      capture->pipe_slot_mask |= 1u << ((address - GX_PIPE_BASE) / 4);
+      const bool stored = (size == 4) ? gx_fifo_capture_write(capture, *value)
+                                      : gx_fifo_capture_write_partial(capture, *value, size);
+      /* A refused write is counted as lost bytes; the access still succeeds so
+       * the guest runs on and the loss is reported at the end of the run. */
+      (void)stored;
       return true;
    }
 
