@@ -39,6 +39,12 @@ typedef struct replay_packet
 
 static replay_packet s_packet;
 
+/* The first packet keeps GX viewport coordinates. The fixed shader outputs
+ * clip-space position directly, so apply the 640x480 GX orthographic viewport
+ * here until the renderer owns the full transform pipeline. */
+#define REPLAY_VIEWPORT_WIDTH 640.0f
+#define REPLAY_VIEWPORT_HEIGHT 480.0f
+
 static uint32_t
 read_be32(const uint8_t *bytes)
 {
@@ -150,8 +156,12 @@ fill_buffers(GX2RBuffer *positions, GX2RBuffer *colours)
    }
 
    for (unsigned i = 0; i < s_packet.vertex_count; i++) {
-      position_data[i * 4 + 0] = s_packet.vertices[i].position[0];
-      position_data[i * 4 + 1] = s_packet.vertices[i].position[1];
+      position_data[i * 4 + 0] =
+         (s_packet.vertices[i].position[0] / REPLAY_VIEWPORT_WIDTH) * 2.0f -
+         1.0f;
+      position_data[i * 4 + 1] =
+         1.0f -
+         (s_packet.vertices[i].position[1] / REPLAY_VIEWPORT_HEIGHT) * 2.0f;
       position_data[i * 4 + 2] = s_packet.vertices[i].position[2];
       position_data[i * 4 + 3] = 1.0f;
       colour_data[i * 4 + 0] = s_packet.vertices[i].color[0] / 255.0f;

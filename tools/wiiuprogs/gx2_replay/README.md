@@ -18,6 +18,7 @@ devkitPro image.
 
 - fixed vertex/pixel shader;
 - serialized packet loading and validation;
+- 640×480 GX viewport-to-clip-space conversion in the replay path;
 - separate position and colour vertex buffers;
 - TV and GamePad draws;
 - no textures, TEV translation, EFB copy or guest packet loading yet.
