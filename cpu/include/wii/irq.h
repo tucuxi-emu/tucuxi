@@ -5,7 +5,7 @@
  * @defgroup wii_irq Interrupts
  * @{
  *
- * Models the PPC IRQ flag and mask registers at 0xCD000030/0xCD000034. Bits
+ * Models the PPC IRQ flag and mask registers at 0xCC003000/0xCC003004. Bits
  * follow the PI cause layout; the IPC/ACR line is bit 14. Flags are
  * write-one-to-clear.
  */
@@ -19,9 +19,9 @@ extern "C" {
 #endif
 
 /** @brief PPC IRQ flag register. */
-#define WII_IRQ_FLAG 0xCD000030u
+#define WII_IRQ_FLAG 0xCC003000u
 /** @brief PPC IRQ mask register. */
-#define WII_IRQ_MASK 0xCD000034u
+#define WII_IRQ_MASK 0xCC003004u
 /** @brief PI cause bit for the IPC/ACR interrupt. */
 #define WII_IRQ_PI_ACR (1u << 14)
 

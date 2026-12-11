@@ -688,6 +688,26 @@ wii_cpu_step(wii_cpu *cpu)
                       ((a == b) ? 2u : 0u) | ((cpu->xer >> 31) & 1u));
          break;
       }
+      case 20: { /* lwarx */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 4, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         cpu->reservation = true;
+         break;
+      }
+      case 150: { /* stwcx. */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         bool stored = cpu->reservation;
+         cpu->reservation = false;
+         if (stored && !cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         cr_set_field(cpu, 0, stored ? 0x2u : 0u);
+         break;
+      }
       case 19: /* mfcr */
          cpu->gpr[rd] = cpu->cr;
          break;
@@ -909,7 +929,9 @@ wii_cpu_step(wii_cpu *cpu)
          unsigned spr = ((instruction >> 11) & 0x1F) << 5;
          uint32_t *slot;
          spr |= (instruction >> 16) & 0x1F;
-         if (spr == SPR_LR) {
+         if (spr == 1u) { /* XER */
+            cpu->gpr[rd] = cpu->xer;
+         } else if (spr == SPR_LR) {
             cpu->gpr[rd] = cpu->lr;
          } else if (spr == SPR_CTR) {
             cpu->gpr[rd] = cpu->ctr;
@@ -944,7 +966,9 @@ wii_cpu_step(wii_cpu *cpu)
          unsigned spr = ((instruction >> 11) & 0x1F) << 5;
          uint32_t *slot;
          spr |= (instruction >> 16) & 0x1F;
-         if (spr == SPR_LR) {
+         if (spr == 1u) { /* XER */
+            cpu->xer = cpu->gpr[rd];
+         } else if (spr == SPR_LR) {
             cpu->lr = cpu->gpr[rd];
          } else if (spr == SPR_CTR) {
             cpu->ctr = cpu->gpr[rd];

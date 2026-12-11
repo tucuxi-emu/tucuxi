@@ -39,8 +39,10 @@ semantic versioning once there is a release to version.
 - CPU bring-up fixes for unmodified libogc: low physical MEM aliases, segment
   registers, HID/GQR storage, basic FPU loads/stores, indexed access, extra
   arithmetic/logical opcodes and branch prediction handling.
-- `cpu/tests/guest/libogc_probe`: minimal libogc app; reaches `SYS_Init`, which
-  now blocks on missing SI register emulation.
+- `cpu/tests/guest/libogc_probe`: minimal libogc app; reaches `KThreadIdleMain`
+  with IPC IRQ pending after DSP bootstrap.
+- `wii_dsp` DSPCSR/ARAM readiness model and PI IRQ registers at
+  `0xCC003000`/`0xCC003004`.
 
 ### Changed
 

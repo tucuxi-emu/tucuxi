@@ -198,9 +198,9 @@ WII_TEST(supervisor_external_irq)
    put32(&fixture, handler + 0x00u, 0x38A00001u); /* li r5, 1 */
    put32(&fixture, handler + 0x04u, 0x3CC08000u); /* lis r6, 0x8000 */
    put32(&fixture, handler + 0x08u, 0x90A63000u); /* stw r5, 0x3000(r6) */
-   put32(&fixture, handler + 0x0Cu, 0x3CE0CD00u); /* lis r7, 0xCD00 */
+   put32(&fixture, handler + 0x0Cu, 0x3CE0CC00u); /* lis r7, 0xCC00 */
    put32(&fixture, handler + 0x10u, 0x38A04000u); /* li r5, 0x4000 */
-   put32(&fixture, handler + 0x14u, 0x90A70030u); /* stw r5, 0x30(r7) */
+   put32(&fixture, handler + 0x14u, 0x90A73000u); /* stw r5, 0x3000(r7) */
    put32(&fixture, handler + 0x18u, 0x4C000064u); /* rfi */
    put32(&fixture, 0x80003100u, 0x48000000u);     /* b . */
 

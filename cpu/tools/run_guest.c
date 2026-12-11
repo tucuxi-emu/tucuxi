@@ -85,9 +85,12 @@ main(int argc, char **argv)
    memory.permissive_mmio = true;
    wii_ios ios;
    wii_irq irq;
+   wii_dsp dsp;
    wii_irq_init(&irq);
+   wii_dsp_init(&dsp);
    wii_ios_init(&ios, &memory);
    wii_ios_attach_irq(&ios, &irq);
+   wii_ios_attach_dsp(&ios, &dsp);
 
    wii_image_info info;
    char error[128] = { 0 };
@@ -129,6 +132,8 @@ main(int argc, char **argv)
    printf("exceptions = %u first pc 0x%08X vector 0x%08X\n",
           cpu.exception_count, cpu.first_exception_pc,
           cpu.first_exception_vector);
+   printf("ipc msg=%08X ctrl=%08X arm=%08X irq=%08X/%08X msr=%08X\n",
+          ios.ppcmsg, ios.ppcctrl, ios.armmsg, irq.flags, irq.mask, cpu.msr);
 
    if (argc == 4) {
       const uint32_t dump_address = (uint32_t) strtoul(argv[3], NULL, 0);

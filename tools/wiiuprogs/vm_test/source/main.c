@@ -201,9 +201,12 @@ main(int argc, char **argv)
          guest.permissive_mmio = true;
          wii_ios ios;
          wii_irq irq;
+         wii_dsp dsp;
          wii_irq_init(&irq);
+         wii_dsp_init(&dsp);
          wii_ios_init(&ios, &guest);
          wii_ios_attach_irq(&ios, &irq);
+         wii_ios_attach_dsp(&ios, &dsp);
          wii_init_boot_info(&guest, "TEST");
 
          uint32_t entry = 0x80003100u;

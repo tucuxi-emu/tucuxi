@@ -32,14 +32,14 @@ _start:
 	ori	6, 6, 0x0008
 	stw	6, 0x68C(4)		# stw r5, 8(r6)
 	lis	6, 0x3CE0
-	ori	6, 6, 0xCD00
-	stw	6, 0x690(4)		# lis r7, 0xCD00
+	ori	6, 6, 0xCC00
+	stw	6, 0x690(4)		# lis r7, 0xCC00
 	lis	6, 0x38A0
 	ori	6, 6, 0x4000
 	stw	6, 0x694(4)		# li r5, 0x4000
 	lis	6, 0x90A7
-	ori	6, 6, 0x0030
-	stw	6, 0x698(4)		# stw r5, 0x30(r7)
+	ori	6, 6, 0x3000
+	stw	6, 0x698(4)		# stw r5, 0x3000(r7)
 	lis	6, 0x4C00
 	ori	6, 6, 0x0064
 	stw	6, 0x69C(4)		# rfi
@@ -50,9 +50,9 @@ _start:
 	mtmsr	3
 
 	# unmask PPC IRQ bit 14 (IPC/ACR)
-	lis	7, 0xCD00
+	lis	7, 0xCC00
 	li	5, 0x4000
-	stw	5, 0x34(7)
+	stw	5, 0x3004(7)
 
 	# ---- open("/dev/es") ----
 	lis	4, 0x9000

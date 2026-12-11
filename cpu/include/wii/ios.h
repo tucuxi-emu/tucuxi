@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include "wii/dsp.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
 
@@ -44,6 +45,8 @@ typedef struct wii_ios
    int next_fd;
    /** Optional interrupt controller. */
    wii_irq *irq;
+   /** Optional DSP register model. */
+   wii_dsp *dsp;
    /** True when a reply is waiting to be published. */
    bool completion_pending;
 } wii_ios;
@@ -70,6 +73,10 @@ wii_ios_init(wii_ios *ios, wii_memory *memory);
  */
 void
 wii_ios_attach_irq(wii_ios *ios, wii_irq *irq);
+
+/** @brief Attach a DSP register model, handled through the IOS MMIO hook. */
+void
+wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp);
 
 /**
  * @brief Publish a completed reply.

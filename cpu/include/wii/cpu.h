@@ -91,6 +91,8 @@ typedef struct wii_cpu
    bool in_irq;
    /** True if sc halts instead of raising a guest syscall. */
    bool sc_halts;
+   /** Reservation flag for lwarx/stwcx. */
+   bool reservation;
    /** Number of guest exceptions delivered. */
    uint32_t exception_count;
    /** PC of the first guest exception. */

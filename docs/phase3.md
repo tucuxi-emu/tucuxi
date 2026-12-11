@@ -88,7 +88,7 @@ Next:
 
 ## IRQ and scheduling (3C start)
 
-- `wii_irq` models PPCIRQFLAG/PPCIRQMASK at `0xCD000030`/`0xCD000034`, with
+- `wii_irq` models PI cause/mask at `0xCC003000`/`0xCC003004`, with
   write-one-to-clear flags and the IPC/ACR bit at 14.
 - `wii_cpu` delivers a pending enabled IRQ through the guest external vector
   `0x80000500`, latches until `rfi`, and calls an optional tick callback before
@@ -120,19 +120,20 @@ core. This is why the IPC model has no locks and no host callbacks.
 ## libogc probe status
 
 `cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
-`/dev/es` and reads the title id. It now gets through early CPU init, but stops
-in `SYS_Init` polling SI registers around `0xCC005000`. The interpreter has no
+`/dev/es` and reads the title id. It now gets through DSP bootstrap, but ends in `KThreadIdleMain`
+with the IPC IRQ pending instead of reaching `main`. The interpreter has no
 SI/EXI hardware model yet, so the next blocker is device registers, not
 instructions.
 
 Instructions added to get there: low physical MEM aliases, segment registers,
 HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
 `mtcrf`, `cntlzw`, `divwu`, `subfe`, `subfc`, `adde`, `addic.`,
-`subfic`, `mftb`, and the branch-prediction bit in `bc`.
+`subfic`, `mftb`, `lwarx`/`stwcx.`, and the branch-prediction bit in `bc`.
+`wii_dsp` models DSPCSR/ARAM readiness so `SYS_Init` can pass the DSP bootstrap.
 
 ## Tests
 
-- Host: `wii_cpu_tests` (currently 32 tests) including IOS open/close,
+- Host: `wii_cpu_tests` (currently 35 tests) including IOS open/close,
 ES `GetTitleId`, async completion/IRQ, external IRQ delivery and the priority
 queue.
 - Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the

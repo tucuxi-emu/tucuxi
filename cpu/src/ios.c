@@ -222,6 +222,14 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq)
 }
 
 void
+wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
+{
+   if (ios) {
+      ios->dsp = dsp;
+   }
+}
+
+void
 wii_ios_tick(wii_ios *ios)
 {
    if (!ios || !ios->completion_pending) {
@@ -247,6 +255,11 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       return wii_irq_mmio(ios->irq, address, size, write, value);
    }
 
+   if (ios && ios->dsp &&
+       address >= WII_DSP_BASE && address < WII_DSP_BASE + WII_DSP_SIZE) {
+      return wii_dsp_mmio(ios->dsp, address, size, write, value);
+   }
+
    if (!ios || !value || size != 4 || !is_ipc_address(address, &reg)) {
       return false;
    }
@@ -260,6 +273,10 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
          ios->ppcctrl = *value;
          if (*value & 0x01u) {
             handle_request(ios);
+         }
+         if ((*value & 0x0Cu) != 0 && ios->irq) {
+            /* The guest acknowledged the IPC reply; the PI cause clears. */
+            wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);
          }
          break;
       case IPC_REG_ARMMSG:
