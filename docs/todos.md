@@ -1,8 +1,8 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: `8c60d8a` (CPU floating-point arithmetic)
-Latest successful CI run: 109 (host checks, Wii and Wii U builds)
+Baseline commit: `24acb0c` (no-submodule CI fix)
+Latest successful CI run: 112 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
@@ -23,7 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 66 host C tests, 50 GX decoder/packet/vertex tests and 11 Python tests pass.
+- 69 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -42,10 +42,12 @@ usable, what is in the working tree, and what must happen next.
   three positions and RGBA colours.
 - `gx2_replay` builds a fixed-shader GX2 target with the normalized packet's
   vertex layout.
+- `gx_libogc_triangle` calls `GX_Init`; its command stream now decodes on the
+  host. The fixture still loops while re-sending GX state before its draw.
 
 ### Current checks
 
-`tools/check.sh` passes: 66 C tests, 50 GX decoder/packet/vertex tests, 11 Python
+`tools/check.sh` passes: 69 C tests, 51 GX decoder/packet/vertex tests, 11 Python
 tests and Doxygen.
 
 ## Completed — GX capture foundation
