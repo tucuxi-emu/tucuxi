@@ -1,8 +1,8 @@
 # TODO and project status
 
 Updated: 2026-12-11
-Baseline commit: `24acb0c` (no-submodule CI fix)
-Latest successful CI run: 112 (host checks, Wii and Wii U builds)
+Baseline commit: `ec48f08` (WPAD input foundation)
+Latest successful CI run: 122 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
