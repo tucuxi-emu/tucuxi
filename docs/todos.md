@@ -1,7 +1,7 @@
 # TODO and project status
 
-Updated: 2026-12-11
-Baseline commit: `6287803` (Wii U WPAD backend)
+Updated: 2026-12-13
+Baseline commit: `c402967` (Wii U WPAD backend docs)
 Latest successful CI run: 124 (host checks, Wii and Wii U builds)
 
 This is the working roadmap. The weighted percentages live in
@@ -23,7 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 77 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
+- 80 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -42,12 +42,15 @@ usable, what is in the working tree, and what must happen next.
   three positions and RGBA colours.
 - `gx2_replay` builds a fixed-shader GX2 target with the normalized packet's
   vertex layout.
-- `gx_libogc_triangle` calls `GX_Init`; its command stream now decodes on the
-  host. The fixture still loops while re-sending GX state before its draw.
+- `gx_libogc_triangle` completes `GX_Init` on the host and its command stream
+  decodes. The old "re-sending GX state" loop was a guest panic caused by
+  `psq_l` being decoded as `lswi` (clobbering r13) plus `fmul` reading frB;
+  both are fixed. `main` now stops at the first paired-single arithmetic
+  instruction (`ps_merge01` in `ps_guMtxIdentity`).
 
 ### Current checks
 
-`tools/check.sh` passes: 77 C tests, 51 GX decoder/packet/vertex tests, 11 Python
+`tools/check.sh` passes: 80 C tests, 51 GX decoder/packet/vertex tests, 11 Python
 tests and Doxygen.
 
 ## Completed — GX capture foundation
@@ -80,9 +83,9 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
 - [x] Add a fixed-shader GX2 target and build it with the pinned toolchain.
 - [x] Verify the serialized packet target renders on Cemu 2.6 (TV and GamePad).
 - [ ] Replace the raw fixture with a libogc GX triangle.
-      `gx_libogc_triangle` exists; `GX_Init` now runs and its stream decodes
-      (pipe fixed as a byte stream, missing interpreter instructions added),
-      but the guest then loops re-sending GX state before the draw.
+      `gx_libogc_triangle` completes `GX_Init`; `main` is blocked on
+      paired-single arithmetic (`ps_guMtxIdentity` and the other `gu_psasm`
+      matrix helpers).
 - [x] Load a serialized packet from target content instead of an embedded
       table.
 - [ ] Capture the full libogc FIFO/display-list stream and replay it through
@@ -134,7 +137,9 @@ the same visible state as the GX reference.
 - [x] Basic double/single arithmetic, fused multiply-add, unary operations,
       compares, conversions and FPSCR status.
 - [ ] Complete FPU exception/trap behavior and exact estimate instructions.
-- [ ] Paired-single arithmetic, compares, loads/stores and quantized formats.
+- [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
+      The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
+      `gx_libogc_triangle` now reaches its draw and emits a primitive.
 - [ ] Guest threading and scheduler hardening beyond the current libogc
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter
@@ -197,6 +202,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-Replace the raw GX stream with the libogc GX fixture once `GX_Init` is
-stable, then serialize the captured packet into content and feed it to
-`gx2_replay`. That produces the first true guest-to-GX2 graphics proof.
+`gx_libogc_triangle` now reaches its draw and emits a primitive. Next, replace
+the raw GX fixture with the libogc capture, serialize the resulting packet into
+content and feed it to `gx2_replay`. That produces the first true guest-to-GX2
+graphics proof.

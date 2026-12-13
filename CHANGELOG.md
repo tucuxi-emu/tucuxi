@@ -9,8 +9,21 @@ semantic versioning once there is a release to version.
 ### Added
 
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one
-  triangle through the libogc GX API (does not complete on the host yet; see
+  triangle through the libogc GX API. `GX_Init` now completes on the host; the
+  fixture stops at the first paired-single arithmetic instruction (see
   `docs/phase4-gx2.md`).
+- Interpreter: Broadway paired-single quantized loads and stores (`psq_l`,
+  `psq_lu`, `psq_st`, `psq_stu`) with GQR float, u8/s8 and u16/s16 types,
+  scaling and store saturation; floating-point registers gained a ps1 slot,
+  and `lfs` fills both slots.
+- `run_guest` diagnostics: `WII_BREAK=<addr>[,<hit>]` stops at an address and
+  dumps SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR and FPSCR; `WII_WATCH_GPR=<n>`
+  reports every instruction that changes a GPR.
+- Multi-agent workflow: `AGENTS.md` (read by Claude Code through `CLAUDE.md`
+  and by Hermes) with worktree, claim and handoff rules;
+  `tools/agent-worktree.sh` creates a per-agent worktree and branch with
+  submodules; `tools/agent-claim.sh` keeps a local claim board shared by all
+  worktrees.
 - `run_guest` raises the pixel engine finish interrupt when the guest writes
   the draw-done register, so `GX_DrawDone` can return. Diagnostics:
   `WII_TRACE`, `WII_TRACE_IGNORE`, `WII_TRACE_CALLS`, `WII_WATCH`, a
@@ -50,6 +63,9 @@ semantic versioning once there is a release to version.
 - Wii U `vm_test` backend that polls the native `padscore` WPAD API and feeds
   the same neutral input model. The target build is verified; hardware input
   behavior is not yet verified.
+- Paired-single opcode-4 ALU support: arithmetic, scalar multiply/fused forms,
+  sums, merges, select, unary operations, compares and reciprocal estimates,
+  plus indexed quantized loads/stores. Host tests cover each family.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.
@@ -90,6 +106,9 @@ semantic versioning once there is a release to version.
 
 ### Changed
 
+- Container build scripts detect an engine (Apple `container`, `podman`,
+  `docker`) instead of assuming Apple's `container` CLI; `CONTAINER_ENGINE`
+  still overrides.
 - `scripts/ppc_container.sh` now uses Apple's `container` CLI with a pinned
   image.
 - Refreshed the README and phase/API documentation to distinguish the working
@@ -97,6 +116,17 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Interpreter: primary opcodes 56/57/58/60 were decoded as string moves, but
+  on Broadway they are paired-single quantized loads/stores. libogc's
+  `WriteMtxPS4x3` (`psq_l f12, 8(r25)`) therefore overwrote r12/r13, the
+  small-data anchor; `GX_Init` then took a DSI, panicked, and spun in the
+  reset-callback loop that looked like GX state being re-sent. The string
+  moves now decode as opcode 31 extended forms (`lswx` 533, `lswi` 597,
+  `stswx` 661, `stswi` 725), with the 5-bit NB field and the XER byte count
+  for the indexed forms.
+- Interpreter: `fmul`/`fmuls` multiplied frA by frB instead of frC, which
+  squared libogc's `GX_SetFog` mantissa instead of halving it and hung
+  `GX_Init`.
 - The GX pipe capture hook dropped 8- and 16-bit writes, which libogc uses for
   every command's opcode and register bytes; it now records the pipe as a byte
   stream, so libogc's `GX_Init` command stream decodes.

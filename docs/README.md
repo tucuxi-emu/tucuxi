@@ -22,6 +22,8 @@ from it.
 
 - [Code standards](code-standards.md) — style, Doxygen, tests, commits,
   bookkeeping.
+- [Agent guide](../AGENTS.md) — rules for concurrent AI agents (worktrees,
+  claims, handoffs), commands and guest-debugging recipes.
 - [CI](ci.md) — Forgejo Actions jobs, runner requirements, local equivalents.
 - [Progress](progress.md) — generated implementation percentage by area.
 - [Progress manifest](progress.json) — edit this, then regenerate the report.

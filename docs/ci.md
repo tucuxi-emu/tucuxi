@@ -79,7 +79,8 @@ tools/wiiuprogs/gx2_triangle/build.sh
 cpu/tests/guest/build.sh
 ```
 
-On a machine without the Apple `container` CLI, set `CONTAINER_ENGINE=docker`
+The build scripts use the first engine they find among Apple's `container`
+CLI, `podman` and `docker`; set `CONTAINER_ENGINE` to choose one explicitly,
 or run the commands directly inside the pinned image.
 
 ## Artifacts

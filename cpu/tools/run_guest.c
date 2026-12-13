@@ -314,10 +314,57 @@ main(int argc, char **argv)
       if (call_site != 0 && cpu.pc == call_site) {
          printf("call %08X from lr=%08X r1=%08X\n", cpu.pc, cpu.lr, cpu.gpr[1]);
       }
+      /* WII_BREAK=<addr>[,<hit>] stops before the hit-th (default first)
+       * execution of addr and reports the exception state and every GPR, e.g.
+       * on entry to a guest panic handler. */
+      static uint32_t break_pc;
+      static unsigned long break_hits = 1;
+      static bool break_ready;
+      if (!break_ready) {
+         const char *break_env = getenv("WII_BREAK");
+         break_ready = true;
+         if (break_env) {
+            unsigned long pc = 0;
+            if (sscanf(break_env, "%lx,%lu", &pc, &break_hits) >= 1) {
+               break_pc = (uint32_t)pc;
+               break_hits = break_hits ? break_hits : 1;
+            }
+         }
+      }
+      if (break_pc != 0 && cpu.pc == break_pc && --break_hits == 0) {
+         printf("break %08X: srr0=%08X srr1=%08X dar=%08X dsisr=%08X lr=%08X\n",
+                cpu.pc, cpu.srr0, cpu.srr1, cpu.dar, cpu.dsisr, cpu.lr);
+         for (unsigned i = 0; i < 32; i++) {
+            printf("r%-2u=%08X%s", i, cpu.gpr[i], (i % 8 == 7) ? "\n" : " ");
+         }
+         for (unsigned i = 0; i < 32; i++) {
+            printf("f%-2u=%-13g%s", i, cpu.fpr[i], (i % 8 == 7) ? "\n" : " ");
+         }
+         printf("cr=%08X fpscr=%08X\n", cpu.cr, cpu.fpscr);
+         break;
+      }
       if (trace_size != 0 && !(cpu.pc >= ignore_lo && cpu.pc <= ignore_hi)) {
          trace_pcs[trace_count++ % trace_size] = cpu.pc;
       }
+      /* WII_WATCH_GPR=<n> reports every step that changes GPR n, such as a
+       * clobbered small-data anchor (r2/r13). */
+      static int watch_gpr = -1;
+      static bool watch_gpr_ready;
+      if (!watch_gpr_ready) {
+         const char *gpr_env = getenv("WII_WATCH_GPR");
+         watch_gpr_ready = true;
+         if (gpr_env) {
+            const unsigned long n = strtoul(gpr_env, NULL, 10);
+            watch_gpr = n < 32 ? (int)n : -1;
+         }
+      }
+      const uint32_t watch_pc = cpu.pc;
+      const uint32_t watch_before = watch_gpr >= 0 ? cpu.gpr[watch_gpr] : 0;
       wii_cpu_step(&cpu);
+      if (watch_gpr >= 0 && cpu.gpr[watch_gpr] != watch_before) {
+         printf("gpr r%d: 0x%08X -> 0x%08X at pc 0x%08X (next 0x%08X)\n",
+                watch_gpr, watch_before, cpu.gpr[watch_gpr], watch_pc, cpu.pc);
+      }
       reason = cpu.halt;
    }
 

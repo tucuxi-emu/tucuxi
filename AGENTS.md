@@ -1,0 +1,156 @@
+# Agent guide
+
+Instructions for AI coding agents (Claude Code, Hermes and others) working on
+WiiToWiiU. Several agents may work on this repository at the same time on the
+same machine. These rules keep them out of each other's way. Humans may find
+the command and debugging sections useful too.
+
+WiiToWiiU runs Wii software in Wii U mode: a PowerPC (Broadway) interpreter and
+guest environment, emulated IOS services, and a GX → GX2 graphics translation
+layer. Start with `README.md`, then `docs/todos.md` (current status and
+priorities) and `docs/code-standards.md` (rules every change must follow).
+
+## Working alongside other agents
+
+1. **Work in your own worktree, never in the main checkout.** The main checkout
+   (`~/Documents/WiiToWiiU`) belongs to the user and stays on `main`. Do not
+   switch its branch, commit in it or build in it. Create your own worktree:
+
+   ```sh
+   tools/agent-worktree.sh <agent> <topic>      # e.g. hermes ps-alu
+   cd ../WiiToWiiU-worktrees/<agent>-<topic>
+   ```
+
+   This creates the branch `<agent>/<topic>` from `main`, places the worktree
+   beside the main checkout, and initializes the `gxToGx2` and `vIOS`
+   submodules. Build directories (`cpu/build`, ...) are per worktree, so builds
+   do not collide. Pass a third argument to branch from somewhere other than
+   `main`, for example to stack on another agent's unmerged branch.
+
+2. **Claim the area before editing it.**
+
+   ```sh
+   tools/agent-claim.sh list
+   tools/agent-claim.sh areas                      # suggested area names
+   tools/agent-claim.sh claim cpu-ps hermes "opcode 4 ALU"
+   tools/agent-claim.sh release cpu-ps hermes      # when merged or abandoned
+   ```
+
+   The claim board is shared by every worktree on this machine and is not
+   committed. If the area you need is claimed, do not edit it: work on
+   something else, or tell the user and let them decide. Claims are advisory.
+   Never release another agent's claim.
+
+3. **Stay on your branch.** Never commit or push to `main`, never force-push a
+   branch you did not create, and never edit files in another agent's worktree.
+   The user reviews and merges.
+
+4. **Before you finish: rebase, check and push.**
+
+   ```sh
+   git fetch origin && git rebase origin/main
+   tools/check.sh
+   git push -u origin <agent>/<topic>
+   ```
+
+   Then give the user the compare URL to open a pull request:
+   `https://github.com/tucuxi-emu/tucuxi/compare/main...<agent>/<topic>`.
+
+5. **Leave a handoff.** Another agent, or you in a new session, may continue
+   your work without your context. Put it in the final commit body, or in the
+   PR description if the work is unfinished:
+   - what works now and how it was verified (commands);
+   - what is unfinished and the next concrete step;
+   - anything surprising you learned, such as a decoder trap or a guest quirk.
+
+6. **Clean up once your branch is merged.**
+   `tools/agent-worktree.sh remove <agent> <topic>` refuses to delete a
+   worktree with uncommitted changes. Delete the branch with `git branch -d`.
+
+### Files that conflict often
+
+Almost every change touches these, so expect to rebase:
+
+- `CHANGELOG.md`: add your entry at the end of the relevant Unreleased
+  section. Do not reorder other entries.
+- `docs/todos.md`: edit only the lines about your work. Status rewrites
+  (snapshot dates, baseline commit, test counts) belong to whoever holds the
+  `status-docs` claim, or the user.
+- `docs/progress.json`: change only your item. Never hand-merge
+  `docs/progress.md`; regenerate it after rebasing with
+  `python3 tools/progress.py --markdown > docs/progress.md`.
+- `cpu/src/cpu.c`: one large interpreter file. Claim the narrowest area
+  (`cpu-int`, `cpu-fpu` or `cpu-ps`) and keep unrelated edits out.
+- `gxToGx2` / `vIOS`: these are submodules. Commit inside the submodule on a
+  branch, push it, then commit the updated submodule pointer in the parent.
+  Two agents moving the same pointer will conflict, so claim `gx-decoder`
+  first.
+
+## Commands
+
+```sh
+tools/check.sh          # host build + all C/GX/Python tests + manifest check; must pass
+cpu/build/run_guest <file.dol> [max-steps]    # run a guest on the host VM
+tools/wiiprogs/<name>/build.sh                # build a Wii fixture (devkitPro container)
+tools/wiiuprogs/<name>/build.sh               # build a Wii U target
+```
+
+The build scripts find a container engine (Apple `container`, `podman` or
+`docker`) automatically; `CONTAINER_ENGINE` overrides the choice. Guest
+binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
+
+## Commit rules
+
+`docs/code-standards.md` is authoritative. The essentials are:
+
+- Subject: imperative, at most 72 characters, scoped (`cpu: ...`,
+  `wpad: ...`, `docs: ...`, `run_guest: ...`).
+- Body: explain why, and say how the change was verified.
+- One logical change per commit.
+- Bookkeeping goes in the same commit as the change: `CHANGELOG.md`, and
+  `docs/progress.json` + `docs/progress.md`, `docs/phase*.md` and
+  `docs/todos.md` where the change affects them.
+- Every new opcode or behavior gets a host test. A bug fix starts with a
+  failing test.
+- AI disclosure: end the body with a line such as
+  `AI-assisted: interpreter fix, tests and documentation.`, followed by any
+  co-author trailer your tool adds.
+
+## Debugging guest code
+
+`run_guest` diagnostics, set as environment variables:
+
+| Variable | Effect |
+|---|---|
+| `WII_BREAK=<addr>[,<hit>]` | Stop at the hit-th execution of addr; dump SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR and FPSCR. |
+| `WII_WATCH_GPR=<n>` | Print every instruction that changes GPR n. |
+| `WII_TRACE=<n>` | Keep the last n PCs and print them at the halt. |
+| `WII_TRACE_IGNORE=<lo>,<hi>` | Leave an address range (e.g. an idle loop) out of the trace. |
+| `WII_TRACE_CALLS=<addr>` | Print the caller's LR each time addr is entered. |
+| `WII_WATCH=<addr>[,<value>]` | Report the first time a memory word differs from value. |
+
+Map addresses to source with the fixture's `.elf`:
+`llvm-addr2line -f -i -e <file>.elf 0x...`, `llvm-nm -n <file>.elf` and
+`llvm-objdump -d --start-address=... --stop-address=...`.
+
+A loop that never ends is often a guest crash that has been hidden. When a
+libogc guest takes an exception nobody handles, `PPCExcptDefaultHandler`
+panics into `SYS_ResetSystem`, and the reset callbacks then loop (for GX, by
+re-sending state). Start with `WII_BREAK` at `PPCExcptDefaultHandler`, read
+the faulting address from SRR0 and DAR, then use `WII_WATCH_GPR` on the
+register that went bad.
+
+### Broadway decoding traps
+
+- Primary opcodes 56/57/60/61 are `psq_l`/`psq_lu`/`psq_st`/`psq_stu`.
+  LLVM's disassembler shows them as POWER instructions such as `lq`. The
+  string moves (`lswi`, ...) are opcode 31 extended forms.
+- Opcode 4 holds the paired-single ALU and `dcbz_l`, not a POWER instruction.
+- In the opcode 59/63 decoder the locals `frc`/`frb` hold the *architectural*
+  FRB (bits 11–15) and FRC (bits 6–10) fields, swapped from what the names
+  suggest. Multiplies use FRC: `fmul`, the fused ops, `ps_mul`, `ps_madd`, ...
+- Test encodings must come from the architecture, not from the decoder under
+  test. Two past bugs survived because the test was written to match the
+  wrong decoder.
+- FPRs hold ps0 in `cpu->fpr[]` and ps1 in `cpu->ps1[]`. GQR0–7 are
+  `cpu->spr_high[0..7]`.

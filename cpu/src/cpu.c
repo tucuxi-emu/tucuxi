@@ -374,6 +374,176 @@ cpu_move_string(wii_cpu *cpu, uint32_t address, unsigned reg, unsigned count, bo
    return true;
 }
 
+/* GQR quantization types (Broadway user manual, GQR LD_TYPE/ST_TYPE). */
+enum
+{
+   QUANT_FLOAT = 0,
+   QUANT_U8 = 4,
+   QUANT_U16 = 5,
+   QUANT_S8 = 6,
+   QUANT_S16 = 7,
+};
+
+/* Size in bytes of one quantized element; reserved types 1-3 act as float. */
+static unsigned
+quant_size(unsigned type)
+{
+   switch (type) {
+   case QUANT_U8:
+   case QUANT_S8:
+      return 1;
+   case QUANT_U16:
+   case QUANT_S16:
+      return 2;
+   default:
+      return 4;
+   }
+}
+
+/* The 6-bit signed scale field of a GQR half. */
+static int
+quant_scale(uint32_t field)
+{
+   return (field & 0x20u) ? (int) (field & 0x3Fu) - 64 : (int) (field & 0x3Fu);
+}
+
+static double
+quant_load_value(uint32_t raw, unsigned type, int scale)
+{
+   switch (type) {
+   case QUANT_U8:
+      return ldexp((double) (uint8_t) raw, -scale);
+   case QUANT_U16:
+      return ldexp((double) (uint16_t) raw, -scale);
+   case QUANT_S8:
+      return ldexp((double) (int8_t) raw, -scale);
+   case QUANT_S16:
+      return ldexp((double) (int16_t) raw, -scale);
+   default: {
+      float value;
+      memcpy(&value, &raw, sizeof(value));
+      return (double) value;
+   }
+   }
+}
+
+static uint32_t
+quant_store_value(double value, unsigned type, int scale)
+{
+   double lo;
+   double hi;
+
+   switch (type) {
+   case QUANT_U8:
+      lo = 0.0;
+      hi = 255.0;
+      break;
+   case QUANT_U16:
+      lo = 0.0;
+      hi = 65535.0;
+      break;
+   case QUANT_S8:
+      lo = -128.0;
+      hi = 127.0;
+      break;
+   case QUANT_S16:
+      lo = -32768.0;
+      hi = 32767.0;
+      break;
+   default: {
+      const float single = (float) value;
+      uint32_t raw;
+      memcpy(&raw, &single, sizeof(raw));
+      return raw;
+   }
+   }
+
+   /* Integer stores scale, saturate to the type's range and truncate. */
+   double scaled = ldexp(value, scale);
+   if (isnan(scaled)) {
+      scaled = 0.0;
+   }
+   scaled = scaled < lo ? lo : (scaled > hi ? hi : scaled);
+   return (uint32_t) (int32_t) scaled;
+}
+
+/* psq_l / psq_lu: load one or two quantized elements into ps0/ps1 of frd. */
+static bool
+cpu_psq_load(wii_cpu *cpu, uint32_t address, unsigned frd, unsigned gqr, bool one)
+{
+   const uint32_t q = cpu->spr_high[gqr];
+   const unsigned type = (q >> 16) & 7u;
+   const int scale = quant_scale(q >> 24);
+   const unsigned size = quant_size(type);
+   uint32_t raw0 = 0;
+   uint32_t raw1 = 0;
+
+   if (!cpu_mem_read(cpu, address, size, &raw0) ||
+       (!one && !cpu_mem_read(cpu, address + size, size, &raw1))) {
+      return false;
+   }
+   cpu->fpr[frd] = quant_load_value(raw0, type, scale);
+   cpu->ps1[frd] = one ? 1.0 : quant_load_value(raw1, type, scale);
+   return true;
+}
+
+/* psq_st / psq_stu: store ps0 (and ps1 unless `one`) of frs, quantized. */
+static bool
+cpu_psq_store(wii_cpu *cpu, uint32_t address, unsigned frs, unsigned gqr, bool one)
+{
+   const uint32_t q = cpu->spr_high[gqr];
+   const unsigned type = q & 7u;
+   const int scale = quant_scale(q >> 8);
+   const unsigned size = quant_size(type);
+
+   return cpu_mem_write(cpu, address, size,
+                        quant_store_value(cpu->fpr[frs], type, scale)) &&
+          (one || cpu_mem_write(cpu, address + size, size,
+                                quant_store_value(cpu->ps1[frs], type, scale)));
+}
+
+static float
+cpu_ps0(const wii_cpu *cpu, unsigned reg)
+{
+   return (float) cpu->fpr[reg];
+}
+
+static float
+cpu_ps1(const wii_cpu *cpu, unsigned reg)
+{
+   return (float) cpu->ps1[reg];
+}
+
+static void
+cpu_ps_store(wii_cpu *cpu, unsigned reg, float ps0, float ps1)
+{
+   cpu->fpr[reg] = ps0;
+   cpu->ps1[reg] = ps1;
+   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
+                fpu_result_class(ps0);
+   fpu_update_summary(cpu);
+}
+
+static void
+cpu_ps_compare(wii_cpu *cpu, unsigned crfd, float a, float b, bool ordered)
+{
+   uint32_t value = (cpu->xer >> 31) & 1u;
+   if (isnan(a) || isnan(b)) {
+      value |= 1u;
+      if (ordered) {
+         cpu->fpscr |= FPSCR_VXSNAN;
+      }
+   } else if (a < b) {
+      value |= 8u;
+   } else if (a > b) {
+      value |= 4u;
+   } else {
+      value |= 2u;
+   }
+   cr_set_field(cpu, crfd, value);
+   fpu_update_summary(cpu);
+}
+
 static wii_halt_reason
 unsupported(wii_cpu *cpu)
 {
@@ -595,6 +765,180 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    }
 
+   case 4: { /* paired-single ALU and indexed quantized accesses */
+      const unsigned xo_full = (instruction >> 1) & 0x3FFu;
+      const unsigned xo = xo_full & 0x1Fu;
+      const unsigned fd = rd;
+      const unsigned fa = ra;
+      const unsigned fb = rb;
+      const unsigned fc = (instruction >> 6) & 0x1Fu;
+
+      /* Unary, compare and merge forms use the full ten-bit extended
+       * opcode; the multiply/sum forms keep their FRC operand in bits 6-10,
+       * so their opcode is only the low five bits. */
+      if (xo_full == 40 || xo_full == 136 ||
+          xo_full == 264 || xo_full == 72) {
+         if (xo_full == 40) {
+            cpu_ps_store(cpu, fd, -cpu_ps0(cpu, fb), -cpu_ps1(cpu, fb));
+         } else if (xo_full == 136) {
+            cpu_ps_store(cpu, fd, -fabsf(cpu_ps0(cpu, fb)),
+                         -fabsf(cpu_ps1(cpu, fb)));
+         } else if (xo_full == 264) {
+            cpu_ps_store(cpu, fd, fabsf(cpu_ps0(cpu, fb)),
+                         fabsf(cpu_ps1(cpu, fb)));
+         } else {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fb), cpu_ps1(cpu, fb));
+         }
+         break;
+      }
+      if (xo_full == 528 || xo_full == 560 ||
+          xo_full == 592 || xo_full == 624) {
+         if (xo_full == 528) {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps0(cpu, fb));
+         } else if (xo_full == 560) {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps1(cpu, fb));
+         } else if (xo_full == 592) {
+            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps0(cpu, fb));
+         } else {
+            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps1(cpu, fb));
+         }
+         break;
+      }
+      if (xo_full == 0 || xo_full == 32 ||
+          xo_full == 64 || xo_full == 96) {
+         const unsigned crfd = (instruction >> 23) & 7u;
+         const bool lane1 = (xo_full == 64 || xo_full == 96);
+         const bool ordered = (xo_full == 32 || xo_full == 96);
+         cpu_ps_compare(cpu, crfd,
+                        lane1 ? cpu_ps1(cpu, fa) : cpu_ps0(cpu, fa),
+                        lane1 ? cpu_ps1(cpu, fb) : cpu_ps0(cpu, fb),
+                        ordered);
+         break;
+      }
+      if (xo_full == 6 || xo_full == 7 ||
+          xo_full == 38 || xo_full == 39) {
+         const bool one = ((instruction >> 10) & 1u) != 0;
+         const unsigned gqr = (instruction >> 7) & 7u;
+         const bool update = (xo_full == 38 || xo_full == 39);
+         const uint32_t address = (update || fa ? cpu->gpr[fa] : 0u) +
+                                  cpu->gpr[fb];
+         const bool ok = (xo_full == 6 || xo_full == 38)
+            ? cpu_psq_load(cpu, address, fd, gqr, one)
+            : cpu_psq_store(cpu, address, fd, gqr, one);
+         if (!ok) {
+            return cpu->halt;
+         }
+         if (update) {
+            cpu->gpr[fa] = address;
+         }
+         break;
+      }
+      if (xo_full == 1014) {
+         const uint32_t address = ((fa ? cpu->gpr[fa] : 0u) +
+                                   cpu->gpr[fb]) & ~31u;
+         for (unsigned offset = 0; offset < 32; offset += 4) {
+            if (!cpu_mem_write(cpu, address + offset, 4, 0)) {
+               return cpu->halt;
+            }
+         }
+         break;
+      }
+
+      switch (xo) {
+      case 20: { /* ps_sub */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) - cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) - cpu_ps1(cpu, fb));
+         break;
+      }
+      case 21: { /* ps_add */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) + cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 25: { /* ps_mul: FRA * FRC */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * cpu_ps0(cpu, fc),
+                      cpu_ps1(cpu, fa) * cpu_ps1(cpu, fc));
+         break;
+      }
+      case 12: { /* ps_muls0: FRA * FRC.ps0 */
+         const float scalar = cpu_ps0(cpu, fc);
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * scalar,
+                      cpu_ps1(cpu, fa) * scalar);
+         break;
+      }
+      case 13: { /* ps_muls1: FRA * FRC.ps1 */
+         const float scalar = cpu_ps1(cpu, fc);
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * scalar,
+                      cpu_ps1(cpu, fa) * scalar);
+         break;
+      }
+      case 18: { /* ps_div */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) / cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) / cpu_ps1(cpu, fb));
+         break;
+      }
+      case 23: { /* ps_sel */
+         const float a0 = cpu_ps0(cpu, fa);
+         const float a1 = cpu_ps1(cpu, fa);
+         cpu_ps_store(cpu, fd,
+                      a0 >= 0.0f ? cpu_ps0(cpu, fc) : cpu_ps0(cpu, fb),
+                      a1 >= 0.0f ? cpu_ps1(cpu, fc) : cpu_ps1(cpu, fb));
+         break;
+      }
+      case 28: /* ps_msub: FRA * FRC - FRB */
+      case 29: /* ps_madd: FRA * FRC + FRB */
+      case 30: /* ps_nmsub */
+      case 31: { /* ps_nmadd */
+         float result0 = cpu_ps0(cpu, fa) * cpu_ps0(cpu, fc);
+         float result1 = cpu_ps1(cpu, fa) * cpu_ps1(cpu, fc);
+         if (xo == 29 || xo == 31) {
+            result0 += cpu_ps0(cpu, fb);
+            result1 += cpu_ps1(cpu, fb);
+         } else {
+            result0 -= cpu_ps0(cpu, fb);
+            result1 -= cpu_ps1(cpu, fb);
+         }
+         if (xo == 30 || xo == 31) {
+            result0 = -result0;
+            result1 = -result1;
+         }
+         cpu_ps_store(cpu, fd, result0, result1);
+         break;
+      }
+      case 14: /* ps_madds0 */
+      case 15: { /* ps_madds1 */
+         const float scalar = xo == 14 ? cpu_ps0(cpu, fc) : cpu_ps1(cpu, fc);
+         cpu_ps_store(cpu, fd,
+                      cpu_ps0(cpu, fa) * scalar + cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) * scalar + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 10: { /* ps_sum0 */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) + cpu_ps1(cpu, fb),
+                      cpu_ps1(cpu, fc));
+         break;
+      }
+      case 11: { /* ps_sum1 */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fc),
+                      cpu_ps0(cpu, fa) + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 24: { /* ps_res */
+         cpu_ps_store(cpu, fd, 1.0f / cpu_ps0(cpu, fb),
+                      1.0f / cpu_ps1(cpu, fb));
+         break;
+      }
+      case 26: { /* ps_rsqrte */
+         cpu_ps_store(cpu, fd, (float) (1.0 / sqrt(cpu_ps0(cpu, fb))),
+                      (float) (1.0 / sqrt(cpu_ps1(cpu, fb))));
+         break;
+      }
+      default:
+         return unsupported(cpu);
+      }
+      break;
+   }
+
    case 7: /* mulli */
       cpu->gpr[rd] = cpu->gpr[ra] * simm;
       break;
@@ -711,27 +1055,27 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    }
 
-   case 56:            /* lswi and stswi take a byte count from the instruction */
-   case 57:
-   case 58:            /* lswx and stswx take it from GPR RB */
-   case 60: {
-      /* Move 1..32 bytes through consecutive GPRs, most significant byte of
-       * each register first, wrapping from r31 to r0. libogc uses these to
-       * move small structures such as clear colours. */
-      const unsigned rb = (instruction >> 11) & 0x1Fu;
-      unsigned count;
-      if (opcode == 56 || opcode == 57) {
-         count = (instruction & 0xFu) ? (instruction & 0xFu) : 32;
-      } else {
-         /* The architecture uses the low five bits of RB; zero means 32. */
-         count = cpu->gpr[rb] & 31u;
-         if (count == 0) {
-            count = 32;
-         }
-      }
-      if (!cpu_move_string(cpu, effective_address(cpu, ra, 0), rd, count,
-                           (opcode == 56 || opcode == 58))) {
+   case 56:   /* psq_l */
+   case 57:   /* psq_lu */
+   case 60:   /* psq_st */
+   case 61: { /* psq_stu */
+      /* Broadway paired-single quantized load/store: W (bit 16) selects one
+       * element instead of two, I (bits 17-19) selects the GQR and d is a
+       * signed 12-bit displacement. libogc's matrix loaders use these. */
+      const bool one = ((instruction >> 15) & 1u) != 0;
+      const unsigned gqr = (instruction >> 12) & 7u;
+      const uint32_t d = (instruction & 0x800u) ? (instruction | 0xFFFFF000u)
+                                                : (instruction & 0xFFFu);
+      const bool update = opcode == 57 || opcode == 61;
+      const uint32_t address = (update || ra ? cpu->gpr[ra] : 0u) + d;
+      const bool ok = (opcode == 56 || opcode == 57)
+         ? cpu_psq_load(cpu, address, rd, gqr, one)
+         : cpu_psq_store(cpu, address, rd, gqr, one);
+      if (!ok) {
          return cpu->halt;
+      }
+      if (update) {
+         cpu->gpr[ra] = address;
       }
       break;
    }
@@ -745,6 +1089,8 @@ wii_cpu_step(wii_cpu *cpu)
       float value;
       memcpy(&value, &bits, sizeof(value));
       cpu->fpr[rd] = (double) value;
+      /* Broadway loads a single into both paired-single slots. */
+      cpu->ps1[rd] = cpu->fpr[rd];
       break;
    }
 
@@ -834,8 +1180,8 @@ wii_cpu_step(wii_cpu *cpu)
             }
             result = 1.0 / b;
             break;
-         case 25: /* fmul / fmuls */
-            result = a * b;
+         case 25: /* fmul / fmuls: frA * frC; the FRB field is unused */
+            result = a * c;
             break;
          case 26: /* frsqrte */
             single = true;
@@ -1519,6 +1865,30 @@ wii_cpu_step(wii_cpu *cpu)
       case 598:  /* sync */
       case 854:  /* eieio */
          break;
+      case 533:   /* lswx */
+      case 597:   /* lswi */
+      case 661:   /* stswx */
+      case 725: { /* stswi */
+         /* Move bytes through consecutive GPRs, most significant byte first,
+          * wrapping from r31 to r0. The immediate forms take NB from the RB
+          * field (zero means 32) and use (RA|0); the indexed forms take the
+          * count from XER[25:31] and add RB. libogc uses these to move small
+          * structures such as clear colours. */
+         const bool immediate = xo == 597 || xo == 725;
+         uint32_t address = ra ? cpu->gpr[ra] : 0u;
+         unsigned count;
+         if (immediate) {
+            count = rb ? rb : 32u;
+         } else {
+            address += cpu->gpr[rb];
+            count = cpu->xer & 0x7Fu;
+         }
+         if (count != 0 &&
+             !cpu_move_string(cpu, address, rd, count, xo == 533 || xo == 597)) {
+            return cpu->halt;
+         }
+         break;
+      }
       case 1014: { /* dcbz */
          const uint32_t address = ((ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]) & ~31u;
          for (unsigned offset = 0; offset < 32; offset += 4) {

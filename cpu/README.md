@@ -24,9 +24,9 @@ Implemented:
 - host test suite and a `run_guest` tool;
 - a devkitPPC guest smoke test that loads as DOL and ELF and writes a known word.
 
-Not implemented: complete floating-point exception/trap behavior, paired
-singles, most IOS services, guest thread scheduling, GX translation, dynamic
-binary translation and retail game boot.
+Not implemented: complete floating-point exception/trap behavior, most IOS
+services, guest thread scheduling, GX translation, dynamic binary translation
+and retail game boot.
 
 ## Build and test
 
@@ -81,8 +81,7 @@ halt override disabled, it enters the guest syscall vector instead.
 
 ## Next
 
-1. Complete paired-single support and FPU exception behavior (games use them
-   early).
+1. Complete FPU exception behavior and exact reciprocal estimates.
 2. MMIO device models beyond IPC/DSP readiness, especially SI/EXI and VI/AI.
 3. More IOS services and the libogc boot path.
 4. Dynamic binary translation after the interpreter coverage is trustworthy.

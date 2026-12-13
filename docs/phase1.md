@@ -8,8 +8,9 @@ Parent: `docs/cpu-side.md`
 Implementation status: memory model, DOL/ELF loaders, boot info and the
 integer interpreter are in `cpu/`; the test suite passes and a devkitPPC guest
 program runs from both DOL and ELF. Basic floating-point arithmetic and FPSCR
-status have since been added; paired singles and complete FPU exception
-behavior remain later work, along with the virtual supervisor.
+status have since been added, along with paired-single ALU and quantized
+load/store support; complete FPU exception behavior remains later work, along
+with the virtual supervisor.
 
 Prove the guest-memory model and a working interpreter on macOS before any of it
 touches a Wii U. Phase 1 is deliberately host-only: fast edit/run loops, ordinary
