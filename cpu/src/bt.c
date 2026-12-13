@@ -1,0 +1,413 @@
+/**
+ * @file bt.c
+ * @brief Emulated Bluetooth HCI controller.
+ *
+ * Answers the HCI commands that libogc's libbte (and the Nintendo SDK) send
+ * while bringing the Wii's Broadcom dongle up. Responses follow the Bluetooth
+ * 2.0 core specification; the advertised version, features and buffer sizes
+ * describe a BCM2045-class controller like the one in the Wii.
+ */
+
+#include "wii/bt.h"
+
+#include <string.h>
+
+/* Controller address: Nintendo's OUI with a fixed, recognisable device part.
+ * Stored in wire order, so the printed address is 00:1F:32:57:49:49. */
+static const uint8_t s_default_bdaddr[6] = {0x49, 0x49, 0x57, 0x32, 0x1F, 0x00};
+
+/* LMP features of a Bluetooth 2.0 + EDR controller: 3/5-slot packets,
+ * encryption, role switch, hold/sniff/park, power control, EDR ACL. */
+static const uint8_t s_local_features[8] = {
+   0xFF, 0xFF, 0x8D, 0xFE, 0x9B, 0xF9, 0x00, 0x80,
+};
+
+static uint16_t
+get_le16(const uint8_t *bytes)
+{
+   return (uint16_t) (bytes[0] | (bytes[1] << 8));
+}
+
+static void
+put_le16(uint8_t *bytes, uint16_t value)
+{
+   bytes[0] = (uint8_t) (value & 0xFFu);
+   bytes[1] = (uint8_t) (value >> 8);
+}
+
+static bool
+queue_push(wii_bt_queue *queue, const uint8_t *data, size_t length)
+{
+   if (length > WII_BT_ACL_MAX) {
+      queue->dropped++;
+      return false;
+   }
+   if (queue->count == WII_BT_QUEUE_DEPTH) {
+      queue->dropped++;
+      return false;
+   }
+   wii_bt_packet *packet =
+      &queue->packets[(queue->head + queue->count) % WII_BT_QUEUE_DEPTH];
+   memcpy(packet->data, data, length);
+   packet->length = (uint16_t) length;
+   queue->count++;
+   return true;
+}
+
+bool
+wii_bt_pop(wii_bt_queue *queue, uint8_t *out, size_t capacity, size_t *length)
+{
+   if (!queue || !out || !length || queue->count == 0) {
+      return false;
+   }
+   const wii_bt_packet *packet = &queue->packets[queue->head];
+   const size_t copied = packet->length < capacity ? packet->length : capacity;
+   memcpy(out, packet->data, copied);
+   *length = copied;
+   queue->head = (queue->head + 1) % WII_BT_QUEUE_DEPTH;
+   queue->count--;
+   return true;
+}
+
+/* Queue an HCI event: code, parameter length, parameters. */
+static void
+queue_event(wii_bt *bt, uint8_t code, const uint8_t *params, size_t length)
+{
+   uint8_t event[WII_BT_EVENT_MAX];
+   if (length > 255u) {
+      bt->events.dropped++;
+      return;
+   }
+   event[0] = code;
+   event[1] = (uint8_t) length;
+   memcpy(event + 2, params, length);
+   queue_push(&bt->events, event, length + 2u);
+}
+
+/* Queue Command Complete: one command credit, the opcode, then the return
+ * parameters, which always start with a status byte. */
+static void
+command_complete(wii_bt *bt, uint16_t opcode, const uint8_t *ret, size_t ret_length)
+{
+   uint8_t params[255];
+   if (ret_length > sizeof(params) - 3u) {
+      bt->events.dropped++;
+      return;
+   }
+   params[0] = 1;
+   put_le16(params + 1, opcode);
+   memcpy(params + 3, ret, ret_length);
+   queue_event(bt, WII_BT_EVT_COMMAND_COMPLETE, params, ret_length + 3u);
+}
+
+static void
+complete_status(wii_bt *bt, uint16_t opcode, uint8_t status)
+{
+   command_complete(bt, opcode, &status, 1);
+}
+
+static wii_bt_link_key *
+find_link_key(wii_bt *bt, const uint8_t *bdaddr)
+{
+   for (unsigned i = 0; i < WII_BT_MAX_LINK_KEYS; i++) {
+      if (bt->link_keys[i].used &&
+          memcmp(bt->link_keys[i].bdaddr, bdaddr, 6) == 0) {
+         return &bt->link_keys[i];
+      }
+   }
+   return NULL;
+}
+
+/* Read Stored Link Key: Return Link Keys events, then Command Complete with
+ * the key capacity and the number of keys returned. */
+static void
+read_stored_link_key(wii_bt *bt, const uint8_t *params)
+{
+   const bool read_all = params[6] != 0;
+   uint16_t returned = 0;
+
+   for (unsigned i = 0; i < WII_BT_MAX_LINK_KEYS; i++) {
+      const wii_bt_link_key *entry = &bt->link_keys[i];
+      if (!entry->used || (!read_all && memcmp(entry->bdaddr, params, 6) != 0)) {
+         continue;
+      }
+      uint8_t event[1 + 22];
+      event[0] = 1;
+      memcpy(event + 1, entry->bdaddr, 6);
+      memcpy(event + 7, entry->key, 16);
+      queue_event(bt, WII_BT_EVT_RETURN_LINK_KEYS, event, sizeof(event));
+      returned++;
+   }
+
+   uint8_t ret[5];
+   ret[0] = WII_BT_STATUS_SUCCESS;
+   put_le16(ret + 1, WII_BT_MAX_LINK_KEYS);
+   put_le16(ret + 3, returned);
+   command_complete(bt, WII_BT_OP_READ_STORED_LINK_KEY, ret, sizeof(ret));
+}
+
+/* Write Stored Link Key: replace or add each (address, key) pair. */
+static void
+write_stored_link_key(wii_bt *bt, const uint8_t *params, size_t length)
+{
+   const unsigned requested = params[0];
+   uint8_t written = 0;
+
+   if (length < 1u + requested * 22u) {
+      complete_status(bt, WII_BT_OP_WRITE_STORED_LINK_KEY,
+                      WII_BT_STATUS_INVALID_PARAMS);
+      return;
+   }
+   for (unsigned i = 0; i < requested; i++) {
+      const uint8_t *bdaddr = params + 1 + i * 22u;
+      wii_bt_link_key *entry = find_link_key(bt, bdaddr);
+      for (unsigned slot = 0; !entry && slot < WII_BT_MAX_LINK_KEYS; slot++) {
+         if (!bt->link_keys[slot].used) {
+            entry = &bt->link_keys[slot];
+         }
+      }
+      if (!entry) {
+         break;
+      }
+      entry->used = true;
+      memcpy(entry->bdaddr, bdaddr, 6);
+      memcpy(entry->key, bdaddr + 6, 16);
+      written++;
+   }
+
+   const uint8_t ret[2] = {WII_BT_STATUS_SUCCESS, written};
+   command_complete(bt, WII_BT_OP_WRITE_STORED_LINK_KEY, ret, sizeof(ret));
+}
+
+/* Delete Stored Link Key: one address, or all keys when delete_all is set. */
+static void
+delete_stored_link_key(wii_bt *bt, const uint8_t *params)
+{
+   const bool delete_all = params[6] != 0;
+   uint16_t deleted = 0;
+
+   for (unsigned i = 0; i < WII_BT_MAX_LINK_KEYS; i++) {
+      wii_bt_link_key *entry = &bt->link_keys[i];
+      if (entry->used && (delete_all || memcmp(entry->bdaddr, params, 6) == 0)) {
+         memset(entry, 0, sizeof(*entry));
+         deleted++;
+      }
+   }
+
+   uint8_t ret[3];
+   ret[0] = WII_BT_STATUS_SUCCESS;
+   put_le16(ret + 1, deleted);
+   command_complete(bt, WII_BT_OP_DELETE_STORED_LINK_KEY, ret, sizeof(ret));
+}
+
+/* Commands that only store a parameter and return a status. Returns false if
+ * the opcode is not one of them. */
+static bool
+write_parameter(wii_bt *bt, uint16_t opcode, const uint8_t *params, size_t length)
+{
+   size_t needed = 1;
+
+   switch (opcode) {
+   case WII_BT_OP_WRITE_PAGE_TIMEOUT:
+      needed = 2;
+      break;
+   case WII_BT_OP_WRITE_CLASS_OF_DEVICE:
+      needed = 3;
+      break;
+   case WII_BT_OP_WRITE_LOCAL_NAME:
+   case WII_BT_OP_WRITE_PIN_TYPE:
+   case WII_BT_OP_WRITE_SCAN_ENABLE:
+   case WII_BT_OP_WRITE_INQUIRY_MODE:
+   case WII_BT_OP_WRITE_PAGE_SCAN_TYPE:
+   case WII_BT_OP_WRITE_INQUIRY_SCAN_TYPE:
+      break;
+   default:
+      return false;
+   }
+
+   if (length < needed) {
+      complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+      return true;
+   }
+
+   switch (opcode) {
+   case WII_BT_OP_WRITE_PAGE_TIMEOUT:
+      bt->page_timeout = get_le16(params);
+      break;
+   case WII_BT_OP_WRITE_CLASS_OF_DEVICE:
+      memcpy(bt->class_of_device, params, 3);
+      break;
+   case WII_BT_OP_WRITE_LOCAL_NAME: {
+      /* The name is a zero-terminated string of up to 248 bytes; hosts may
+       * send a shorter parameter block. */
+      const size_t copy = length < WII_BT_NAME_MAX - 1u ? length : WII_BT_NAME_MAX - 1u;
+      memcpy(bt->local_name, params, copy);
+      bt->local_name[copy] = '\0';
+      break;
+   }
+   case WII_BT_OP_WRITE_PIN_TYPE:
+      bt->pin_type = params[0];
+      break;
+   case WII_BT_OP_WRITE_SCAN_ENABLE:
+      bt->scan_enable = params[0];
+      break;
+   case WII_BT_OP_WRITE_INQUIRY_MODE:
+      bt->inquiry_mode = params[0];
+      break;
+   case WII_BT_OP_WRITE_PAGE_SCAN_TYPE:
+      bt->page_scan_type = params[0];
+      break;
+   case WII_BT_OP_WRITE_INQUIRY_SCAN_TYPE:
+      bt->inquiry_scan_type = params[0];
+      break;
+   default:
+      break;
+   }
+   complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+   return true;
+}
+
+static void
+reset_controller(wii_bt *bt)
+{
+   /* HCI Reset clears volatile settings. Stored link keys live in the
+    * controller's non-volatile store and survive, as on hardware. */
+   memset(bt->class_of_device, 0, sizeof(bt->class_of_device));
+   memset(bt->local_name, 0, sizeof(bt->local_name));
+   bt->scan_enable = 0;
+   bt->pin_type = 0;
+   bt->page_timeout = 0x2000;
+   bt->inquiry_mode = 0;
+   bt->page_scan_type = 0;
+   bt->inquiry_scan_type = 0;
+}
+
+void
+wii_bt_init(wii_bt *bt)
+{
+   if (!bt) {
+      return;
+   }
+   memset(bt, 0, sizeof(*bt));
+   memcpy(bt->bdaddr, s_default_bdaddr, sizeof(bt->bdaddr));
+   reset_controller(bt);
+}
+
+bool
+wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
+{
+   if (!bt || !data || length < 2) {
+      return false;
+   }
+
+   const uint16_t opcode = get_le16(data);
+   bt->command_count++;
+   bt->last_opcode = opcode;
+
+   if (length < 3 || length < 3u + data[2]) {
+      complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+      return false;
+   }
+   const uint8_t *params = data + 3;
+   const size_t params_length = data[2];
+
+   if ((opcode >> 10) == WII_BT_OGF_VENDOR) {
+      /* Broadcom vendor commands (firmware patch upload, ...): accepted and
+       * ignored, since there is no firmware to patch. */
+      complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+      return true;
+   }
+
+   if (write_parameter(bt, opcode, params, params_length)) {
+      return true;
+   }
+
+   switch (opcode) {
+   case WII_BT_OP_RESET:
+      reset_controller(bt);
+      complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+      return true;
+
+   case WII_BT_OP_SET_EVENT_FILTER:
+   case WII_BT_OP_HOST_BUFFER_SIZE:
+      complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+      return true;
+
+   case WII_BT_OP_READ_LOCAL_VERSION: {
+      /* HCI/LMP version 2.0 (0x03), Broadcom (manufacturer 15). */
+      uint8_t ret[9];
+      ret[0] = WII_BT_STATUS_SUCCESS;
+      ret[1] = 0x03;
+      put_le16(ret + 2, 0x0000);
+      ret[4] = 0x03;
+      put_le16(ret + 5, 0x000F);
+      put_le16(ret + 7, 0x0000);
+      command_complete(bt, opcode, ret, sizeof(ret));
+      return true;
+   }
+
+   case WII_BT_OP_READ_LOCAL_FEATURES: {
+      uint8_t ret[9];
+      ret[0] = WII_BT_STATUS_SUCCESS;
+      memcpy(ret + 1, s_local_features, sizeof(s_local_features));
+      command_complete(bt, opcode, ret, sizeof(ret));
+      return true;
+   }
+
+   case WII_BT_OP_READ_BUFFER_SIZE: {
+      uint8_t ret[8];
+      ret[0] = WII_BT_STATUS_SUCCESS;
+      put_le16(ret + 1, WII_BT_ACL_MTU);
+      ret[3] = 64;                          /* SCO packet length */
+      put_le16(ret + 4, WII_BT_ACL_PACKETS);
+      put_le16(ret + 6, 0);                 /* no SCO buffers */
+      command_complete(bt, opcode, ret, sizeof(ret));
+      return true;
+   }
+
+   case WII_BT_OP_READ_BD_ADDR: {
+      uint8_t ret[7];
+      ret[0] = WII_BT_STATUS_SUCCESS;
+      memcpy(ret + 1, bt->bdaddr, 6);
+      command_complete(bt, opcode, ret, sizeof(ret));
+      return true;
+   }
+
+   case WII_BT_OP_READ_STORED_LINK_KEY:
+   case WII_BT_OP_DELETE_STORED_LINK_KEY:
+      if (params_length < 7) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      if (opcode == WII_BT_OP_READ_STORED_LINK_KEY) {
+         read_stored_link_key(bt, params);
+      } else {
+         delete_stored_link_key(bt, params);
+      }
+      return true;
+
+   case WII_BT_OP_WRITE_STORED_LINK_KEY:
+      if (params_length < 1) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      write_stored_link_key(bt, params, params_length);
+      return true;
+
+   default:
+      bt->unknown_commands++;
+      bt->last_unknown_opcode = opcode;
+      complete_status(bt, opcode, WII_BT_STATUS_UNKNOWN_COMMAND);
+      return true;
+   }
+}
+
+bool
+wii_bt_acl_out(wii_bt *bt, const uint8_t *data, size_t length)
+{
+   if (!bt || !data || length < 4) {
+      return false;
+   }
+   bt->acl_out_count++;
+   return true;
+}

@@ -11,6 +11,7 @@ add_library(wii_cpu STATIC
 	src/dol.c
 	src/ios.c
 	src/wpad.c
+	src/bt.c
 	src/pqueue.c
 	src/irq.c
 	src/dsp.c
@@ -43,6 +44,7 @@ add_executable(wii_cpu_tests
 	tests/test_loader.c
 	tests/test_ios.c
 	tests/test_wpad.c
+	tests/test_bt.c
 	tests/test_pqueue.c
 	tests/test_irq.c
 	tests/test_dsp.c

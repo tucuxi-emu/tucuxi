@@ -6,6 +6,9 @@
 #include "wii/ios.h"
 #include "wii/wpad.h"
 
+/* IOS error -4 (invalid argument), as the guest sees it. */
+#define IPC_RESULT_INVALID_FOR_TESTS 0xFFFFFFFCu
+
 typedef struct ios_fixture
 {
    uint8_t *mem1;
@@ -102,6 +105,17 @@ make_ioctlv_request(ios_fixture *fixture, uint32_t ioctl)
    WII_CHECK(wii_mem_write(&fixture->memory, vector + 4u, 4, 8u));
 
    WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+}
+
+/* Re-send the ioctlv request at 0x90001000. IOS rewrote its command and fd
+ * words when it replied (IPC_CMD_REPLY and the original command), so a guest
+ * reusing a request must restore them first, as these tests do. */
+static void
+resend_ioctlv_request(ios_fixture *fixture)
+{
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90001000u, 4, 7u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90001008u, 4, 1u));
    WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
 }
 
@@ -280,7 +294,7 @@ WII_TEST(ios_ioctlv_rejects_vector_offset_overflow)
    WII_CHECK(wii_mem_write(&fixture.memory, 0x90001010u, 4, 0x20000000u));
 
    /* Restart the request after changing the input-vector count. */
-   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 1u));
+   resend_ioctlv_request(&fixture);
    uint32_t result = 0;
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
    WII_CHECK_U32(result, 0xFFFFFC07u);
@@ -296,7 +310,7 @@ WII_TEST(ios_ioctlv_output_is_written_atomically)
    WII_CHECK(wii_mem_write(&fixture.memory, 0x90003000u, 4, 0x100FFFFCu));
    WII_CHECK(wii_mem_write(&fixture.memory, 0x900FFFFCu, 4, 0xCAFEBABEu));
 
-   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 1u));
+   resend_ioctlv_request(&fixture);
    uint32_t result = 0;
    uint32_t high = 0;
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
@@ -382,6 +396,212 @@ WII_TEST(ios_wpad_rejects_invalid_slot_and_buffer)
                       0x10004000u, 31u);
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
    WII_CHECK_U32(result, 0xFFFFFFFCu);
+
+   fixture_free(&fixture);
+}
+
+/* ---- Bluetooth dongle (/dev/usb/oh1/57e/305) ------------------------------ */
+
+#define BT_REQ_OPEN  0x90001000u
+#define BT_REQ_READ  0x90001100u
+#define BT_REQ_CTRL  0x90001200u
+#define BT_REQ_CLOSE 0x90001300u
+#define BT_EVENT_BUF 0x90004100u
+
+static uint32_t
+physical(uint32_t guest)
+{
+   return guest - 0x80000000u;
+}
+
+static void
+send_request(ios_fixture *fixture, uint32_t request)
+{
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, physical(request)));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+}
+
+static void
+put_vector(ios_fixture *fixture, uint32_t table, unsigned index, uint32_t data, uint32_t length)
+{
+   WII_CHECK(wii_mem_write(&fixture->memory, table + index * 8u, 4, physical(data)));
+   WII_CHECK(wii_mem_write(&fixture->memory, table + index * 8u + 4u, 4, length));
+}
+
+static void
+put_ioctlv(ios_fixture *fixture, uint32_t request, uint32_t fd, uint32_t ioctl,
+           uint32_t count_in, uint32_t count_io, uint32_t table)
+{
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 0u, 4, 7u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 4u, 4, 0x12345678u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 8u, 4, fd));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 12u, 4, ioctl));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 16u, 4, count_in));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 20u, 4, count_io));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 24u, 4, physical(table)));
+}
+
+static uint32_t
+read_word(ios_fixture *fixture, uint32_t address)
+{
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&fixture->memory, address, 4, &value));
+   return value;
+}
+
+/* Open the dongle; returns its descriptor. */
+static uint32_t
+open_bt(ios_fixture *fixture)
+{
+   WII_CHECK(wii_mem_write_bytes(&fixture->memory, 0x90002000u, WII_IOS_BT_PATH,
+                                 sizeof(WII_IOS_BT_PATH)));
+   WII_CHECK(wii_mem_write(&fixture->memory, BT_REQ_OPEN + 0u, 4, 1u));
+   WII_CHECK(wii_mem_write(&fixture->memory, BT_REQ_OPEN + 12u, 4, 0x10002000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, BT_REQ_OPEN + 16u, 4, 0u));
+   send_request(fixture, BT_REQ_OPEN);
+   return read_word(fixture, BT_REQ_OPEN + 4u);
+}
+
+/* libbte's interrupt read: endpoint 0x81, big-endian length, buffer. */
+static void
+send_event_read(ios_fixture *fixture, uint32_t fd)
+{
+   const uint32_t table = 0x90003000u;
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004000u, 1, 0x81u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004020u, 2, 0x40u));
+   put_vector(fixture, table, 0, 0x90004000u, 1);
+   put_vector(fixture, table, 1, 0x90004020u, 2);
+   put_vector(fixture, table, 2, BT_EVENT_BUF, 0x40);
+   put_ioctlv(fixture, BT_REQ_READ, fd, 2u, 2u, 1u, table);
+   send_request(fixture, BT_REQ_READ);
+}
+
+/* libbte's HCI command: control message 0x20 with LE16 value/index/length. */
+static void
+send_hci_reset(ios_fixture *fixture, uint32_t fd)
+{
+   const uint32_t table = 0x90003100u;
+   const uint8_t command[3] = {0x03, 0x0C, 0x00};
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004200u, 1, 0x20u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004220u, 1, 0x00u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004240u, 2, 0x0000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004260u, 2, 0x0000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x90004280u, 2, 0x0300u)); /* 3, LE */
+   WII_CHECK(wii_mem_write(&fixture->memory, 0x900042A0u, 1, 0x00u));
+   WII_CHECK(wii_mem_write_bytes(&fixture->memory, 0x900042C0u, command, sizeof(command)));
+   put_vector(fixture, table, 0, 0x90004200u, 1);
+   put_vector(fixture, table, 1, 0x90004220u, 1);
+   put_vector(fixture, table, 2, 0x90004240u, 2);
+   put_vector(fixture, table, 3, 0x90004260u, 2);
+   put_vector(fixture, table, 4, 0x90004280u, 2);
+   put_vector(fixture, table, 5, 0x900042A0u, 1);
+   put_vector(fixture, table, 6, 0x900042C0u, 3);
+   put_ioctlv(fixture, BT_REQ_CTRL, fd, 0u, 6u, 1u, table);
+   send_request(fixture, BT_REQ_CTRL);
+}
+
+WII_TEST(ios_bt_command_completes_waiting_event_read)
+{
+   ios_fixture fixture;
+   wii_bt bt;
+   fixture_init(&fixture);
+   wii_bt_init(&bt);
+   wii_ios_attach_bt(&fixture.ios, &bt);
+
+   const uint32_t fd = open_bt(&fixture);
+   WII_CHECK(fd < 0x80000000u);
+   WII_CHECK_U32((uint32_t) fixture.ios.bt_fd, fd);
+
+   /* No event yet: the read waits, untouched, but is acknowledged at once. */
+   send_event_read(&fixture, fd);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_READ + 4u), 0x12345678u);
+   WII_CHECK_U32(fixture.ios.bt_event_reads.count, 1u);
+   WII_CHECK_U32(fixture.ios.ack_pending, 1u);
+
+   send_hci_reset(&fixture, fd);
+   WII_CHECK_U32(bt.command_count, 1u);
+   WII_CHECK_U32(bt.last_opcode, WII_BT_OP_RESET);
+
+   /* The control message completes with its length, the read with the
+    * Command Complete event. Both replies look like hardware IOS replies:
+    * +0 is IPC_CMD_REPLY (8) and +8 the original command (IOCTLV, 7). */
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_CTRL + 4u), 3u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_CTRL + 0u), 8u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_CTRL + 8u), 7u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_READ + 4u), 6u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_READ + 0u), 8u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_READ + 8u), 7u);
+   uint8_t event[6] = {0};
+   const uint8_t reset_complete[6] = {0x0E, 0x04, 0x01, 0x03, 0x0C, 0x00};
+   WII_CHECK(wii_mem_read_bytes(&fixture.memory, BT_EVENT_BUF, event, sizeof(event)));
+   WII_CHECK(memcmp(event, reset_complete, sizeof(event)) == 0);
+   WII_CHECK_U32(fixture.ios.bt_event_reads.count, 0u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_replies_are_published_one_at_a_time)
+{
+   ios_fixture fixture;
+   wii_bt bt;
+   fixture_init(&fixture);
+   wii_bt_init(&bt);
+   wii_ios_attach_bt(&fixture.ios, &bt);
+
+   const uint32_t fd = open_bt(&fixture);
+   send_event_read(&fixture, fd);
+   send_hci_reset(&fixture, fd);
+   /* Completed in this order: open, control message, event read. */
+   WII_CHECK_U32(fixture.ios.reply_count, 3u);
+
+   /* The deferred read's acknowledgement goes first. */
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK_U32(fixture.ios.ack_pending, 0u);
+   WII_CHECK_U32(fixture.ios.armmsg, 0u);
+
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK_U32(fixture.ios.armmsg, physical(BT_REQ_OPEN));
+
+   /* Not again until the guest acknowledges the reply (Y1). */
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK_U32(fixture.ios.armmsg, physical(BT_REQ_OPEN));
+   WII_CHECK_U32(fixture.ios.reply_count, 2u);
+
+   uint32_t ack = 0x04u;
+   WII_CHECK(wii_ios_mmio(&fixture.ios, WII_IPC_BASE + 4u, 4, true, &ack));
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK_U32(fixture.ios.armmsg, physical(BT_REQ_CTRL));
+
+   WII_CHECK(wii_ios_mmio(&fixture.ios, WII_IPC_BASE + 4u, 4, true, &ack));
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK_U32(fixture.ios.armmsg, physical(BT_REQ_READ));
+   WII_CHECK_U32(fixture.ios.reply_count, 0u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_bt_close_fails_waiting_reads)
+{
+   ios_fixture fixture;
+   wii_bt bt;
+   fixture_init(&fixture);
+   wii_bt_init(&bt);
+   wii_ios_attach_bt(&fixture.ios, &bt);
+
+   const uint32_t fd = open_bt(&fixture);
+   send_event_read(&fixture, fd);
+
+   /* Only one host stack may own the dongle. */
+   WII_CHECK_U32(open_bt(&fixture), IPC_RESULT_INVALID_FOR_TESTS);
+
+   WII_CHECK(wii_mem_write(&fixture.memory, BT_REQ_CLOSE + 0u, 4, 2u));
+   WII_CHECK(wii_mem_write(&fixture.memory, BT_REQ_CLOSE + 8u, 4, fd));
+   send_request(&fixture, BT_REQ_CLOSE);
+
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_CLOSE + 4u), 0u);
+   WII_CHECK_U32(read_word(&fixture, BT_REQ_READ + 4u), IPC_RESULT_INVALID_FOR_TESTS);
+   WII_CHECK_U32(fixture.ios.bt_event_reads.count, 0u);
+   WII_CHECK(fixture.ios.bt_fd < 0);
 
    fixture_free(&fixture);
 }
