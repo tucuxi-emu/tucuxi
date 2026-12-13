@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "wii/ios.h"
+#include "wii/wpad.h"
 
 typedef struct ios_fixture
 {
@@ -99,6 +100,24 @@ make_ioctlv_request(ios_fixture *fixture, uint32_t ioctl)
 
    WII_CHECK(wii_mem_write(&fixture->memory, vector + 0u, 4, 0x10004000u));
    WII_CHECK(wii_mem_write(&fixture->memory, vector + 4u, 4, 8u));
+
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+}
+
+static void
+make_ioctl_request(ios_fixture *fixture, uint32_t fd, uint32_t ioctl,
+                   uint32_t output, uint32_t output_length)
+{
+   const uint32_t request = 0x90001000u;
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 0u, 4, 6u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 4u, 4, 0u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 8u, 4, fd));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 12u, 4, ioctl));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 16u, 4, 0u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 20u, 4, 0u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 24u, 4, output));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 28u, 4, output_length));
 
    WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
    WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
@@ -284,6 +303,85 @@ WII_TEST(ios_ioctlv_output_is_written_atomically)
    WII_CHECK(wii_mem_read(&fixture.memory, 0x900FFFFCu, 4, &high));
    WII_CHECK_U32(result, 0xFFFFFC07u);
    WII_CHECK_U32(high, 0xCAFEBABEu);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_wpad_probe_reports_input)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   WII_CHECK(wii_wpad_set_buttons(&wpad, 0,
+                                  WII_WPAD_BUTTON_A | WII_WPAD_BUTTON_B));
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 11, -22, 33));
+   WII_CHECK(wii_wpad_set_ir(&wpad, 0, true, 123, 456));
+   wii_ios_attach_wpad(&fixture.ios, &wpad);
+
+   const char path[] = "/dev/wpad";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+
+   uint32_t fd = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001008u, 4, &fd));
+   WII_CHECK_U32(fd, 1u);
+
+   make_ioctl_request(&fixture, fd,
+                      WII_WPAD_IOCTL_READ | (0u << WII_WPAD_IOCTL_SLOT_SHIFT),
+                      0x10004000u, 32u);
+
+   uint32_t result = 0xFFFFFFFFu;
+   uint32_t buttons = 0;
+   uint32_t down = 0;
+   uint32_t accelerator = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004000u, 4, &buttons));
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004018u, 4, &down));
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004004u, 2, &accelerator));
+   WII_CHECK_U32(result, 0u);
+   WII_CHECK_U32(buttons, WII_WPAD_BUTTON_A | WII_WPAD_BUTTON_B);
+   WII_CHECK_U32(down, WII_WPAD_BUTTON_A | WII_WPAD_BUTTON_B);
+   WII_CHECK_U32(accelerator, 11u);
+
+   /* A second poll consumes the edge bits. */
+   make_ioctl_request(&fixture, fd,
+                      WII_WPAD_IOCTL_READ | (0u << WII_WPAD_IOCTL_SLOT_SHIFT),
+                      0x10004000u, 32u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90004018u, 4, &down));
+   WII_CHECK_U32(down, 0u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(ios_wpad_rejects_invalid_slot_and_buffer)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   wii_ios_attach_wpad(&fixture.ios, &wpad);
+
+   const char path[] = "/dev/wpad";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   uint32_t fd = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001008u, 4, &fd));
+
+   make_ioctl_request(&fixture, fd,
+                      WII_WPAD_IOCTL_READ | (4u << WII_WPAD_IOCTL_SLOT_SHIFT),
+                      0x10004000u, 32u);
+   uint32_t result = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
+   WII_CHECK_U32(result, 0xFFFFFFFCu);
+
+   make_ioctl_request(&fixture, fd, WII_WPAD_IOCTL_READ,
+                      0x10004000u, 31u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &result));
+   WII_CHECK_U32(result, 0xFFFFFFFCu);
 
    fixture_free(&fixture);
 }

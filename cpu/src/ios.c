@@ -10,11 +10,14 @@
 
 #define IPC_CMD_OPEN  1u
 #define IPC_CMD_CLOSE 2u
+#define IPC_CMD_IOCTL 6u
 #define IPC_CMD_IOCTLV 7u
 
 #define IPC_RESULT_INVALID 0xFFFFFFFCu /* -4 */
 #define IPC_RESULT_NOENT   0xFFFFFFFAu /* -6 */
 #define IPC_RESULT_ES_INVALID 0xFFFFFC07u /* -1017 */
+
+#define WPAD_WIRE_SIZE 32u
 
 static bool
 is_ipc_address(uint32_t address, unsigned *register_index)
@@ -75,6 +78,97 @@ write_request_result(wii_ios *ios, uint32_t request, uint32_t result, uint32_t f
 {
    wii_mem_write(ios->memory, request + 4u, 4, result);
    wii_mem_write(ios->memory, request + 8u, 4, fd);
+}
+
+static bool
+write_wire_u8(wii_memory *memory, uint32_t address, uint8_t value)
+{
+   return wii_mem_write(memory, address, 1, value);
+}
+
+static bool
+write_wire_u16(wii_memory *memory, uint32_t address, uint16_t value)
+{
+   return wii_mem_write(memory, address, 2, value);
+}
+
+static bool
+write_wire_u32(wii_memory *memory, uint32_t address, uint32_t value)
+{
+   return wii_mem_write(memory, address, 4, value);
+}
+
+/* Internal vIOS probe wire format. Keep this in sync with the IOS test and
+ * the guest fixture; it is deliberately separate from the retail WPAD ABI. */
+static bool
+write_wpad_wire(wii_ios *ios, uint32_t output, const wii_wpad_report *report)
+{
+   return write_wire_u32(ios->memory, output + 0u, report->buttons) &&
+          write_wire_u16(ios->memory, output + 4u,
+                         (uint16_t) report->accel[0]) &&
+          write_wire_u16(ios->memory, output + 6u,
+                         (uint16_t) report->accel[1]) &&
+          write_wire_u16(ios->memory, output + 8u,
+                         (uint16_t) report->accel[2]) &&
+          write_wire_u16(ios->memory, output + 10u,
+                         (uint16_t) report->ir[0]) &&
+          write_wire_u16(ios->memory, output + 12u,
+                         (uint16_t) report->ir[1]) &&
+          write_wire_u16(ios->memory, output + 14u,
+                         (uint16_t) report->extension_buttons) &&
+          write_wire_u8(ios->memory, output + 16u,
+                        report->connected ? 1u : 0u) &&
+          write_wire_u8(ios->memory, output + 17u,
+                        report->ir_valid ? 1u : 0u) &&
+          write_wire_u8(ios->memory, output + 18u,
+                        (uint8_t) report->extension) &&
+          write_wire_u8(ios->memory, output + 19u,
+                        (uint8_t) report->battery) &&
+          write_wire_u32(ios->memory, output + 20u, report->sequence) &&
+          write_wire_u32(ios->memory, output + 24u, report->buttons_down) &&
+          write_wire_u32(ios->memory, output + 28u, report->buttons_up);
+}
+
+static void
+handle_ioctl(wii_ios *ios, uint32_t request)
+{
+   uint32_t fd = 0;
+   uint32_t ioctl = 0;
+   uint32_t input = 0;
+   uint32_t input_length = 0;
+   uint32_t output = 0;
+   uint32_t output_length = 0;
+
+   if (!wii_mem_read(ios->memory, request + 8u, 4, &fd) ||
+       !wii_mem_read(ios->memory, request + 12u, 4, &ioctl) ||
+       !wii_mem_read(ios->memory, request + 16u, 4, &input) ||
+       !wii_mem_read(ios->memory, request + 20u, 4, &input_length) ||
+       !wii_mem_read(ios->memory, request + 24u, 4, &output) ||
+       !wii_mem_read(ios->memory, request + 28u, 4, &output_length)) {
+      write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+      return;
+   }
+   (void) input;
+   (void) input_length;
+
+   if (ios->wpad && ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd &&
+       (ioctl & 0xFFu) == WII_WPAD_IOCTL_READ) {
+      const unsigned slot = (ioctl >> WII_WPAD_IOCTL_SLOT_SHIFT) & 0xFFu;
+      const uint32_t guest = physical_to_guest(output);
+      wii_wpad_report report;
+
+      if (slot >= WII_WPAD_MAX_SLOTS || output_length < WPAD_WIRE_SIZE ||
+          !guest || !wii_mem_is_mapped(ios->memory, guest, WPAD_WIRE_SIZE) ||
+          !wii_wpad_read(ios->wpad, slot, &report) ||
+          !write_wpad_wire(ios, guest, &report)) {
+         write_request_result(ios, request, IPC_RESULT_INVALID, 0);
+         return;
+      }
+      write_request_result(ios, request, 0, 0);
+      return;
+   }
+
+   write_request_result(ios, request, IPC_RESULT_INVALID, 0);
 }
 
 static bool
@@ -189,8 +283,12 @@ handle_request(wii_ios *ios)
 
       if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||
-          strcmp(path, "/dev/di") == 0) {
+          strcmp(path, "/dev/di") == 0 ||
+          (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL)) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
+         if (strcmp(path, "/dev/wpad") == 0) {
+            ios->wpad_fd = (int) fd;
+         }
          /* An OPEN reply returns the descriptor as the request result; libogc
           * ignores the union/fd word when returning from IOS_Open. */
          write_request_result(ios, request, fd, fd);
@@ -199,8 +297,17 @@ handle_request(wii_ios *ios)
       }
       break;
    }
-   case IPC_CMD_CLOSE:
+   case IPC_CMD_CLOSE: {
+      uint32_t fd = 0;
+      if (wii_mem_read(ios->memory, request + 8u, 4, &fd) &&
+          ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd) {
+         ios->wpad_fd = -1;
+      }
       write_request_result(ios, request, 0, 0);
+      break;
+   }
+   case IPC_CMD_IOCTL:
+      handle_ioctl(ios, request);
       break;
    case IPC_CMD_IOCTLV:
       handle_ioctlv(ios, request);
@@ -226,6 +333,7 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    memset(ios, 0, sizeof(*ios));
    ios->memory = memory;
    ios->next_fd = 1;
+   ios->wpad_fd = -1;
    ios->completion_pending = false;
    memory->mmio = wii_ios_mmio;
    memory->mmio_ctx = ios;
@@ -245,6 +353,14 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 {
    if (ios) {
       ios->dsp = dsp;
+   }
+}
+
+void
+wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad)
+{
+   if (ios) {
+      ios->wpad = wpad;
    }
 }
 

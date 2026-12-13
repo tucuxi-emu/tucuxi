@@ -57,6 +57,11 @@ done
 	make clean
 	make
 )
+(
+	cd cpu/tests/guest/wpad_input
+	make clean
+	make
+)
 cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
@@ -66,6 +71,15 @@ printf '%s\n' "$probe_output"
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$probe_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000001' <<<"$probe_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000002' <<<"$probe_output" >/dev/null
+
+# The WPAD vIOS probe exercises the host input model through the IPC mailbox.
+wpad_output="$(WII_WPAD_BUTTONS=0808 WII_WPAD_ACCEL=11,-22,33 \
+	cpu/build-ci/run_guest cpu/tests/guest/wpad_input/wpad_input.dol \
+	200000 0x80001000)"
+printf '%s\n' "$wpad_output"
+grep -F 'mem[0x80001004] = 0x00000000' <<<"$wpad_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000808' <<<"$wpad_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000808' <<<"$wpad_output" >/dev/null
 
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol
@@ -79,5 +93,6 @@ test -s cpu/tests/guest/start.dol
 test -s cpu/tests/guest/ipc.dol
 test -s cpu/tests/guest/irq.dol
 test -s cpu/tests/guest/libogc_probe/libogc_probe.dol
+test -s cpu/tests/guest/wpad_input/wpad_input.dol
 
 echo "devkitPro artifacts built"

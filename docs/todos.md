@@ -23,7 +23,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 69 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
+- 77 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot
 
@@ -47,7 +47,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 69 C tests, 51 GX decoder/packet/vertex tests, 11 Python
+`tools/check.sh` passes: 77 C tests, 51 GX decoder/packet/vertex tests, 11 Python
 tests and Doxygen.
 
 ## Completed — GX capture foundation
@@ -152,7 +152,13 @@ without interpreter faults or scheduler stalls.
 - [ ] SDIO and USB storage.
 - [ ] Network sockets.
 - [ ] AI, VI and DSP services.
-- [ ] WPAD input bridge.
+- [x] Host-side WPAD input model with four slots, button edges, accelerometer,
+      IR pointer, extensions and battery state.
+- [x] Internal `/dev/wpad` vIOS probe plus a libogc guest fixture. This tests
+      the model through the IPC mailbox, but is not the retail BTE/WPAD ABI.
+- [ ] Real guest WPAD path: bridge the Wii U VPAD/WPAD services into the
+      Bluetooth HCI/USB interface used by libogc's BTE stack, or provide an
+      equivalent HLE path for retail games.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc

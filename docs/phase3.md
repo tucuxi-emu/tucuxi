@@ -139,6 +139,21 @@ HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
 `subfic`, `mftb`, `lwarx`/`stwcx.`, and the branch-prediction bit in `bc`.
 `wii_dsp` models DSPCSR/ARAM readiness so `SYS_Init` can pass the DSP bootstrap.
 
+## WPAD input foundation
+
+`cpu/src/wpad.c` owns a platform-neutral four-slot Wii Remote model: connected
+state, held/down/up buttons, accelerometer samples, IR pointer, extension
+buttons and battery level. Backends can feed it from a host controller or,
+later, the Wii U `VPAD`/`WPAD` APIs.
+
+The model is currently exposed through an internal `/dev/wpad` vIOS probe
+(`WII_WPAD_IOCTL_READ`) and exercised by
+`cpu/tests/guest/wpad_input`. The path is deliberately separate from the
+retail WPAD ABI: libogc's WPAD stack is the `libbte` Bluetooth HCI stack over
+USB, so a real game-facing bridge still needs either a virtual HCI/USB device
+or an equivalent high-level translation. Do not treat the probe as proof that
+unmodified games can read a Wii Remote yet.
+
 ## Tests
 
 - Host: `wii_cpu_tests`, including IOS open/close, ES `GetTitleId`, async

@@ -199,6 +199,32 @@ main(int argc, char **argv)
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
 
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   wii_ios_attach_wpad(&ios, &wpad);
+   const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
+   if (wpad_buttons) {
+      const unsigned long buttons = strtoul(wpad_buttons, NULL, 16);
+      const unsigned long slot = getenv("WII_WPAD_SLOT")
+         ? strtoul(getenv("WII_WPAD_SLOT"), NULL, 10) : 0;
+      if (slot < WII_WPAD_MAX_SLOTS &&
+          wii_wpad_set_connected(&wpad, (unsigned) slot, true)) {
+         wii_wpad_set_buttons(&wpad, (unsigned) slot, (uint32_t) buttons);
+      }
+   }
+   const char *wpad_accel = getenv("WII_WPAD_ACCEL");
+   if (wpad_accel) {
+      int x = 0;
+      int y = 0;
+      int z = 0;
+      const unsigned slot = getenv("WII_WPAD_SLOT")
+         ? (unsigned) strtoul(getenv("WII_WPAD_SLOT"), NULL, 10) : 0;
+      if (slot < WII_WPAD_MAX_SLOTS &&
+          sscanf(wpad_accel, "%d,%d,%d", &x, &y, &z) == 3) {
+         wii_wpad_set_accel(&wpad, slot, (int16_t) x, (int16_t) y, (int16_t) z);
+      }
+   }
+
 #ifdef WII_HAVE_GXTOGX2
    /* Capture GX commands written through the write-gather pipe. */
    static uint8_t gx_capture_bytes[256 * 1024];

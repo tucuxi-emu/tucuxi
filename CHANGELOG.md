@@ -42,6 +42,11 @@ semantic versioning once there is a release to version.
   multiply-add family, `fsel`, reciprocal estimates, unary operations,
   compares, `fctiw`/`fctiwz`, `mcrfs` and FPSCR status summaries; host tests
   cover the new paths.
+- Host-side WPAD input model for four Wii Remote slots, including button
+  edges, acceleration, IR pointer, extension buttons and battery state.
+- Internal `/dev/wpad` vIOS probe and a libogc fixture that reads one report
+  through the IPC mailbox. This is the host-model transport, not a claim of
+  retail BTE/Bluetooth compatibility; see `docs/phase3.md`.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.

@@ -18,6 +18,7 @@
 #include "wii/dsp.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
+#include "wii/wpad.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,14 @@ extern "C" {
 #define WII_IPC_BASE     0xCD000000u
 /** @brief Alternate IPC register alias. */
 #define WII_IPC_ALT_BASE 0xCD800000u
+
+/** @brief Internal vIOS probe ioctl: read one WPAD slot.
+ *
+ * The low byte is the operation and bits 8-15 select the slot. The output
+ * buffer must be at least 32 bytes; see wii_wpad_wire_report() in ios.c. This
+ * is a host/VM test transport, not a claim about the retail IOS WPAD ABI. */
+#define WII_WPAD_IOCTL_READ 0x01u
+#define WII_WPAD_IOCTL_SLOT_SHIFT 8u
 
 /** @brief IPC mailbox state. */
 typedef struct wii_ios
@@ -51,6 +60,10 @@ typedef struct wii_ios
    wii_irq *irq;
    /** Optional DSP register model. */
    wii_dsp *dsp;
+   /** Optional WPAD input model, exposed through the vIOS probe path. */
+   wii_wpad *wpad;
+   /** Descriptor returned for /dev/wpad, or -1 when not open. */
+   int wpad_fd;
    /** Optional hook for other Broadway registers (GX capture), or NULL. */
    wii_mmio_fn broadway;
    /** Context for @ref broadway. */
@@ -93,6 +106,16 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq);
 /** @brief Attach a DSP register model, handled through the IOS MMIO hook. */
 void
 wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp);
+
+/**
+ * @brief Attach the host-side Wii Remote input model.
+ *
+ * The model is exposed through the internal `/dev/wpad` vIOS probe. Guest
+ * code can open the path and issue ::WII_WPAD_IOCTL_READ to copy one report
+ * into guest memory.
+ */
+void
+wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
 
 /**
  * @brief Publish a completed reply.
