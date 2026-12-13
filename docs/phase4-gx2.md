@@ -20,16 +20,14 @@ The host side now has a real capture path:
 - Cemu 2.6 renders the target on TV and GamePad; real-hardware verification is
   the next check.
 
-The direct libogc `GX_Init` path is in `tools/wiiprogs/gx_libogc_triangle`
-but does not complete on the host yet. `GX_Init` now completes and its
-command stream decodes (CP, XF and BP loads). The apparent "re-sending GX
-state" loop was a guest panic: the interpreter decoded `psq_l` as `lswi`,
-which clobbered r13 inside `WriteMtxPS4x3`, and libogc's reset callbacks then
-flushed GX forever. A second bug, `fmul` reading frB instead of frC, hung
-`GX_SetFog`. The fixture now stops at the first paired-single arithmetic
-instruction (`ps_merge01` in `ps_guMtxIdentity`), so paired-single
-arithmetic is the next CPU dependency. The raw fixture still isolates the
-capture/decoder milestone until the libogc path reaches its draw.
+The direct libogc `GX_Init` path is in `tools/wiiprogs/gx_libogc_triangle`.
+`GX_Init` completes and its command stream decodes (CP, XF and BP loads). The
+apparent "re-sending GX state" loop was a guest panic: the interpreter decoded
+`psq_l` as `lswi`, which clobbered r13 inside `WriteMtxPS4x3`, and libogc's
+reset callbacks then flushed GX forever. A second bug, `fmul` reading frB
+instead of frC, hung `GX_SetFog`. The paired-single ALU now covers the
+`gu_psasm` matrix helpers; the fixture reaches its draw and emits a primitive.
+The replay target still needs the captured packet serialized from this path.
 
 ## 1. Why this phase exists
 

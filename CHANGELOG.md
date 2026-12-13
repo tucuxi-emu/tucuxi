@@ -63,6 +63,9 @@ semantic versioning once there is a release to version.
 - Wii U `vm_test` backend that polls the native `padscore` WPAD API and feeds
   the same neutral input model. The target build is verified; hardware input
   behavior is not yet verified.
+- Paired-single opcode-4 ALU support: arithmetic, scalar multiply/fused forms,
+  sums, merges, select, unary operations, compares and reciprocal estimates,
+  plus indexed quantized loads/stores. Host tests cover each family.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.

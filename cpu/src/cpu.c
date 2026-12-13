@@ -502,6 +502,48 @@ cpu_psq_store(wii_cpu *cpu, uint32_t address, unsigned frs, unsigned gqr, bool o
                                 quant_store_value(cpu->ps1[frs], type, scale)));
 }
 
+static float
+cpu_ps0(const wii_cpu *cpu, unsigned reg)
+{
+   return (float) cpu->fpr[reg];
+}
+
+static float
+cpu_ps1(const wii_cpu *cpu, unsigned reg)
+{
+   return (float) cpu->ps1[reg];
+}
+
+static void
+cpu_ps_store(wii_cpu *cpu, unsigned reg, float ps0, float ps1)
+{
+   cpu->fpr[reg] = ps0;
+   cpu->ps1[reg] = ps1;
+   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
+                fpu_result_class(ps0);
+   fpu_update_summary(cpu);
+}
+
+static void
+cpu_ps_compare(wii_cpu *cpu, unsigned crfd, float a, float b, bool ordered)
+{
+   uint32_t value = (cpu->xer >> 31) & 1u;
+   if (isnan(a) || isnan(b)) {
+      value |= 1u;
+      if (ordered) {
+         cpu->fpscr |= FPSCR_VXSNAN;
+      }
+   } else if (a < b) {
+      value |= 8u;
+   } else if (a > b) {
+      value |= 4u;
+   } else {
+      value |= 2u;
+   }
+   cr_set_field(cpu, crfd, value);
+   fpu_update_summary(cpu);
+}
+
 static wii_halt_reason
 unsupported(wii_cpu *cpu)
 {
@@ -720,6 +762,180 @@ wii_cpu_step(wii_cpu *cpu)
                            (uint32_t) ~cpu->gpr[ra] + 1u;
       cpu->gpr[rd] = (uint32_t) sum;
       set_xer_ca(cpu, (sum >> 32) != 0);
+      break;
+   }
+
+   case 4: { /* paired-single ALU and indexed quantized accesses */
+      const unsigned xo_full = (instruction >> 1) & 0x3FFu;
+      const unsigned xo = xo_full & 0x1Fu;
+      const unsigned fd = rd;
+      const unsigned fa = ra;
+      const unsigned fb = rb;
+      const unsigned fc = (instruction >> 6) & 0x1Fu;
+
+      /* Unary, compare and merge forms use the full ten-bit extended
+       * opcode; the multiply/sum forms keep their FRC operand in bits 6-10,
+       * so their opcode is only the low five bits. */
+      if (xo_full == 40 || xo_full == 136 ||
+          xo_full == 264 || xo_full == 72) {
+         if (xo_full == 40) {
+            cpu_ps_store(cpu, fd, -cpu_ps0(cpu, fb), -cpu_ps1(cpu, fb));
+         } else if (xo_full == 136) {
+            cpu_ps_store(cpu, fd, -fabsf(cpu_ps0(cpu, fb)),
+                         -fabsf(cpu_ps1(cpu, fb)));
+         } else if (xo_full == 264) {
+            cpu_ps_store(cpu, fd, fabsf(cpu_ps0(cpu, fb)),
+                         fabsf(cpu_ps1(cpu, fb)));
+         } else {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fb), cpu_ps1(cpu, fb));
+         }
+         break;
+      }
+      if (xo_full == 528 || xo_full == 560 ||
+          xo_full == 592 || xo_full == 624) {
+         if (xo_full == 528) {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps0(cpu, fb));
+         } else if (xo_full == 560) {
+            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps1(cpu, fb));
+         } else if (xo_full == 592) {
+            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps0(cpu, fb));
+         } else {
+            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps1(cpu, fb));
+         }
+         break;
+      }
+      if (xo_full == 0 || xo_full == 32 ||
+          xo_full == 64 || xo_full == 96) {
+         const unsigned crfd = (instruction >> 23) & 7u;
+         const bool lane1 = (xo_full == 64 || xo_full == 96);
+         const bool ordered = (xo_full == 32 || xo_full == 96);
+         cpu_ps_compare(cpu, crfd,
+                        lane1 ? cpu_ps1(cpu, fa) : cpu_ps0(cpu, fa),
+                        lane1 ? cpu_ps1(cpu, fb) : cpu_ps0(cpu, fb),
+                        ordered);
+         break;
+      }
+      if (xo_full == 6 || xo_full == 7 ||
+          xo_full == 38 || xo_full == 39) {
+         const bool one = ((instruction >> 10) & 1u) != 0;
+         const unsigned gqr = (instruction >> 7) & 7u;
+         const bool update = (xo_full == 38 || xo_full == 39);
+         const uint32_t address = (update || fa ? cpu->gpr[fa] : 0u) +
+                                  cpu->gpr[fb];
+         const bool ok = (xo_full == 6 || xo_full == 38)
+            ? cpu_psq_load(cpu, address, fd, gqr, one)
+            : cpu_psq_store(cpu, address, fd, gqr, one);
+         if (!ok) {
+            return cpu->halt;
+         }
+         if (update) {
+            cpu->gpr[fa] = address;
+         }
+         break;
+      }
+      if (xo_full == 1014) {
+         const uint32_t address = ((fa ? cpu->gpr[fa] : 0u) +
+                                   cpu->gpr[fb]) & ~31u;
+         for (unsigned offset = 0; offset < 32; offset += 4) {
+            if (!cpu_mem_write(cpu, address + offset, 4, 0)) {
+               return cpu->halt;
+            }
+         }
+         break;
+      }
+
+      switch (xo) {
+      case 20: { /* ps_sub */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) - cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) - cpu_ps1(cpu, fb));
+         break;
+      }
+      case 21: { /* ps_add */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) + cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 25: { /* ps_mul: FRA * FRC */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * cpu_ps0(cpu, fc),
+                      cpu_ps1(cpu, fa) * cpu_ps1(cpu, fc));
+         break;
+      }
+      case 12: { /* ps_muls0: FRA * FRC.ps0 */
+         const float scalar = cpu_ps0(cpu, fc);
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * scalar,
+                      cpu_ps1(cpu, fa) * scalar);
+         break;
+      }
+      case 13: { /* ps_muls1: FRA * FRC.ps1 */
+         const float scalar = cpu_ps1(cpu, fc);
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) * scalar,
+                      cpu_ps1(cpu, fa) * scalar);
+         break;
+      }
+      case 18: { /* ps_div */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) / cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) / cpu_ps1(cpu, fb));
+         break;
+      }
+      case 23: { /* ps_sel */
+         const float a0 = cpu_ps0(cpu, fa);
+         const float a1 = cpu_ps1(cpu, fa);
+         cpu_ps_store(cpu, fd,
+                      a0 >= 0.0f ? cpu_ps0(cpu, fc) : cpu_ps0(cpu, fb),
+                      a1 >= 0.0f ? cpu_ps1(cpu, fc) : cpu_ps1(cpu, fb));
+         break;
+      }
+      case 28: /* ps_msub: FRA * FRC - FRB */
+      case 29: /* ps_madd: FRA * FRC + FRB */
+      case 30: /* ps_nmsub */
+      case 31: { /* ps_nmadd */
+         float result0 = cpu_ps0(cpu, fa) * cpu_ps0(cpu, fc);
+         float result1 = cpu_ps1(cpu, fa) * cpu_ps1(cpu, fc);
+         if (xo == 29 || xo == 31) {
+            result0 += cpu_ps0(cpu, fb);
+            result1 += cpu_ps1(cpu, fb);
+         } else {
+            result0 -= cpu_ps0(cpu, fb);
+            result1 -= cpu_ps1(cpu, fb);
+         }
+         if (xo == 30 || xo == 31) {
+            result0 = -result0;
+            result1 = -result1;
+         }
+         cpu_ps_store(cpu, fd, result0, result1);
+         break;
+      }
+      case 14: /* ps_madds0 */
+      case 15: { /* ps_madds1 */
+         const float scalar = xo == 14 ? cpu_ps0(cpu, fc) : cpu_ps1(cpu, fc);
+         cpu_ps_store(cpu, fd,
+                      cpu_ps0(cpu, fa) * scalar + cpu_ps0(cpu, fb),
+                      cpu_ps1(cpu, fa) * scalar + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 10: { /* ps_sum0 */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa) + cpu_ps1(cpu, fb),
+                      cpu_ps1(cpu, fc));
+         break;
+      }
+      case 11: { /* ps_sum1 */
+         cpu_ps_store(cpu, fd, cpu_ps0(cpu, fc),
+                      cpu_ps0(cpu, fa) + cpu_ps1(cpu, fb));
+         break;
+      }
+      case 24: { /* ps_res */
+         cpu_ps_store(cpu, fd, 1.0f / cpu_ps0(cpu, fb),
+                      1.0f / cpu_ps1(cpu, fb));
+         break;
+      }
+      case 26: { /* ps_rsqrte */
+         cpu_ps_store(cpu, fd, (float) (1.0 / sqrt(cpu_ps0(cpu, fb))),
+                      (float) (1.0 / sqrt(cpu_ps1(cpu, fb))));
+         break;
+      }
+      default:
+         return unsupported(cpu);
+      }
       break;
    }
 

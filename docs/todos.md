@@ -137,10 +137,9 @@ the same visible state as the GX reference.
 - [x] Basic double/single arithmetic, fused multiply-add, unary operations,
       compares, conversions and FPSCR status.
 - [ ] Complete FPU exception/trap behavior and exact estimate instructions.
-- [ ] Paired-single arithmetic, compares, loads/stores and quantized formats.
-      `psq_l`/`psq_lu`/`psq_st`/`psq_stu` with GQR quantization are done; the
-      opcode-4 ALU (`ps_*` arithmetic, merges, compares, `psq_*x` indexed forms,
-      `dcbz_l`) is next and blocks `gx_libogc_triangle`.
+- [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
+      The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
+      `gx_libogc_triangle` now reaches its draw and emits a primitive.
 - [ ] Guest threading and scheduler hardening beyond the current libogc
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter
@@ -203,6 +202,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-Implement the paired-single ALU (opcode 4) so `gx_libogc_triangle` gets past
-`ps_guMtxIdentity` to its draw, replace the raw GX stream with it, then serialize the captured packet into content and feed it to
-`gx2_replay`. That produces the first true guest-to-GX2 graphics proof.
+`gx_libogc_triangle` now reaches its draw and emits a primitive. Next, replace
+the raw GX fixture with the libogc capture, serialize the resulting packet into
+content and feed it to `gx2_replay`. That produces the first true guest-to-GX2
+graphics proof.
