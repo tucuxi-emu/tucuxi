@@ -27,6 +27,7 @@
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
+#include "wpad_wiiu.h"
 
 #define VM_MEM1_VA 0xA0000000u
 #define VM_MEM2_VA 0xA2000000u
@@ -185,12 +186,17 @@ typedef struct ios_tick_ctx
 {
    wii_ios *ios;
    wii_cpu *cpu;
+   wii_wpad *wpad;
+   unsigned poll_counter;
 } ios_tick_ctx;
 
 static void
 ios_tick(void *ctx)
 {
    ios_tick_ctx *state = ctx;
+   if (state->wpad != NULL && (state->poll_counter++ & 0xFFu) == 0) {
+      wpad_wiiu_poll(state->wpad);
+   }
    wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
    wii_ios_tick(state->ios);
 }
@@ -246,6 +252,10 @@ main(int argc, char **argv)
          wii_ios_init(&ios, &guest);
          wii_ios_attach_irq(&ios, &irq);
          wii_ios_attach_dsp(&ios, &dsp);
+         wii_wpad wpad;
+         wii_wpad_init(&wpad);
+         wii_ios_attach_wpad(&ios, &wpad);
+         wpad_wiiu_init(&wpad);
          wii_init_boot_info(&guest, "TEST");
 
          uint32_t entry = 0x80003100u;
@@ -282,7 +292,10 @@ main(int argc, char **argv)
          wii_cpu_set_guest_mode(&cpu, true);
          wii_cpu_set_sc_halt(&cpu, true);
          wii_cpu_attach_irq(&cpu, &irq);
-         ios_tick_ctx tick_ctx = { &ios, &cpu };
+         ios_tick_ctx tick_ctx = { 0 };
+         tick_ctx.ios = &ios;
+         tick_ctx.cpu = &cpu;
+         tick_ctx.wpad = &wpad;
          wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
          const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);
 
@@ -297,6 +310,7 @@ main(int argc, char **argv)
                       cpu.gpr[3], words[0], words[1], words[2], words[3]);
          write_result(memory.mapped, loaded, wii_halt_reason_name(reason),
                       cpu.pc, cpu.gpr[3], words);
+         wpad_wiiu_shutdown();
       }
    }
 

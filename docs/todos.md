@@ -156,6 +156,8 @@ without interpreter faults or scheduler stalls.
       IR pointer, extensions and battery state.
 - [x] Internal `/dev/wpad` vIOS probe plus a libogc guest fixture. This tests
       the model through the IPC mailbox, but is not the retail BTE/WPAD ABI.
+- [x] Native `padscore` WPAD backend in `vm_test`, feeding the same model from
+      the Wii U OS. Target build verified; physical input is unverified.
 - [ ] Real guest WPAD path: bridge the Wii U VPAD/WPAD services into the
       Bluetooth HCI/USB interface used by libogc's BTE stack, or provide an
       equivalent HLE path for retail games.

@@ -47,6 +47,9 @@ semantic versioning once there is a release to version.
 - Internal `/dev/wpad` vIOS probe and a libogc fixture that reads one report
   through the IPC mailbox. This is the host-model transport, not a claim of
   retail BTE/Bluetooth compatibility; see `docs/phase3.md`.
+- Wii U `vm_test` backend that polls the native `padscore` WPAD API and feeds
+  the same neutral input model. The target build is verified; hardware input
+  behavior is not yet verified.
 - Pinned devkitPro container build for the Wii Remote smoke test, with
   byte-identical rebuilds.
 - Wii U GX2 triangle test built with wut and packaged as `.wuhb`.

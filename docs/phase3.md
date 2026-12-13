@@ -154,6 +154,13 @@ USB, so a real game-facing bridge still needs either a virtual HCI/USB device
 or an equivalent high-level translation. Do not treat the probe as proof that
 unmodified games can read a Wii Remote yet.
 
+`tools/wiiuprogs/vm_test` now has a `padscore` backend: it calls `WPADInit`,
+`WPADProbe` and `WPADRead`, then maps buttons, accelerometer, IR and extension
+state into the same `wii_wpad` model. The target cross-build passes; this
+backend has not been exercised with a physical Wii Remote or on a retail Wii U
+yet. It gives the VM a native OS input source, but does not remove the BTE/HCI
+gap above.
+
 ## Tests
 
 - Host: `wii_cpu_tests`, including IOS open/close, ES `GetTitleId`, async

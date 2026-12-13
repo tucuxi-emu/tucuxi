@@ -8,6 +8,7 @@ endif()
 
 add_executable(${PROJECT_NAME}
 	source/main.c
+	source/wpad_wiiu.c
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/cpu.c
 	${CPU_DIR}/src/dol.c
