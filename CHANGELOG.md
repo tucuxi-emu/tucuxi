@@ -19,6 +19,11 @@ semantic versioning once there is a release to version.
 - `run_guest` diagnostics: `WII_BREAK=<addr>[,<hit>]` stops at an address and
   dumps SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR and FPSCR; `WII_WATCH_GPR=<n>`
   reports every instruction that changes a GPR.
+- Multi-agent workflow: `AGENTS.md` (read by Claude Code through `CLAUDE.md`
+  and by Hermes) with worktree, claim and handoff rules;
+  `tools/agent-worktree.sh` creates a per-agent worktree and branch with
+  submodules; `tools/agent-claim.sh` keeps a local claim board shared by all
+  worktrees.
 - `run_guest` raises the pixel engine finish interrupt when the guest writes
   the draw-done register, so `GX_DrawDone` can return. Diagnostics:
   `WII_TRACE`, `WII_TRACE_IGNORE`, `WII_TRACE_CALLS`, `WII_WATCH`, a
