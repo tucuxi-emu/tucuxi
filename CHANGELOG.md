@@ -8,6 +8,8 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- Interpreter: byte-reversed loads and stores (`lhbrx`, `lwbrx`, `sthbrx`,
+  `stwbrx`).
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one
   triangle through the libogc GX API. `GX_Init` now completes on the host; the
   fixture stops at the first paired-single arithmetic instruction (see
@@ -113,6 +115,9 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Interpreter: XO-form arithmetic (`add.`, `subf.`, `neg.`, `mullw.`, `divw.`
+  and the carrying forms) ignored the record bit and left CR0 stale. libogc's
+  `USB_OpenDevice` used `subf.` and built the device path `57e305`.
 - Interpreter: primary opcodes 56/57/58/60 were decoded as string moves, but
   on Broadway they are paired-single quantized loads/stores. libogc's
   `WriteMtxPS4x3` (`psq_l f12, 8(r25)`) therefore overwrote r12/r13, the

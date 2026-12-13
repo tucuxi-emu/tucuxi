@@ -742,6 +742,78 @@ WII_TEST(cpu_psq_quantizes_through_gqr_with_update_forms)
    fixture_free(&fixture);
 }
 
+WII_TEST(cpu_xo_arithmetic_record_forms_set_cr0)
+{
+   /* newlib's printf ends each literal run with subf. and skips the copy when
+    * CR0 says zero; XO-form arithmetic that ignored Rc made snprintf drop
+    * every literal, e.g. "/dev/usb/oh1/%x/%x" became "57e305". */
+   const uint32_t code[] = {
+      0x3AE00014u, /* li r23, 20 */
+      0x3BA00007u, /* li r29, 7 */
+      0x7FDDB851u, /* subf. r30, r29, r23 -> 13 */
+      0x7D400026u, /* mfcr r10 */
+      0x3880FFFBu, /* li r4, -5 */
+      0x38A00005u, /* li r5, 5 */
+      0x7C642A15u, /* add. r3, r4, r5 -> 0 */
+      0x7D600026u, /* mfcr r11 */
+      0x38E00003u, /* li r7, 3 */
+      0x7CC700D1u, /* neg. r6, r7 -> -3 */
+      0x7D800026u, /* mfcr r12 */
+      0x7D0429D7u, /* mullw. r8, r4, r5 -> -25 */
+      0x7DC00026u, /* mfcr r14 */
+      0x7D242850u, /* subf r9, r4, r5 (no Rc) leaves CR0 alone */
+      0x7DE00026u, /* mfcr r15 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[30], 13u);
+   WII_CHECK_U32(fixture.cpu.gpr[10] >> 28, 0x4u); /* GT */
+   WII_CHECK_U32(fixture.cpu.gpr[3], 0u);
+   WII_CHECK_U32(fixture.cpu.gpr[11] >> 28, 0x2u); /* EQ */
+   WII_CHECK_U32(fixture.cpu.gpr[6], 0xFFFFFFFDu);
+   WII_CHECK_U32(fixture.cpu.gpr[12] >> 28, 0x8u); /* LT */
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0xFFFFFFE7u);
+   WII_CHECK_U32(fixture.cpu.gpr[14] >> 28, 0x8u); /* LT */
+   WII_CHECK_U32(fixture.cpu.gpr[9], 10u);
+   WII_CHECK_U32(fixture.cpu.gpr[15], fixture.cpu.gpr[14]);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_byte_reversed_loads_and_stores)
+{
+   /* libogc's USB layer writes little-endian wValue/wIndex/wLength with
+    * sthbrx; the other three complete the family. */
+   const uint32_t code[] = {
+      0x7C602D2Cu, /* stwbrx r3, 0, r5 */
+      0x7C85372Cu, /* sthbrx r4, r5, r6 */
+      0x7CE02C2Cu, /* lwbrx r7, 0, r5 */
+      0x7D05362Cu, /* lhbrx r8, r5, r6 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.gpr[3] = 0x11223344u;
+   fixture.cpu.gpr[4] = 0xFFFFAABBu; /* only the low halfword is stored */
+   fixture.cpu.gpr[5] = 0x80000200u;
+   fixture.cpu.gpr[6] = 8u;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000200u, 4, &word));
+   WII_CHECK_U32(word, 0x44332211u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000208u, 2, &word));
+   WII_CHECK_U32(word, 0xBBAAu);
+   WII_CHECK_U32(fixture.cpu.gpr[7], 0x11223344u);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0x0000AABBu);
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_stfiwx_stores_register_bits_unconverted)
 {
    const uint32_t code[] = {
