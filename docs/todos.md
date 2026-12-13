@@ -45,8 +45,9 @@ usable, what is in the working tree, and what must happen next.
 - `gx_libogc_triangle` completes `GX_Init` on the host and its command stream
   decodes. The old "re-sending GX state" loop was a guest panic caused by
   `psq_l` being decoded as `lswi` (clobbering r13) plus `fmul` reading frB;
-  both are fixed. `main` now stops at the first paired-single arithmetic
-  instruction (`ps_merge01` in `ps_guMtxIdentity`).
+  both are fixed. With the paired-single ALU and the PE finish interrupt on
+  PI cause bit 10, the fixture now draws, `GX_DrawDone` returns and it exits
+  cleanly.
 
 ### Current checks
 
@@ -83,9 +84,8 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
 - [x] Add a fixed-shader GX2 target and build it with the pinned toolchain.
 - [x] Verify the serialized packet target renders on Cemu 2.6 (TV and GamePad).
 - [ ] Replace the raw fixture with a libogc GX triangle.
-      `gx_libogc_triangle` completes `GX_Init`; `main` is blocked on
-      paired-single arithmetic (`ps_guMtxIdentity` and the other `gu_psasm`
-      matrix helpers).
+      `gx_libogc_triangle` now runs to completion on the host (draw, draw
+      done, clean exit); its packet still needs serializing into `gx2_replay`.
 - [x] Load a serialized packet from target content instead of an embedded
       table.
 - [ ] Capture the full libogc FIFO/display-list stream and replay it through
@@ -205,7 +205,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-`gx_libogc_triangle` now reaches its draw and emits a primitive. Next, replace
+`gx_libogc_triangle` now runs to completion on the host. Next, replace
 the raw GX fixture with the libogc capture, serialize the resulting packet into
 content and feed it to `gx2_replay`. That produces the first true guest-to-GX2
 graphics proof.

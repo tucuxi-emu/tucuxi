@@ -27,6 +27,9 @@ apparent "re-sending GX state" loop was a guest panic: the interpreter decoded
 reset callbacks then flushed GX forever. A second bug, `fmul` reading frB
 instead of frC, hung `GX_SetFog`. The paired-single ALU now covers the
 `gu_psasm` matrix helpers; the fixture reaches its draw and emits a primitive.
+`GX_DrawDone` then slept forever, because `run_guest` raised the PE finish
+interrupt on PI cause bit 30 instead of bit 10 and never modelled its
+acknowledgement. With both fixed, the fixture exits cleanly.
 The replay target still needs the captured packet serialized from this path.
 
 ## 1. Why this phase exists
