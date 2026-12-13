@@ -7,6 +7,7 @@ proposed, accepted, superseded, rejected.
 |---|---|---|
 | [0001](0001-address-translation.md) | Address translation for Wii software on Wii U | accepted |
 | [0002](0002-core-allocation.md) | Core allocation and single-threaded IOS | accepted |
+| [0003](0003-wpad-bluetooth-emulation.md) | Wii Remote input through an emulated Bluetooth controller | proposed |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

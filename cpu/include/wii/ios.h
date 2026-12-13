@@ -9,12 +9,16 @@
  * 0xCD800000 alias. Phase 3A implements the mailbox and enough of `/dev/es` to
  * open and close it; other commands return -4 for now.
  *
- * The X1 write decodes and acknowledges a request. ::wii_ios_tick publishes the
- * reply and raises its IRQ at the next CPU safe point.
+ * The X1 write decodes and acknowledges a request. Most requests complete
+ * immediately; device reads that wait for data (the Bluetooth dongle's event
+ * and ACL endpoints) are deferred and complete later. Completed requests join
+ * a reply queue, and ::wii_ios_tick publishes the oldest one at the next CPU
+ * safe point once the guest has consumed the previous reply.
  */
 
 #pragma once
 
+#include "wii/bt.h"
 #include "wii/dsp.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
@@ -36,6 +40,33 @@ extern "C" {
  * is a host/VM test transport, not a claim about the retail IOS WPAD ABI. */
 #define WII_WPAD_IOCTL_READ 0x01u
 #define WII_WPAD_IOCTL_SLOT_SHIFT 8u
+
+/** @brief IOS path of the Wii's internal Bluetooth dongle (USB OH1). */
+#define WII_IOS_BT_PATH "/dev/usb/oh1/57e/305"
+
+/** @brief Completed requests waiting to be published to the guest. */
+#define WII_IOS_REPLY_QUEUE 32u
+
+/** @brief Reads one Bluetooth endpoint can hold open at a time. */
+#define WII_IOS_BT_READS 4u
+
+/** @brief A USB read waiting for data from the Bluetooth controller. */
+typedef struct wii_ios_usb_read
+{
+   /** Physical address of the IPC request (completed with the byte count). */
+   uint32_t request;
+   /** Guest address of the transfer buffer. */
+   uint32_t buffer;
+   /** Size of the transfer buffer. */
+   uint32_t capacity;
+} wii_ios_usb_read;
+
+/** @brief Reads pending on one USB endpoint, oldest first. */
+typedef struct wii_ios_usb_endpoint
+{
+   wii_ios_usb_read reads[WII_IOS_BT_READS];
+   unsigned count;
+} wii_ios_usb_endpoint;
 
 /** @brief IPC mailbox state. */
 typedef struct wii_ios
@@ -68,12 +99,28 @@ typedef struct wii_ios
    wii_mmio_fn broadway;
    /** Context for @ref broadway. */
    void *broadway_ctx;
-   /** True when a reply is waiting to be published. */
-   bool completion_pending;
-   /** Request address captured when the completion was queued. */
-   uint32_t completion_request;
-   /** True when IOS needs to deliver the mailbox-acknowledge interrupt. */
-   bool ack_pending;
+   /** Optional emulated Bluetooth controller behind ::WII_IOS_BT_PATH. */
+   wii_bt *bt;
+   /** Descriptor returned for ::WII_IOS_BT_PATH, or -1 when not open. */
+   int bt_fd;
+   /** Interrupt-endpoint (0x81, HCI event) reads waiting for data. */
+   wii_ios_usb_endpoint bt_event_reads;
+   /** Bulk-endpoint (0x82, ACL in) reads waiting for data. */
+   wii_ios_usb_endpoint bt_acl_reads;
+   /** Physical request addresses whose replies are waiting to be published. */
+   uint32_t replies[WII_IOS_REPLY_QUEUE];
+   /** Index of the oldest queued reply. */
+   unsigned reply_head;
+   /** Number of queued replies. */
+   unsigned reply_count;
+   /** Replies dropped because the queue was full; non-zero means a hang. */
+   uint32_t reply_overflow;
+   /** True from publishing a reply until the guest acknowledges it (Y1). */
+   bool reply_unread;
+   /** Mailbox-acknowledge interrupts (Y2) still owed to the guest. A count,
+    *  because a guest can be owed two at once: one after a reply handshake,
+    *  plus one for a deferred request it sent from that reply's callback. */
+   unsigned ack_pending;
    /** True while the guest is inside an interrupt handler. */
    bool irq_active;
    /** True when the current completion IRQ has not been acknowledged. */
@@ -118,10 +165,24 @@ void
 wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
 
 /**
+ * @brief Attach the emulated Bluetooth controller.
+ *
+ * The controller is exposed as the USB device ::WII_IOS_BT_PATH, speaking
+ * the USB V0 ioctls libogc's libbte and the Nintendo SDK use: HCI commands
+ * as control messages, HCI events on interrupt endpoint 0x81, ACL data on
+ * bulk endpoints 0x02 (out) and 0x82 (in). Reads wait until the controller
+ * has data.
+ */
+void
+wii_ios_attach_bt(wii_ios *ios, wii_bt *bt);
+
+/**
  * @brief Publish a completed reply.
  *
- * Called at a safe point (CPU tick). Writes ARMMSG, sets the reply bits and
- * raises the IPC IRQ if one is attached.
+ * Called at a safe point (CPU tick). Completes device reads whose data has
+ * arrived, then, if the guest has acknowledged the previous reply, publishes
+ * the oldest queued one: writes ARMMSG, sets the reply bits and raises the
+ * IPC IRQ if one is attached.
  */
 void
 wii_ios_tick(wii_ios *ios);

@@ -163,9 +163,12 @@ without interpreter faults or scheduler stalls.
       the model through the IPC mailbox, but is not the retail BTE/WPAD ABI.
 - [x] Native `padscore` WPAD backend in `vm_test`, feeding the same model from
       the Wii U OS. Target build verified; physical input is unverified.
-- [ ] Real guest WPAD path: bridge the Wii U VPAD/WPAD services into the
-      Bluetooth HCI/USB interface used by libogc's BTE stack, or provide an
-      equivalent HLE path for retail games.
+- [x] Emulated Bluetooth dongle at `/dev/usb/oh1/57e/305` with an HCI
+      controller (ADR 0003). libbte's InitCore, ApplyPatch, InitSub and
+      ReadStoredLinkKey complete (`cpu/tests/guest/bte_init`).
+- [ ] Real guest WPAD path: SYSCONF `BT.DINF` through `/dev/fs`, a virtual Wii
+      Remote that connects to the controller, L2CAP control and interrupt
+      channels, and HID reports fed from the `wii_wpad` model.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc

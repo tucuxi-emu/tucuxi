@@ -154,6 +154,32 @@ USB, so a real game-facing bridge still needs either a virtual HCI/USB device
 or an equivalent high-level translation. Do not treat the probe as proof that
 unmodified games can read a Wii Remote yet.
 
+### Emulated Bluetooth controller
+
+The retail path is under way (ADR 0003): vIOS exposes
+`/dev/usb/oh1/57e/305`, the Bluetooth dongle, and `cpu/src/bt.c` answers the
+HCI commands libbte sends through it. libogc's own stack therefore runs
+unmodified, as a retail game's WPAD library would.
+
+What works today, verified by `cpu/tests/guest/bte_init`:
+
+- USB V0 control messages (HCI commands), interrupt reads on endpoint `0x81`
+  (HCI events) and bulk transfers on `0x82`/`0x02` (ACL; no traffic yet).
+- Every command is answered with Command Complete. Controller info (version,
+  BD_ADDR, features, buffer sizes) is plausible for the Wii's Broadcom part.
+  The vendor patch upload is accepted, and stored link keys can be read,
+  written and deleted.
+- Reads wait in IOS until data arrives, as on hardware. The request is acked
+  at once, and its reply is queued.
+- Replies leave through a queue, one at a time. Each reply waits for the
+  guest's Y1 (PPCCTRL bit 2). The guest's IOS buffers are freed correctly
+  because the reply moves the original command to +8 and writes `IPC_CMD_REPLY`
+  at +0, as hardware IOS does.
+
+Not yet modelled: Inquiry, Create Connection, incoming connection requests,
+L2CAP, and Wii Remote HID reports. `WPAD_Init` also needs SYSCONF (`BT.DINF`)
+through `/dev/fs` before it starts BTE.
+
 `tools/wiiuprogs/vm_test` now has a `padscore` backend: it calls `WPADInit`,
 `WPADProbe` and `WPADRead`, then maps buttons, accelerometer, IR and extension
 state into the same `wii_wpad` model. The target cross-build passes; this

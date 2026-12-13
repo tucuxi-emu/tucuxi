@@ -202,6 +202,9 @@ main(int argc, char **argv)
    wii_wpad wpad;
    wii_wpad_init(&wpad);
    wii_ios_attach_wpad(&ios, &wpad);
+   wii_bt bt;
+   wii_bt_init(&bt);
+   wii_ios_attach_bt(&ios, &bt);
    const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
    if (wpad_buttons) {
       const unsigned long buttons = strtoul(wpad_buttons, NULL, 16);
@@ -475,8 +478,16 @@ main(int argc, char **argv)
       }
    }
 #endif
-   printf("cpu in_irq=%d ios completion=%d ack=%d irq_active=%d\n", cpu.in_irq,
-          ios.completion_pending, ios.ack_pending, ios.irq_active);
+   printf("cpu in_irq=%d ios replies=%u overflow=%u ack=%u irq_active=%d\n",
+          cpu.in_irq, ios.reply_count, ios.reply_overflow, ios.ack_pending,
+          ios.irq_active);
+   printf("bt fd=%d commands=%u last=0x%04X unknown=%u last_unknown=0x%04X "
+          "events_queued=%u dropped=%u acl_out=%u scan=0x%02X name=\"%s\" "
+          "pending_reads=%u/%u\n",
+          ios.bt_fd, bt.command_count, bt.last_opcode, bt.unknown_commands,
+          bt.last_unknown_opcode, bt.events.count, bt.events.dropped,
+          bt.acl_out_count, bt.scan_enable, bt.local_name,
+          ios.bt_event_reads.count, ios.bt_acl_reads.count);
 
    if (argc == 4) {
       for (unsigned i = 0; i < 4; i++) {

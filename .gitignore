@@ -43,3 +43,6 @@ cpu/tests/guest/libogc_probe/*.elf
 cpu/tests/guest/wpad_input/build/
 cpu/tests/guest/wpad_input/*.dol
 cpu/tests/guest/wpad_input/*.elf
+cpu/tests/guest/bte_init/build/
+cpu/tests/guest/bte_init/*.dol
+cpu/tests/guest/bte_init/*.elf

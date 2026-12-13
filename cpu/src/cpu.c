@@ -118,6 +118,13 @@ cr_set_field(wii_cpu *cpu, unsigned field, uint32_t value)
    cpu->cr = (cpu->cr & ~mask) | ((value & 0xFu) << shift);
 }
 
+static uint32_t
+byte_swap32(uint32_t value)
+{
+   return (value >> 24) | ((value >> 8) & 0xFF00u) | ((value << 8) & 0xFF0000u) |
+          (value << 24);
+}
+
 static void
 cr_set0(wii_cpu *cpu, uint32_t result)
 {
@@ -1525,12 +1532,14 @@ wii_cpu_step(wii_cpu *cpu)
                               (uint32_t) ~cpu->gpr[ra] + 1u;
          cpu->gpr[rd] = (uint32_t) sum;
          set_xer_ca(cpu, (sum >> 32) != 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       }
       case 10: { /* addc */
          const uint64_t sum = (uint64_t) cpu->gpr[ra] + cpu->gpr[rb];
          cpu->gpr[rd] = (uint32_t) sum;
          set_xer_ca(cpu, (sum >> 32) != 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       }
       case 138: { /* adde */
@@ -1538,10 +1547,12 @@ wii_cpu_step(wii_cpu *cpu)
                               ((cpu->xer >> 29) & 1u);
          cpu->gpr[rd] = (uint32_t) sum;
          set_xer_ca(cpu, (sum >> 32) != 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       }
       case 40: /* subf */
          cpu->gpr[rd] = cpu->gpr[rb] - cpu->gpr[ra];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 136: { /* subfe */
          const uint64_t sum = (uint64_t) cpu->gpr[rb] +
@@ -1549,13 +1560,16 @@ wii_cpu_step(wii_cpu *cpu)
                               ((cpu->xer >> 29) & 1u);
          cpu->gpr[rd] = (uint32_t) sum;
          set_xer_ca(cpu, (sum >> 32) != 0);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       }
       case 104: /* neg */
          cpu->gpr[rd] = 0u - cpu->gpr[ra];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 235: /* mullw */
          cpu->gpr[rd] = cpu->gpr[ra] * cpu->gpr[rb];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 11: { /* mulhwu */
          const uint64_t product = (uint64_t) cpu->gpr[ra] * cpu->gpr[rb];
@@ -1648,12 +1662,38 @@ wii_cpu_step(wii_cpu *cpu)
          }
          break;
       }
+      case 534:   /* lwbrx */
+      case 662:   /* stwbrx */
+      case 790:   /* lhbrx */
+      case 918: { /* sthbrx */
+         /* Byte-reversed (little-endian) word and halfword accesses, used by
+          * drivers for little-endian hardware such as USB. */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         const bool half = xo == 790 || xo == 918;
+         if (xo == 534 || xo == 790) {
+            uint32_t value = 0;
+            if (!cpu_mem_read(cpu, address, half ? 2 : 4, &value)) {
+               return cpu->halt;
+            }
+            cpu->gpr[rd] = half ? (uint32_t) ((value >> 8) | ((value & 0xFFu) << 8))
+                                : byte_swap32(value);
+         } else {
+            const uint32_t value = cpu->gpr[rd];
+            if (!cpu_mem_write(cpu, address, half ? 2 : 4,
+                               half ? (((value >> 8) & 0xFFu) | ((value & 0xFFu) << 8))
+                                    : byte_swap32(value))) {
+               return cpu->halt;
+            }
+         }
+         break;
+      }
       case 459: /* divwu */
          if (cpu->gpr[rb] == 0) {
             cpu->halt = WII_HALT_INVALID_INSTRUCTION;
             return cpu->halt;
          }
          cpu->gpr[rd] = cpu->gpr[ra] / cpu->gpr[rb];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 491: /* divw */
          if (cpu->gpr[rb] == 0) {
@@ -1662,6 +1702,7 @@ wii_cpu_step(wii_cpu *cpu)
          }
          cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
                                     (int32_t) cpu->gpr[rb]);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 200: /* subfze */
       case 202: /* addze */
@@ -1704,6 +1745,7 @@ wii_cpu_step(wii_cpu *cpu)
       }
       case 266: /* add */
          cpu->gpr[rd] = cpu->gpr[ra] + cpu->gpr[rb];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 28: /* and */
          cpu->gpr[ra] = cpu->gpr[rd] & cpu->gpr[rb];
