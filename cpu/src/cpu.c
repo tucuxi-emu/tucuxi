@@ -374,6 +374,134 @@ cpu_move_string(wii_cpu *cpu, uint32_t address, unsigned reg, unsigned count, bo
    return true;
 }
 
+/* GQR quantization types (Broadway user manual, GQR LD_TYPE/ST_TYPE). */
+enum
+{
+   QUANT_FLOAT = 0,
+   QUANT_U8 = 4,
+   QUANT_U16 = 5,
+   QUANT_S8 = 6,
+   QUANT_S16 = 7,
+};
+
+/* Size in bytes of one quantized element; reserved types 1-3 act as float. */
+static unsigned
+quant_size(unsigned type)
+{
+   switch (type) {
+   case QUANT_U8:
+   case QUANT_S8:
+      return 1;
+   case QUANT_U16:
+   case QUANT_S16:
+      return 2;
+   default:
+      return 4;
+   }
+}
+
+/* The 6-bit signed scale field of a GQR half. */
+static int
+quant_scale(uint32_t field)
+{
+   return (field & 0x20u) ? (int) (field & 0x3Fu) - 64 : (int) (field & 0x3Fu);
+}
+
+static double
+quant_load_value(uint32_t raw, unsigned type, int scale)
+{
+   switch (type) {
+   case QUANT_U8:
+      return ldexp((double) (uint8_t) raw, -scale);
+   case QUANT_U16:
+      return ldexp((double) (uint16_t) raw, -scale);
+   case QUANT_S8:
+      return ldexp((double) (int8_t) raw, -scale);
+   case QUANT_S16:
+      return ldexp((double) (int16_t) raw, -scale);
+   default: {
+      float value;
+      memcpy(&value, &raw, sizeof(value));
+      return (double) value;
+   }
+   }
+}
+
+static uint32_t
+quant_store_value(double value, unsigned type, int scale)
+{
+   double lo;
+   double hi;
+
+   switch (type) {
+   case QUANT_U8:
+      lo = 0.0;
+      hi = 255.0;
+      break;
+   case QUANT_U16:
+      lo = 0.0;
+      hi = 65535.0;
+      break;
+   case QUANT_S8:
+      lo = -128.0;
+      hi = 127.0;
+      break;
+   case QUANT_S16:
+      lo = -32768.0;
+      hi = 32767.0;
+      break;
+   default: {
+      const float single = (float) value;
+      uint32_t raw;
+      memcpy(&raw, &single, sizeof(raw));
+      return raw;
+   }
+   }
+
+   /* Integer stores scale, saturate to the type's range and truncate. */
+   double scaled = ldexp(value, scale);
+   if (isnan(scaled)) {
+      scaled = 0.0;
+   }
+   scaled = scaled < lo ? lo : (scaled > hi ? hi : scaled);
+   return (uint32_t) (int32_t) scaled;
+}
+
+/* psq_l / psq_lu: load one or two quantized elements into ps0/ps1 of frd. */
+static bool
+cpu_psq_load(wii_cpu *cpu, uint32_t address, unsigned frd, unsigned gqr, bool one)
+{
+   const uint32_t q = cpu->spr_high[gqr];
+   const unsigned type = (q >> 16) & 7u;
+   const int scale = quant_scale(q >> 24);
+   const unsigned size = quant_size(type);
+   uint32_t raw0 = 0;
+   uint32_t raw1 = 0;
+
+   if (!cpu_mem_read(cpu, address, size, &raw0) ||
+       (!one && !cpu_mem_read(cpu, address + size, size, &raw1))) {
+      return false;
+   }
+   cpu->fpr[frd] = quant_load_value(raw0, type, scale);
+   cpu->ps1[frd] = one ? 1.0 : quant_load_value(raw1, type, scale);
+   return true;
+}
+
+/* psq_st / psq_stu: store ps0 (and ps1 unless `one`) of frs, quantized. */
+static bool
+cpu_psq_store(wii_cpu *cpu, uint32_t address, unsigned frs, unsigned gqr, bool one)
+{
+   const uint32_t q = cpu->spr_high[gqr];
+   const unsigned type = q & 7u;
+   const int scale = quant_scale(q >> 8);
+   const unsigned size = quant_size(type);
+
+   return cpu_mem_write(cpu, address, size,
+                        quant_store_value(cpu->fpr[frs], type, scale)) &&
+          (one || cpu_mem_write(cpu, address + size, size,
+                                quant_store_value(cpu->ps1[frs], type, scale)));
+}
+
 static wii_halt_reason
 unsupported(wii_cpu *cpu)
 {
@@ -711,27 +839,27 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    }
 
-   case 56:            /* lswi and stswi take a byte count from the instruction */
-   case 57:
-   case 58:            /* lswx and stswx take it from GPR RB */
-   case 60: {
-      /* Move 1..32 bytes through consecutive GPRs, most significant byte of
-       * each register first, wrapping from r31 to r0. libogc uses these to
-       * move small structures such as clear colours. */
-      const unsigned rb = (instruction >> 11) & 0x1Fu;
-      unsigned count;
-      if (opcode == 56 || opcode == 57) {
-         count = (instruction & 0xFu) ? (instruction & 0xFu) : 32;
-      } else {
-         /* The architecture uses the low five bits of RB; zero means 32. */
-         count = cpu->gpr[rb] & 31u;
-         if (count == 0) {
-            count = 32;
-         }
-      }
-      if (!cpu_move_string(cpu, effective_address(cpu, ra, 0), rd, count,
-                           (opcode == 56 || opcode == 58))) {
+   case 56:   /* psq_l */
+   case 57:   /* psq_lu */
+   case 60:   /* psq_st */
+   case 61: { /* psq_stu */
+      /* Broadway paired-single quantized load/store: W (bit 16) selects one
+       * element instead of two, I (bits 17-19) selects the GQR and d is a
+       * signed 12-bit displacement. libogc's matrix loaders use these. */
+      const bool one = ((instruction >> 15) & 1u) != 0;
+      const unsigned gqr = (instruction >> 12) & 7u;
+      const uint32_t d = (instruction & 0x800u) ? (instruction | 0xFFFFF000u)
+                                                : (instruction & 0xFFFu);
+      const bool update = opcode == 57 || opcode == 61;
+      const uint32_t address = (update || ra ? cpu->gpr[ra] : 0u) + d;
+      const bool ok = (opcode == 56 || opcode == 57)
+         ? cpu_psq_load(cpu, address, rd, gqr, one)
+         : cpu_psq_store(cpu, address, rd, gqr, one);
+      if (!ok) {
          return cpu->halt;
+      }
+      if (update) {
+         cpu->gpr[ra] = address;
       }
       break;
    }
@@ -745,6 +873,8 @@ wii_cpu_step(wii_cpu *cpu)
       float value;
       memcpy(&value, &bits, sizeof(value));
       cpu->fpr[rd] = (double) value;
+      /* Broadway loads a single into both paired-single slots. */
+      cpu->ps1[rd] = cpu->fpr[rd];
       break;
    }
 
@@ -834,8 +964,8 @@ wii_cpu_step(wii_cpu *cpu)
             }
             result = 1.0 / b;
             break;
-         case 25: /* fmul / fmuls */
-            result = a * b;
+         case 25: /* fmul / fmuls: frA * frC; the FRB field is unused */
+            result = a * c;
             break;
          case 26: /* frsqrte */
             single = true;
@@ -1519,6 +1649,30 @@ wii_cpu_step(wii_cpu *cpu)
       case 598:  /* sync */
       case 854:  /* eieio */
          break;
+      case 533:   /* lswx */
+      case 597:   /* lswi */
+      case 661:   /* stswx */
+      case 725: { /* stswi */
+         /* Move bytes through consecutive GPRs, most significant byte first,
+          * wrapping from r31 to r0. The immediate forms take NB from the RB
+          * field (zero means 32) and use (RA|0); the indexed forms take the
+          * count from XER[25:31] and add RB. libogc uses these to move small
+          * structures such as clear colours. */
+         const bool immediate = xo == 597 || xo == 725;
+         uint32_t address = ra ? cpu->gpr[ra] : 0u;
+         unsigned count;
+         if (immediate) {
+            count = rb ? rb : 32u;
+         } else {
+            address += cpu->gpr[rb];
+            count = cpu->xer & 0x7Fu;
+         }
+         if (count != 0 &&
+             !cpu_move_string(cpu, address, rd, count, xo == 533 || xo == 597)) {
+            return cpu->halt;
+         }
+         break;
+      }
       case 1014: { /* dcbz */
          const uint32_t address = ((ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]) & ~31u;
          for (unsigned offset = 0; offset < 32; offset += 4) {

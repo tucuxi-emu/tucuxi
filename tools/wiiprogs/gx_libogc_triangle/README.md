@@ -19,9 +19,12 @@ Outputs `gx_libogc_triangle.dol` and `.elf` in this directory.
 ../../../cpu/build/run_guest gx_libogc_triangle.dol 20000000
 ```
 
-Status: this fixture does not yet complete on the host VM. `GX_Init` now
-runs and its command stream decodes, but the guest then re-sends GX state in
-a loop instead of reaching the triangle. Use `WII_TRACE`, `WII_TRACE_IGNORE`,
+Status: this fixture does not yet complete on the host VM. `GX_Init`
+completes and its command stream decodes; `main` then stops at the first
+paired-single arithmetic instruction (`ps_merge01` in `ps_guMtxIdentity`),
+which the interpreter does not implement yet. An unimplemented instruction
+raises a program exception, and libogc's panic handler then loops in its
+reset callbacks, which re-send GX state. Use `WII_TRACE`, `WII_TRACE_IGNORE`,
 `WII_TRACE_CALLS`, `WII_WATCH`, `WII_WATCH_GPR` and `WII_BREAK` with
 `run_guest` to investigate. A useful first stop is libogc's default exception
 handler, `PPCExcptDefaultHandler` (look it up with `llvm-nm` on the `.elf`):

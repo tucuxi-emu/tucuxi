@@ -55,8 +55,11 @@ typedef struct wii_cpu
    wii_memory *memory;
    /** General-purpose registers r0..r31. */
    uint32_t gpr[32];
-   /** Floating-point registers f0..f31 (stored as doubles). */
+   /** Floating-point registers f0..f31 (stored as doubles); also the first
+    *  paired-single slot (ps0). */
    double fpr[32];
+   /** Second paired-single slot (ps1) of f0..f31. */
+   double ps1[32];
    /** Floating-point status and control register. */
    uint32_t fpscr;
    /** Program counter. */

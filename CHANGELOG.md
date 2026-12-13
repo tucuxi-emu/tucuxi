@@ -9,8 +9,13 @@ semantic versioning once there is a release to version.
 ### Added
 
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one
-  triangle through the libogc GX API (does not complete on the host yet; see
+  triangle through the libogc GX API. `GX_Init` now completes on the host; the
+  fixture stops at the first paired-single arithmetic instruction (see
   `docs/phase4-gx2.md`).
+- Interpreter: Broadway paired-single quantized loads and stores (`psq_l`,
+  `psq_lu`, `psq_st`, `psq_stu`) with GQR float, u8/s8 and u16/s16 types,
+  scaling and store saturation; floating-point registers gained a ps1 slot,
+  and `lfs` fills both slots.
 - `run_guest` diagnostics: `WII_BREAK=<addr>[,<hit>]` stops at an address and
   dumps SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR and FPSCR; `WII_WATCH_GPR=<n>`
   reports every instruction that changes a GPR.
@@ -100,6 +105,17 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Interpreter: primary opcodes 56/57/58/60 were decoded as string moves, but
+  on Broadway they are paired-single quantized loads/stores. libogc's
+  `WriteMtxPS4x3` (`psq_l f12, 8(r25)`) therefore overwrote r12/r13, the
+  small-data anchor; `GX_Init` then took a DSI, panicked, and spun in the
+  reset-callback loop that looked like GX state being re-sent. The string
+  moves now decode as opcode 31 extended forms (`lswx` 533, `lswi` 597,
+  `stswx` 661, `stswi` 725), with the 5-bit NB field and the XER byte count
+  for the indexed forms.
+- Interpreter: `fmul`/`fmuls` multiplied frA by frB instead of frC, which
+  squared libogc's `GX_SetFog` mantissa instead of halving it and hung
+  `GX_Init`.
 - The GX pipe capture hook dropped 8- and 16-bit writes, which libogc uses for
   every command's opcode and register bytes; it now records the pipe as a byte
   stream, so libogc's `GX_Init` command stream decodes.
