@@ -8,8 +8,9 @@ container build path are sound.
 
 ## Build
 
-Requirements: Apple's `container` CLI (macOS 26 or newer). Docker or Podman work
-too; see `CONTAINER_ENGINE` below.
+Requirements: a container engine. `build.sh` uses the first it finds among
+Apple's `container` CLI (macOS 26 or newer), Podman and Docker; see
+`CONTAINER_ENGINE` below.
 
 ```sh
 ./build.sh
@@ -35,8 +36,8 @@ That image ships devkitPPC r51-1 and libogc 3.2.1-1, so the compiler and librari
 do not drift between machines or over time. Nothing is installed on the host. Two
 clean builds from the same source produce byte-identical output (`wiimote.dol`
 sha256 `385fa650…`, verified 2026-12-11). To use a different pin, override
-`DEVKITPPC_IMAGE`; to use another engine, set
-`CONTAINER_ENGINE=docker` (or `podman`):
+`DEVKITPPC_IMAGE`; to pick an engine explicitly, set
+`CONTAINER_ENGINE=docker` (or `podman`, or `container`):
 
 ```sh
 DEVKITPPC_IMAGE=docker.io/devkitpro/devkitppc@sha256:<digest> ./build.sh

@@ -98,6 +98,9 @@ semantic versioning once there is a release to version.
 
 ### Changed
 
+- Container build scripts detect an engine (Apple `container`, `podman`,
+  `docker`) instead of assuming Apple's `container` CLI; `CONTAINER_ENGINE`
+  still overrides.
 - `scripts/ppc_container.sh` now uses Apple's `container` CLI with a pinned
   image.
 - Refreshed the README and phase/API documentation to distinguish the working
