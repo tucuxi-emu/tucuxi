@@ -10,7 +10,8 @@ semantic versioning once there is a release to version.
 
 - Emulated Bluetooth dongle (ADR 0003). vIOS serves `/dev/usb/oh1/57e/305`
   with USB V0 control, interrupt and bulk transfers. `cpu/src/bt.c` answers
-  libbte's HCI commands.
+  libbte's HCI commands. The new `cpu/tests/guest/bte_init` fixture brings up
+  libbte, and CI requires all four of its steps to succeed.
 - Interpreter: byte-reversed loads and stores (`lhbrx`, `lwbrx`, `sthbrx`,
   `stwbrx`).
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one

@@ -62,6 +62,11 @@ done
 	make clean
 	make
 )
+(
+	cd cpu/tests/guest/bte_init
+	make clean
+	make
+)
 cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
@@ -81,6 +86,16 @@ grep -F 'mem[0x80001004] = 0x00000000' <<<"$wpad_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000808' <<<"$wpad_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000808' <<<"$wpad_output" >/dev/null
 
+# libbte brings up the emulated Bluetooth controller: core init, the vendor
+# patch upload, scan setup and the stored link key read must all return 0.
+bte_output="$(cpu/build-ci/run_guest cpu/tests/guest/bte_init/bte_init.dol \
+	60000000 0x80001000)"
+printf '%s\n' "$bte_output"
+grep -F 'mem[0x80001000] = 0x00000000' <<<"$bte_output" >/dev/null
+grep -F 'mem[0x80001004] = 0x00000000' <<<"$bte_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000000' <<<"$bte_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000000' <<<"$bte_output" >/dev/null
+
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol
 test -s tools/wiiprogs/gx_raw_triangle/gx_raw_triangle.dol
@@ -94,5 +109,6 @@ test -s cpu/tests/guest/ipc.dol
 test -s cpu/tests/guest/irq.dol
 test -s cpu/tests/guest/libogc_probe/libogc_probe.dol
 test -s cpu/tests/guest/wpad_input/wpad_input.dol
+test -s cpu/tests/guest/bte_init/bte_init.dol
 
 echo "devkitPro artifacts built"
