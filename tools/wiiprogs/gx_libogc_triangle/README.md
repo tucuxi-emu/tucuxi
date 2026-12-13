@@ -22,4 +22,7 @@ Outputs `gx_libogc_triangle.dol` and `.elf` in this directory.
 Status: this fixture does not yet complete on the host VM. `GX_Init` now
 runs and its command stream decodes, but the guest then re-sends GX state in
 a loop instead of reaching the triangle. Use `WII_TRACE`, `WII_TRACE_IGNORE`,
-`WII_TRACE_CALLS` and `WII_WATCH` with `run_guest` to investigate.
+`WII_TRACE_CALLS`, `WII_WATCH`, `WII_WATCH_GPR` and `WII_BREAK` with
+`run_guest` to investigate. A useful first stop is libogc's default exception
+handler, `PPCExcptDefaultHandler` (look it up with `llvm-nm` on the `.elf`):
+`WII_BREAK` there reports the faulting SRR0/DAR/DSISR.
