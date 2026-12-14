@@ -22,9 +22,19 @@
  * shader ID, so generating it costs the main thread nothing. Before its first
  * request, the thread also compiles the pass-through vertex shaders for 0-8
  * texture coordinates (gx_tev_vertex_glsl()); they are in `vertex` once
- * `initialized` is set. Every shader is
- * compiled in uniform block mode, so all of them can be drawn with
- * GX2_SHADER_MODE_UNIFORM_BLOCK.
+ * `initialized` is set. Every shader is compiled in uniform block mode, so
+ * all of them can be drawn with GX2_SHADER_MODE_UNIFORM_BLOCK.
+ *
+ * The shader store (gx/shader_store.h) on the SD card keeps compiled shaders
+ * across runs. Before reporting ready, the compile thread reads it and
+ * rebuilds every usable shader (vm/shader_blob.h); the main thread inserts
+ * them into the table when the report arrives, and only then hands requests
+ * over, so nothing stored is compiled again. Each shader compiled afterwards
+ * is appended to the store by the compile thread. The main thread never
+ * touches the file. A store from another generator, blob or compiler version
+ * is replaced, its shader IDs queued for compiling; a cut-short tail is cut
+ * off. Every shader in the table is a blob-built shader
+ * (vm_shader_blob_read()), whether it was stored or just compiled.
  *
  * Part of `tucuxi_vm_gx`, built when CafeGLSL is found (VM_HAVE_CAFEGLSL).
  */
@@ -33,6 +43,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include <stdio.h>
 
 #include <coreinit/messagequeue.h>
 #include <coreinit/thread.h>
@@ -49,6 +61,25 @@
 #define VM_SHADER_SOURCE_SIZE (16u * 1024u)
 /** @brief Bytes kept of the compiler's log for the last failure. */
 #define VM_SHADER_LOG_SIZE 1024u
+/** @brief Bytes for one shader's blob, and for its store entry. */
+#define VM_SHADER_BLOB_SIZE (128u * 1024u)
+
+/** @brief Store state after loading (vm_shader_compiler.store_status). */
+enum {
+   VM_STORE_NONE = 0,     /**< No store path given. */
+   VM_STORE_NEW = 1,      /**< No usable file: a fresh one was started. */
+   VM_STORE_LOADED = 2,   /**< Read in full and appended to. */
+   VM_STORE_REPAIRED = 3, /**< A cut-short or corrupt tail was cut off. */
+   VM_STORE_REPLACED = 4  /**< Another version: replaced, its IDs recompiled. */
+};
+
+/** @brief A shader read from the store, handed to the main thread. */
+typedef struct vm_shader_loaded
+{
+   gx_shader_id id;
+   uint8_t source;          /**< #gx_shader_source. */
+   GX2PixelShader *shader;  /**< Rebuilt shader, or NULL to compile again. */
+} vm_shader_loaded;
 
 /**
  * @brief Write the pixel shader GLSL for a shader ID. Called on the compile
@@ -87,7 +118,7 @@ typedef struct vm_shader_compiler
    OSMessageQueue requests;             /**< Main -> compile: entries to build. */
    OSMessageQueue results;              /**< Compile -> main: finished entries. */
    OSMessage request_messages[VM_SHADER_QUEUE];
-   OSMessage result_messages[VM_SHADER_QUEUE + 1u]; /**< + the init report. */
+   OSMessage result_messages[VM_SHADER_QUEUE + 1u]; /**< + the ready report. */
    gx_shader_cache *cache;              /**< The table (main). */
    vm_shader_source_fn source;          /**< GLSL writer (compile). */
    vm_shader_result_fn result;          /**< Result callback (main), or NULL. */
@@ -101,10 +132,26 @@ typedef struct vm_shader_compiler
     *  Written by the compile thread before the init report, read by the main
     *  thread after it. */
    GX2VertexShader *vertex[9];
-   bool initialized;                    /**< The init report arrived (main). */
+   bool initialized;                    /**< The ready report arrived (main). */
+   /* The store. Written by the compile thread before the ready report and
+    * read by the main thread after it, except the append counters, which
+    * the main thread reads after vm_shader_compiler_stop(). */
+   const char *store_path;              /**< File path, or NULL for no store. */
+   FILE *store;                         /**< Open for appending (compile). */
+   uint32_t store_status;               /**< VM_STORE_*. */
+   uint32_t store_kb;                   /**< File size when loaded. */
+   uint32_t load_us;                    /**< Time to read and rebuild it. */
+   vm_shader_loaded *loaded;            /**< Shaders read (freed by stop). */
+   uint32_t loaded_count;
+   uint32_t loaded_ready;               /**< Of those, rebuilt (not recompiled). */
+   uint32_t appended;                   /**< Entries written this run. */
+   uint32_t append_failed;              /**< Entries that could not be written. */
+   uint32_t append_us;                  /**< Time spent writing them. */
    bool started;                        /**< The thread was created. */
    char glsl[VM_SHADER_SOURCE_SIZE];    /**< Source being compiled (compile). */
    char log[VM_SHADER_LOG_SIZE];        /**< Log of the last failure (compile, then main). */
+   uint8_t blob[VM_SHADER_BLOB_SIZE];   /**< Blob being converted (compile). */
+   uint8_t entry_buffer[VM_SHADER_BLOB_SIZE + 1024u]; /**< Store entry (compile). */
    uint8_t stack[VM_SHADER_STACK_SIZE] __attribute__((aligned(16)));
 } vm_shader_compiler;
 
@@ -119,13 +166,15 @@ typedef struct vm_shader_compiler
  * @param core     CPU core, normally 1 (ADR 0007).
  * @param priority Thread priority, 0 (highest) to 31; use one lower (a larger
  *                 number) than the main thread's.
+ * @param store_path Shader store file (its directory must exist, the SD card
+ *                 mounted while the compiler runs), or NULL for none.
  *
  * @return false if the thread could not be created.
  */
 bool
 vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
                          vm_shader_source_fn source, vm_shader_result_fn result, void *ctx,
-                         unsigned core, int priority);
+                         unsigned core, int priority, const char *store_path);
 
 /**
  * @brief Main thread, once per refresh: record finished shaders, then hand
@@ -150,7 +199,7 @@ void
 vm_shader_compiler_stop(vm_shader_compiler *compiler);
 
 /**
- * @brief Free every compiled shader in the table (FreePixelShader) and mark
+ * @brief Free every shader in the table (vm_shader_blob_free()) and mark
  *        those entries MISSING. Main thread, after vm_shader_compiler_stop().
  */
 void
