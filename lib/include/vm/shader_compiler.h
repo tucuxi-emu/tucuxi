@@ -30,8 +30,10 @@
  * rebuilds every usable shader (vm/shader_blob.h); the main thread inserts
  * them into the table when the report arrives, and only then hands requests
  * over, so nothing stored is compiled again. Each shader compiled afterwards
- * is appended to the store by the compile thread. The main thread never
- * touches the file. A store from another generator, blob or compiler version
+ * is appended to the store by the compile thread (flushed whenever no other
+ * request is waiting). The main thread never touches the file, and the
+ * compile thread never calls GX2: the main thread flushes programs for the
+ * GPU and frees CafeGLSL's copies. A store from another generator, blob or compiler version
  * is replaced, its shader IDs queued for compiling; a cut-short tail is cut
  * off. Every shader in the table is a blob-built shader
  * (vm_shader_blob_read()), whether it was stored or just compiled.

@@ -5,8 +5,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <coreinit/cache.h>
 #include <gx2/enum.h>
-#include <gx2/mem.h>
 
 #define BLOB_MAGIC 0x54585053u /* 'TXPS' */
 #define MAX_NAME 255u
@@ -329,8 +329,11 @@ vm_shader_blob_read(const uint8_t *blob, size_t size)
       s->samplerVars[i].name = copy_name(&a, name, length);
    }
    memset(&s->gx2rBuffer, 0, sizeof(s->gx2rBuffer));
-   /* The GPU reads the program: flush it out of the CPU caches. */
-   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, s->program, s->size);
+   /* Write the program out of this CPU's data cache. No GX2 call: this runs
+    * on the compile thread, and GX2Invalidate also writes into the GPU
+    * command stream the main thread is filling. The thread that draws
+    * invalidates the GPU's shader cache before first use. */
+   DCFlushRange(s->program, s->size);
    return s;
 }
 

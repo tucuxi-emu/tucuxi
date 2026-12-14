@@ -13,9 +13,13 @@
 #include "vm/file.h"
 #include "vm/shader_blob.h"
 
-/* Result messages: `message` is the entry, args[0] the shader or 0, args[1]
- * the time in microseconds. The ready report has a NULL entry and carries
- * the init, vertex and store load times. */
+/* Result messages: `message` is the entry, args[0] the blob-built shader or
+ * 0, args[1] the time in microseconds, args[2] CafeGLSL's copy for the main
+ * thread to free (or 0). The ready report has a NULL entry and carries the
+ * init, vertex and store load times.
+ *
+ * The compile thread makes no GX2 call: GX2 belongs to the main thread
+ * (ADR 0007), and some GX2 calls write into the command stream it fills. */
 
 static uint32_t
 elapsed_us(OSTime start)
@@ -125,7 +129,7 @@ append_store(vm_shader_compiler *c, const gx_shader_entry *entry, size_t blob_si
    if (gx_shader_store_entry(c->entry_buffer, sizeof(c->entry_buffer), &entry->id,
                              (gx_shader_source) entry->source, c->blob, (uint32_t) blob_size,
                              &written) &&
-       fwrite(c->entry_buffer, 1, written, c->store) == written && fflush(c->store) == 0) {
+       fwrite(c->entry_buffer, 1, written, c->store) == written) {
       c->appended++;
    } else {
       c->append_failed++;
@@ -134,7 +138,9 @@ append_store(vm_shader_compiler *c, const gx_shader_entry *entry, size_t blob_si
 }
 
 /* CafeGLSL's shader to a blob-built one, so every shader in the table has
- * one owner; the blob is what the store keeps. */
+ * one owner; the blob is what the store keeps. CafeGLSL's copy is freed by
+ * the main thread (FreePixelShader may release GX2R memory, and only the
+ * thread that draws makes GX2 calls). */
 static GX2PixelShader *
 convert(vm_shader_compiler *c, GX2PixelShader *compiled, size_t *blob_size)
 {
@@ -142,7 +148,6 @@ convert(vm_shader_compiler *c, GX2PixelShader *compiled, size_t *blob_size)
    if (vm_shader_blob_write(compiled, c->blob, sizeof(c->blob), blob_size)) {
       shader = vm_shader_blob_read(c->blob, *blob_size);
    }
-   FreePixelShader(compiled);
    return shader;
 }
 
@@ -202,18 +207,25 @@ compile_main(int argc, void *argv)
             memcpy(compiler->log, log, sizeof(log));
          }
       }
-      if (shader) {
+      GX2PixelShader *compiled = shader;
+      if (compiled) {
          size_t blob_size = 0;
-         shader = convert(compiler, shader, &blob_size);
+         shader = convert(compiler, compiled, &blob_size);
          if (shader) {
             append_store(compiler, entry, blob_size);
          } else {
             snprintf(compiler->log, sizeof(compiler->log), "shader blob conversion failed");
          }
       }
+      /* Flush the store when nothing else is waiting: fewer, larger writes
+       * leave the SD card to the guest's NAND files more often. */
+      if (compiler->store && compiler->requests.used == 0) {
+         fflush(compiler->store);
+      }
       OSMessage result = {
          .message = entry,
-         .args = { (uint32_t) (uintptr_t) shader, elapsed_us(start), 0 },
+         .args = { (uint32_t) (uintptr_t) shader, elapsed_us(start),
+                   (uint32_t) (uintptr_t) compiled },
       };
       OSSendMessage(&compiler->results, &result, OS_MESSAGE_FLAGS_BLOCKING);
    }
@@ -290,6 +302,8 @@ take_results(vm_shader_compiler *compiler)
          for (uint32_t i = 0; i < compiler->loaded_count; i++) {
             vm_shader_loaded *loaded = &compiler->loaded[i];
             if (loaded->shader) {
+               GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, loaded->shader->program,
+                             loaded->shader->size);
                if (!gx_shader_cache_add(compiler->cache, &loaded->id,
                                         (gx_shader_source) loaded->source, loaded->shader)) {
                   vm_shader_blob_free(loaded->shader);
@@ -311,6 +325,9 @@ take_results(vm_shader_compiler *compiler)
          continue;
       }
       void *shader = (void *) (uintptr_t) result.args[0];
+      /* CafeGLSL's own copy, converted to a blob-built shader: free it here,
+       * on the thread that makes GX2 calls. */
+      FreePixelShader((GX2PixelShader *) (uintptr_t) result.args[2]);
       if (shader) {
          GX2PixelShader *pixel = shader;
          if (pixel->program) {

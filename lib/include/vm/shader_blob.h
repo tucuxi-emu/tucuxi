@@ -57,8 +57,10 @@ vm_shader_blob_write(const GX2PixelShader *shader, uint8_t *out, size_t capacity
  * @brief Rebuild a pixel shader from a blob.
  *
  * Allocates the shader with its tables and names in one block, and the
- * program separately at GX2_SHADER_PROGRAM_ALIGNMENT, flushed for the GPU.
- * Every length is checked against the blob before it is used.
+ * program separately at GX2_SHADER_PROGRAM_ALIGNMENT, flushed from the CPU
+ * data cache (DCFlushRange). It makes no GX2 call, so any thread may use
+ * it; the thread that draws must still GX2Invalidate(CPU_SHADER) the program
+ * before its first use. Every length is checked against the blob first.
  *
  * @return The shader, to free with vm_shader_blob_free(), or NULL for a
  *         malformed blob, another version or no memory.
