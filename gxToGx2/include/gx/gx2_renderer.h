@@ -15,9 +15,11 @@
  * position/colour shader instead and is counted in `fallback_draws`; the
  * request goes to the table, so the shader is compiled for later frames.
  *
- * Everything the frame loop uses is allocated by gx2_renderer_init(): the
- * thread that draws must not allocate afterwards, since a compile thread
- * holding the allocator's lock stalled presenting for a second.
+ * Everything the frame loop uses is allocated by gx2_renderer_init(), so
+ * drawing never waits on the allocator, whose lock the compile thread holds
+ * much of the time. Shader programs from the compile thread must be flushed
+ * for the GPU (GX2Invalidate) before they are drawn with; vm_shader_compiler
+ * does that.
  *
  * Every draw applies its state's depth test and blending. Culling stays off:
  * GX's front face through this clip space is not verified yet. Logic op

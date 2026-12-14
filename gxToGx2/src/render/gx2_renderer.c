@@ -125,9 +125,9 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
       return false;
    }
    fill_texture(&renderer->white, white_texel);
-   /* Everything the frame loop needs is allocated now: the thread that
-    * draws must not allocate later, since the compile thread holds the
-    * allocator's lock much of the time (a 1 s stall was measured). */
+   /* Everything the frame loop needs is allocated now, so drawing never
+    * waits on the allocator, whose lock the compile thread holds much of
+    * the time. */
    renderer->uniforms = memalign(GX2_UNIFORM_BLOCK_ALIGNMENT,
                                  GX_FRAME_MAX_STATES * UNIFORM_STRIDE);
    renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);

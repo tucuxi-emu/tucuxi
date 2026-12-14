@@ -223,6 +223,13 @@ semantic versioning once there is a release to version.
   (`gx_tev_uniforms`) and a matching vertex shader. Host tests cover every
   `GX_SetTevOp` preset, with golden files; `vm_test`'s benchmark now
   compiles generated shaders on the console.
+- Drawing with TEV shaders (issue #2): the renderer draws each draw with
+  its generated shader, uniform block, textures (decoded on the guest
+  thread at the frame handoff, `gx_frame_textures_build`), samplers, depth
+  test and blending, falling back to the fixed shader until a shader is
+  compiled. `gx_libogc_textured` draws correctly on a retail Wii U, with no
+  late refresh. Compiled shaders are flushed for the GPU before use; without
+  that the first draw hung the GPU for a second.
 
 ### Changed
 
