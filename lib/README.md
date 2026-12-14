@@ -13,6 +13,8 @@ first user.
 
 | Path | What |
 |---|---|
+| `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
+| `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes into the guest's `wii_wpad` model |
@@ -33,9 +35,32 @@ add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
 target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 ```
 
-Then `#include "vm/memory.h"`. The target adds `lib/include` to the program's
+Then include what you need, usually `vm/machine.h`. The target adds `lib/include` to the program's
 include path along with `cpu/include`, since the `vm/` headers use the
 portable VM's `wii/` types (override its location with `CPU_DIR`).
+
+A host is then little more than this (see `tools/wiiuprogs/vm_test` for the
+whole program, including GX presentation):
+
+```c
+static vm_machine machine;
+char error[128];
+if (vm_machine_init(&machine, "TEST", error, sizeof(error))) {
+   uint32_t entry = 0;
+   if (WHBMountSdCard()) {
+      vm_machine_attach_sd_nand(&machine, NULL);
+      vm_machine_load_dol(&machine, path, &entry, error, sizeof(error));
+   }
+   vm_machine_start(&machine, entry);
+   wii_cpu_run(&machine.cpu, 1000000);
+   vm_machine_destroy(&machine);
+   WHBUnmountSdCard();
+}
+```
+
+What stays in a program: what it loads and why, how it runs the guest and
+presents frames, and its own reporting (`vm_test`'s result file and status
+colours).
 
 ## Conventions
 

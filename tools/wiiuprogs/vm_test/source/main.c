@@ -3,10 +3,10 @@
  * @file main.c
  * @brief Wii U host for the Phase 2 VM.
  *
- * Gets guest MEM1/MEM2 from the shared VM library (lib/, vm/memory.h: mapped
- * pages when possible, flat heap buffers otherwise), loads a DOL from the SD
- * card (or a built-in fallback program), runs the interpreter and prints the
- * result.
+ * Builds the guest machine with the shared VM library (lib/, vm/machine.h:
+ * guest RAM mapped when possible, vIOS and its devices, the NAND, the CPU),
+ * loads a DOL from the SD card (or a built-in fallback program), runs the
+ * interpreter and prints the result.
  *
  * Built with gxToGx2 (WII_HAVE_GXTOGX2), it is the full Wii to
  * Wii U graphics path instead: the guest runs in slices between frames, its GX
@@ -25,7 +25,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
@@ -34,15 +33,12 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
-#include "wii/boot.h"
+#include "vm/file.h"
+#include "vm/machine.h"
+#include "vm/perf.h"
 #include "wii/cpu.h"
-#include "wii/dol.h"
-#include "wii/ios.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
-#include "vm/memory.h"
-#include "vm/perf.h"
-#include "vm/wpad.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include <whb/gfx.h>
@@ -51,39 +47,6 @@
 #include "gx/gx2_renderer.h"
 #include "wii/gpu.h"
 #endif
-
-static uint8_t *
-read_file(const char *path, size_t *size)
-{
-   FILE *file = fopen(path, "rb");
-   if (!file) {
-      return NULL;
-   }
-   if (fseek(file, 0, SEEK_END) != 0) {
-      fclose(file);
-      return NULL;
-   }
-   const long length = ftell(file);
-   if (length <= 0) {
-      fclose(file);
-      return NULL;
-   }
-   rewind(file);
-
-   uint8_t *data = malloc((size_t) length);
-   if (!data) {
-      fclose(file);
-      return NULL;
-   }
-   if (fread(data, 1, (size_t) length, file) != (size_t) length) {
-      free(data);
-      fclose(file);
-      return NULL;
-   }
-   fclose(file);
-   *size = (size_t) length;
-   return data;
-}
 
 static void
 fallback_program(wii_memory *memory)
@@ -99,57 +62,40 @@ fallback_program(wii_memory *memory)
    }
 }
 
-/* Put the guest NAND at sd:/wiiu/vm/nand, creating it and the default
- * system files on first use. The SD card must be mounted. */
-static bool
-attach_nand(wii_ios *ios, wii_nand *nand)
+/* Attach the guest NAND on the SD card (which must be mounted) and log the
+ * outcome. */
+static void
+attach_nand(vm_machine *machine)
 {
-   static const char *const dirs[] = { "/wiiu", "/wiiu/vm", "/wiiu/vm/nand" };
-   char path[WII_NAND_ROOT_MAX];
-
-   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
-      snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), dirs[i]);
-      /* Existing directories fail with EEXIST, which is fine. */
-      mkdir(path, 0777);
-   }
-   if (!wii_nand_init(nand, path)) {
+   int32_t installed = WII_FS_OK;
+   if (!vm_machine_attach_sd_nand(machine, &installed)) {
       WHBLogPrint("vm_test: no NAND (sd:/wiiu/vm/nand unusable)");
-      return false;
+      return;
    }
-   const int32_t installed = wii_nand_install_defaults(nand, NULL);
    if (installed != WII_FS_OK) {
       WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int) installed);
    }
-   wii_ios_attach_nand(ios, nand);
    WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
-   return true;
 }
 
-typedef struct ios_tick_ctx
+/* Load sd:/wiiu/vm/test.dol if there is one. */
+static bool
+load_test_dol(vm_machine *machine, uint32_t *entry)
 {
-   wii_ios *ios;
-   wii_cpu *cpu;
-   wii_wpad *wpad;
-   unsigned poll_counter;
-#ifdef WII_HAVE_GXTOGX2
-   wii_gpu *gpu;
-#endif
-} ios_tick_ctx;
-
-static void
-ios_tick(void *ctx)
-{
-   ios_tick_ctx *state = ctx;
-   if (state->wpad != NULL && (state->poll_counter++ & 0xFFu) == 0) {
-      vm_wpad_poll(state->wpad);
+   char path[256];
+   snprintf(path, sizeof(path), "%s/wiiu/vm/test.dol", WHBGetSdCardMountPath());
+   char error[128] = { 0 };
+   switch (vm_machine_load_dol(machine, path, entry, error, sizeof(error))) {
+   case VM_LOAD_OK:
+      WHBLogPrint("vm_test: loaded sd:/wiiu/vm/test.dol");
+      return true;
+   case VM_LOAD_INVALID:
+      WHBLogPrintf("vm_test: DOL load failed: %s", error);
+      return false;
+   case VM_LOAD_MISSING:
+   default:
+      return false;
    }
-#ifdef WII_HAVE_GXTOGX2
-   if (state->gpu != NULL) {
-      wii_gpu_service(state->gpu);
-   }
-#endif
-   wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
-   wii_ios_tick(state->ios);
 }
 
 static void
@@ -229,20 +175,28 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
 /* Run the guest between frames and present its GX output until the user
  * leaves the app. */
 static void
-run_with_graphics(wii_cpu *cpu, wii_memory *guest, wii_irq *irq, wii_ios *ios,
-                  ios_tick_ctx *tick_ctx, bool mapped, bool loaded)
+service_gpu(void *ctx)
 {
+   wii_gpu_service(ctx);
+}
+
+static void
+run_with_graphics(vm_machine *machine, bool loaded)
+{
+   wii_cpu *cpu = &machine->cpu;
+   wii_memory *guest = &machine->guest;
+   const bool mapped = machine->memory.mapped;
    static uint8_t capture[256 * 1024];
    static gx_frame frames[2];
    static wii_gpu gpu;
    static gx2_renderer renderer;
 
-   wii_gpu_init(&gpu, guest, irq, capture, sizeof(capture), frames);
-   wii_ios_attach_broadway(ios, wii_gpu_mmio, &gpu);
-   tick_ctx->gpu = &gpu;
+   wii_gpu_init(&gpu, guest, &machine->irq, capture, sizeof(capture), frames);
+   wii_ios_attach_broadway(&machine->ios, wii_gpu_mmio, &gpu);
+   vm_machine_set_service(machine, service_gpu, &gpu);
 
    size_t gsh_size = 0;
-   uint8_t *gsh = read_file("/vol/content/pos_col_shader.gsh", &gsh_size);
+   uint8_t *gsh = vm_read_file("/vol/content/pos_col_shader.gsh", &gsh_size);
    const bool have_renderer = gsh != NULL && gx2_renderer_init(&renderer, gsh);
    free(gsh);
    if (!have_renderer) {
@@ -330,96 +284,41 @@ main(int argc, char **argv)
    WHBLogConsoleInit();
 #endif
 
-   vm_memory memory;
-   if (!vm_memory_init(&memory)) {
-      WHBLogPrint("vm_test: out of memory");
+   /* Static: the machine holds the NAND's file tables and must not move. */
+   static vm_machine machine;
+   char error[128] = { 0 };
+   if (!vm_machine_init(&machine, "TEST", error, sizeof(error))) {
+      WHBLogPrintf("vm_test: %s", error);
    } else {
-      wii_memory guest;
-      if (!wii_memory_init(&guest, memory.mem1, WII_MEM1_SIZE,
-                           memory.mem2, WII_MEM2_SIZE)) {
-         WHBLogPrint("vm_test: guest memory init failed");
-      } else {
-         WHBLogPrintf("vm_test: memory %s", memory.mapped ? "mapped" : "flat");
-         guest.permissive_mmio = true;
-         wii_ios ios;
-         wii_irq irq;
-         wii_dsp dsp;
-         wii_bt bt;
-         wii_irq_init(&irq);
-         wii_dsp_init(&dsp);
-         wii_bt_init(&bt);
-         wii_ios_init(&ios, &guest);
-         wii_ios_attach_irq(&ios, &irq);
-         wii_ios_attach_dsp(&ios, &dsp);
-         wii_ios_attach_bt(&ios, &bt);
-         wii_wpad wpad;
-         wii_wpad_init(&wpad);
-         wii_ios_attach_wpad(&ios, &wpad);
-         vm_wpad_init(&wpad);
-         wii_init_boot_info(&guest, "TEST");
+      WHBLogPrintf("vm_test: memory %s", machine.memory.mapped ? "mapped" : "flat");
 
-         uint32_t entry = 0x80003100u;
-         bool loaded = false;
-         /* Static: the NAND holds its open-file and attribute tables. */
-         static wii_nand nand;
-         bool have_nand = false;
-
-         if (WHBMountSdCard()) {
-            have_nand = attach_nand(&ios, &nand);
-            char path[256];
-            snprintf(path, sizeof(path), "%s/wiiu/vm/test.dol",
-                     WHBGetSdCardMountPath());
-            size_t size = 0;
-            uint8_t *data = read_file(path, &size);
-            if (data) {
-               wii_image_info info;
-               char error[128] = { 0 };
-               if (wii_load_dol(&guest, data, size, &info, error, sizeof(error))) {
-                  entry = info.entry;
-                  loaded = true;
-                  WHBLogPrint("vm_test: loaded sd:/wiiu/vm/test.dol");
-               } else {
-                  WHBLogPrintf("vm_test: DOL load failed: %s", error);
-               }
-               free(data);
-            }
-         }
-
-         if (!loaded) {
-            fallback_program(&guest);
-            WHBLogPrint("vm_test: using fallback program");
-         }
-
-         wii_cpu cpu;
-         wii_cpu_init(&cpu, &guest, entry);
-         wii_cpu_set_guest_mode(&cpu, true);
-         wii_cpu_set_sc_halt(&cpu, true);
-         wii_cpu_attach_irq(&cpu, &irq);
-         ios_tick_ctx tick_ctx = { 0 };
-         tick_ctx.ios = &ios;
-         tick_ctx.cpu = &cpu;
-         tick_ctx.wpad = &wpad;
-         wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
-#ifdef WII_HAVE_GXTOGX2
-         run_with_graphics(&cpu, &guest, &irq, &ios, &tick_ctx, memory.mapped, loaded);
-#else
-         vm_perf perf;
-         vm_perf_start(&perf, &cpu);
-         const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);
-         perf.guest = OSGetSystemTime() - perf.start;
-         char extra[256];
-         vm_perf_summary(&perf, &cpu, 0, extra, sizeof(extra));
-         report(&cpu, &guest, memory.mapped, loaded, reason, extra);
-#endif
-         vm_wpad_shutdown();
-         if (have_nand) {
-            wii_nand_close_all(&nand);
-         }
-         WHBUnmountSdCard();
+      uint32_t entry = 0x80003100u;
+      bool loaded = false;
+      if (WHBMountSdCard()) {
+         attach_nand(&machine);
+         loaded = load_test_dol(&machine, &entry);
       }
-   }
+      if (!loaded) {
+         fallback_program(&machine.guest);
+         WHBLogPrint("vm_test: using fallback program");
+      }
 
-   vm_memory_destroy(&memory);
+      vm_machine_start(&machine, entry);
+#ifdef WII_HAVE_GXTOGX2
+      run_with_graphics(&machine, loaded);
+#else
+      vm_perf perf;
+      vm_perf_start(&perf, &machine.cpu);
+      const wii_halt_reason reason = wii_cpu_run(&machine.cpu, 1000000);
+      perf.guest = OSGetSystemTime() - perf.start;
+      char extra[256];
+      vm_perf_summary(&perf, &machine.cpu, 0, extra, sizeof(extra));
+      report(&machine.cpu, &machine.guest, machine.memory.mapped, loaded, reason, extra);
+#endif
+      /* Close the NAND's files before the card goes away. */
+      vm_machine_destroy(&machine);
+      WHBUnmountSdCard();
+   }
 
 #ifdef WII_HAVE_GXTOGX2
    /* run_with_graphics() returns once the user leaves the app. */

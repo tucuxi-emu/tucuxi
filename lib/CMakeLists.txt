@@ -13,6 +13,8 @@ if(NOT DEFINED CPU_DIR)
 endif()
 
 add_library(tucuxi_vm STATIC
+	source/file.c
+	source/machine.c
 	source/memory.c
 	source/perf.c
 	source/wpad.c

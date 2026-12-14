@@ -1,0 +1,147 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "vm/machine.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include <whb/sdcard.h>
+
+#include "vm/file.h"
+#include "vm/wpad.h"
+#include "wii/boot.h"
+#include "wii/dol.h"
+
+static void
+set_error(char *error, size_t error_size, const char *message)
+{
+   if (error && error_size) {
+      snprintf(error, error_size, "%s", message);
+   }
+}
+
+bool
+vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t error_size)
+{
+   memset(machine, 0, sizeof(*machine));
+
+   if (!vm_memory_init(&machine->memory)) {
+      set_error(error, error_size, "out of memory");
+      return false;
+   }
+   if (!wii_memory_init(&machine->guest, machine->memory.mem1, WII_MEM1_SIZE,
+                        machine->memory.mem2, WII_MEM2_SIZE)) {
+      vm_memory_destroy(&machine->memory);
+      set_error(error, error_size, "guest memory init failed");
+      return false;
+   }
+   machine->guest.permissive_mmio = true;
+
+   wii_irq_init(&machine->irq);
+   wii_dsp_init(&machine->dsp);
+   wii_bt_init(&machine->bt);
+   wii_ios_init(&machine->ios, &machine->guest);
+   wii_ios_attach_irq(&machine->ios, &machine->irq);
+   wii_ios_attach_dsp(&machine->ios, &machine->dsp);
+   wii_ios_attach_bt(&machine->ios, &machine->bt);
+   wii_wpad_init(&machine->wpad);
+   wii_ios_attach_wpad(&machine->ios, &machine->wpad);
+   vm_wpad_init(&machine->wpad);
+   wii_init_boot_info(&machine->guest, game_id);
+
+   machine->ready = true;
+   return true;
+}
+
+bool
+vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
+{
+   static const char *const dirs[] = { "/wiiu", "/wiiu/vm", VM_SD_NAND_DIR };
+   char path[WII_NAND_ROOT_MAX];
+
+   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+      snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), dirs[i]);
+      /* Existing directories fail with EEXIST, which is fine. */
+      mkdir(path, 0777);
+   }
+   if (!wii_nand_init(&machine->nand, path)) {
+      return false;
+   }
+   const int32_t result = wii_nand_install_defaults(&machine->nand, NULL);
+   if (installed) {
+      *installed = result;
+   }
+   wii_ios_attach_nand(&machine->ios, &machine->nand);
+   machine->have_nand = true;
+   return true;
+}
+
+vm_load_result
+vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char *error,
+                    size_t error_size)
+{
+   size_t size = 0;
+   uint8_t *data = vm_read_file(path, &size);
+   if (!data) {
+      return VM_LOAD_MISSING;
+   }
+
+   wii_image_info info;
+   char reason[128] = { 0 };
+   const bool loaded = wii_load_dol(&machine->guest, data, size, &info, reason, sizeof(reason));
+   free(data);
+   if (!loaded) {
+      set_error(error, error_size, reason);
+      return VM_LOAD_INVALID;
+   }
+   *entry = info.entry;
+   return VM_LOAD_OK;
+}
+
+void
+vm_machine_set_service(vm_machine *machine, vm_service_fn service, void *ctx)
+{
+   machine->service = service;
+   machine->service_ctx = ctx;
+}
+
+/* The CPU's device tick: input, the host's extra device, then vIOS. */
+static void
+machine_tick(void *ctx)
+{
+   vm_machine *machine = ctx;
+   if ((machine->poll_counter++ & 0xFFu) == 0) {
+      vm_wpad_poll(&machine->wpad);
+   }
+   if (machine->service) {
+      machine->service(machine->service_ctx);
+   }
+   wii_ios_set_irq_active(&machine->ios, (machine->cpu.msr & WII_MSR_RI) == 0);
+   wii_ios_tick(&machine->ios);
+}
+
+void
+vm_machine_start(vm_machine *machine, uint32_t entry)
+{
+   wii_cpu_init(&machine->cpu, &machine->guest, entry);
+   wii_cpu_set_guest_mode(&machine->cpu, true);
+   wii_cpu_set_sc_halt(&machine->cpu, true);
+   wii_cpu_attach_irq(&machine->cpu, &machine->irq);
+   machine->poll_counter = 0;
+   wii_cpu_set_tick(&machine->cpu, machine_tick, machine);
+}
+
+void
+vm_machine_destroy(vm_machine *machine)
+{
+   if (!machine->ready) {
+      return;
+   }
+   vm_wpad_shutdown();
+   if (machine->have_nand) {
+      wii_nand_close_all(&machine->nand);
+   }
+   vm_memory_destroy(&machine->memory);
+   memset(machine, 0, sizeof(*machine));
+}

@@ -9,6 +9,11 @@ Runs the Phase 2 virtual-machine core on hardware. It:
   three-instruction program that writes 42 to `0x80001000`;
 - prints the halt reason, `r3` and the result word on the TV/GamePad console.
 
+The machine itself (memory, vIOS and its devices, NAND, DOL loading, CPU)
+comes from the `tucuxi_vm` library in [`lib/`](../../../lib/README.md);
+`source/main.c` holds only the harness: the fallback program, pacing and
+presentation, and the result file.
+
 It is the hardware harness, not a launcher: full IOS services and guest thread
 scheduling are not implemented yet.
 
