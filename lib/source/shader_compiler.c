@@ -5,6 +5,7 @@
 
 #include <cafeglsl/CafeGLSLCompiler.h>
 #include <coreinit/time.h>
+#include <gx2/mem.h>
 
 /* Result messages: `message` is the entry (NULL for the init report),
  * args[0] the compiled shader or 0, args[1] the time in microseconds. */
@@ -122,10 +123,24 @@ take_results(vm_shader_compiler *compiler)
       if (!entry) {
          compiler->init_us = result.args[1];
          compiler->vertex_us = result.args[2];
+         /* Make the programs visible to the GPU: written by the CPU on the
+          * compile thread, they may still be in the data cache. */
+         for (unsigned n = 0; n < 9u; n++) {
+            GX2VertexShader *vertex = compiler->vertex[n];
+            if (vertex && vertex->program) {
+               GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, vertex->program, vertex->size);
+            }
+         }
          compiler->initialized = true;
          continue;
       }
       void *shader = (void *) (uintptr_t) result.args[0];
+      if (shader) {
+         GX2PixelShader *pixel = shader;
+         if (pixel->program) {
+            GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, pixel->program, pixel->size);
+         }
+      }
       gx_shader_cache_complete(compiler->cache, entry, shader);
       compiler->in_flight--;
       if (shader) {

@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include <coreinit/thread.h>
+#include <gx2/event.h>
+#include <gx2/state.h>
 #include <whb/gfx.h>
 
 #include "vm/file.h"
@@ -127,6 +129,10 @@ vm_display_present(vm_display *display, const float rgb[3])
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    }
 
+   const uint32_t refresh = display->presented + 1u;
+   const uint32_t tev_before = display->renderer.tev_draws;
+   OSTime marks[5];
+   marks[0] = OSGetSystemTime();
    WHBGfxBeginRender();
    WHBGfxBeginRenderTV();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
@@ -134,13 +140,30 @@ vm_display_present(vm_display *display, const float rgb[3])
       gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer());
    }
    WHBGfxFinishRenderTV();
+   marks[1] = OSGetSystemTime();
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (display->have_renderer) {
       gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer());
    }
    WHBGfxFinishRenderDRC();
+   marks[2] = OSGetSystemTime();
+   /* How long the GPU takes to run this refresh's commands. */
+   GX2Flush();
+   GX2DrawDone();
+   marks[3] = OSGetSystemTime();
    WHBGfxFinishRender();
+   marks[4] = OSGetSystemTime();
+   for (unsigned p = 0; p < 4; p++) {
+      const uint32_t us = (uint32_t) OSTicksToMicroseconds(marks[p + 1] - marks[p]);
+      if (us > display->phase_max_us[p]) {
+         display->phase_max_us[p] = us;
+         display->phase_max_at[p] = refresh;
+      }
+   }
+   if (display->first_tev_refresh == 0 && display->renderer.tev_draws > tev_before) {
+      display->first_tev_refresh = refresh;
+   }
    __atomic_add_fetch(&display->presented, 1u, __ATOMIC_RELEASE);
 }
 

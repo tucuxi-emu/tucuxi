@@ -380,6 +380,11 @@ bench_append_drawing(vm_display *display)
            r->fallback_draws, r->missing_textures, display->texture_failures,
            (unsigned long long) OSTicksToMilliseconds(display->publish_textures),
            display->set_shaders_us, display->max_upload_us);
+   fprintf(file, "phases first_tev_refresh=%u tv_us=%u@%u drc_us=%u@%u gpu_us=%u@%u "
+                 "finish_us=%u@%u\n",
+           display->first_tev_refresh, display->phase_max_us[0], display->phase_max_at[0],
+           display->phase_max_us[1], display->phase_max_at[1], display->phase_max_us[2],
+           display->phase_max_at[2], display->phase_max_us[3], display->phase_max_at[3]);
    fclose(file);
 }
 

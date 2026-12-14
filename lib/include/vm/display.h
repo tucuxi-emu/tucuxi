@@ -85,6 +85,12 @@ typedef struct vm_display
    uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
    uint32_t max_upload_us;           /**< Longest frame upload (presenting thread). */
    uint32_t set_shaders_us;          /**< vm_display_set_shaders time (presenting thread). */
+   /** Longest time in each phase of a refresh and the refresh it happened in
+    *  (presenting thread): begin + TV, DRC, waiting for the GPU to finish the
+    *  frame's commands (GX2DrawDone), and WHBGfxFinishRender. */
+   uint32_t phase_max_us[4];
+   uint32_t phase_max_at[4];
+   uint32_t first_tev_refresh;       /**< Refresh of the first TEV draw, or 0. */
 } vm_display;
 
 /**

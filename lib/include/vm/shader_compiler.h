@@ -10,7 +10,8 @@
  * thread has work.
  *
  * The main thread owns the shader table (gx_shader_cache). Once per refresh
- * it calls vm_shader_compiler_pump(), which records finished shaders in the
+ * it calls vm_shader_compiler_pump(), which flushes each finished shader's
+ * program from the CPU caches for the GPU (GX2Invalidate), records it in the
  * table and hands newly queued requests to the compile thread, at most
  * VM_SHADER_QUEUE in flight. Requests and results travel through two
  * OSMessageQueues; the compile thread never touches the table except to
