@@ -20,6 +20,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -67,6 +68,9 @@
 /** Frame-heap tag for the menu's screen buffers. */
 #define LAUNCHER_SCREEN_TAG 0x4C41554Eu /* 'LAUN' */
 
+/** Boot/status log on the SD card; written from the main thread only. */
+static FILE *s_log;
+
 /** OSScreen memory: two buffers per screen, owned between runs. */
 static void *s_tv_buffer;
 static void *s_drc_buffer;
@@ -93,6 +97,28 @@ compare_names(const void *a, const void *b)
 
 static void screen_teardown(void);
 
+static void
+log_open(void)
+{
+   char path[LAUNCHER_PATH_SIZE];
+   snprintf(path, sizeof(path), "%s/launcher.log", WHBGetSdCardMountPath());
+   s_log = fopen(path, "w");
+}
+
+static void
+log_line(const char *format, ...)
+{
+   if (!s_log) {
+      return;
+   }
+   va_list args;
+   va_start(args, format);
+   vfprintf(s_log, format, args);
+   va_end(args);
+   fputc('\n', s_log);
+   fflush(s_log);
+}
+
 /* Set OSScreen up for the menu. OSScreen cannot share the scanout with GX2,
  * so this is called at boot and again after each run, never while GX2 is
  * active. */
@@ -103,21 +129,25 @@ screen_setup(void)
    s_screen_up = true;
    const uint32_t tv_size = OSScreenGetBufferSizeEx(SCREEN_TV);
    const uint32_t drc_size = OSScreenGetBufferSizeEx(SCREEN_DRC);
+   log_line("screen: init tv_size=%u drc_size=%u", tv_size, drc_size);
    if (tv_size == 0u || drc_size == 0u) {
       screen_teardown();
       return false;
    }
 
-   /* The base heap is a frame heap (WHBLogConsole allocates the same way);
-    * record a state first so both buffers go back together before GX2 starts. */
-   MEMHeapHandle heap = MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2);
-   if (!MEMRecordStateForFrmHeap(heap, LAUNCHER_SCREEN_TAG)) {
+   /* Mirror WHBLogConsoleInit(): both screen buffers come from the MEM1 base
+    * frame heap with 4-byte alignment. MEM2 buffers are not presented. */
+   MEMHeapHandle heap = MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM1);
+   const BOOL recorded = MEMRecordStateForFrmHeap(heap, LAUNCHER_SCREEN_TAG);
+   log_line("screen: heap=%p record=%d", (void *) heap, recorded ? 1 : 0);
+   if (!recorded) {
       screen_teardown();
       return false;
    }
    s_screen_allocated = true;
-   s_tv_buffer = MEMAllocFromFrmHeapEx(heap, tv_size, 0x100);
-   s_drc_buffer = MEMAllocFromFrmHeapEx(heap, drc_size, 0x100);
+   s_tv_buffer = MEMAllocFromFrmHeapEx(heap, tv_size, 4);
+   s_drc_buffer = MEMAllocFromFrmHeapEx(heap, drc_size, 4);
+   log_line("screen: tv=%p drc=%p", s_tv_buffer, s_drc_buffer);
    if (!s_tv_buffer || !s_drc_buffer) {
       screen_teardown();
       return false;
@@ -128,6 +158,7 @@ screen_setup(void)
    OSScreenEnableEx(SCREEN_TV, TRUE);
    OSScreenEnableEx(SCREEN_DRC, TRUE);
    s_screen_configured = true;
+   log_line("screen: configured");
    return true;
 }
 
@@ -138,6 +169,7 @@ screen_teardown(void)
    if (!s_screen_up) {
       return;
    }
+   log_line("screen: teardown");
    s_screen_up = false;
    if (s_screen_configured) {
       s_screen_configured = false;
@@ -165,6 +197,7 @@ scan_programs(void)
    FSAClientHandle client = FSAAddClient(NULL);
    if (client < 0) {
       snprintf(s_status, sizeof(s_status), "FSA client failed (%d)", (int) client);
+      log_line("scan: FSA client failed (%d)", (int) client);
       return;
    }
 
@@ -177,6 +210,7 @@ scan_programs(void)
       const char *text = FSAGetStatusStr(error);
       snprintf(s_status, sizeof(s_status), "Cannot open sd:%s: %s", LAUNCHER_DIR,
                text ? text : "error");
+      log_line("scan: cannot open sd:%s: %s", LAUNCHER_DIR, text ? text : "error");
       FSADelClient(client);
       return;
    }
@@ -215,6 +249,7 @@ scan_programs(void)
       snprintf(s_status, sizeof(s_status), "%u programs in sd:%s", s_program_count,
                LAUNCHER_DIR);
    }
+   log_line("scan: count=%u status=%s", s_program_count, s_status);
 }
 
 /* Append one line to sd:/launcher.txt; the SD card is mounted while the menu
@@ -357,12 +392,14 @@ run_program(const char *name)
 {
    char path[LAUNCHER_PATH_SIZE];
    snprintf(path, sizeof(path), "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR, name);
+   log_line("run: %s", name);
 
    /* Static: the machine holds the NAND's file tables and must not move. */
    static vm_machine machine;
    char error[128] = { 0 };
    if (!vm_machine_init(&machine, "LAUN", error, sizeof(error))) {
       snprintf(s_last, sizeof(s_last), "%s: %s", name, error);
+      log_line("run: machine init failed: %s", error);
       append_result(s_last);
       return;
    }
@@ -376,6 +413,7 @@ run_program(const char *name)
    if (load != VM_LOAD_OK) {
       snprintf(s_last, sizeof(s_last), "%s: %s", name,
                load == VM_LOAD_MISSING ? "no such file" : error);
+      log_line("run: load failed: %s", s_last);
       append_result(s_last);
       vm_machine_destroy(&machine);
       return;
@@ -396,6 +434,7 @@ run_program(const char *name)
 static void
 draw_screen(OSScreenID screen, uint32_t selected)
 {
+   static bool first = true;
    OSScreenClearBufferEx(screen, 0x101010FF);
    OSScreenPutFontEx(screen, 0, 0, "Tucuxi launcher");
    OSScreenPutFontEx(screen, 0, 1, s_status);
@@ -426,6 +465,10 @@ draw_screen(OSScreenID screen, uint32_t selected)
    }
 
    OSScreenFlipBuffersEx(screen);
+   if (first && screen == SCREEN_TV) {
+      first = false;
+      log_line("menu: first frame drawn");
+   }
 }
 
 static void
@@ -486,16 +529,27 @@ int
 main(void)
 {
    WHBProcInit();
-   if (!screen_setup()) {
-      WHBProcShutdown();
-      return 1;
-   }
 
    bool mounted = false;
    if (!WHBMountSdCard()) {
       snprintf(s_status, sizeof(s_status), "Cannot mount the SD card.");
    } else {
       mounted = true;
+      log_open();
+   }
+   log_line("boot: mounted=%d", mounted ? 1 : 0);
+
+   if (!screen_setup()) {
+      log_line("boot: screen setup failed");
+      append_result("launcher: screen setup failed");
+      if (mounted) {
+         WHBUnmountSdCard();
+      }
+      WHBProcShutdown();
+      return 1;
+   }
+
+   if (mounted) {
       scan_programs();
    }
 
@@ -504,6 +558,10 @@ main(void)
 
    if (mounted) {
       WHBUnmountSdCard();
+   }
+   if (s_log) {
+      fclose(s_log);
+      s_log = NULL;
    }
    WHBProcShutdown();
    return 0;
