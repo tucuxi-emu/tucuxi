@@ -805,3 +805,26 @@ GX_TEST(frame_builder_rejects_tlut_loads_it_cannot_copy)
    GX_CHECK(gx_frame_builder_decode_texture(&builder, &map, black, sizeof(black)));
    GX_CHECK(black[0] == 0u && black[3] == 255u);
 }
+
+GX_TEST(frame_copy_copies_used_entries_only)
+{
+   static gx_frame copy;
+   fill_round_trip_frame(&s_frame);
+   s_frame.dropped_draws = 4;
+   memset(&copy, 0xA5, sizeof(copy));
+
+   GX_CHECK(gx_frame_copy(&copy, &s_frame));
+   GX_CHECK(copy.draw_count == 2u && copy.vertex_count == 4u && copy.state_count == 2u);
+   GX_CHECK(copy.flags == GX_FRAME_FLAG_UNTRANSFORMED);
+   GX_CHECK(copy.dropped_draws == 4u);
+   GX_CHECK(memcmp(copy.draws, s_frame.draws, 2 * sizeof(copy.draws[0])) == 0);
+   GX_CHECK(memcmp(copy.states, s_frame.states, 2 * sizeof(copy.states[0])) == 0);
+   GX_CHECK(memcmp(copy.vertices, s_frame.vertices, 4 * sizeof(copy.vertices[0])) == 0);
+   /* Entries past the counts are untouched. */
+   GX_CHECK(copy.vertices[4].color[0] == 0xA5u);
+   GX_CHECK(copy.draws[2].count == 0xA5A5A5A5u);
+
+   s_frame.vertex_count = GX_FRAME_MAX_VERTICES + 1u;
+   GX_CHECK(!gx_frame_copy(&copy, &s_frame));
+   GX_CHECK(!gx_frame_copy(NULL, &s_frame));
+}
