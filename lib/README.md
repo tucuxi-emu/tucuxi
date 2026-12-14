@@ -21,6 +21,7 @@ first user.
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
+| `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0008) |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes into the guest's `wii_wpad` model |
 | `source/*.c` | The implementations, one per header |
 | `CMakeLists.txt` | The static libraries: `tucuxi_wii` (the portable VM from `cpu/src`, compiled for the Wii U), `tucuxi_vm` (this directory, linking `tucuxi_wii`) and `tucuxi_vm_gx` (the GX path, when gxToGx2 is present) |

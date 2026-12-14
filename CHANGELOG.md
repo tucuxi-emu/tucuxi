@@ -307,6 +307,15 @@ semantic versioning once there is a release to version.
   found a 32 MiB area at `0x01800000` on core 1; the RW/copy/RX path executed
   generated code correctly (42 from an add-one function), while
   `OSCodegenCopy` itself returned false. M2's codegen prerequisite is met.
+- Recompiler emitter (ADR 0008 stage c): `wii_recomp_emit_block` turns
+  non-record integer ALU blocks plus `b`, `bl` and `blr` into a callable
+  PowerPC function over the `wii_cpu` context. Nine host tests execute the
+  emitted words through the interpreter and compare the guest state.
+- `vm_codegen`: a wrapper for the Wii U codegen area that allocates aligned
+  code, flushes it and switches it to executable through the hardware-proven
+  RW/RX path.
+- `tools/wiiuprogs/recomp_probe`: emits one integer block, runs it from the
+  codegen area and compares all GPRs and the guest PC with the interpreter.
 
 ### Changed
 

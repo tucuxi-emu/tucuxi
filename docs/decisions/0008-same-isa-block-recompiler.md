@@ -107,6 +107,17 @@ into Espresso machine code at run time:
     (f) floating point and paired-single. The recompiler stays behind a
     switch until (e) passes on hardware.
 
+### Stage status (2026-12-14)
+
+- (a) Front end: done and host-tested (`cpu/src/recomp.c`).
+- (b) Codegen: answered on one retail console; the RW/RX path works and
+  `OSCodegenCopy` does not.
+- (c) Emitter: implemented for the non-record integer ALU set, `b`, `bl` and
+  `blr` (`cpu/src/recomp_emit.c`). The host tests run the emitted words
+  through the interpreter as a host CPU and compare guest state;
+  `tools/wiiuprogs/recomp_probe` is the hardware check. Its run is pending.
+- (d)–(f): not started.
+
 ## Codegen probe result (2026-12-14)
 
 `tools/wiiuprogs/codegen_probe` ran on a retail Wii U under Aroma. The

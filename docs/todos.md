@@ -194,8 +194,10 @@ the same visible state as the GX reference.
       (`cpu/src/recomp.c`: block discovery and classification, 16 host tests)
       are in place. `codegen_probe` passed on a retail Wii U (2026-12-14):
       a 32 MiB area at 0x01800000 on core 1 executes generated code through
-      the RW/RX path (OSCodegenCopy itself returned false). Next: the integer
-      ALU and branch emitter.
+      the RW/RX path (OSCodegenCopy itself returned false). The stage-c
+      emitter (`cpu/src/recomp_emit.c`, 9 host tests) and `recomp_probe` are
+      written and build; the probe's hardware run is the next check, then
+      memory, compare and CR support.
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the
