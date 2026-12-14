@@ -51,3 +51,12 @@ cpu/tests/guest/bte_init/*.elf
 cpu/tests/guest/isfs_probe/build/
 cpu/tests/guest/isfs_probe/*.dol
 cpu/tests/guest/isfs_probe/*.elf
+
+# REL loader probe artifacts
+tools/wiiprogs/rel_probe/build/
+tools/wiiprogs/rel_probe/*.dol
+tools/wiiprogs/rel_probe/*.elf
+tools/wiiprogs/rel_probe/module/*.o
+tools/wiiprogs/rel_probe/module/*.elf
+tools/wiiprogs/rel_probe/module/*.rel
+tools/wiiprogs/rel_probe/source/module_rel.c

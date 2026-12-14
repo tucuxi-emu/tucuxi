@@ -181,7 +181,11 @@ the same visible state as the GX reference.
       interpreter. A real Broadway is a 729 MHz core, so the Wii U build needs
       a recompiler; Espresso shares Broadway's ISA (paired singles included),
       so most guest instructions could be copied through unchanged.
-- [ ] Relocatable (REL) module loading.
+- [x] Self-contained REL modules: `tools/relbuild.py` turns a freestanding
+      module ELF into a REL (section table, delta-coded relocation lists and
+      imp table), and `tools/wiiprogs/rel_probe` links and calls it under
+      `run_guest`, covering ADDR32, ADDR16_LO/HI/HA, ADDR24, REL24, ADDR14
+      and REL14. Imports, exports by name and `OSLinkFixed` are not done.
 - [ ] Apploader and disc boot metadata.
 
 Exit criterion: a non-trivial Wii homebrew application runs for multiple frames

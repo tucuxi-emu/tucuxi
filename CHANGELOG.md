@@ -243,6 +243,15 @@ semantic versioning once there is a release to version.
   damaged tail. On a Wii U, 58 shaders load in 55-59 ms (about 550 ms
   cold) instead of compiling for 3.5 s. The compile thread makes no GX2
   call; two such calls had frozen the app.
+- REL modules (issue #24): `tools/relbuild.py` packs a linked PowerPC module
+  ELF (built freestanding at address 0 with `--emit-relocs`) into the REL
+  section table, name, delta-coded relocation lists and imp table, and
+  `tools/wiiprogs/rel_probe` links the packed module guest-side with
+  ADDR32, ADDR16_LO/HI/HA, ADDR24, REL24, ADDR14 and REL14 relocations, then
+  calls its `_prolog`. The module keeps its link-time layout in the file, so
+  PC-relative branches need no relocation. CI builds the module and requires
+  the probe's link status, `_prolog` result and relocation count. Imports,
+  exports by name and `OSLinkFixed` are not covered yet.
 
 ### Changed
 
