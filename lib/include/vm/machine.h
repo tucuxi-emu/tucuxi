@@ -29,19 +29,13 @@
 #include <stdint.h>
 
 #include "vm/memory.h"
+#include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
 
 /** @brief Guest NAND directory on the SD card, under its mount path. */
 #define VM_SD_NAND_DIR "/wiiu/vm/nand"
-
-/**
- * @brief Optional per-tick hook for a device the host adds (e.g. wii_gpu).
- *
- * @param ctx The context given to vm_machine_set_service().
- */
-typedef void (*vm_service_fn)(void *ctx);
 
 /**
  * @brief Everything one running guest needs.
@@ -65,8 +59,6 @@ typedef struct vm_machine
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
    wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
    unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
-   vm_service_fn service; /**< Extra device serviced on every tick, or NULL. */
-   void *service_ctx;     /**< Argument for `service`. */
    bool ready;            /**< true between init and destroy. */
 } vm_machine;
 
@@ -130,21 +122,13 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
                     size_t error_size);
 
 /**
- * @brief Register a device to service on every CPU tick, before vIOS.
- *
- * @param machine Machine from vm_machine_init().
- * @param service Called with `ctx` on every tick; NULL removes it.
- * @param ctx     Argument for `service`.
- */
-void
-vm_machine_set_service(vm_machine *machine, vm_service_fn service, void *ctx);
-
-/**
  * @brief Set up the CPU at `entry` in guest mode, ready for wii_cpu_run().
  *
- * `sc` halts the run (the hardware tests exit through it), and every tick
- * polls the Wii Remotes (every 256 ticks), services the host device, updates
- * the IRQ line and ticks vIOS.
+ * `sc` halts the run (the hardware tests exit through it). The CPU ticks the
+ * devices before every instruction: vm_machine_tick_input(), then
+ * vm_machine_tick_ios(). A host device that must run on every tick too
+ * (vm_display) installs its own tick with wii_cpu_set_tick() after this call
+ * and calls both helpers around its own work.
  *
  * @param machine Machine from vm_machine_init(); must not move afterwards.
  * @param entry   Guest entry point.
@@ -161,3 +145,31 @@ vm_machine_start(vm_machine *machine, uint32_t entry);
  */
 void
 vm_machine_destroy(vm_machine *machine);
+
+/**
+ * @brief Tick, first half: poll the Wii Remotes every 256 ticks.
+ *
+ * @note Inline because the CPU ticks before every guest instruction; an
+ *       extra call there costs measurable throughput on the Wii U.
+ *
+ * @param machine Started machine.
+ */
+static inline void
+vm_machine_tick_input(vm_machine *machine)
+{
+   if ((machine->poll_counter++ & 0xFFu) == 0) {
+      vm_wpad_poll(&machine->wpad);
+   }
+}
+
+/**
+ * @brief Tick, second half: update the IRQ line and tick vIOS.
+ *
+ * @param machine Started machine.
+ */
+static inline void
+vm_machine_tick_ios(vm_machine *machine)
+{
+   wii_ios_set_irq_active(&machine->ios, (machine->cpu.msr & WII_MSR_RI) == 0);
+   wii_ios_tick(&machine->ios);
+}

@@ -14,12 +14,13 @@ first user.
 | Path | What |
 |---|---|
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
+| `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer, one guest frame per refresh, and the `gx ...` summary line |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes into the guest's `wii_wpad` model |
 | `source/*.c` | The implementations, one per header |
-| `CMakeLists.txt` | The `tucuxi_vm` static library target |
+| `CMakeLists.txt` | The static libraries: `tucuxi_wii` (the portable VM from `cpu/src`, compiled for the Wii U), `tucuxi_vm` (this directory, linking `tucuxi_wii`) and `tucuxi_vm_gx` (the GX path, when gxToGx2 is present) |
 
 ## Using it
 
@@ -35,12 +36,19 @@ add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
 target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 ```
 
-Then include what you need, usually `vm/machine.h`. The target adds `lib/include` to the program's
-include path along with `cpu/include`, since the `vm/` headers use the
-portable VM's `wii/` types (override its location with `CPU_DIR`).
+That one line is the whole VM: `tucuxi_vm` links `tucuxi_wii`, the portable
+VM from `cpu/src` compiled for the Wii U, and gives the program both
+`lib/include` and `cpu/include`, so it never lists `cpu/` sources itself
+(override their location with `CPU_DIR`). Then include what you need,
+usually `vm/machine.h`.
+
+For graphics, also link `tucuxi_vm_gx` when it exists
+(`if(TARGET tucuxi_vm_gx)`). It brings the `wii_gpu` device and the gxToGx2
+sources, defines `WII_HAVE_GXTOGX2` and provides `vm/display.h`. Point
+`GXTOGX2_DIR` elsewhere to build without it.
 
 A host is then little more than this (see `tools/wiiuprogs/vm_test` for the
-whole program, including GX presentation):
+whole program, including the `vm_display` loop):
 
 ```c
 static vm_machine machine;
@@ -58,9 +66,20 @@ if (vm_machine_init(&machine, "TEST", error, sizeof(error))) {
 }
 ```
 
-What stays in a program: what it loads and why, how it runs the guest and
-presents frames, and its own reporting (`vm_test`'s result file and status
-colours).
+With graphics, the loop is:
+
+```c
+static vm_display display;  // large, and the machine's tick points into it
+vm_display_init(&display, &machine, "/vol/content/pos_col_shader.gsh");
+while (WHBProcIsRunning()) {
+   vm_display_run_frame(&display, &machine, &perf);  // until one guest frame
+   vm_display_present(&display, clear_rgb);          // TV + GamePad, vsync
+}
+vm_display_free(&display);
+```
+
+What stays in a program: what it loads and why, when to stop, and its own
+reporting (`vm_test`'s fallback program, result file and status colours).
 
 ## Conventions
 
@@ -71,5 +90,7 @@ colours).
   clear they are Wii U host code and not the portable `wii_` VM.
 - Everything else in `docs/code-standards.md` applies: Doxygen on public
   symbols, `#pragma once`, `bool` returns for fallible operations.
+- `tucuxi_wii` lists the same `cpu/src` files as the host `wii_cpu` target in
+  `cpu/CMakeLists.txt`. A new VM source file goes in both lists.
 - When moving code here from a program, move it unchanged first and change
   behaviour in a separate commit.

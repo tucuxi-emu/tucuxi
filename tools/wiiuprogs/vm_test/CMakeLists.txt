@@ -15,49 +15,22 @@ endif()
 
 add_executable(${PROJECT_NAME}
 	source/main.c
-	${CPU_DIR}/src/boot.c
-	${CPU_DIR}/src/cpu.c
-	${CPU_DIR}/src/dol.c
-	${CPU_DIR}/src/ios.c
-	${CPU_DIR}/src/nand.c
-	${CPU_DIR}/src/nand_host.c
-	${CPU_DIR}/src/sysconf.c
-	${CPU_DIR}/src/bt.c
-	${CPU_DIR}/src/wpad.c
-	${CPU_DIR}/src/irq.c
-	${CPU_DIR}/src/dsp.c
-	${CPU_DIR}/src/memory.c
 )
 
-target_include_directories(${PROJECT_NAME} PRIVATE
-	${CPU_DIR}/include
-)
-
-# Shared Wii U VM host code (guest RAM mapping, ...), see lib/README.md.
+# The VM and the shared Wii U host code (tucuxi_vm brings the portable VM,
+# tucuxi_wii, with it), see lib/README.md.
 add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
 target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 
 wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 
-# With gxToGx2, vm_test is the full Wii to Wii U graphics path: the guest's
-# GX stream is decoded by wii_gpu and replayed through GX2. Pointing
-# GXTOGX2_DIR elsewhere builds the console-only harness instead.
-if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
-	target_sources(${PROJECT_NAME} PRIVATE
-		${CPU_DIR}/src/gpu.c
-		${GXTOGX2_DIR}/src/capture/capture.c
-		${GXTOGX2_DIR}/src/decode/bp_state.c
-		${GXTOGX2_DIR}/src/decode/cp_state.c
-		${GXTOGX2_DIR}/src/decode/fifo.c
-		${GXTOGX2_DIR}/src/decode/vertex.c
-		${GXTOGX2_DIR}/src/decode/texture.c
-		${GXTOGX2_DIR}/src/decode/xf_state.c
-		${GXTOGX2_DIR}/src/draw/packet.c
-		${GXTOGX2_DIR}/src/render/gx2_renderer.c
-	)
-	target_include_directories(${PROJECT_NAME} PRIVATE ${GXTOGX2_DIR}/include)
-	target_compile_definitions(${PROJECT_NAME} PRIVATE WII_HAVE_GXTOGX2=1)
+# With gxToGx2 (lib/'s tucuxi_vm_gx), vm_test is the full Wii to Wii U
+# graphics path: the guest's GX stream is decoded by wii_gpu and replayed
+# through GX2. Pointing GXTOGX2_DIR elsewhere builds the console-only
+# harness instead.
+if(TARGET tucuxi_vm_gx)
+	target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm_gx)
 
 	# The fixed position/colour shader shared with gx2_triangle.
 	dkp_add_asset_target(${PROJECT_NAME}_content

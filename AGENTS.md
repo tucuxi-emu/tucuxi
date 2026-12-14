@@ -89,6 +89,8 @@ Almost every change touches these, so expect to rebase:
   (`cpu-int`, `cpu-fpu` or `cpu-ps`) and keep unrelated edits out.
 - `gxToGx2/`: the GX to GX2 library. Claim `gx-decoder` before changing its
   decoder or frame builder.
+- `lib/CMakeLists.txt`: its `tucuxi_wii` list mirrors `wii_cpu` in
+  `cpu/CMakeLists.txt`. Adding a file to `cpu/src` means adding it to both.
 
 ## Repository layout
 

@@ -216,6 +216,15 @@ semantic versioning once there is a release to version.
   (`vm/perf.h`) and the machine setup (`vm/machine.h`: guest RAM, vIOS and
   its devices, the SD-card NAND, DOL loading, the CPU and its tick), so
   `vm_test`'s `main.c` keeps only what is specific to the harness.
+- `vm_test`'s frame loop moved to `lib/` as `vm_display` (`vm/display.h`) in
+  a new optional `tucuxi_vm_gx` library, built when gxToGx2 is present: the
+  `wii_gpu` device, the gxToGx2 renderer, one guest frame per display
+  refresh and drawing on the TV and GamePad. `vm_test` links it instead of
+  compiling the GX sources itself. Behaviour is unchanged.
+- `lib/` builds the portable VM for the Wii U as `tucuxi_wii`, which
+  `tucuxi_vm` links, so Wii U programs no longer list `cpu/src` files;
+  `vm_test`'s CMake is down to its own `main.c`. It also picks up
+  `pqueue.c`, which the host build already had.
 
 ### Fixed
 
@@ -290,3 +299,8 @@ semantic versioning once there is a release to version.
 - The host build failed on macOS 27: its SDK only declares `mkdtemp` when
   `__DARWIN_C_LEVEL` is full, so `run_guest.c` and the NAND tests, which ask for
   strict POSIX 2008, no longer saw it. They now also define `_DARWIN_C_SOURCE`.
+- `vm_test` lost about 1% interpreter throughput when it moved onto `lib/`:
+  the GPU was serviced through a function pointer and a wrapper, two extra
+  calls before every guest instruction. `vm_display` now installs its own
+  CPU tick that calls the GPU directly, and the machine's tick steps are
+  inline helpers (`vm_machine_tick_input`, `vm_machine_tick_ios`).
