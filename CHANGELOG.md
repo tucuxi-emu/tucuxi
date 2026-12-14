@@ -165,6 +165,7 @@ semantic versioning once there is a release to version.
   `WPAD_ERR_BADCONF` before.
 - `run_guest`: `WII_NAND_ROOT` selects the NAND root. Unset, each run gets a
   temporary directory that is deleted at exit; `off` disables the NAND.
+  `vm_test` keeps its NAND at `sd:/wiiu/vm/nand`.
 - `cpu/tests/guest/isfs_probe`: a libogc fixture that runs ISFS (create,
   write, read back, stats, attributes, listing, usage, rename, delete, a
   traversal attempt) and reads CONF settings; the devkitPro job requires all
