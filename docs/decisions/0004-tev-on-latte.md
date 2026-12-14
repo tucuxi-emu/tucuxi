@@ -1,8 +1,7 @@
 # ADR 0004 — TEV on Latte: how GX pixel pipelines become GX2 shaders
 
 Date: 2026-12-13
-Status: proposed; measured 2026-12-14 (see Measurements), recommended for
-acceptance
+Status: accepted (2026-12-14), after the measurements below
 
 ## Context
 
@@ -99,7 +98,7 @@ offline and ship them. This works for a fixed demo set, but not for arbitrary
 software: unseen states have nothing to draw with. It is useful only as a
 persisted cache for option 2 or 3.
 
-## Decision (proposed)
+## Decision
 
 Use option 3: specialized GLSL generated at run time from the normalized TEV
 state, compiled with CafeGLSL on the console and cached by state hash. Keep a
@@ -184,4 +183,5 @@ compile time.
   texture coordinates.
 - First-use compile stalls are expected. The cache and fallbacks are what keep
   them from becoming hangs.
-- Until step 2 is measured, this ADR stays proposed.
+- Step 2 was measured on 2026-12-14 (Measurements, below the decision) and
+  the ADR accepted on that basis.

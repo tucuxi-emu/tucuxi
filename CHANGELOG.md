@@ -213,6 +213,9 @@ semantic versioning once there is a release to version.
   chains) compile in the background while the guest runs, and
   `sd:/vm_shaders.txt` records init and compile times, heap use and any
   compiler log. CafeGLSL makes `vm_test` 4.3 MB text and 8.4 MB data.
+- ADR 0004 accepted: TEV pixel pipelines become GLSL generated per shader
+  ID, compiled on the console with CafeGLSL and cached, with precompiled
+  fallbacks. The hardware measurements (issue #3) are in the ADR.
 
 ### Changed
 
