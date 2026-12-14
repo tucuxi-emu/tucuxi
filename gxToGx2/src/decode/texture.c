@@ -298,3 +298,39 @@ gx_texture_decode(unsigned format,
    }
    return true;
 }
+
+bool
+gx_texture_mip_down(const uint8_t *source,
+                    unsigned src_width,
+                    unsigned src_height,
+                    uint8_t *dest,
+                    unsigned dest_width,
+                    unsigned dest_height)
+{
+   if (!source || !dest || src_width == 0 || src_height == 0 ||
+       src_width > GX_TEXTURE_MAX_SIDE || src_height > GX_TEXTURE_MAX_SIDE || dest_width == 0 ||
+       dest_height == 0 || dest_width != (src_width + 1u) / 2u ||
+       dest_height != (src_height + 1u) / 2u) {
+      return false;
+   }
+   for (unsigned y = 0; y < dest_height; y++) {
+      const unsigned y0 = y * 2u;
+      const unsigned y1 = y0 + 1u < src_height ? y0 + 1u : y0;
+      for (unsigned x = 0; x < dest_width; x++) {
+         const unsigned x0 = x * 2u;
+         const unsigned x1 = x0 + 1u < src_width ? x0 + 1u : x0;
+         const uint8_t *t00 = source + ((size_t) y0 * src_width + x0) * 4u;
+         const uint8_t *t01 = source + ((size_t) y0 * src_width + x1) * 4u;
+         const uint8_t *t10 = source + ((size_t) y1 * src_width + x0) * 4u;
+         const uint8_t *t11 = source + ((size_t) y1 * src_width + x1) * 4u;
+         uint8_t *out = dest + ((size_t) y * dest_width + x) * 4u;
+         for (unsigned c = 0; c < 4u; c++) {
+            const unsigned sum = (unsigned) t00[c] + t01[c] + t10[c] + t11[c];
+            /* Divide by the 2x2 box (rounded up at the edge, so the
+             * repeated texel counts twice) and round to nearest. */
+            out[c] = (uint8_t) ((sum + 2u) / 4u);
+         }
+      }
+   }
+   return true;
+}

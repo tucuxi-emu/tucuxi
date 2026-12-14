@@ -89,10 +89,21 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    gx_frame_copy(slot, frame);
    const OSTime textures_start = OSGetSystemTime();
    display->publish_copy += textures_start - copy_start;
-   /* The texels: the presenting thread must not read guest memory. */
-   gx_frame_textures_build(&display->slot_textures[index], slot, &display->gpu.builder,
-                           display->slot_pools[index], VM_TEXTURE_POOL_SIZE);
+   /* The texels: the presenting thread must not read guest memory. Only the
+    * images the renderer does not hold are decoded (the cache lists them).
+    * A palette reloaded since the last frame makes every image that reads it
+    * stale (the builder's frame boundary resets XF, not BP, so a TLUT load in
+    * any frame counts), and the renderer drops it. */
+   if (display->gpu.builder.tlut_copies != display->tlut_loads) {
+      display->tlut_loads = display->gpu.builder.tlut_copies;
+      gx_texture_cache_invalidate_tlut(&display->texture_cache,
+                                       display->gpu.builder.last_tlut_offset);
+   }
+   gx_frame_textures_build_cached(&display->slot_textures[index], slot, &display->gpu.builder,
+                                  display->slot_pools[index], VM_TEXTURE_POOL_SIZE,
+                                  &display->texture_cache);
    display->texture_failures += display->slot_textures[index].failed;
+   display->texture_hits += display->slot_textures[index].cached;
    display->publish_textures += OSGetSystemTime() - textures_start;
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    display->published++;
@@ -108,6 +119,14 @@ vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
                    gx2_renderer_set_tev(&display->renderer, cache, vertex);
    display->set_shaders_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
    return ok;
+}
+
+void
+vm_display_invalidate_texture(vm_display *display, uint32_t address)
+{
+   if (display) {
+      gx_texture_cache_invalidate(&display->texture_cache, address);
+   }
 }
 
 void

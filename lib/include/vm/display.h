@@ -19,6 +19,14 @@
  * running. With both slots waiting, the guest waits too, which keeps
  * it at most one frame per display refresh, as a Wii game waiting for vsync.
  *
+ * Textures are decoded once per image, not once per frame: the display keeps
+ * a gx_texture_cache (gx/texture_cache.h) listing the images the renderer
+ * already holds, and a frame lists only the images that are new; the renderer
+ * uploads those and keeps the rest (gx2_renderer_upload()). The guest side
+ * drops an image from the cache when its TLUT is reloaded, and
+ * vm_display_invalidate_texture() when a program knows it rewrote an image's
+ * texels in place.
+ *
  * vm_display_run_frame() runs the guest in chunks of VM_CHUNK_STEPS until it
  * completes a frame or VM_SLICE_STEPS pass, so a guest that draws nothing
  * still returns regularly.
@@ -37,6 +45,7 @@
 
 #include "gx/frame_textures.h"
 #include "gx/gx2_renderer.h"
+#include "gx/texture_cache.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "wii/gpu.h"
@@ -70,6 +79,10 @@ typedef struct vm_display
    bool have_renderer;               /**< false: run the guest, show no picture. */
    vm_machine *machine;              /**< The machine whose tick this display drives. */
    uint64_t executed;                /**< Instructions run by vm_display_run_frame(). */
+   /** Images the renderer already holds: the guest side skips decoding
+    * them, and the renderer confirms each when it takes a frame. */
+   gx_texture_cache texture_cache;
+   uint32_t tlut_loads;              /**< TLUT loads seen, to notice palette changes. */
    gx_frame slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
    gx_frame_textures slot_textures[VM_DISPLAY_SLOTS]; /**< Their decoded textures. */
    uint8_t slot_pools[VM_DISPLAY_SLOTS][VM_TEXTURE_POOL_SIZE]; /**< Their texels. */
@@ -82,6 +95,7 @@ typedef struct vm_display
    OSTime publish_copy;              /**< Time copying frames into slots (guest thread). */
    OSTime publish_textures;          /**< Time decoding their textures (guest thread). */
    uint32_t texture_failures;        /**< Images not decoded (guest thread). */
+   uint32_t texture_hits;            /**< Images already held, not decoded (guest thread). */
    uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
    uint32_t max_upload_us;           /**< Longest frame upload (presenting thread). */
    uint32_t set_shaders_us;          /**< vm_display_set_shaders time (presenting thread). */
@@ -128,6 +142,20 @@ vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
                        GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS]);
 
 /**
+ * @brief Tell the display an image's texels were rewritten in place.
+ *
+ * Guest thread. The renderer drops the image and decodes it again next time
+ * a frame samples it. Call it when the guest writes an image that is already
+ * loaded and drawn with; reloading a texture object (GX_LoadTexObj to a new
+ * address) needs nothing, since a new address is a new image.
+ *
+ * @param display Display from vm_display_init().
+ * @param address Physical guest address of the image's level 0.
+ */
+void
+vm_display_invalidate_texture(vm_display *display, uint32_t address);
+
+/**
  * @brief Run the guest for one display refresh.
  *
  * Guest thread. Runs chunks until the guest completes a frame, stops, or
@@ -150,7 +178,8 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf);
  * Guest thread. Does nothing if no frame completed since the last call.
  * Otherwise waits for a free slot, polling every millisecond so that
  * `*stop` can end the wait, copies the frame into it (gx_frame_copy()) and
- * queues it.
+ * decodes the images it samples that the renderer does not hold yet
+ * (gx_frame_textures_build_cached()), then queues it.
  *
  * @param display Display from vm_display_init().
  * @param stop    Set (non-zero) by another thread to give up waiting.
@@ -165,8 +194,10 @@ vm_display_publish(vm_display *display, const uint32_t *stop);
  * @brief Draw the next guest frame over a clear colour on the TV and GamePad.
  *
  * Presenting thread. Takes the oldest handed-over frame, if any, uploads it
- * and returns its slot; otherwise redraws the last one. Waits for vsync
- * through WHBGfxFinishRender() and counts the refresh in `presented`.
+ * and returns its slot; otherwise redraws the last one. Uploading keeps the
+ * textures the renderer already holds and uploads the new ones into the
+ * free space the replaced images leave. Waits for vsync through
+ * WHBGfxFinishRender() and counts the refresh in `presented`.
  *
  * @param display Display from vm_display_init().
  * @param rgb     Clear colour, each component 0..1.

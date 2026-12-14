@@ -15,10 +15,13 @@ add_library(gx_to_gx2 STATIC
 	src/decode/fifo.c
 	src/decode/vertex.c
 	src/decode/texture.c
+	src/decode/texture_image.c
 	src/decode/xf_state.c
 	src/capture/capture.c
 	src/draw/packet.c
 	src/draw/frame_textures.c
+	src/draw/texture_cache.c
+	src/render/cull.c
 	src/shader/shader_id.c
 	src/shader/shader_cache.c
 	src/shader/shader_store.c
@@ -47,9 +50,16 @@ add_executable(gx_to_gx2_tests
 	tests/test_shader_store.c
 	tests/test_tev_glsl.c
 	tests/test_frame_textures.c
+	tests/test_texture_image.c
+	tests/test_texture_cache.c
+	tests/test_cull.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)
+# The cull rules need GX2's enum names; their values are part of the
+# ABI, so the host build takes them from a tiny stub instead of wut.
+target_include_directories(gx_to_gx2 PRIVATE ../tools/host-stubs)
+target_include_directories(gx_to_gx2_tests PRIVATE ../tools/host-stubs)
 # Golden TEV shaders (tests/golden), compared by test_tev_glsl.c.
 target_compile_definitions(gx_to_gx2_tests PRIVATE
 	GX_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")

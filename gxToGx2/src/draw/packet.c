@@ -116,6 +116,7 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->tmem = NULL;
    builder->tlut_copies = 0;
    builder->tlut_failures = 0;
+   builder->last_tlut_offset = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
    gx_frame_clear(frame);
@@ -152,6 +153,9 @@ copy_tlut(gx_frame_builder *builder)
        load.tmem_offset <= GX_TMEM_TLUT_SIZE &&
        load.size <= GX_TMEM_TLUT_SIZE - load.tmem_offset) {
       source = builder->memory_read(builder->memory_user, load.source, load.size);
+   }
+   if (load.size != 0) {
+      builder->last_tlut_offset = load.tmem_offset;
    }
    if (!source) {
       builder->tlut_failures++;
