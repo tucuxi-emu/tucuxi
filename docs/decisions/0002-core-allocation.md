@@ -1,7 +1,8 @@
 # ADR 0002 — Core allocation and single-threaded IOS
 
 Date: 2026-12-11
-Status: accepted (measurement may refine details)
+Status: accepted; core assignment superseded by ADR 0007 (guest on core 2,
+GX2 and the shader cache on the main core 1). The rules below stand.
 
 ## Context
 

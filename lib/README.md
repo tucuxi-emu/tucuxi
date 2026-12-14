@@ -86,13 +86,10 @@ reporting (`vm_test`'s fallback program, result file and status colours).
 
 ### Threads
 
-The prototype follows ADR 0002's split of guest and GX2 onto separate cores,
-with the roles swapped: the main thread keeps ProcUI and GX2 on core 1, as in
-every Wii U app, and the guest runs on core 2. Moving GX2 off the main core
-would mean coordinating ProcUI's foreground release (HOME) across cores,
-which wut documents as uncertain. The cost is that core 2 has less L2 cache
-than core 1 for the interpreter; hardware runs measure it before ADR 0002 is
-revised either way.
+The guest runs on core 2 and the main thread keeps ProcUI and GX2 on core 1
+(ADR 0007, which revises ADR 0002's core assignment). Keeping GX2 on the main
+core avoids coordinating ProcUI's foreground release (HOME) across cores, and
+hardware runs showed core 2's smaller L2 cache does not slow the interpreter.
 
 The threads meet only at frame boundaries: completed frames go through two
 `OSMessageQueue`s of handoff slots, and the run's status through atomics.

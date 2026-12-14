@@ -163,8 +163,9 @@ translate guest resources.
   offline shader work.
 - GX2 has color/depth buffers, scan buffers for TV and GamePad, and
   `GX2CopyColorBufferToScanBuffer`/`GX2SwapScanBuffers` for presentation.
-- The core allocation decision (ADR 0002) reserves core 2 for GX2, shader
-  compilation/caching and presentation. The guest core stays on core 1 with
+- The core allocation (ADR 0002, core assignment revised by ADR 0007) keeps
+  GX2, presentation and the shader cache on the main core 1, with shader
+  compilation on a lower-priority thread there. The guest runs on core 2 with
   the single-threaded IOS state machine.
 
 ### 2.3 Repository assets
@@ -494,9 +495,10 @@ separate view or be disabled without changing guest semantics.
   malloc/free in the per-draw path; the renderer should reuse command buffers
   and texture storage.
 
-This follows ADR 0002. If measurements show FIFO capture and snapshotting are
-too expensive on the guest core, the split can move decoding to core 2, but the
-guest core still owns the immutable snapshot and the queue.
+This follows ADR 0002's rules with ADR 0007's cores. If measurements show
+FIFO capture and snapshotting are too expensive on the guest core, decoding
+can move to the main core, but the guest core still owns the immutable
+snapshot and the queue.
 
 ## 7. Milestones and exit criteria
 
