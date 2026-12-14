@@ -74,6 +74,8 @@ typedef struct vm_runner
    uint32_t reason;                     /**< Final #wii_halt_reason (atomic). */
    uint32_t stop;                       /**< Set to ask the guest to stop (atomic). */
    bool started;                        /**< The thread was created. */
+   OSTime callback_time;                /**< Time in the interval callback (guest thread). */
+   OSTime frame_time;                   /**< Time in vm_display_run_frame (guest thread). */
    uint8_t stack[VM_RUNNER_STACK_SIZE] __attribute__((aligned(16)));
 } vm_runner;
 

@@ -174,6 +174,7 @@ typedef struct graphics_run
 {
    vm_machine *machine;
    vm_display *display;
+   vm_runner *runner;
    bool loaded;
 } graphics_run;
 
@@ -194,6 +195,16 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf, &run->machine->cpu, run->display->gpu.frames_completed,
                    extra + used, sizeof(extra) - (size_t) used);
+   /* Where the guest thread's time outside the interpreter went. */
+   const size_t perf_used = strlen(extra);
+   snprintf(extra + perf_used, sizeof(extra) - perf_used,
+            "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
+            "callback_ms=%llu published=%u\n",
+            (unsigned long long) OSTicksToMilliseconds(run->runner->frame_time),
+            (unsigned long long) OSTicksToMilliseconds(run->display->publish_wait),
+            (unsigned long long) OSTicksToMicroseconds(run->display->publish_copy),
+            (unsigned long long) OSTicksToMilliseconds(run->runner->callback_time),
+            run->display->published);
    report(&run->machine->cpu, &run->machine->guest, run->machine->memory.mapped,
           run->loaded, reason, extra);
 }
@@ -213,6 +224,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
    }
    run.machine = machine;
    run.display = &display;
+   run.runner = &runner;
    run.loaded = loaded;
    if (!vm_runner_start(&runner, machine, &display, VM_GUEST_CORE, VM_MAX_STEPS,
                         log_interval, report_run, &run)) {

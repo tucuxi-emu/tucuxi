@@ -71,6 +71,8 @@ typedef struct vm_display
    OSMessage free_messages[VM_DISPLAY_SLOTS];
    OSMessage ready_messages[VM_DISPLAY_SLOTS];
    uint32_t published;               /**< Frames handed over (guest thread). */
+   OSTime publish_wait;              /**< Time waiting for a free slot (guest thread). */
+   OSTime publish_copy;              /**< Time copying frames into slots (guest thread). */
    uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
 } vm_display;
 

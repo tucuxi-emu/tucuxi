@@ -72,15 +72,20 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
       return false;
    }
    OSMessage message;
+   const OSTime wait_start = OSGetSystemTime();
    while (!OSReceiveMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (__atomic_load_n(stop, __ATOMIC_ACQUIRE)) {
+         display->publish_wait += OSGetSystemTime() - wait_start;
          return false;
       }
       OSSleepTicks(OSMillisecondsToTicks(1));
    }
+   const OSTime copy_start = OSGetSystemTime();
+   display->publish_wait += copy_start - wait_start;
    gx_frame *slot = message.message;
    gx_frame_copy(slot, frame);
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
+   display->publish_copy += OSGetSystemTime() - copy_start;
    display->published++;
    return true;
 }

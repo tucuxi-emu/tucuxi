@@ -15,12 +15,16 @@ guest_main(int argc, void *argv)
    vm_perf_start(&perf, &machine->cpu);
    wii_halt_reason reason;
    do {
+      const OSTime frame_start = OSGetSystemTime();
       reason = vm_display_run_frame(display, machine, &perf);
+      runner->frame_time += OSGetSystemTime() - frame_start;
       char rate[96];
       if (runner->interval &&
           vm_perf_interval(&perf, &machine->cpu, display->gpu.frames_completed, rate,
                            sizeof(rate))) {
+         const OSTime callback_start = OSGetSystemTime();
          runner->interval(runner->ctx, rate);
+         runner->callback_time += OSGetSystemTime() - callback_start;
       }
       /* Waits for a free slot when the display is behind: the pacing. */
       vm_display_publish(display, &runner->stop);
@@ -55,6 +59,8 @@ vm_runner_start(vm_runner *runner, vm_machine *machine, vm_display *display, uns
    runner->stop = 0;
    runner->running = 1;
    runner->started = false;
+   runner->callback_time = 0;
+   runner->frame_time = 0;
 
    /* The default priority (16) on a core of its own: nothing to compete with. */
    if (!OSCreateThread(&runner->thread, guest_main, 1, runner,
