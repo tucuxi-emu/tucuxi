@@ -197,9 +197,10 @@ the same visible state as the GX reference.
       the RW/RX path (OSCodegenCopy itself returned false). The stage-c
       emitter (`cpu/src/recomp_emit.c`, 15 host tests) passed `recomp_probe`
       on hardware (32 words, zero GPR mismatches, correct PC). Compares, CR
-      and conditional branches are implemented and host-tested (163 C tests
-      total); the probe now checks those too. Next: memory helpers, then the
-      block cache.
+      and conditional branches are implemented and host-tested (169 C tests
+      total); the probe now checks those too. Common integer loads and stores
+      use fault-aware helpers, and the probe has a memory block. Next: the
+      block cache and dispatcher, then the benchmark.
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the

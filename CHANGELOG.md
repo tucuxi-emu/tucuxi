@@ -324,6 +324,14 @@ semantic versioning once there is a release to version.
   CR or CTR conditions and leave by the taken or fallthrough path. Five new
   host tests execute the emitted code through the interpreter; `recomp_probe`
   now also checks a taken/not-taken conditional block on hardware.
+- Recompiler memory accesses: `lwz`, `lwzu`, `lbz`, `lbzu`, `lhz`, `lhzu`,
+  `lha`, `lhau`, `stw`, `stwu`, `stb`, `stbu`, `sth` and `sthu`, plus the
+  indexed `lwzx`, `lbzx`, `lhzx`, `lhax`, `stwx`, `stwux`, `stbx` and `sthx`,
+  call `wii_recomp_load`/`wii_recomp_store`. Those use the new
+  `wii_cpu_read_memory`/`wii_cpu_write_memory`, so a fault raises a precise
+  guest DSI (or halts in harness mode) and the block exits before applying an
+  update form. `recomp_probe` gains a memory block that checks loads, stores,
+  byte/halfword forms and guest memory against the interpreter.
 
 ### Changed
 

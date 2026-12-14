@@ -36,10 +36,12 @@
 #include "wii/memory.h"
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
+#include "wii/recomp_mem.h"
 
 #define MEM_SIZE     0x00100000u
 #define PROGRAM_ADDR 0x80003100u
 #define EXIT_ADDR    0x80006000u
+#define PROBE_UNUSED(value) ((void) (value))
 
 static char sMountPath[256];
 static bool sSdReady = false;
@@ -53,15 +55,20 @@ static uint32_t sAreaBase;
 static uint32_t sAreaSize;
 static uint32_t sWordsA;
 static uint32_t sWordsB;
+static uint32_t sWordsC;
 static uint32_t sMismatchesA;
 static uint32_t sMismatchesB;
+static uint32_t sMismatchesC;
+static uint32_t sMemoryMismatchesC;
 static uint32_t sExpectedErrors;
 static uint32_t sPcA;
 static uint32_t sPcB4;
 static uint32_t sPcB5;
+static uint32_t sPcC;
 static uint32_t sHaltA;
 static uint32_t sHaltB4;
 static uint32_t sHaltB5;
+static uint32_t sHaltC;
 static uint32_t sStatus;
 
 static const uint32_t sProgramA[] = {
@@ -79,6 +86,17 @@ static const uint32_t sProgramB[] = {
    0x2C030005u, /* cmpwi r3, 5 */
    0x40822EFCu, /* bne EXIT_ADDR */
    0x44000002u, /* sc (not-taken path) */
+};
+
+static const uint32_t sProgramC[] = {
+   0x3C808000u, /* lis r4, 0x8000 */
+   0x60841000u, /* ori r4, r4, 0x1000 */
+   0x90640000u, /* stw r3, 0(r4) */
+   0x80A40000u, /* lwz r5, 0(r4) */
+   0x88C40001u, /* lbz r6, 1(r4) */
+   0xA0E40002u, /* lhz r7, 2(r4) */
+   0xB1040004u, /* sth r8, 4(r4) */
+   0x4E800020u, /* blr */
 };
 
 static void
@@ -115,6 +133,9 @@ save_report(const char *stage)
    fprintf(file, "B: words=%u halt=%u pc4=%08X pc5=%08X mismatches=%u\n",
            (unsigned) sWordsB, (unsigned) sHaltB4, (unsigned) sPcB4,
            (unsigned) sPcB5, (unsigned) sMismatchesB);
+   fprintf(file, "C: words=%u halt=%u pc=%08X mismatches=%u memory=%u\n",
+           (unsigned) sWordsC, (unsigned) sHaltC, (unsigned) sPcC,
+           (unsigned) sMismatchesC, (unsigned) sMemoryMismatchesC);
    fprintf(file, "expected errors: %u\n", (unsigned) sExpectedErrors);
    fprintf(file, "status: %u\n", (unsigned) sStatus);
    fclose(file);
@@ -148,7 +169,8 @@ emit_program(const uint32_t *program,
              size_t count,
              uint32_t *words,
              size_t *word_count,
-             wii_recomp_block *block)
+             wii_recomp_block *block,
+             const wii_recomp_ops *ops)
 {
    wii_recomp_emitter emitter;
 
@@ -157,7 +179,7 @@ emit_program(const uint32_t *program,
       return false;
    }
    wii_recomp_emitter_init(&emitter, words, WII_RECOMP_MAX_CODE_WORDS);
-   if (!wii_recomp_emit_block(&emitter, block) || emitter.overflow) {
+   if (!wii_recomp_emit_block(&emitter, block, ops) || emitter.overflow) {
       return false;
    }
    *word_count = emitter.count;
@@ -168,6 +190,7 @@ static bool
 run_interp(const uint32_t *program,
            size_t count,
            uint32_t argument,
+           uint32_t r8_value,
            wii_cpu *cpu)
 {
    if (!load_program(program, count)) {
@@ -175,6 +198,7 @@ run_interp(const uint32_t *program,
    }
    wii_cpu_init(cpu, &sMemory, PROGRAM_ADDR);
    cpu->gpr[3] = argument;
+   cpu->gpr[8] = r8_value;
    cpu->lr = EXIT_ADDR;
    (void) wii_cpu_run(cpu, 1000);
    return cpu->halt == WII_HALT_SC;
@@ -231,23 +255,32 @@ main(int argc, char **argv)
 
    uint32_t code_a[WII_RECOMP_MAX_CODE_WORDS];
    uint32_t code_b[WII_RECOMP_MAX_CODE_WORDS];
+   uint32_t code_c[WII_RECOMP_MAX_CODE_WORDS];
    size_t count_a = 0;
    size_t count_b = 0;
+   size_t count_c = 0;
    wii_recomp_block block_a;
    wii_recomp_block block_b;
+   wii_recomp_block block_c;
    wii_cpu interp_a;
    wii_cpu interp_b4;
    wii_cpu interp_b5;
+   wii_cpu interp_c;
+   uint32_t interp_memory_c[2] = { 0, 0 };
+   const wii_recomp_ops ops = {
+      (uint32_t) (uintptr_t) &wii_recomp_load,
+      (uint32_t) (uintptr_t) &wii_recomp_store,
+   };
 
    if (!emit_program(sProgramA, WII_ARRAY_SIZE(sProgramA), code_a, &count_a,
-                     &block_a) ||
+                     &block_a, &ops) ||
        block_a.end != WII_RECOMP_END_RETURN) {
       sStatus = 2;
       goto done;
    }
    sWordsA = (uint32_t) count_a;
 
-   if (!run_interp(sProgramA, WII_ARRAY_SIZE(sProgramA), 0, &interp_a)) {
+   if (!run_interp(sProgramA, WII_ARRAY_SIZE(sProgramA), 0, 0, &interp_a)) {
       sHaltA = (uint32_t) interp_a.halt;
       sStatus = 3;
       goto done;
@@ -255,15 +288,15 @@ main(int argc, char **argv)
    sHaltA = (uint32_t) interp_a.halt;
 
    if (!emit_program(sProgramB, WII_ARRAY_SIZE(sProgramB), code_b, &count_b,
-                     &block_b) ||
+                     &block_b, &ops) ||
        block_b.end != WII_RECOMP_END_CONDITIONAL) {
       sStatus = 4;
       goto done;
    }
    sWordsB = (uint32_t) count_b;
 
-   if (!run_interp(sProgramB, WII_ARRAY_SIZE(sProgramB), 4, &interp_b4) ||
-       !run_interp(sProgramB, WII_ARRAY_SIZE(sProgramB), 5, &interp_b5)) {
+   if (!run_interp(sProgramB, WII_ARRAY_SIZE(sProgramB), 4, 0, &interp_b4) ||
+       !run_interp(sProgramB, WII_ARRAY_SIZE(sProgramB), 5, 0, &interp_b5)) {
       sHaltB4 = (uint32_t) interp_b4.halt;
       sHaltB5 = (uint32_t) interp_b5.halt;
       sStatus = 5;
@@ -272,8 +305,28 @@ main(int argc, char **argv)
    sHaltB4 = (uint32_t) interp_b4.halt;
    sHaltB5 = (uint32_t) interp_b5.halt;
 
-   if (!vm_codegen_init(&sCodegen, 256u * 1024u)) {
+   if (!emit_program(sProgramC, WII_ARRAY_SIZE(sProgramC), code_c, &count_c,
+                     &block_c, &ops) ||
+       block_c.end != WII_RECOMP_END_RETURN) {
       sStatus = 6;
+      goto done;
+   }
+   sWordsC = (uint32_t) count_c;
+
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001004u, 4, 0));
+   if (!run_interp(sProgramC, WII_ARRAY_SIZE(sProgramC), 0x11223344u, 0xABCDu,
+                   &interp_c)) {
+      sHaltC = (uint32_t) interp_c.halt;
+      sStatus = 7;
+      goto done;
+   }
+   sHaltC = (uint32_t) interp_c.halt;
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &interp_memory_c[0]));
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001004u, 4, &interp_memory_c[1]));
+
+   if (!vm_codegen_init(&sCodegen, 256u * 1024u)) {
+      sStatus = 8;
       goto done;
    }
    sAreaBase = (uint32_t) sCodegen.base;
@@ -281,21 +334,23 @@ main(int argc, char **argv)
 
    void *dest_a = vm_codegen_alloc(&sCodegen, count_a * 4u, 64);
    void *dest_b = vm_codegen_alloc(&sCodegen, count_b * 4u, 64);
-   if (!dest_a || !dest_b) {
-      sStatus = 7;
+   void *dest_c = vm_codegen_alloc(&sCodegen, count_c * 4u, 64);
+   if (!dest_a || !dest_b || !dest_c) {
+      sStatus = 9;
       goto done;
    }
    memcpy(dest_a, code_a, count_a * 4u);
    memcpy(dest_b, code_b, count_b * 4u);
+   memcpy(dest_c, code_c, count_c * 4u);
    if (!vm_codegen_seal(&sCodegen)) {
-      sStatus = 8;
+      sStatus = 10;
       goto done;
    }
 
    wii_cpu recomp_a;
    wii_cpu_init(&recomp_a, &sMemory, PROGRAM_ADDR);
    recomp_a.lr = EXIT_ADDR;
-   sStatus = 9;
+   sStatus = 11;
    save_report("calling block A");
    ((void (*)(wii_cpu *)) dest_a)(&recomp_a);
    sPcA = recomp_a.pc;
@@ -333,8 +388,39 @@ main(int argc, char **argv)
       }
    }
 
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001004u, 4, 0));
+   wii_cpu recomp_c;
+   wii_cpu_init(&recomp_c, &sMemory, PROGRAM_ADDR);
+   recomp_c.gpr[3] = 0x11223344u;
+   recomp_c.gpr[8] = 0xABCDu;
+   recomp_c.lr = EXIT_ADDR;
+   save_report("calling block C");
+   ((void (*)(wii_cpu *)) dest_c)(&recomp_c);
+
+   sPcC = recomp_c.pc;
+   sMismatchesC = compare_gprs(&interp_c, &recomp_c);
+   uint32_t memory_c[2] = { 0, 0 };
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &memory_c[0]));
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001004u, 4, &memory_c[1]));
+   if (memory_c[0] != interp_memory_c[0]) {
+      sMemoryMismatchesC++;
+   }
+   if (memory_c[1] != interp_memory_c[1]) {
+      sMemoryMismatchesC++;
+   }
+   if (recomp_c.gpr[5] != 0x11223344u ||
+       recomp_c.gpr[6] != 0x22u ||
+       recomp_c.gpr[7] != 0x3344u ||
+       memory_c[0] != 0x11223344u ||
+       memory_c[1] != 0xABCD0000u ||
+       sPcC != EXIT_ADDR) {
+      sExpectedErrors++;
+   }
+
    sStatus = (sMismatchesA == 0 && sMismatchesB == 0 &&
-              sExpectedErrors == 0) ? 0u : 10u;
+              sMismatchesC == 0 && sMemoryMismatchesC == 0 &&
+              sExpectedErrors == 0) ? 0u : 12u;
 
 done:
    save_report("finished");
@@ -346,6 +432,9 @@ done:
    print_line("B halt=%u pc4=%08X pc5=%08X mismatches=%u",
               (unsigned) sHaltB4, (unsigned) sPcB4, (unsigned) sPcB5,
               (unsigned) sMismatchesB);
+   print_line("C halt=%u pc=%08X mismatches=%u memory=%u",
+              (unsigned) sHaltC, (unsigned) sPcC, (unsigned) sMismatchesC,
+              (unsigned) sMemoryMismatchesC);
    print_line("expected_errors=%u status=%u", (unsigned) sExpectedErrors,
               (unsigned) sStatus);
 

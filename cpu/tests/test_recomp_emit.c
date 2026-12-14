@@ -112,7 +112,7 @@ emit_and_run(emit_fixture *fixture, const wii_recomp_block *block)
    wii_recomp_emitter emitter;
 
    wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
-   WII_CHECK(wii_recomp_emit_block(&emitter, block));
+   WII_CHECK(wii_recomp_emit_block(&emitter, block, NULL));
    WII_CHECK(emitter.count > 0);
    WII_CHECK(!emitter.overflow);
    for (size_t i = 0; i < emitter.count; i++) {
@@ -487,7 +487,7 @@ WII_TEST(recomp_emit_rejects_memory_block)
    {
       wii_recomp_block block = discover_guest(&fixture);
       wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
-      WII_CHECK(!wii_recomp_emit_block(&emitter, &block));
+      WII_CHECK(!wii_recomp_emit_block(&emitter, &block, NULL));
       WII_CHECK_U32((uint32_t) emitter.count, 0);
       WII_CHECK(!emitter.overflow);
    }
@@ -510,7 +510,7 @@ WII_TEST(recomp_emit_rejects_record_forms)
    wii_recomp_block block = discover_guest(&fixture);
 
    wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
-   WII_CHECK(!wii_recomp_emit_block(&emitter, &block));
+   WII_CHECK(!wii_recomp_emit_block(&emitter, &block, NULL));
    WII_CHECK_U32((uint32_t) emitter.count, 0);
 
    fixture_free(&fixture);
@@ -531,7 +531,7 @@ WII_TEST(recomp_emit_reports_overflow)
    wii_recomp_block block = discover_guest(&fixture);
 
    wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
-   WII_CHECK(!wii_recomp_emit_block(&emitter, &block));
+   WII_CHECK(!wii_recomp_emit_block(&emitter, &block, NULL));
    WII_CHECK_U32((uint32_t) emitter.count, 0);
    WII_CHECK(emitter.overflow);
 

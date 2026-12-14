@@ -934,6 +934,30 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx)
    }
 }
 
+bool
+wii_cpu_read_memory(wii_cpu *cpu,
+                    uint32_t address,
+                    unsigned size,
+                    uint32_t *value)
+{
+   if (!cpu || !value) {
+      return false;
+   }
+   return cpu_mem_read(cpu, address, size, value);
+}
+
+bool
+wii_cpu_write_memory(wii_cpu *cpu,
+                     uint32_t address,
+                     unsigned size,
+                     uint32_t value)
+{
+   if (!cpu) {
+      return false;
+   }
+   return cpu_mem_write(cpu, address, size, value);
+}
+
 /* The floating-point loads and stores. `kind` is the primary opcode minus
  * 48 (bit 0 is the update form and is ignored here): 0/1 lfs, 2/3 lfd,
  * 4/5 stfs, 6/7 stfd. The indexed opcode-31 forms map onto the same kinds. */

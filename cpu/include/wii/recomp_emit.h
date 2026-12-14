@@ -38,6 +38,15 @@ extern "C" {
 /** @brief Recommended code-buffer size for one emitted block. */
 #define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 16u + 64u)
 
+/** @brief Absolute addresses of the helpers generated memory code calls. */
+typedef struct wii_recomp_ops
+{
+   /** Address of @ref wii_recomp_load; zero if memory is not supported. */
+   uint32_t load;
+   /** Address of @ref wii_recomp_store; zero if memory is not supported. */
+   uint32_t store;
+} wii_recomp_ops;
+
 /** @brief Destination for emitted instruction words. */
 typedef struct wii_recomp_emitter
 {
@@ -49,6 +58,10 @@ typedef struct wii_recomp_emitter
    size_t count;
    /** Set when ::capacity was too small for an emission. */
    bool overflow;
+   /** Branches to patch to the epilogue when a helper reports failure. */
+   size_t exit_fixups[WII_RECOMP_MAX_BLOCK];
+   /** Number of entries in ::exit_fixups. */
+   unsigned exit_fixup_count;
 } wii_recomp_emitter;
 
 /**
@@ -79,12 +92,16 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  *
  * @param emitter Emitter and destination buffer.
  * @param block   Block discovered by @ref wii_recomp_discover.
+ * @param ops     Helper addresses for memory instructions; NULL when the
+ *                block has none. A memory block with NULL or zero helpers is
+ *                rejected.
  *
  * @return true if the whole block was emitted, false otherwise.
  */
 bool
 wii_recomp_emit_block(wii_recomp_emitter *emitter,
-                      const wii_recomp_block *block);
+                      const wii_recomp_block *block,
+                      const wii_recomp_ops *ops);
 
 #ifdef __cplusplus
 }

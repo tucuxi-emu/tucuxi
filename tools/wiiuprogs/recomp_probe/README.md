@@ -2,11 +2,13 @@
 
 The first executable check of the M2 recompiler emitter (ADR 0008 stage c).
 
-The program runs two blocks:
+The program runs three blocks:
 
 1. Block A: `addi`, `lis`, `ori`, `mulli`, `rlwinm`, `add`, `blr`.
 2. Block B: `cmpwi` followed by `bne`, run with the branch taken and not
    taken.
+3. Block C: `stw`, `lwz`, `lbz`, `lhz` and `sth` through guest memory, with
+   the GPRs and the touched memory compared with the interpreter.
 
 Each is discovered with `wii_recomp_discover` and emitted with
 `wii_recomp_emit_block`; the words go into the Wii U codegen area
@@ -21,17 +23,19 @@ after it, so a crash still says how far it got.
 
 | Status | Meaning |
 |---|---|
-| 0 | both blocks matched the interpreter and all expected values |
+| 0 | all three blocks matched the interpreter and all expected values |
 | 1 | guest memory setup failed |
 | 2 | block A discovery/emission failed |
 | 3 | the interpreter did not halt with `sc` for block A |
 | 4 | block B discovery/emission failed |
 | 5 | the interpreter did not halt with `sc` for block B |
-| 6 | no codegen area available |
-| 7 | no space in the codegen area |
-| 8 | could not switch the area to executable |
-| 9 | calling generated code (report written before the call) |
-| 10 | GPR/CR mismatch, wrong expected value, or wrong guest PC |
+| 6 | block C discovery/emission failed |
+| 7 | the interpreter did not halt with `sc` for block C |
+| 8 | no codegen area available |
+| 9 | no space in the codegen area |
+| 10 | could not switch the area to executable |
+| 11 | calling generated code (report written before the call) |
+| 12 | GPR/CR/memory mismatch, wrong expected value, or wrong guest PC |
 
 ## Build and run
 
@@ -43,9 +47,10 @@ Copy `build/recomp_probe.wuhb` to `sd:/wiiu/apps/` and launch it with Aroma.
 Read `sd:/recomp_probe.txt`.
 
 This probe and the emitter are deliberately small: the non-record integer ALU
-set, compares, `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz` and `blr` are
-supported. Memory, other conditional branches and floating point still go to
-the interpreter (ADR 0008 stages d–f).
+set, compares, `mfcr`/`mtcrf`, common integer loads and stores, `b`, `bl`,
+`bc`, `bdnz`, `bdz` and `blr` are supported. Other memory forms, other
+conditional branches and floating point still go to the interpreter (ADR 0008
+stages d–f).
 
 ## Previous hardware result (2026-12-14, block A only)
 

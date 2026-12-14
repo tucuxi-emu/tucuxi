@@ -401,6 +401,228 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    return patch_bc(emitter, skip_branch, done_index);
 }
 
+/** @brief Emit `mr rA,rS` (an `or` with both operands the same). */
+static bool
+emit_mr(wii_recomp_emitter *emitter, unsigned ra, unsigned rs)
+{
+   return emit_word(emitter, x_form(31, rs, ra, rs, 444, false));
+}
+
+/** @brief Emit `li rD,SIMM`. */
+static bool
+emit_li(wii_recomp_emitter *emitter, unsigned rt, int32_t value)
+{
+   return emit_d(emitter, 14, rt, 0, value);
+}
+
+/** @brief Call an absolute helper address through CTR. */
+static bool
+emit_call_absolute(wii_recomp_emitter *emitter, uint32_t address)
+{
+   return emit_load_constant(emitter, 12, address) &&
+          emit_word(emitter, spr_form(31, 12, 9, 467)) &&
+          emit_word(emitter, 0x4E800421u);
+}
+
+/**
+ * @brief Branch to the epilogue when a helper returned false.
+ *
+ * The branch is patched after the block's normal PC store, so a fault keeps
+ * the precise guest PC the helper saw instead of the block exit PC.
+ */
+static bool
+emit_require_success(wii_recomp_emitter *emitter)
+{
+   size_t index;
+
+   if (emitter->exit_fixup_count >= WII_RECOMP_MAX_BLOCK) {
+      return false;
+   }
+   if (!emit_word(emitter, cmpi_form(11u, 3u, 0)) ||
+       !emit_bc_placeholder(emitter, 12u, 2u, &index)) {
+      return false;
+   }
+   emitter->exit_fixups[emitter->exit_fixup_count++] = index;
+   return true;
+}
+
+/** @brief Compute a D-form address into host r4. */
+static bool
+emit_address_d(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned ra = (word >> 16) & 0x1Fu;
+   const int32_t displacement = (int16_t) (word & 0xFFFFu);
+
+   if (ra == 0) {
+      return emit_li(emitter, 4, displacement);
+   }
+   return emit_load_gpr(emitter, 4, ra) &&
+          emit_d(emitter, 14, 4, 4, displacement);
+}
+
+/** @brief Compute an X-form address (RA or zero plus RB) into host r4. */
+static bool
+emit_address_x(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned ra = (word >> 16) & 0x1Fu;
+   const unsigned rb = (word >> 11) & 0x1Fu;
+
+   if (ra == 0) {
+      if (!emit_li(emitter, 4, 0)) {
+         return false;
+      }
+   } else if (!emit_load_gpr(emitter, 4, ra)) {
+      return false;
+   }
+   return emit_load_gpr(emitter, 5, rb) &&
+          emit_word(emitter, x_form(31, 4, 4, 5, 266, false));
+}
+
+/** @brief Emit a load through wii_recomp_load. */
+static bool
+emit_memory_load(wii_recomp_emitter *emitter,
+                 uint32_t word,
+                 uint32_t pc,
+                 unsigned size,
+                 bool sign_extend,
+                 bool indexed,
+                 bool update,
+                 const wii_recomp_ops *ops)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   if (!ops || ops->load == 0) {
+      return false;
+   }
+   if (!emit_store_pc(emitter, pc) ||
+       !(indexed ? emit_address_x(emitter, word)
+                 : emit_address_d(emitter, word)) ||
+       !emit_mr(emitter, 3, 31) ||
+       !emit_li(emitter, 5, (int32_t) size) ||
+       !emit_li(emitter, 6, sign_extend ? 1 : 0) ||
+       !emit_load_gpr(emitter, 7, rt) ||
+       !emit_call_absolute(emitter, ops->load) ||
+       !emit_require_success(emitter)) {
+      return false;
+   }
+   if (update) {
+      if (ra == 0) {
+         return false;
+      }
+      if (!(indexed ? emit_address_x(emitter, word)
+                    : emit_address_d(emitter, word)) ||
+          !emit_store_gpr(emitter, ra, 4)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+/** @brief Emit a store through wii_recomp_store. */
+static bool
+emit_memory_store(wii_recomp_emitter *emitter,
+                  uint32_t word,
+                  uint32_t pc,
+                  unsigned size,
+                  bool indexed,
+                  bool update,
+                  const wii_recomp_ops *ops)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   if (!ops || ops->store == 0) {
+      return false;
+   }
+   if (!emit_store_pc(emitter, pc) ||
+       !(indexed ? emit_address_x(emitter, word)
+                 : emit_address_d(emitter, word)) ||
+       !emit_mr(emitter, 3, 31) ||
+       !emit_li(emitter, 5, (int32_t) size) ||
+       !emit_load_gpr(emitter, 6, rt) ||
+       !emit_call_absolute(emitter, ops->store) ||
+       !emit_require_success(emitter)) {
+      return false;
+   }
+   if (update) {
+      if (ra == 0) {
+         return false;
+      }
+      if (!(indexed ? emit_address_x(emitter, word)
+                    : emit_address_d(emitter, word)) ||
+          !emit_store_gpr(emitter, ra, 4)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+/** @brief Emit one of the supported integer memory instructions. */
+static bool
+emit_memory(wii_recomp_emitter *emitter,
+            uint32_t word,
+            uint32_t pc,
+            const wii_recomp_ops *ops)
+{
+   const unsigned opcode = word >> 26;
+   const unsigned xo = (word >> 1) & 0x3FFu;
+
+   switch (opcode) {
+   case 32: /* lwz */
+      return emit_memory_load(emitter, word, pc, 4, false, false, false, ops);
+   case 33: /* lwzu */
+      return emit_memory_load(emitter, word, pc, 4, false, false, true, ops);
+   case 34: /* lbz */
+      return emit_memory_load(emitter, word, pc, 1, false, false, false, ops);
+   case 35: /* lbzu */
+      return emit_memory_load(emitter, word, pc, 1, false, false, true, ops);
+   case 36: /* stw */
+      return emit_memory_store(emitter, word, pc, 4, false, false, ops);
+   case 37: /* stwu */
+      return emit_memory_store(emitter, word, pc, 4, false, true, ops);
+   case 38: /* stb */
+      return emit_memory_store(emitter, word, pc, 1, false, false, ops);
+   case 39: /* stbu */
+      return emit_memory_store(emitter, word, pc, 1, false, true, ops);
+   case 40: /* lhz */
+      return emit_memory_load(emitter, word, pc, 2, false, false, false, ops);
+   case 41: /* lhzu */
+      return emit_memory_load(emitter, word, pc, 2, false, false, true, ops);
+   case 42: /* lha */
+      return emit_memory_load(emitter, word, pc, 2, true, false, false, ops);
+   case 43: /* lhau */
+      return emit_memory_load(emitter, word, pc, 2, true, false, true, ops);
+   case 44: /* sth */
+      return emit_memory_store(emitter, word, pc, 2, false, false, ops);
+   case 45: /* sthu */
+      return emit_memory_store(emitter, word, pc, 2, false, true, ops);
+   case 31:
+      switch (xo) {
+      case 23:  /* lwzx */
+         return emit_memory_load(emitter, word, pc, 4, false, true, false, ops);
+      case 87:  /* lbzx */
+         return emit_memory_load(emitter, word, pc, 1, false, true, false, ops);
+      case 151: /* stwx */
+         return emit_memory_store(emitter, word, pc, 4, true, false, ops);
+      case 183: /* stwux */
+         return emit_memory_store(emitter, word, pc, 4, true, true, ops);
+      case 215: /* stbx */
+         return emit_memory_store(emitter, word, pc, 1, true, false, ops);
+      case 279: /* lhzx */
+         return emit_memory_load(emitter, word, pc, 2, false, true, false, ops);
+      case 343: /* lhax */
+         return emit_memory_load(emitter, word, pc, 2, true, true, false, ops);
+      case 407: /* sthx */
+         return emit_memory_store(emitter, word, pc, 2, true, false, ops);
+      default:
+         return false;
+      }
+   default:
+      return false;
+   }
+}
+
 static bool
 emit_prologue(wii_recomp_emitter *emitter)
 {
@@ -551,9 +773,16 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
 
 /** @brief Emit one guest instruction, deferring the final branch to the block. */
 static bool
-emit_instruction(wii_recomp_emitter *emitter, uint32_t word)
+emit_instruction(wii_recomp_emitter *emitter,
+                 uint32_t word,
+                 uint32_t pc,
+                 const wii_recomp_ops *ops)
 {
    const unsigned opcode = word >> 26;
+
+   if (opcode >= 32u && opcode <= 47u) {
+      return emit_memory(emitter, word, pc, ops);
+   }
 
    switch (opcode) {
    case 7:     /* mulli */
@@ -573,6 +802,19 @@ emit_instruction(wii_recomp_emitter *emitter, uint32_t word)
    case 27:    /* xoris */
       return emit_logical_immediate(emitter, word, opcode);
    case 31:
+      switch ((word >> 1) & 0x3FFu) {
+      case 23:  /* lwzx */
+      case 87:  /* lbzx */
+      case 151: /* stwx */
+      case 183: /* stwux */
+      case 215: /* stbx */
+      case 279: /* lhzx */
+      case 343: /* lhax */
+      case 407: /* sthx */
+         return emit_memory(emitter, word, pc, ops);
+      default:
+         break;
+      }
       if (((word >> 1) & 0x3FFu) == 824u) { /* srawi */
          return emit_srawi(emitter, word);
       }
@@ -599,9 +841,11 @@ is_blr(uint32_t word)
 
 bool
 wii_recomp_emit_block(wii_recomp_emitter *emitter,
-                      const wii_recomp_block *block)
+                      const wii_recomp_block *block,
+                      const wii_recomp_ops *ops)
 {
    const size_t start = emitter ? emitter->count : 0;
+   const unsigned start_fixups = emitter ? emitter->exit_fixup_count : 0;
 
    if (!emitter || !block || !emitter->code || block->count == 0) {
       return false;
@@ -619,7 +863,8 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    }
 
    for (unsigned i = 0; i < block->count; i++) {
-      if (!emit_instruction(emitter, block->words[i])) {
+      if (!emit_instruction(emitter, block->words[i],
+                            block->start_pc + (uint32_t) i * 4u, ops)) {
          goto fail;
       }
    }
@@ -655,10 +900,21 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
       goto fail;
    }
 
+   {
+      const size_t epilogue_index = emitter->count;
+
+      for (unsigned i = 0; i < emitter->exit_fixup_count; i++) {
+         if (!patch_bc(emitter, emitter->exit_fixups[i], epilogue_index)) {
+            goto fail;
+         }
+      }
+   }
+
    return emit_epilogue(emitter);
 
 fail:
    emitter->count = start;
+   emitter->exit_fixup_count = start_fixups;
    return false;
 }
 
@@ -674,4 +930,5 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->capacity = code ? capacity : 0;
    emitter->count = 0;
    emitter->overflow = false;
+   emitter->exit_fixup_count = 0;
 }
