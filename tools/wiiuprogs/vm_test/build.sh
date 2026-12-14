@@ -12,6 +12,10 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 program="tools/wiiuprogs/vm_test"
+extra=""
+if [ "${TUCUXI_RECOMPILER:-0}" = "1" ]; then
+	extra="-DTUCUXI_RECOMPILER=ON"
+fi
 
 "$ENGINE" run --rm \
 	--volume "$repo:/work" \
@@ -19,7 +23,7 @@ program="tools/wiiuprogs/vm_test"
 	"$IMAGE" \
 	bash -lc "cmake -S $program -B $program/build \
 		-DCMAKE_TOOLCHAIN_FILE=\$DEVKITPRO/wut/share/wut.toolchain.cmake \
-		-DCMAKE_BUILD_TYPE=Release && \
+		-DCMAKE_BUILD_TYPE=Release $extra && \
 		cmake --build $program/build -j\$(nproc)"
 
 ls -l "$here/build/vm_test.rpx" "$here/build/vm_test.wuhb"

@@ -126,7 +126,9 @@ into Espresso machine code at run time:
 - (e) Block cache and dispatcher: started. `vm_recomp` compiles on first use,
   caches by guest PC and calls blocks; there is no chaining, invalidation or
   block-boundary interrupt delivery yet. A 1,000,000-iteration integer loop
-  measures interpreted and recompiled throughput on hardware.
+  measures interpreted and recompiled throughput on hardware. `vm_test` can
+  run its guest through the dispatcher with interpreter fallback, a
+  block-boundary device tick and block-granular decrementer accounting.
 - (f): not started.
 
 ## Codegen probe result (2026-12-14)

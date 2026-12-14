@@ -339,6 +339,12 @@ semantic versioning once there is a release to version.
 - Recompiler throughput probe: block E runs a 1,000,000-iteration integer loop
   through `vm_recomp` and reports interpreted and recompiled MIPS from the
   same guest program on hardware.
+- `vm_test` can run its guest through the recompiler when built with
+  `TUCUXI_RECOMPILER=1`. `vm_machine_run` dispatches blocks, falls back to one
+  interpreter instruction for unsupported blocks, ticks devices at block
+  boundaries and accounts the decrementer by block. `vm_recomp` uses a
+  4096-entry hash cache so real guest code does not thrash a 64-block table.
+  A `gx_cpu_bench` hardware run is pending.
 
 ### Changed
 

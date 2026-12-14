@@ -91,7 +91,12 @@ paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs
 ## Run
 
 Copy `build/vm_test.wuhb` to `sd:/wiiu/apps/` and launch it from the Homebrew
-Launcher. To run the Phase 1 guest fixture instead of the fallback:
+Launcher. Build with `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh` to
+run guest code through the block recompiler; without it the interpreter is
+used. The recompiler falls back to the interpreter for blocks it cannot
+translate and logs `vm_test: recompiler enabled` at startup.
+
+To run the Phase 1 guest fixture instead of the fallback:
 
 ```sh
 cp cpu/tests/guest/start.dol /path/to/sd/wiiu/vm/test.dol

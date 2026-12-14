@@ -29,7 +29,9 @@ extern "C" {
 #endif
 
 /** @brief Maximum number of cached blocks. */
-#define VM_RECOMP_MAX_BLOCKS 64u
+#define VM_RECOMP_MAX_BLOCKS 4096u
+/** @brief Direct-mapped hash buckets for block lookup. */
+#define VM_RECOMP_HASH_SIZE 4096u
 
 /** @brief One cached guest block. */
 typedef struct vm_recomp_entry
@@ -51,6 +53,8 @@ typedef struct vm_recomp
    vm_codegen *codegen;
    /** Cached blocks in discovery order. */
    vm_recomp_entry entries[VM_RECOMP_MAX_BLOCKS];
+   /** Hash buckets pointing into ::entries. */
+   vm_recomp_entry *buckets[VM_RECOMP_HASH_SIZE];
    /** Number of valid entries. */
    unsigned count;
    /** Blocks executed since initialisation. */

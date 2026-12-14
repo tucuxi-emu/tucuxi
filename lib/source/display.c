@@ -57,7 +57,7 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
    const OSTime slice_start = OSGetSystemTime();
    do {
       cpu->halt = WII_HALT_NONE;
-      reason = wii_cpu_run(cpu, VM_CHUNK_STEPS);
+      reason = vm_machine_run(machine, VM_CHUNK_STEPS);
       slice += VM_CHUNK_STEPS;
    } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
             display->gpu.frames_completed == frames_before);

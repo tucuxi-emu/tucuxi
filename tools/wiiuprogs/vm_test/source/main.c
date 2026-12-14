@@ -564,12 +564,19 @@ main(int argc, char **argv)
       }
 
       vm_machine_start(&machine, entry);
+#ifdef TUCUXI_RECOMPILER
+      if (vm_machine_enable_recompiler(&machine, 4u * 1024u * 1024u)) {
+         WHBLogPrint("vm_test: recompiler enabled");
+      } else {
+         WHBLogPrint("vm_test: recompiler unavailable; using interpreter");
+      }
+#endif
 #ifdef WII_HAVE_GXTOGX2
       run_with_graphics(&machine, loaded);
 #else
       vm_perf perf;
       vm_perf_start(&perf, &machine.cpu);
-      const wii_halt_reason reason = wii_cpu_run(&machine.cpu, 1000000);
+      const wii_halt_reason reason = vm_machine_run(&machine, 1000000);
       perf.guest = OSGetSystemTime() - perf.start;
       char extra[256];
       vm_perf_summary(&perf, &machine.cpu, 0, extra, sizeof(extra));
