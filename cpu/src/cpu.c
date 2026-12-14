@@ -1002,14 +1002,6 @@ wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {
    uint32_t instruction;
-   uint32_t next_pc;
-   unsigned opcode;
-   unsigned rd;
-   unsigned ra;
-   unsigned rb;
-   uint32_t simm;
-   uint32_t uimm;
-   uint32_t fpscr_before;
 
    if (!cpu || !cpu->memory) {
       return WII_HALT_MEMORY_FAULT;
@@ -1054,8 +1046,30 @@ wii_cpu_step(wii_cpu *cpu)
       return cpu->halt;
    }
 
-   cpu->last_instruction = instruction;
    cpu->instructions++;
+   return wii_cpu_execute(cpu, instruction);
+}
+
+wii_halt_reason
+wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
+{
+   uint32_t next_pc;
+   unsigned opcode;
+   unsigned rd;
+   unsigned ra;
+   unsigned rb;
+   uint32_t simm;
+   uint32_t uimm;
+   uint32_t fpscr_before;
+
+   if (!cpu || !cpu->memory) {
+      return WII_HALT_MEMORY_FAULT;
+   }
+   if (cpu->halt != WII_HALT_NONE) {
+      return cpu->halt;
+   }
+
+   cpu->last_instruction = instruction;
    fpscr_before = cpu->fpscr;
 
    opcode = instruction >> 26;

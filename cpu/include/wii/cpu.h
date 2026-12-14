@@ -227,6 +227,27 @@ wii_halt_reason
 wii_cpu_step(wii_cpu *cpu);
 
 /**
+ * @brief Execute one already-fetched instruction at `cpu->pc`.
+ *
+ * This is the decode and execute half of @ref wii_cpu_step, without the
+ * per-instruction work around it: no device tick, no interrupt or
+ * decrementer delivery, no timebase or decrementer advance, no fetch and no
+ * change to `cpu->instructions`. The recompiler calls it for instructions it
+ * does not emit natively, so they keep exactly the interpreter's semantics,
+ * and it accounts for time itself at block granularity.
+ *
+ * On return `cpu->pc` is the next instruction: `pc + 4`, unless the
+ * instruction branched or raised a guest exception.
+ *
+ * @param cpu         CPU whose `pc` is the address of @p instruction.
+ * @param instruction The instruction word at `cpu->pc`, in host order.
+ *
+ * @return The current halt state; ::WII_HALT_NONE if still running.
+ */
+wii_halt_reason
+wii_cpu_execute(wii_cpu *cpu, uint32_t instruction);
+
+/**
  * @brief Execute until a halt condition or the step budget is exhausted.
  *
  * @param cpu       CPU to run.
