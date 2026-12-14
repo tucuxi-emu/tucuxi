@@ -19,6 +19,7 @@ add_library(gx_to_gx2 STATIC
 	src/capture/capture.c
 	src/draw/packet.c
 	src/shader/shader_id.c
+	src/shader/shader_cache.c
 )
 
 target_include_directories(gx_to_gx2 PUBLIC include)
@@ -39,6 +40,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_bp_state.c
 	tests/test_xf_state.c
 	tests/test_shader_id.c
+	tests/test_shader_cache.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)
