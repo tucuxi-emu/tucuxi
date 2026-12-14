@@ -5,6 +5,13 @@
  * Maps guest MEM1/MEM2 through OSAllocVirtAddr + OSMapMemory when possible,
  * falls back to flat heap buffers, loads a DOL from the SD card (or a built-in
  * fallback program), runs the interpreter and prints the result.
+ *
+ * Built with the gxToGx2 submodule (WII_HAVE_GXTOGX2), it is the full Wii to
+ * Wii U graphics path instead: the guest runs in slices between frames, its GX
+ * commands go through the wii_gpu device, and each completed guest frame is
+ * drawn with GX2 on the TV and the GamePad. The console is replaced by the
+ * picture, so progress is logged over UDP and to sd:/vm_test.txt, and the
+ * clear colour shows the VM state (see vm_status_colour()).
  */
 
 #include <stdbool.h>
@@ -28,6 +35,14 @@
 #include "wii/ios.h"
 #include "wii/memory.h"
 #include "wpad_wiiu.h"
+
+#ifdef WII_HAVE_GXTOGX2
+#include <whb/gfx.h>
+#include <whb/log_udp.h>
+
+#include "gx/gx2_renderer.h"
+#include "wii/gpu.h"
+#endif
 
 #define VM_MEM1_VA 0xA0000000u
 #define VM_MEM2_VA 0xA2000000u
@@ -188,6 +203,9 @@ typedef struct ios_tick_ctx
    wii_cpu *cpu;
    wii_wpad *wpad;
    unsigned poll_counter;
+#ifdef WII_HAVE_GXTOGX2
+   wii_gpu *gpu;
+#endif
 } ios_tick_ctx;
 
 static void
@@ -197,13 +215,18 @@ ios_tick(void *ctx)
    if (state->wpad != NULL && (state->poll_counter++ & 0xFFu) == 0) {
       wpad_wiiu_poll(state->wpad);
    }
+#ifdef WII_HAVE_GXTOGX2
+   if (state->gpu != NULL) {
+      wii_gpu_service(state->gpu);
+   }
+#endif
    wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
    wii_ios_tick(state->ios);
 }
 
 static void
 write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
-             uint32_t r3, const uint32_t words[4])
+             uint32_t r3, const uint32_t words[4], const char *extra)
 {
    if (!WHBMountSdCard()) {
       return;
@@ -222,16 +245,140 @@ write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
       fprintf(file, "mem80001004=%08X\n", words[1]);
       fprintf(file, "mem80001008=%08X\n", words[2]);
       fprintf(file, "mem8000100C=%08X\n", words[3]);
+      if (extra) {
+         fputs(extra, file);
+      }
       fclose(file);
    }
    WHBUnmountSdCard();
 }
 
+/* Read the result words, log the halt and write sd:/vm_test.txt. */
+static void
+report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
+       wii_halt_reason reason, const char *extra)
+{
+   uint32_t words[4] = { 0, 0, 0, 0 };
+   for (unsigned i = 0; i < 4; i++) {
+      wii_mem_read(guest, 0x80001000u + i * 4u, 4, &words[i]);
+   }
+   WHBLogPrintf("vm_test: halt=%s pc=%08X", wii_halt_reason_name(reason), cpu->pc);
+   WHBLogPrintf("vm_test: r3=%08X mem=%08X %08X %08X %08X",
+                cpu->gpr[3], words[0], words[1], words[2], words[3]);
+   if (extra) {
+      WHBLogPrint(extra);
+   }
+   write_result(mapped, loaded, wii_halt_reason_name(reason), cpu->pc, cpu->gpr[3],
+                words, extra);
+}
+
+#ifdef WII_HAVE_GXTOGX2
+/* Guest instructions per presented frame, and the total before giving up. */
+#define VM_SLICE_STEPS 200000u
+#define VM_MAX_STEPS 400000000ull
+
+/* Clear colour by VM state: blue while the guest runs, green once it exits
+ * through sc, red if it stopped any other way, grey for the fallback
+ * program. The guest's own frames are drawn over it. */
+static void
+vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3])
+{
+   if (!loaded) {
+      rgb[0] = 0.15f, rgb[1] = 0.15f, rgb[2] = 0.15f;
+   } else if (running) {
+      rgb[0] = 0.0f, rgb[1] = 0.0f, rgb[2] = 0.2f;
+   } else if (reason == WII_HALT_SC) {
+      rgb[0] = 0.0f, rgb[1] = 0.15f, rgb[2] = 0.0f;
+   } else {
+      rgb[0] = 0.3f, rgb[1] = 0.0f, rgb[2] = 0.0f;
+   }
+}
+
+/* Run the guest between frames and present its GX output until the user
+ * leaves the app. */
+static void
+run_with_graphics(wii_cpu *cpu, wii_memory *guest, wii_irq *irq, wii_ios *ios,
+                  ios_tick_ctx *tick_ctx, bool mapped, bool loaded)
+{
+   static uint8_t capture[256 * 1024];
+   static gx_frame frames[2];
+   static wii_gpu gpu;
+   static gx2_renderer renderer;
+
+   wii_gpu_init(&gpu, guest, irq, capture, sizeof(capture), frames);
+   wii_ios_attach_broadway(ios, wii_gpu_mmio, &gpu);
+   tick_ctx->gpu = &gpu;
+
+   size_t gsh_size = 0;
+   uint8_t *gsh = read_file("/vol/content/pos_col_shader.gsh", &gsh_size);
+   const bool have_renderer = gsh != NULL && gx2_renderer_init(&renderer, gsh);
+   free(gsh);
+   if (!have_renderer) {
+      WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
+   }
+
+   wii_halt_reason reason = WII_HALT_NONE;
+   uint64_t executed = 0;
+   bool running = true;
+   while (WHBProcIsRunning()) {
+      if (running) {
+         cpu->halt = WII_HALT_NONE;
+         reason = wii_cpu_run(cpu, VM_SLICE_STEPS);
+         executed += VM_SLICE_STEPS;
+         if (reason != WII_HALT_STEP_LIMIT || executed >= VM_MAX_STEPS) {
+            running = false;
+            const gx_trace *c = &gpu.counts;
+            char extra[256];
+            snprintf(extra, sizeof(extra),
+                     "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
+                     "unknown=%u lost=%u\n",
+                     c->primitives, c->vertices, c->lists, c->draw_done,
+                     gpu.frames_completed, c->unknown, gpu.capture.lost_bytes);
+            report(cpu, guest, mapped, loaded, reason, extra);
+         }
+      }
+
+      const gx_frame *frame = wii_gpu_take_frame(&gpu);
+      if (frame && have_renderer) {
+         gx2_renderer_upload(&renderer, frame);
+      }
+
+      float rgb[3];
+      vm_status_colour(loaded, running, reason, rgb);
+      WHBGfxBeginRender();
+      WHBGfxBeginRenderTV();
+      WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
+      if (have_renderer) {
+         gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer());
+      }
+      WHBGfxFinishRenderTV();
+      WHBGfxBeginRenderDRC();
+      WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
+      if (have_renderer) {
+         gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer());
+      }
+      WHBGfxFinishRenderDRC();
+      WHBGfxFinishRender();
+   }
+
+   if (have_renderer) {
+      gx2_renderer_free(&renderer);
+   }
+}
+#endif
+
 int
 main(int argc, char **argv)
 {
+   (void) argc;
+   (void) argv;
    WHBProcInit();
+#ifdef WII_HAVE_GXTOGX2
+   WHBLogUdpInit();
+   WHBGfxInit();
+#else
    WHBLogConsoleInit();
+#endif
 
    vm_memory memory;
    if (!vm_memory_init(&memory)) {
@@ -247,11 +394,14 @@ main(int argc, char **argv)
          wii_ios ios;
          wii_irq irq;
          wii_dsp dsp;
+         wii_bt bt;
          wii_irq_init(&irq);
          wii_dsp_init(&dsp);
+         wii_bt_init(&bt);
          wii_ios_init(&ios, &guest);
          wii_ios_attach_irq(&ios, &irq);
          wii_ios_attach_dsp(&ios, &dsp);
+         wii_ios_attach_bt(&ios, &bt);
          wii_wpad wpad;
          wii_wpad_init(&wpad);
          wii_ios_attach_wpad(&ios, &wpad);
@@ -297,25 +447,24 @@ main(int argc, char **argv)
          tick_ctx.cpu = &cpu;
          tick_ctx.wpad = &wpad;
          wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
+#ifdef WII_HAVE_GXTOGX2
+         run_with_graphics(&cpu, &guest, &irq, &ios, &tick_ctx, memory.mapped, loaded);
+#else
          const wii_halt_reason reason = wii_cpu_run(&cpu, 1000000);
-
-         uint32_t words[4] = { 0, 0, 0, 0 };
-         for (unsigned i = 0; i < 4; i++) {
-            wii_mem_read(&guest, 0x80001000u + i * 4u, 4, &words[i]);
-         }
-
-         WHBLogPrintf("vm_test: halt=%s pc=%08X", wii_halt_reason_name(reason),
-                      cpu.pc);
-         WHBLogPrintf("vm_test: r3=%08X mem=%08X %08X %08X %08X",
-                      cpu.gpr[3], words[0], words[1], words[2], words[3]);
-         write_result(memory.mapped, loaded, wii_halt_reason_name(reason),
-                      cpu.pc, cpu.gpr[3], words);
+         report(&cpu, &guest, memory.mapped, loaded, reason, NULL);
+#endif
          wpad_wiiu_shutdown();
       }
    }
 
    vm_memory_destroy(&memory);
 
+#ifdef WII_HAVE_GXTOGX2
+   /* run_with_graphics() returns once the user leaves the app. */
+   WHBGfxShutdown();
+   WHBProcShutdown();
+   WHBLogUdpDeinit();
+#else
    while (WHBProcIsRunning()) {
       WHBLogConsoleDraw();
       OSSleepTicks(OSMillisecondsToTicks(50));
@@ -323,5 +472,6 @@ main(int argc, char **argv)
 
    WHBLogConsoleFree();
    WHBProcShutdown();
+#endif
    return 0;
 }

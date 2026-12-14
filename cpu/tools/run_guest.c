@@ -10,8 +10,7 @@
 #include "wii/memory.h"
 
 #ifdef WII_HAVE_GXTOGX2
-#include "gx/capture.h"
-#include "gx/draw.h"
+#include "wii/gpu.h"
 #endif
 
 static uint8_t *
@@ -74,48 +73,10 @@ typedef struct ios_tick_ctx
    wii_ios *ios;
    wii_cpu *cpu;
 #ifdef WII_HAVE_GXTOGX2
-   wii_irq *irq;
-   gx_fifo_capture *capture;
-   gx_fifo_decoder *trace;
-   gx_trace *counts;
+   wii_gpu *gpu;
 #endif
 } ios_tick_ctx;
 
-/* PI cause bit for the pixel engine finish signal (PE_FINISH is bit 10 of
- * INTSR; libogc maps it to IRQ_PI_PEFINISH). */
-#define PI_PE_FINISH (1u << 10)
-/* PI cause bit for the pixel engine token signal. */
-#define PI_PE_TOKEN (1u << 9)
-/* PE interrupt status/control. Writing bit 3 (finish) or bit 2 (token)
- * acknowledges that interrupt, which drops its PI cause line. */
-#define PE_INTERRUPT_STATUS 0xCC00100Au
-#define PE_ACK_FINISH 0x08u
-#define PE_ACK_TOKEN  0x04u
-
-#ifdef WII_HAVE_GXTOGX2
-typedef struct
-{
-   gx_fifo_capture *capture;
-   wii_irq *irq;
-} broadway_ctx;
-
-/* Unmodelled Broadway devices: the PE interrupt acknowledgement, then GX. */
-static bool
-broadway_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
-{
-   broadway_ctx *state = ctx;
-   if (write && value != NULL && address == PE_INTERRUPT_STATUS && size == 2) {
-      if (*value & PE_ACK_FINISH) {
-         wii_irq_clear(state->irq, PI_PE_FINISH);
-      }
-      if (*value & PE_ACK_TOKEN) {
-         wii_irq_clear(state->irq, PI_PE_TOKEN);
-      }
-      return true;
-   }
-   return gx_mmio(state->capture, address, size, write, value);
-}
-#endif
 
 static void
 ios_tick(void *ctx)
@@ -162,15 +123,10 @@ ios_tick(void *ctx)
    }
 
 #ifdef WII_HAVE_GXTOGX2
-   /* Keep up with the guest's GX stream. GX_DrawDone sleeps until the pixel
-    * engine reports finish, which real hardware raises after the draw-done
-    * register write; deliver it once that write has been seen. */
-   if (state->capture != NULL) {
-      const uint32_t before = state->counts->draw_done;
-      gx_fifo_capture_drain(state->capture, state->trace);
-      if (state->counts->draw_done != before && state->irq != NULL) {
-         wii_irq_raise(state->irq, PI_PE_FINISH);
-      }
+   /* Keep up with the guest's GX stream; this also delivers the pixel engine
+    * interrupts GX_DrawDone and GX_SetDrawSync wait for. */
+   if (state->gpu != NULL) {
+      wii_gpu_service(state->gpu);
    }
 #endif
    /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
@@ -262,15 +218,12 @@ main(int argc, char **argv)
    }
 
 #ifdef WII_HAVE_GXTOGX2
-   /* Capture GX commands written through the write-gather pipe. */
+   /* The GX device: pipe capture, decode, PE interrupts and frames. */
    static uint8_t gx_capture_bytes[256 * 1024];
-   gx_fifo_capture gx_capture;
-   gx_fifo_capture_init(&gx_capture, gx_capture_bytes, sizeof(gx_capture_bytes));
-   broadway_ctx broadway = { &gx_capture, &irq };
-   wii_ios_attach_broadway(&ios, broadway_mmio, &broadway);
-   gx_fifo_decoder gx_trace_decoder;
-   gx_trace gx_trace;
-   gx_trace_init(&gx_trace, &gx_trace_decoder);
+   static gx_frame gx_frames[2];
+   static wii_gpu gpu;
+   wii_gpu_init(&gpu, &memory, &irq, gx_capture_bytes, sizeof(gx_capture_bytes), gx_frames);
+   wii_ios_attach_broadway(&ios, wii_gpu_mmio, &gpu);
 #endif
 
    wii_image_info info;
@@ -301,10 +254,7 @@ main(int argc, char **argv)
    tick_ctx.ios = &ios;
    tick_ctx.cpu = &cpu;
 #ifdef WII_HAVE_GXTOGX2
-   tick_ctx.irq = &irq;
-   tick_ctx.capture = &gx_capture;
-   tick_ctx.trace = &gx_trace_decoder;
-   tick_ctx.counts = &gx_trace;
+   tick_ctx.gpu = &gpu;
 #endif
    wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
 
@@ -435,79 +385,67 @@ main(int argc, char **argv)
    printf("ios requests=%u last=%s\n", ios.request_count, ios.last_path);
    printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
 #ifdef WII_HAVE_GXTOGX2
-   printf("gx pipe writes=%u captured=%u bytes lost=%u bytes\n",
-          gx_capture.write_count, gx_capture.length, gx_capture.lost_bytes);
-
-   /* Decode the trace into a command histogram. The decoder keeps CP state,
-    * so primitive commands are sized the way the hardware would size them. */
-   const uint32_t gx_captured_bytes = gx_capture.length;
+   printf("gx pipe writes=%u pending=%u bytes lost=%u bytes\n",
+          gpu.capture.write_count, gpu.capture.length, gpu.capture.lost_bytes);
    if (getenv("WII_GX_DUMP")) {
-      /* Undrained bytes are shown first; the rest was consumed by the tick. */
-      for (unsigned i = 0; i < gx_capture.length; i++) {
+      /* Bytes still undecoded at the halt; the rest went through the tick. */
+      for (unsigned i = 0; i < gpu.capture.length; i++) {
          printf("%02X%s", gx_capture_bytes[i], i % 16 == 15 ? "\n" : " ");
       }
+      printf("\n");
    }
-   const gx_fifo_status gx_status = gx_fifo_capture_drain(&gx_capture, &gx_trace_decoder);
+   const gx_fifo_status gx_status = wii_gpu_service(&gpu);
+   const gx_trace *gx_counts = &gpu.counts;
    printf("gx decode status=%d cp=%u xf=%u indexed=%u bp=%u primitives=%u lists=%u "
           "misc=%u unknown=%u vertices=%u draw_done=%u\n",
-          (int) gx_status, gx_trace.cp, gx_trace.xf, gx_trace.indexed, gx_trace.bp,
-          gx_trace.primitives, gx_trace.lists, gx_trace.misc, gx_trace.unknown,
-          gx_trace.vertices, gx_trace.draw_done);
+          (int) gx_status, gx_counts->cp, gx_counts->xf, gx_counts->indexed,
+          gx_counts->bp, gx_counts->primitives, gx_counts->lists, gx_counts->misc,
+          gx_counts->unknown, gx_counts->vertices, gx_counts->draw_done);
 
-   gx_fifo_decoder packet_decoder;
-   gx_fifo_callbacks packet_callbacks;
-   gx_packet_builder packet_builder;
-   gx_draw_packet packet;
-   memset(&packet_callbacks, 0, sizeof(packet_callbacks));
-   gx_fifo_decoder_init(&packet_decoder, &packet_callbacks);
-   gx_packet_builder_init(&packet_builder, &packet_decoder, &packet);
-   packet_callbacks.user = &packet_builder;
-   packet_callbacks.on_primitive = gx_packet_builder_on_primitive;
-   gx_fifo_decoder_init(&packet_decoder, &packet_callbacks);
-   gx_packet_builder_init(&packet_builder, &packet_decoder, &packet);
-   const gx_fifo_status packet_status =
-      gx_fifo_decode(&packet_decoder, gx_capture_bytes, gx_captured_bytes);
-   printf("gx packet status=%d failed=%d primitive=%u vertices=%u stride=%u\n",
-          (int) packet_status, packet_builder.failed ? 1 : 0,
-          packet.primitive, packet.vertex_count, packet.vertex_stride);
-   if (packet.vertex_count > 0) {
-      printf("gx packet v0=(%.1f,%.1f,%.1f) rgba=%u,%u,%u,%u\n",
-             packet.vertices[0].position[0], packet.vertices[0].position[1],
-             packet.vertices[0].position[2], packet.vertices[0].color[0],
-             packet.vertices[0].color[1], packet.vertices[0].color[2],
-             packet.vertices[0].color[3]);
+   /* The last completed frame, or the draws since the last boundary if the
+    * program never completed one. */
+   const gx_frame *frame = wii_gpu_last_frame(&gpu);
+   const bool frame_completed = frame != NULL;
+   if (!frame) {
+      frame = wii_gpu_pending_frame(&gpu);
+   }
+   printf("gx frame completed=%u %s draws=%u vertices=%u dropped=%u flags=0x%X "
+          "lists_missing=%u\n",
+          gpu.frames_completed, frame_completed ? "last" : "pending",
+          frame->draw_count, frame->vertex_count, frame->dropped_draws, frame->flags,
+          gpu.lists_missing);
+   for (uint32_t i = 0; i < frame->vertex_count && i < 3; i++) {
+      const gx_frame_vertex *v = &frame->vertices[i];
+      printf("gx frame v%u clip=(%.3f,%.3f,%.3f,%.3f) rgba=%u,%u,%u,%u\n", i,
+             v->position[0], v->position[1], v->position[2], v->position[3],
+             v->color[0], v->color[1], v->color[2], v->color[3]);
    }
    const char *packet_path = getenv("WII_GX_PACKET");
    if (packet_path) {
-      uint8_t packet_bytes[GX_PACKET_HEADER_SIZE +
-                          GX_PACKET_MAX_VERTICES * 16u];
+      static uint8_t packet_bytes[GX_PACKET_HEADER_SIZE +
+                                  GX_FRAME_MAX_DRAWS * GX_PACKET_DRAW_SIZE +
+                                  GX_FRAME_MAX_VERTICES * GX_PACKET_VERTEX_SIZE];
       size_t packet_size = 0;
-      if (!gx_packet_serialize(&packet, packet_bytes, sizeof(packet_bytes),
-                               &packet_size)) {
-         fprintf(stderr, "failed to serialize GX packet\n");
+      FILE *packet_file = NULL;
+      if (!gx_frame_serialize(frame, packet_bytes, sizeof(packet_bytes), &packet_size)) {
+         fprintf(stderr, "failed to serialize GX frame\n");
+      } else if (!(packet_file = fopen(packet_path, "wb")) ||
+                 fwrite(packet_bytes, 1, packet_size, packet_file) != packet_size) {
+         fprintf(stderr, "failed to write GX frame\n");
       } else {
-         FILE *packet_file = fopen(packet_path, "wb");
-         if (!packet_file ||
-             fwrite(packet_bytes, 1, packet_size, packet_file) != packet_size) {
-            fprintf(stderr, "failed to write GX packet\n");
-            if (packet_file) {
-               fclose(packet_file);
-            }
-         } else {
-            fclose(packet_file);
-            printf("gx packet written to %s (%zu bytes)\n", packet_path,
-                   packet_size);
-         }
+         printf("gx frame written to %s (%zu bytes)\n", packet_path, packet_size);
+      }
+      if (packet_file) {
+         fclose(packet_file);
       }
    }
-   gx_fifo_capture_reset(&gx_capture);
 
    const char *gx_trace_path = getenv("WII_GX_TRACE");
    if (gx_trace_path) {
       /* The file holds the bytes the decoder could not account for, if any. */
       FILE *trace = fopen(gx_trace_path, "wb");
       if (trace) {
-         fwrite(gx_capture_bytes, 1, gx_capture.length, trace);
+         fwrite(gx_capture_bytes, 1, gpu.capture.length, trace);
          fclose(trace);
       }
    }

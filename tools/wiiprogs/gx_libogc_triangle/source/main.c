@@ -15,6 +15,7 @@ int
 main(void)
 {
    Mtx viewMtx;
+   Mtx44 projection;
 
    GX_Init(s_fifo, sizeof(s_fifo));
 
@@ -32,6 +33,10 @@ main(void)
 
    guMtxIdentity(viewMtx);
    GX_LoadPosMtxImm(viewMtx, GX_PNMTX0);
+   /* Unit orthographic projection: x and y in [-1, 1] fill the viewport,
+    * z in [0, -1] is the depth range. GX_Init does not load a projection. */
+   guOrtho(projection, 1.0f, -1.0f, -1.0f, 1.0f, 0.0f, 1.0f);
+   GX_LoadProjectionMtx(projection, GX_ORTHOGRAPHIC);
    GX_SetNumTexGens(0);
    GX_SetNumChans(0);
    GX_SetTexCoordGen(GX_TEXCOORD0, GX_TG_MTX2x4, GX_TG_POS, GX_IDENTITY);
