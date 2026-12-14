@@ -42,9 +42,10 @@ draw-done and frame counts.
 ./build.sh
 ```
 
-The script mounts the repository root because the app compiles the shared
-`cpu/` sources and links the `tucuxi_vm` library from `lib/` (override the
-paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs `build/vm_test.rpx` and `build/vm_test.wuhb`.
+The script mounts the repository root because the app links the libraries in
+`lib/`, which build the shared `cpu/` and `gxToGx2/` sources (override the
+paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs
+`build/vm_test.rpx` and `build/vm_test.wuhb`.
 
 ## Run
 

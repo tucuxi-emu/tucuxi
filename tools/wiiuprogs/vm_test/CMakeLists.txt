@@ -15,25 +15,10 @@ endif()
 
 add_executable(${PROJECT_NAME}
 	source/main.c
-	${CPU_DIR}/src/boot.c
-	${CPU_DIR}/src/cpu.c
-	${CPU_DIR}/src/dol.c
-	${CPU_DIR}/src/ios.c
-	${CPU_DIR}/src/nand.c
-	${CPU_DIR}/src/nand_host.c
-	${CPU_DIR}/src/sysconf.c
-	${CPU_DIR}/src/bt.c
-	${CPU_DIR}/src/wpad.c
-	${CPU_DIR}/src/irq.c
-	${CPU_DIR}/src/dsp.c
-	${CPU_DIR}/src/memory.c
 )
 
-target_include_directories(${PROJECT_NAME} PRIVATE
-	${CPU_DIR}/include
-)
-
-# Shared Wii U VM host code (guest RAM mapping, ...), see lib/README.md.
+# The VM and the shared Wii U host code (tucuxi_vm brings the portable VM,
+# tucuxi_wii, with it), see lib/README.md.
 add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
 target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 

@@ -221,6 +221,10 @@ semantic versioning once there is a release to version.
   `wii_gpu` device, the gxToGx2 renderer, one guest frame per display
   refresh and drawing on the TV and GamePad. `vm_test` links it instead of
   compiling the GX sources itself. Behaviour is unchanged.
+- `lib/` builds the portable VM for the Wii U as `tucuxi_wii`, which
+  `tucuxi_vm` links, so Wii U programs no longer list `cpu/src` files;
+  `vm_test`'s CMake is down to its own `main.c`. It also picks up
+  `pqueue.c`, which the host build already had.
 
 ### Fixed
 

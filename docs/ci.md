@@ -36,8 +36,8 @@ It builds:
 - `tools/wiiprogs/wiimote` with the wut/Wii Makefile (`wiimote.dol`);
 - `gx2_triangle`, `cpu_probe`, `priv_probe` and `vm_test` with CMake and
   `wut.toolchain.cmake` (`.rpx` + `.wuhb`);
-- the `tucuxi_vm` and `tucuxi_vm_gx` libraries in `lib/`, as part of the
-  `vm_test` build;
+- the `tucuxi_wii`, `tucuxi_vm` and `tucuxi_vm_gx` libraries in `lib/`, as
+  part of the `vm_test` build;
 - the hand-written guest fixtures and unmodified-libogc probe with devkitPPC.
 
 The job also builds the host VM inside the container and runs the libogc probe
