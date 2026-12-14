@@ -48,9 +48,9 @@
 #endif
 
 #ifdef VM_HAVE_CAFEGLSL
+#include <malloc.h>
+
 #include <cafeglsl/CafeGLSLCompiler.h>
-#include <coreinit/memexpheap.h>
-#include <coreinit/memheap.h>
 
 #include "shader_bench.h"
 #include "vm/shader_compiler.h"
@@ -231,19 +231,27 @@ typedef struct shader_bench_stats
    bool probe_ok[SHADER_BENCH_PROBES];
    unsigned queued;
    bool reported;
-   uint32_t heap_before;
+   int main_priority;
+   int compile_priority;
+   size_t malloc_before;      /* mallinfo().uordblks: bytes malloc has handed out */
+   size_t malloc_after;
    OSTime start;
+   OSTime done;               /* when the last shader came back */
    char failure[VM_SHADER_LOG_SIZE + 64];
+   /* Main thread timing, to see whether compiles delay presenting. */
+   OSTime last_present;
+   uint32_t max_gap_us;
+   uint32_t max_gap_at_ms;    /* since the compiler started */
+   uint32_t late_during;      /* refresh gaps over 25 ms while compiling */
+   uint32_t max_gap_during_us; /* longest refresh gap while compiling */
+   uint32_t late_after;       /* ... and afterwards */
+   uint32_t refreshes_during;
+   uint32_t refreshes_after;
+   uint32_t max_pump_us;
 } shader_bench_stats;
 
 static shader_bench_stats s_bench;
 static vm_shader_compiler s_compiler;
-
-static uint32_t
-mem2_free(void)
-{
-   return MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2));
-}
 
 /* Main thread: one compile came back. */
 static void
@@ -286,8 +294,9 @@ bench_start(gx_shader_cache *cache)
    static gx_shader_entry entries[256];
    static uint32_t queue[64];
    memset(&s_bench, 0, sizeof(s_bench));
-   s_bench.heap_before = mem2_free();
+   s_bench.malloc_before = mallinfo().uordblks;
    s_bench.start = OSGetSystemTime();
+   s_bench.last_present = s_bench.start;
    gx_shader_cache_init(cache, entries, 256, queue, 64);
    s_bench.queued = shader_bench_queue(cache);
    /* Lower priority (a larger number) than the main thread, same core. */
@@ -295,18 +304,63 @@ bench_start(gx_shader_cache *cache)
    if (priority > 31) {
       priority = 31;
    }
+   s_bench.main_priority = OSGetThreadPriority(OSGetCurrentThread());
+   s_bench.compile_priority = priority;
    if (!vm_shader_compiler_start(&s_compiler, cache, shader_bench_source, bench_result,
                                  &s_bench, 1, priority)) {
       WHBLogPrint("vm_test: could not start the shader compile thread");
    }
 }
 
-/* Main thread, once every queued shader is back: sd:/vm_shaders.txt. */
+/* Main thread, after each refresh: the gap since the previous one. */
+static void
+bench_present(void)
+{
+   const OSTime now = OSGetSystemTime();
+   const uint32_t gap_us = (uint32_t) OSTicksToMicroseconds(now - s_bench.last_present);
+   s_bench.last_present = now;
+   if (gap_us > s_bench.max_gap_us) {
+      s_bench.max_gap_us = gap_us;
+      s_bench.max_gap_at_ms = (uint32_t) OSTicksToMilliseconds(now - s_bench.start);
+   }
+   const bool late = gap_us > 25000u;
+   if (s_bench.reported) {
+      s_bench.refreshes_after++;
+      s_bench.late_after += late;
+   } else {
+      s_bench.refreshes_during++;
+      s_bench.late_during += late;
+      if (gap_us > s_bench.max_gap_during_us) {
+         s_bench.max_gap_during_us = gap_us;
+      }
+   }
+}
+
+/* Main thread, at exit: how presenting fared during and after the compiles. */
+static void
+bench_append_presenting(void)
+{
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "a");
+   if (!file) {
+      return;
+   }
+   fprintf(file, "present refreshes_during=%u late_during=%u max_gap_during_us=%u "
+                 "refreshes_after=%u late_after=%u max_gap_us=%u max_gap_at_ms=%u "
+                 "max_pump_us=%u\n",
+           s_bench.refreshes_during, s_bench.late_during, s_bench.max_gap_during_us,
+           s_bench.refreshes_after, s_bench.late_after, s_bench.max_gap_us,
+           s_bench.max_gap_at_ms, s_bench.max_pump_us);
+   fclose(file);
+}
+
+/* Main thread, at exit: sd:/vm_shaders.txt, from the numbers noted when the
+ * last shader came back. */
 static void
 bench_report(void)
 {
-   const uint32_t heap_after = mem2_free();
-   const uint64_t wall_ms = OSTicksToMilliseconds(OSGetSystemTime() - s_bench.start);
+   const uint64_t wall_ms = OSTicksToMilliseconds(s_bench.done - s_bench.start);
    char path[256];
    snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "w");
@@ -325,15 +379,17 @@ bench_report(void)
       fprintf(file, "stages%u compiled=%u avg_us=%u max_us=%u\n", shader_bench_stages(n),
               s_bench.count[n], avg, s_bench.max_us[n]);
    }
-   fprintf(file, "queued=%u compiled=%u failed=%u wall_ms=%llu heap_used_kb=%d\n",
+   /* malloc's own count: MEM2 heap free space does not move, since wut's
+    * allocator reserves its memory up front. */
+   fprintf(file, "queued=%u compiled=%u failed=%u wall_ms=%llu malloc_used_kb=%d\n",
            s_bench.queued, s_compiler.compiled, s_compiler.failed, (unsigned long long) wall_ms,
-           (int) (((int64_t) s_bench.heap_before - (int64_t) heap_after) / 1024));
+           (int) (((int64_t) s_bench.malloc_after - (int64_t) s_bench.malloc_before) / 1024));
+   fprintf(file, "priority main=%d compile=%d\n", s_bench.main_priority,
+           s_bench.compile_priority);
    if (s_bench.failure[0]) {
       fprintf(file, "first_failure %s\n", s_bench.failure);
    }
    fclose(file);
-   WHBLogPrintf("vm_test: shaders compiled=%u failed=%u wall_ms=%llu", s_compiler.compiled,
-                s_compiler.failed, (unsigned long long) wall_ms);
 }
 #endif
 
@@ -369,12 +425,23 @@ run_with_graphics(vm_machine *machine, bool loaded)
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
 #ifdef VM_HAVE_CAFEGLSL
+      bench_present();
       /* After the frame's work: finished shaders in, queued requests out. */
+      const OSTime pump_start = OSGetSystemTime();
       vm_shader_compiler_pump(&s_compiler);
+      const uint32_t pump_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - pump_start);
+      if (pump_us > s_bench.max_pump_us) {
+         s_bench.max_pump_us = pump_us;
+      }
       if (!s_bench.reported && s_compiler.initialized &&
           s_compiler.compiled + s_compiler.failed == s_bench.queued) {
+         /* Note the numbers now; the file is written at exit, since SD
+          * writes on this thread stall presenting (500 ms measured). */
          s_bench.reported = true;
-         bench_report();
+         s_bench.done = OSGetSystemTime();
+         s_bench.malloc_after = mallinfo().uordblks;
+         WHBLogPrintf("vm_test: shaders compiled=%u failed=%u", s_compiler.compiled,
+                      s_compiler.failed);
       }
 #endif
    }
@@ -385,6 +452,10 @@ run_with_graphics(vm_machine *machine, bool loaded)
 #ifdef VM_HAVE_CAFEGLSL
    vm_shader_compiler_stop(&s_compiler);
    vm_shader_compiler_free_all(&shaders);
+   if (s_bench.reported) {
+      bench_report();
+      bench_append_presenting();
+   }
 #endif
    vm_display_free(&display);
 }

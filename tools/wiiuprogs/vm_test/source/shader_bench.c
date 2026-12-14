@@ -92,13 +92,24 @@ shader_bench_queue(gx_shader_cache *cache)
       probe_id(&id, probe);
       queued += gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_PRESET) != NULL;
    }
-   for (unsigned size = 0; size < SHADER_BENCH_SIZES; size++) {
-      for (unsigned variant = 0; variant < SHADER_BENCH_VARIANTS; variant++) {
-         gx_draw_state state;
-         gx_shader_id id;
-         preset_state(&state, s_stages[size], variant);
-         gx_shader_id_from_state(&state, &id);
-         queued += gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_PRESET) != NULL;
+   /* The measured sizes first, then every other stage count up to 16: about
+    * a second of continuous compiling, to load the main core. */
+   for (unsigned pass = 0; pass < 2; pass++) {
+      for (unsigned stages = 1; stages <= GX_TEV_STAGES; stages++) {
+         bool measured = false;
+         for (unsigned size = 0; size < SHADER_BENCH_SIZES; size++) {
+            measured |= s_stages[size] == stages;
+         }
+         if (measured != (pass == 0)) {
+            continue;
+         }
+         for (unsigned variant = 0; variant < SHADER_BENCH_VARIANTS; variant++) {
+            gx_draw_state state;
+            gx_shader_id id;
+            preset_state(&state, stages, variant);
+            gx_shader_id_from_state(&state, &id);
+            queued += gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_PRESET) != NULL;
+         }
       }
    }
    return queued;

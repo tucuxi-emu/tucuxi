@@ -4,10 +4,11 @@
  * @brief Shader compile benchmark for vm_test (issue #3, ADR 0004).
  *
  * Until the TEV shader generator exists (issue #4), vm_test measures the
- * compile thread with representative stand-ins: preset draw states with 1,
- * 2, 4 and 8 TEV stages (three variants each), queued through the real
- * shader table at boot, and a small GLSL writer that turns their shader IDs
- * into TEV-like pixel shaders. Two trivial probes go first, one in GLSL 3.30
+ * compile thread with representative stand-ins: preset draw states with 1 to
+ * 16 TEV stages (three variants each; 1, 2, 4 and 8 are reported, the rest
+ * load the main core for about a second), queued through the real shader
+ * table at boot, and a small GLSL writer that turns their shader IDs into
+ * TEV-like pixel shaders. Two trivial probes go first, one in GLSL 3.30
  * and one in 4.50 with explicit bindings, to tell a broken compiler from a
  * dialect it does not accept.
  *
@@ -34,7 +35,8 @@ unsigned
 shader_bench_stages(unsigned n);
 
 /**
- * Queue the probes, then every preset, as GX_SHADER_SOURCE_PRESET requests.
+ * Queue the probes, the presets of the reported sizes, then the rest, as
+ * GX_SHADER_SOURCE_PRESET requests.
  *
  * @return Shaders queued.
  */
