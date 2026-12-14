@@ -2,7 +2,10 @@
 #include "wii/ios.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+
+#include "wii/di.h"
 
 #define IPC_REG_PPCMSG  0u
 #define IPC_REG_PPCCTRL 1u
@@ -752,6 +755,160 @@ handle_file_command(wii_ios *ios, uint32_t request, uint32_t command)
    write_request_result(ios, request, (uint32_t) result);
 }
 
+/* Read the two parameter words of a DI command block: the transfer length
+ * (or command parameter) at +4 and the position at +8. */
+static uint32_t
+di_parameters(wii_ios *ios, uint32_t input, uint32_t input_length,
+              uint32_t *parameter, uint32_t *position)
+{
+   const uint32_t guest = physical_to_guest(input);
+
+   if (input_length != WII_DI_COMMAND_SIZE) {
+      return WII_DI_SECURITY_ERROR;
+   }
+   if (!guest ||
+       !wii_mem_read(ios->memory, guest + 4u, 4, parameter) ||
+       !wii_mem_read(ios->memory, guest + 8u, 4, position)) {
+      return WII_DI_SECURITY_ERROR;
+   }
+   return WII_DI_SUCCESS;
+}
+
+/* Write one big-endian word to an ioctl output buffer. */
+static uint32_t
+di_write_word(wii_ios *ios, uint32_t output, uint32_t output_length, uint32_t value)
+{
+   const uint32_t guest = physical_to_guest(output);
+
+   if (output_length < 4u || !guest ||
+       !wii_mem_is_mapped(ios->memory, guest, 4)) {
+      return WII_DI_SECURITY_ERROR;
+   }
+   return wii_mem_write(ios->memory, guest, 4, value) ? WII_DI_SUCCESS
+                                                      : WII_DI_SECURITY_ERROR;
+}
+
+/* Copy an image region into an ioctl output buffer. A short output buffer is
+ * a timed-out DMA transfer, as on hardware; a short image read is too. */
+static uint32_t
+di_transfer(wii_ios *ios, wii_di *di, uint32_t position, uint32_t length,
+            uint32_t output, uint32_t output_length)
+{
+   const uint64_t offset = (uint64_t) position * 4u;
+   const uint32_t guest = physical_to_guest(output);
+   uint8_t *buffer = NULL;
+   uint32_t result = WII_DI_SUCCESS;
+
+   if (output_length < length) {
+      return WII_DI_READ_TIMED_OUT;
+   }
+   if (length != 0) {
+      if (!guest || !wii_mem_is_mapped(ios->memory, guest, length)) {
+         return WII_DI_BAD_ARGUMENT;
+      }
+      buffer = malloc(length);
+      if (!buffer) {
+         return WII_DI_READ_TIMED_OUT;
+      }
+   }
+   if (!wii_di_read(di, offset, buffer, length) ||
+       !wii_mem_write_bytes(ios->memory, guest, buffer, length)) {
+      result = WII_DI_READ_TIMED_OUT;
+   } else {
+      di->last_length = length;
+   }
+   free(buffer);
+   return result;
+}
+
+/* Fill an output buffer with a constant byte (Inquiry's reply). */
+static uint32_t
+di_write_fill(wii_ios *ios, uint32_t output, uint32_t output_length,
+              uint32_t needed, uint8_t value)
+{
+   const uint32_t guest = physical_to_guest(output);
+   uint8_t buffer[WII_DI_DISK_ID_SIZE];
+
+   if (needed > sizeof(buffer)) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   if (output_length < needed) {
+      return WII_DI_READ_TIMED_OUT;
+   }
+   if (!guest || !wii_mem_is_mapped(ios->memory, guest, needed)) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   memset(buffer, value, sizeof(buffer));
+   return wii_mem_write_bytes(ios->memory, guest, buffer, needed)
+             ? WII_DI_SUCCESS
+             : WII_DI_READ_TIMED_OUT;
+}
+
+/* `/dev/di` ioctl: a 0x20-byte command block in, a result code out. */
+static uint32_t
+di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
+         uint32_t output, uint32_t output_length)
+{
+   uint32_t parameter = 0;
+   uint32_t position = 0;
+
+   const uint32_t decoded =
+      di_parameters(ios, input, input_length, &parameter, &position);
+   if (decoded != WII_DI_SUCCESS) {
+      return decoded;
+   }
+
+   switch (ioctl) {
+   case WII_DI_INQUIRY:
+      return di_write_fill(ios, output, output_length, WII_DI_DISK_ID_SIZE, 0);
+   case WII_DI_READ_DISK_ID: {
+      const uint32_t guest = physical_to_guest(output);
+      uint8_t id[WII_DI_DISK_ID_SIZE];
+
+      if (output_length < WII_DI_DISK_ID_SIZE) {
+         return WII_DI_READ_TIMED_OUT;
+      }
+      if (!guest || !wii_mem_is_mapped(ios->memory, guest, sizeof(id))) {
+         return WII_DI_BAD_ARGUMENT;
+      }
+      if (!wii_di_read(ios->di, 0, id, sizeof(id))) {
+         return WII_DI_READ_TIMED_OUT;
+      }
+      if (!wii_mem_write_bytes(ios->memory, guest, id, sizeof(id))) {
+         return WII_DI_READ_TIMED_OUT;
+      }
+      ios->di->last_length = WII_DI_DISK_ID_SIZE;
+      return WII_DI_SUCCESS;
+   }
+   case WII_DI_READ:
+      return di_transfer(ios, ios->di, position, parameter, output, output_length);
+   case WII_DI_GET_LENGTH:
+      return di_write_word(ios, output, output_length, ios->di->last_length);
+   case WII_DI_GET_COVER_STATUS:
+      /* 2: the cover is closed and a disc is inserted. */
+      return di_write_word(ios, output, output_length, 2u);
+   case WII_DI_RESET:
+   case WII_DI_CLOSE_PARTITION:
+      return WII_DI_SUCCESS;
+   case WII_DI_UNENCRYPTED_READ: {
+      const uint64_t offset = (uint64_t) position * 4u;
+
+      /* Only the unencrypted system area is addressable without a partition. */
+      if (offset > WII_DI_SYSTEM_AREA_SIZE ||
+          (uint64_t) parameter > WII_DI_SYSTEM_AREA_SIZE - offset) {
+         return WII_DI_SECURITY_ERROR;
+      }
+      return di_transfer(ios, ios->di, position, parameter, output, output_length);
+   }
+   case WII_DI_SEEK:
+      return WII_DI_SUCCESS;
+   case WII_DI_REQUEST_ERROR:
+      return di_write_word(ios, output, output_length, 0u);
+   default:
+      return WII_DI_SECURITY_ERROR;
+   }
+}
+
 static void
 handle_ioctl(wii_ios *ios, uint32_t request)
 {
@@ -781,6 +938,12 @@ handle_ioctl(wii_ios *ios, uint32_t request)
    if (fs) {
       write_request_result(ios, request,
                            (uint32_t) fs_file_ioctl(ios, fs, ioctl, output, output_length));
+      return;
+   }
+
+   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      write_request_result(ios, request,
+                           di_ioctl(ios, ioctl, input, input_length, output, output_length));
       return;
    }
 
@@ -942,6 +1105,12 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       return true;
    }
 
+   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets. */
+      write_request_result(ios, request, WII_DI_SECURITY_ERROR);
+      return true;
+   }
+
    const uint64_t output_address = (uint64_t) vectors + (uint64_t) count_in * 8u;
    if (output_address > UINT32_MAX) {
       write_request_result(ios, request, IPC_RESULT_ES_INVALID);
@@ -1026,6 +1195,7 @@ handle_request(wii_ios *ios)
       snprintf(ios->last_path, sizeof(ios->last_path), "%s", path);
 
       const bool is_bt = strcmp(path, WII_IOS_BT_PATH) == 0 && ios->bt != NULL;
+      const bool is_di = strcmp(path, "/dev/di") == 0;
       const bool is_device = strncmp(path, "/dev/", 5) == 0;
       if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
          /* /dev/fs and every path outside /dev/ belong to the FS module. */
@@ -1033,9 +1203,12 @@ handle_request(wii_ios *ios)
       } else if (is_bt && ios->bt_fd >= 0) {
          /* One host stack owns the dongle at a time, as on hardware. */
          write_request_result(ios, request, IPC_RESULT_INVALID);
+      } else if (is_di && ios->di && ios->di_fd >= 0) {
+         /* One disc descriptor; a second opener would alias the same drive. */
+         write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||
-          strcmp(path, "/dev/di") == 0 ||
+          is_di ||
           (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL) ||
           is_bt) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
@@ -1044,6 +1217,9 @@ handle_request(wii_ios *ios)
          }
          if (is_bt) {
             ios->bt_fd = (int) fd;
+         }
+         if (is_di && ios->di) {
+            ios->di_fd = (int) fd;
          }
          /* An OPEN reply returns the descriptor as the request result; libogc
           * ignores the union/fd word when returning from IOS_Open. */
@@ -1062,6 +1238,9 @@ handle_request(wii_ios *ios)
       wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
       if (fs) {
          fs_close(ios, fs);
+      }
+      if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+         ios->di_fd = -1;
       }
       write_request_result(ios, request, 0);
       if (ios->bt_fd >= 0 && fd == (uint32_t) ios->bt_fd) {
@@ -1118,6 +1297,7 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    ios->next_fd = 1;
    ios->wpad_fd = -1;
    ios->bt_fd = -1;
+   ios->di_fd = -1;
    memory->mmio = wii_ios_mmio;
    memory->mmio_ctx = ios;
    return true;
@@ -1152,6 +1332,15 @@ wii_ios_attach_bt(wii_ios *ios, wii_bt *bt)
 {
    if (ios) {
       ios->bt = bt;
+   }
+}
+
+void
+wii_ios_attach_di(wii_ios *ios, wii_di *di)
+{
+   if (ios) {
+      ios->di = di;
+      ios->di_fd = -1;
    }
 }
 
