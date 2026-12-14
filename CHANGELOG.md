@@ -8,6 +8,13 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- Interpreter: Broadway's table-based `fres`, `frsqrte`, `ps_res` and
+  `ps_rsqrte` estimates, bit for bit. The tables and interpolation match
+  Dolphin's hardware-verified implementation; the previous exact reciprocals
+  differed in the low mantissa bits. The estimate and arithmetic paths now
+  raise the FPSCR sub-bits they can set (`VXSQRT`, `VXIDI`, `VXZDZ`, `VXIMZ`,
+  `VXISI`, `VXVC`, `VXCVI`) instead of treating every NaN result as a
+  signalling NaN, and `fcmpu` no longer raises exceptions.
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
   the TV and the GamePad. The pieces:

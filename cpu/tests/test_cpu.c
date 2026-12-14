@@ -41,6 +41,22 @@ fixture_free(cpu_fixture *fixture)
    free(fixture->mem2);
 }
 
+static uint64_t
+fpr_bits(const wii_cpu *cpu, unsigned reg)
+{
+   uint64_t bits = 0;
+   memcpy(&bits, &cpu->fpr[reg], sizeof(bits));
+   return bits;
+}
+
+static uint64_t
+ps1_bits(const wii_cpu *cpu, unsigned reg)
+{
+   uint64_t bits = 0;
+   memcpy(&bits, &cpu->ps1[reg], sizeof(bits));
+   return bits;
+}
+
 WII_TEST(cpu_arithmetic_and_store)
 {
    const uint32_t code[] = {
@@ -586,10 +602,161 @@ WII_TEST(cpu_fpu_fsel_and_estimates)
    WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
    /* fsel selects the third source operand (f2) when f1 is non-negative. */
    WII_CHECK(fixture.cpu.fpr[5] == 2.0);
-   WII_CHECK(fabs(fixture.cpu.fpr[11] - 0.25) < 1e-9);
-   WII_CHECK(fabs(fixture.cpu.fpr[12] - 0.5) < 1e-9);
+   WII_CHECK(fpr_bits(&fixture.cpu, 11) == 0x3FCFFF0000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 12) == 0x3FDFFE8000000000ull);
 
    fixture_free(&fixture);
+}
+
+WII_TEST(cpu_fpu_estimates_match_hardware_tables)
+{
+   const uint32_t code[] = {
+      0xED600830u, /* fres f11, f1 */
+      0xED801830u, /* fres f12, f3 */
+      0xEDA02034u, /* frsqrte f13, f4 */
+      0xEDC02834u, /* frsqrte f14, f5 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.fpr[1] = 1.0;
+   fixture.cpu.fpr[3] = 3.0;
+   fixture.cpu.fpr[4] = 2.0;
+   fixture.cpu.fpr[5] = 10.0;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   /* Expected values come from Dolphin's hardware-verified estimate tables:
+    * the results are not exact reciprocals, and the low mantissa bits are
+    * significant. */
+   WII_CHECK(fpr_bits(&fixture.cpu, 11) == 0x3FEFFF0000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 12) == 0x3FD5550000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 13) == 0x3FE69FA000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 14) == 0x3FD43C8000000000ull);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_fpu_estimate_special_cases)
+{
+   const uint32_t code[] = {
+      0xEC600830u, /* fres f3, f1: 1 / 0 */
+      0xEC801030u, /* fres f4, f2: 1 / -0 */
+      0xECA03034u, /* frsqrte f5, f6: sqrt of a negative */
+      0xECE00834u, /* frsqrte f7, f1: sqrt of zero */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.fpr[1] = 0.0;
+   fixture.cpu.fpr[2] = -0.0;
+   fixture.cpu.fpr[6] = -2.0;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK(isinf(fixture.cpu.fpr[3]) && fixture.cpu.fpr[3] > 0.0);
+   WII_CHECK(isinf(fixture.cpu.fpr[4]) && signbit(fixture.cpu.fpr[4]));
+   WII_CHECK(isnan(fixture.cpu.fpr[5]));
+   WII_CHECK(isinf(fixture.cpu.fpr[7]) && fixture.cpu.fpr[7] > 0.0);
+   /* Zero inputs raise ZX; the negative square root raises VXSQRT. No
+    * signalling NaN was consumed, so VXSNAN stays clear. */
+   WII_CHECK((fixture.cpu.fpscr & 0x04000000u) != 0); /* ZX */
+   WII_CHECK((fixture.cpu.fpscr & 0x00020000u) != 0); /* VXSQRT */
+   WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_ps_estimates_use_hardware_tables)
+{
+   const uint32_t code[] = {
+      0x11806830u, /* ps_res f12, f13 */
+      0x11C07834u, /* ps_rsqrte f14, f15 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.fpr[13] = 1.0;
+   fixture.cpu.ps1[13] = 4.0;
+   fixture.cpu.fpr[15] = 4.0;
+   fixture.cpu.ps1[15] = 1.0;
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK(fpr_bits(&fixture.cpu, 12) == 0x3FEFFF0000000000ull);
+   WII_CHECK(ps1_bits(&fixture.cpu, 12) == 0x3FCFFF0000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 14) == 0x3FDFFE8000000000ull);
+   WII_CHECK(ps1_bits(&fixture.cpu, 14) == 0x3FEFFE8000000000ull);
+   WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_fpu_invalid_operation_flags)
+{
+   /* inf / inf raises VXIDI. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = INFINITY;
+      fixture.cpu.fpr[2] = INFINITY;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[3]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00400000u) != 0); /* VXIDI */
+      WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+      fixture_free(&fixture);
+   }
+
+   /* 0 / 0 raises VXZDZ, not VXSNAN. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.0;
+      fixture.cpu.fpr[2] = 0.0;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[3]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00200000u) != 0); /* VXZDZ */
+      WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+      fixture_free(&fixture);
+   }
+
+   /* inf - inf raises VXISI. */
+   {
+      const uint32_t code[] = {0xFC611028u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = INFINITY;
+      fixture.cpu.fpr[2] = INFINITY;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[3]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00800000u) != 0); /* VXISI */
+      fixture_free(&fixture);
+   }
+
+   /* inf * 0 raises VXIMZ. */
+   {
+      const uint32_t code[] = {0xFC853032u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[5] = INFINITY;
+      fixture.cpu.fpr[6] = 0.0;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[4]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00100000u) != 0); /* VXIMZ */
+      fixture_free(&fixture);
+   }
+
+   /* An ordered compare with a quiet NaN raises VXVC, not VXSNAN. */
+   {
+      const uint32_t code[] = {0xFC011040u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = NAN;
+      fixture.cpu.fpr[2] = 1.0;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x00080000u) != 0); /* VXVC */
+      WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+      fixture_free(&fixture);
+   }
 }
 
 WII_TEST(cpu_fpu_division_flags)
@@ -1016,8 +1183,10 @@ WII_TEST(cpu_paired_single_select_estimates_and_indexed_load)
 
    WII_CHECK(wii_cpu_run(&fixture.cpu, 30) == WII_HALT_SC);
    WII_CHECK(fixture.cpu.fpr[0] == 10.0 && fixture.cpu.ps1[0] == 40.0);
-   WII_CHECK(fixture.cpu.fpr[12] == 0.25 && fixture.cpu.ps1[12] == 0.125);
-   WII_CHECK(fixture.cpu.fpr[14] == 0.5 && fixture.cpu.ps1[14] == 0.25);
+   WII_CHECK(fpr_bits(&fixture.cpu, 12) == 0x3FCFFF0000000000ull &&
+             ps1_bits(&fixture.cpu, 12) == 0x3FBFFF0000000000ull);
+   WII_CHECK(fpr_bits(&fixture.cpu, 14) == 0x3FDFFE8000000000ull &&
+             ps1_bits(&fixture.cpu, 14) == 0x3FCFFE8000000000ull);
    WII_CHECK(fixture.cpu.fpr[16] == 1.5 && fixture.cpu.ps1[16] == -2.0);
    WII_CHECK(fixture.cpu.fpr[18] == 1.5 && fixture.cpu.ps1[18] == -2.0);
    WII_CHECK_U32(fixture.cpu.gpr[3], 0x80000210u);

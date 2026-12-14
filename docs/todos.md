@@ -167,7 +167,11 @@ the same visible state as the GX reference.
 
 - [x] Basic double/single arithmetic, fused multiply-add, unary operations,
       compares, conversions and FPSCR status.
-- [ ] Complete FPU exception/trap behavior and exact estimate instructions.
+- [x] Exact `fres`, `frsqrte`, `ps_res` and `ps_rsqrte` estimates from
+      Broadway's table, with the invalid-operation and zero-divide FPSCR
+      sub-bits those instructions can raise.
+- [ ] Remaining FPSCR status (overflow, underflow and inexact) and
+      enabled-exception traps.
 - [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
       The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
       `gx_libogc_triangle` now reaches its draw and emits a primitive.
