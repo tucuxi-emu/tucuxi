@@ -1,0 +1,383 @@
+{
+  "labels": [
+    {
+      "name": "area: cpu",
+      "color": "1d76db",
+      "description": "Broadway interpreter, recompiler, supervisor model"
+    },
+    {
+      "name": "area: gx",
+      "color": "0e8a16",
+      "description": "GX decoding, GX2 rendering (gxToGx2/, cpu/src/gpu.c)"
+    },
+    {
+      "name": "area: ios",
+      "color": "5319e7",
+      "description": "Emulated IOS services and devices"
+    },
+    {
+      "name": "area: input",
+      "color": "fbca04",
+      "description": "Wii Remote, Bluetooth, WPAD"
+    },
+    {
+      "name": "area: audio",
+      "color": "c5def5",
+      "description": "AI, DSP and audio output"
+    },
+    {
+      "name": "area: loader",
+      "color": "bfd4f2",
+      "description": "DOL/ELF/REL loading, apploader, disc boot"
+    },
+    {
+      "name": "area: wiiu",
+      "color": "d93f0b",
+      "description": "The Wii U side: vm_test, memory mapping, Aroma"
+    },
+    {
+      "name": "area: tools",
+      "color": "bfdadc",
+      "description": "Build scripts, CI, run_guest, test programs"
+    },
+    {
+      "name": "area: docs",
+      "color": "0075ca",
+      "description": "Documentation"
+    },
+    {
+      "name": "type: bug",
+      "color": "d73a4a",
+      "description": "Something behaves wrongly"
+    },
+    {
+      "name": "type: feature",
+      "color": "a2eeef",
+      "description": "New functionality"
+    },
+    {
+      "name": "type: task",
+      "color": "ededed",
+      "description": "Maintenance, research or measurement"
+    },
+    {
+      "name": "type: hardware report",
+      "color": "f9d0c4",
+      "description": "Results from a real Wii U"
+    },
+    {
+      "name": "needs hardware",
+      "color": "b60205",
+      "description": "Needs someone to run it on a Wii U"
+    },
+    {
+      "name": "design decision",
+      "color": "8b0000",
+      "description": "Needs a maintainer decision or an ADR before code"
+    },
+    {
+      "name": "good first issue",
+      "color": "7057ff",
+      "description": "Small, well-defined, with pointers to the code"
+    },
+    {
+      "name": "help wanted",
+      "color": "008672",
+      "description": "The maintainer would welcome help here"
+    },
+    {
+      "name": "blocked",
+      "color": "000000",
+      "description": "Waiting on another issue"
+    }
+  ],
+  "milestones": [
+    {
+      "title": "M1 Textured graphics",
+      "description": "Textures, TEV and raster state reach the screen. Done when gx_libogc_textured renders on a Wii U and matches Dolphin. See docs/roadmap.md#m1-textured-graphics."
+    },
+    {
+      "title": "M2 Speed",
+      "description": "A same-ISA recompiler. Done when gx_cpu_bench runs at 60 fps on a Wii U (at least 32 MIPS) with the interpreter's checksum. See docs/roadmap.md#m2-speed."
+    },
+    {
+      "title": "M3 Wii Remote input",
+      "description": "Guest WPAD reads a Wii Remote through the emulated Bluetooth stack. Done when a libogc program reads buttons, accelerometer and IR on a Wii U. See docs/roadmap.md#m3-wii-remote-input."
+    },
+    {
+      "title": "M4 Homebrew compatibility",
+      "description": "Real open-source homebrew runs: threads, storage, audio. See docs/roadmap.md#m4-homebrew-compatibility."
+    },
+    {
+      "title": "M5 Disc boot",
+      "description": "A disc image the user dumped boots to its title screen. See docs/roadmap.md#m5-disc-boot."
+    },
+    {
+      "title": "M6 First release",
+      "description": "A tagged release people can install and use. See docs/roadmap.md#m6-first-release."
+    }
+  ],
+  "issues": [
+    {
+      "title": "gx: carry texture coordinates and per-draw state in frames",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature",
+        "help wanted"
+      ],
+      "body": "## Context\n\nFrames built by `gx_frame_builder` (packet version 2) carry only clip-space positions and colours. Texture coordinates, and the texture/TEV/raster state shadowed in `gx_bp_state`, never leave the builder, so nothing textured can be drawn.\n\n## Task\n\n- Extend the frame format with texture coordinates per vertex and a per-draw state block (texture maps used, TEV stages, blend/depth/cull/alpha).\n- Bump the packet version and keep `gx2_replay`'s standalone reader in sync.\n- Host tests in `gxToGx2/tests/test_packet.c`.\n\n## Done when\n\n`run_guest` on `gx_libogc_textured` produces frames whose draws carry its two texture maps, texture coordinates and TEV/blend/depth state, checked by tests.\n\n## Pointers\n\n`gxToGx2/include/gx/draw.h`, `gxToGx2/src/draw/packet.c`, `gxToGx2/include/gx/bp_state.h`, `docs/phase4-gx2.md`.\n"
+    },
+    {
+      "title": "gx: upload decoded textures and samplers to GX2",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature"
+      ],
+      "body": "## Context\n\n`gx_texture_decode` turns every GX texture format into linear RGBA8 on the host, but the renderer (`gxToGx2/src/render/gx2_renderer.c`) has no texture path.\n\n## Task\n\n- Create GX2 surfaces for the textures a frame uses, with a cache keyed by guest address, format and size.\n- Translate wrap and filter modes from the texture-map state into GX2 samplers.\n- Invalidate cached textures when the guest rewrites their memory (a first version may re-decode every frame).\n\n## Done when\n\nA textured quad from a test program shows the right texture on a Wii U.\n\n## Pointers\n\nDepends on the frame-format issue. `gxToGx2/include/gx/texture.h`, ADR 0004.\n"
+    },
+    {
+      "title": "gx: prototype TEV shaders on hardware (ADR 0004)",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: task",
+        "design decision",
+        "needs hardware"
+      ],
+      "body": "## Context\n\nADR 0004 proposes generating GLSL for each normalized TEV state and compiling it on the console with CafeGLSL, cached by state hash. It is only accepted if compile time and binary size are acceptable on a real Wii U.\n\n## Task\n\n- Build a small Wii U program that compiles a handful of representative TEV shaders (1, 2, 4 and 8 stages) with CafeGLSL at runtime.\n- Measure compile time per shader, memory use and binary size growth.\n- Record the numbers in the ADR and recommend accepting it or switching to the Latte microcode fallback.\n\n## Done when\n\nADR 0004 has measured numbers from a retail Wii U and a decision.\n\n## Pointers\n\n`docs/decisions/0004-tev-on-latte.md`.\n"
+    },
+    {
+      "title": "gx: generate shaders for one- and two-stage TEV setups",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature"
+      ],
+      "body": "## Context\n\nWith the TEV state shadowed (`gx_bp_state`), the next step is turning it into a pixel shader. Most simple programs use one or two stages (`GX_PASSCLR`, `GX_MODULATE`, `GX_REPLACE`, `GX_DECAL`, `GX_BLEND`).\n\n## Task\n\n- Normalize a TEV configuration into a hashable key.\n- Generate shader source for the colour and alpha combiners, constants, bias/scale/clamp for one and two stages.\n- Host tests that check the generated source for each libogc preset.\n\n## Done when\n\nThe generator produces shaders for every `GX_SetTevOp` preset and the host tests pass. Drawing with them depends on the ADR 0004 prototype.\n\n## Pointers\n\n`gxToGx2/src/decode/bp_state.c`, YAGCD's TEV section, Dolphin's `TevStageCombiner` for semantics.\n"
+    },
+    {
+      "title": "gx: translate raster state (depth, cull, blend, alpha test, scissor)",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature",
+        "help wanted"
+      ],
+      "body": "## Context\n\nDepth, cull (gen mode), blend and alpha compare are decoded in `gx_bp_state`, but the renderer draws everything with fixed state.\n\n## Task\n\nMap each to GX2 (`GX2SetDepthOnlyControl`, `GX2SetCullOnlyControl`, `GX2SetBlendControl`, `GX2SetAlphaTest`, scissor) per draw, with tests for the mapping on the host.\n\n## Done when\n\n`gx_libogc_textured`'s blending and depth test look right on a Wii U.\n\n## Pointers\n\n`gxToGx2/include/gx/bp_state.h`, `gxToGx2/src/render/gx2_renderer.c`.\n"
+    },
+    {
+      "title": "gx: copy TLUT loads into a TMEM shadow",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature",
+        "good first issue"
+      ],
+      "body": "## Context\n\nPalette textures (C4, C8, C14X2) read their colours from TMEM. BP registers 0x64/0x65 (TLUT load) are decoded, but no palette bytes are copied, so the decoder has nothing to read.\n\n## Task\n\nWhen a TLUT load is issued, copy the palette from guest memory (through the frame builder's memory callback) into a 512 KiB TMEM shadow, and let texture decoding read palettes from it.\n\n## Done when\n\nA host test loads a palette through BP 0x64/0x65 and decodes a C8 texture with it; `gx_libogc_textured`'s palette texture decodes with the right colours under `run_guest`.\n\n## Pointers\n\n`gxToGx2/src/decode/bp_state.c` (TLUT fields), `gxToGx2/src/decode/texture.c`, YAGCD section 17.\n"
+    },
+    {
+      "title": "gx: scale 8- and 16-bit normals",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: bug",
+        "good first issue"
+      ],
+      "body": "## Context\n\nFixed-point normals are left unscaled when decoded. On hardware, 8-bit normals use 6 fractional bits (divide by 64) and 16-bit normals 14 (divide by 16384), as Dolphin does.\n\n## Task\n\nApply the scale in `gx_vertex_decode` and `gx_vertex_decode_indexed` for normal components, and add tests with hand-computed values.\n\n## Done when\n\nTests for s8 and s16 normals pass, direct and indexed.\n\n## Pointers\n\n`gxToGx2/src/decode/vertex.c`, `gxToGx2/tests/test_vertex.c`.\n"
+    },
+    {
+      "title": "gx: decode mipmap levels",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature",
+        "good first issue"
+      ],
+      "body": "## Context\n\n`gx_texture_decode` decodes only the base level. Textures with mipmaps store each smaller level after the previous one, each padded to whole blocks.\n\n## Task\n\nAdd a function that returns the offset and size of level N for a format, and decode any level. Test with hand-built data for one block-compressed and one RGBA8 texture.\n\n## Done when\n\nHost tests for level offsets and decoded texels pass.\n\n## Pointers\n\n`gxToGx2/include/gx/texture.h`, `gxToGx2/src/decode/texture.c`.\n"
+    },
+    {
+      "title": "gx: EFB copies to texture and to the external framebuffer",
+      "milestone": "M1 Textured graphics",
+      "labels": [
+        "area: gx",
+        "type: feature",
+        "design decision"
+      ],
+      "body": "## Context\n\nMany programs render to the EFB and copy it to a texture (render-to-texture effects) or to the XFB for display. The current renderer presents each frame directly and ignores copy parameters beyond detecting the frame boundary.\n\n## Task\n\nPropose (in an ADR or an issue comment) how EFB copies map to GX2 render targets, then implement copy-to-XFB with source rectangle and scaling, and copy-to-texture.\n\n## Done when\n\nA test program that renders to a texture and draws it shows correctly on a Wii U.\n\n## Pointers\n\nBP 0x49-0x52 handling in `cpu/src/gpu.c` and `gxToGx2`, `docs/phase4-gx2.md`.\n"
+    },
+    {
+      "title": "cpu: profile the interpreter and remove the hot spots",
+      "milestone": "M2 Speed",
+      "labels": [
+        "area: cpu",
+        "type: task",
+        "help wanted"
+      ],
+      "body": "## Context\n\nThe interpreter runs `gx_cpu_bench` at about 42 MIPS on an x86 PC and 3.98 MIPS on a Wii U (about 310 Wii U cycles per guest instruction). It stays as the reference and fallback for the recompiler, so it should be as fast as a straightforward interpreter can be.\n\n## Task\n\n- Profile `run_guest gx_cpu_bench.dol` with `perf` (or similar) on a host build.\n- Look at the per-instruction overhead first: instruction dispatch, the tick callback, memory address translation and MMIO checks.\n- Fix the biggest costs without changing behaviour; keep every test green and the benchmark checksum `0xB5FEFF78`.\n\n## Done when\n\nMeasured before/after MIPS on the host (and ideally on a Wii U) in the pull request, with an unchanged checksum.\n\n## Pointers\n\n`cpu/src/cpu.c` (`wii_cpu_run`, `wii_cpu_step`), `cpu/src/memory.c`, `tools/wiiprogs/gx_cpu_bench`.\n"
+    },
+    {
+      "title": "wiiu: find out how an Aroma app can generate and run code",
+      "milestone": "M2 Speed",
+      "labels": [
+        "area: wiiu",
+        "type: task",
+        "needs hardware"
+      ],
+      "body": "## Context\n\nA recompiler has to write PowerPC code at runtime and execute it. The Wii U OS has a code-generation area for this (`coreinit/codegen.h` in wut: `OSGetCodegenVirtAddrRange`, `OSSwitchSecCodeGenMode`, `OSCodegenCopy`), but whether and how an Aroma homebrew app can use it needs testing on hardware.\n\n## Task\n\nWrite a small Wii U test program that obtains the codegen area, writes a few instructions (for example a function returning a constant), flushes the caches and calls it. Record the size of the area, what fails, and anything Aroma needs (permissions, title flags).\n\n## Done when\n\nA hardware report showing generated code executing, or a clear explanation of why it cannot, added to `docs/`.\n\n## Pointers\n\n`tools/wiiuprogs/cpu_probe` and `priv_probe` are examples of hardware probes.\n"
+    },
+    {
+      "title": "docs: ADR for a same-ISA block recompiler",
+      "milestone": "M2 Speed",
+      "labels": [
+        "area: cpu",
+        "area: docs",
+        "type: task",
+        "design decision"
+      ],
+      "body": "## Context\n\nEspresso runs Broadway's instruction set, so most guest instructions can be copied into the translated block unchanged. Loads and stores (guest addresses to mapped memory), branches, SPR access, `sc`/`rfi`, cache instructions and timing still need rewriting.\n\n## Task\n\nWrite `docs/decisions/0006-...md`: block discovery and the code cache, register allocation (guest GPRs pinned to host GPRs?), memory access rewriting and MMIO, exceptions and interrupts at block boundaries, self-modifying code and `icbi`, the interpreter fallback, and testing every block against the interpreter.\n\n## Done when\n\nThe ADR is merged with status proposed, after review by the maintainer.\n\n## Pointers\n\n`docs/cpu-side.md` (execution engine roadmap), ADR 0001 (address translation), the codegen investigation issue.\n"
+    },
+    {
+      "title": "cpu: recompile integer-only blocks",
+      "milestone": "M2 Speed",
+      "labels": [
+        "area: cpu",
+        "type: feature",
+        "blocked"
+      ],
+      "body": "## Context\n\nFirst step of the recompiler from the ADR: translate basic blocks that contain only integer, branch and load/store instructions, and fall back to the interpreter for everything else.\n\n## Task\n\nImplement it behind a switch, with a host test mode that runs every block both ways and compares the guest state.\n\n## Done when\n\n`gx_cpu_bench`'s integer part runs recompiled on a Wii U with the interpreter's checksum, and the speed-up is measured.\n\n## Pointers\n\nBlocked by the recompiler ADR and the codegen investigation.\n"
+    },
+    {
+      "title": "input: connect a virtual Wii Remote to the emulated Bluetooth controller",
+      "milestone": "M3 Wii Remote input",
+      "labels": [
+        "area: input",
+        "type: feature",
+        "help wanted"
+      ],
+      "body": "## Context\n\nlibogc's Bluetooth stack (libbte) initializes against the emulated controller, and `WPAD_Init` now succeeds with page scan on, but no remote ever connects: Inquiry, Create Connection and incoming connection requests are not modelled.\n\n## Task\n\nModel a remote that pages the host after `WPAD_Init` (an incoming connection request, as a real remote does when a button is pressed), with the HCI events libbte expects, and register it in SYSCONF `BT.DINF` if needed.\n\n## Done when\n\nA libogc test program sees a remote connect (`WPAD_Probe` returns success) under `run_guest`.\n\n## Pointers\n\n`cpu/src/bt.c`, ADR 0003, `cpu/tests/guest/bte_init`, WiiBrew's Wii Remote and Bluetooth pages.\n"
+    },
+    {
+      "title": "input: L2CAP channels and HID reports from the WPAD model",
+      "milestone": "M3 Wii Remote input",
+      "labels": [
+        "area: input",
+        "type: feature",
+        "blocked"
+      ],
+      "body": "## Context\n\nOnce a remote connects, libogc opens the L2CAP control (PSM 0x11) and interrupt (PSM 0x13) channels, sets a reporting mode and expects HID input reports.\n\n## Task\n\nImplement the L2CAP signalling and the Wii Remote HID protocol subset libogc uses (status, reporting mode, LEDs, IR enable, memory reads for calibration), feeding input reports from the existing `wii_wpad` model.\n\n## Done when\n\nA libogc program reads buttons, accelerometer and IR through `WPAD_ReadPending` under `run_guest`, then on a Wii U with the `padscore` backend.\n\n## Pointers\n\nBlocked by the connection issue. `cpu/src/wpad.c`, `tools/wiiuprogs/vm_test/source/wpad_wiiu.c`.\n"
+    },
+    {
+      "title": "hardware: check that vm_test reads real Wii U input",
+      "milestone": "M3 Wii Remote input",
+      "labels": [
+        "area: input",
+        "area: wiiu",
+        "type: task",
+        "needs hardware",
+        "good first issue"
+      ],
+      "body": "## Context\n\n`vm_test` has a `padscore` backend that feeds Wii Remote and GamePad input into the VM's WPAD model. It builds, but nobody has confirmed on hardware that button presses arrive.\n\n## Task\n\nRun `vm_test` with the `wpad_input` test program and report what `vm_test.txt` shows while holding buttons on a Wii Remote, and on the GamePad.\n\n## Done when\n\nA hardware report saying which inputs arrive.\n\n## Pointers\n\n`cpu/tests/guest/wpad_input`, `tools/wiiuprogs/vm_test`, docs/hardware-testing.md.\n"
+    },
+    {
+      "title": "hardware: run the SD-card NAND on a Wii U",
+      "milestone": "M4 Homebrew compatibility",
+      "labels": [
+        "area: ios",
+        "area: wiiu",
+        "type: task",
+        "needs hardware",
+        "good first issue"
+      ],
+      "body": "## Context\n\n`vm_test` now keeps the guest NAND at `sd:/wiiu/vm/nand`, creating it with a default SYSCONF on first run. It has only been tested on the host.\n\n## Task\n\nCopy `cpu/tests/guest/isfs_probe/isfs_probe.dol` to `sd:/wiiu/vm/test.dol`, run `vm_test` twice, and report `vm_test.txt` and what appeared under `sd:/wiiu/vm/nand`.\n\n## Done when\n\nA hardware report with `mem80001000=00000000`, `mem80001004=00000000`, `mem80001008=00000001`, `mem8000100C=00000058`, or a description of what differs.\n\n## Pointers\n\n`docs/phase3.md` (`/dev/fs` section), `cpu/tests/guest/isfs_probe`.\n"
+    },
+    {
+      "title": "cpu: guest threads and scheduler hardening",
+      "milestone": "M4 Homebrew compatibility",
+      "labels": [
+        "area: cpu",
+        "type: feature"
+      ],
+      "body": "## Context\n\nlibogc programs with several threads, sleeps and condition variables need the decrementer, interrupts and context switches to behave like hardware. Only the single-threaded paths up to `main` and simple waits are exercised today.\n\n## Task\n\nWrite libogc test programs that use threads, mutexes, condition variables and `usleep`, find what breaks under `run_guest`, and fix it.\n\n## Done when\n\nThe thread test programs finish with the expected results on the host and on a Wii U.\n\n## Pointers\n\n`cpu/src/cpu.c` (decrementer, exceptions), `cpu/src/irq.c`.\n"
+    },
+    {
+      "title": "ios: SD card access for homebrew (/dev/sdio)",
+      "milestone": "M4 Homebrew compatibility",
+      "labels": [
+        "area: ios",
+        "type: feature"
+      ],
+      "body": "## Context\n\nMost homebrew loads data from the SD card through libogc's `sd` driver, which talks to `/dev/sdio/slot0`.\n\n## Task\n\nDecide how the guest's SD card maps to the host (a directory, like the NAND, or an image), then implement the `/dev/sdio` commands libogc's driver uses.\n\n## Done when\n\nA libogc program reads and writes a file on the emulated SD card with `fopen(\"sd:/...\")`.\n\n## Pointers\n\nWiiBrew's `/dev/sdio` page, libogc `libogc/wiisd.c`, ADR 0005 for the NAND approach.\n"
+    },
+    {
+      "title": "docs: ADR for audio (AI and DSP)",
+      "milestone": "M4 Homebrew compatibility",
+      "labels": [
+        "area: audio",
+        "area: docs",
+        "type: task",
+        "design decision"
+      ],
+      "body": "## Context\n\nWii audio comes from the AI (streaming and DMA) and the DSP, which runs microcode (AX in most games and libogc's ASND). Options range from high-level emulation of known microcodes to interpreting the DSP. Nothing is decided.\n\n## Task\n\nWrite an ADR comparing the options for this project (CPU budget on the Wii U, accuracy, effort) and recommend one, with how audio reaches the Wii U's AX.\n\n## Done when\n\nThe ADR is merged with status proposed.\n\n## Pointers\n\nDolphin's DSP HLE and LLE, WiiBrew's DSP pages, `cpu/src/dsp.c`.\n"
+    },
+    {
+      "title": "cpu: exact floating-point estimates and FPU exceptions",
+      "milestone": "M4 Homebrew compatibility",
+      "labels": [
+        "area: cpu",
+        "type: feature",
+        "help wanted"
+      ],
+      "body": "## Context\n\n`fres`, `frsqrte`, `ps_res` and `ps_rsqrte` return exact results instead of Broadway's table-based estimates, and FPU exception and trap behaviour is incomplete. Games that depend on exact estimate bits can diverge.\n\n## Task\n\nImplement the estimate tables (Dolphin has a documented implementation) and the FPSCR exception bits the interpreter does not set yet, with tests from known hardware values.\n\n## Done when\n\nHost tests with hardware-derived values pass.\n\n## Pointers\n\n`cpu/src/cpu.c` opcode 59/63/4 handlers; see AGENTS.md's decoding traps.\n"
+    },
+    {
+      "title": "ios: read disc images through /dev/di",
+      "milestone": "M5 Disc boot",
+      "labels": [
+        "area: ios",
+        "area: loader",
+        "type: feature"
+      ],
+      "body": "## Context\n\nRetail games read their disc through `/dev/di`. Nothing implements it yet.\n\n## Task\n\nImplement the DI commands needed to read a disc (identify, read, seek, status) from an ISO or WBFS image on the host or SD card. Encrypted partitions need the disc's title key; decide with the maintainer how keys are supplied (they are never part of the project).\n\n## Done when\n\nA test program reads known sectors from a homebrew-made disc image through DI.\n\n## Pointers\n\nWiiBrew's `/dev/di` page, `docs/phase3.md`.\n"
+    },
+    {
+      "title": "loader: run the apploader and boot from a disc",
+      "milestone": "M5 Disc boot",
+      "labels": [
+        "area: loader",
+        "type: feature",
+        "blocked"
+      ],
+      "body": "## Context\n\nA disc boots by loading its apploader, which loads the game's DOL. The VM can load DOLs and ELFs directly but has no disc boot path.\n\n## Task\n\nImplement the apploader sequence and the low-memory boot information a disc boot sets.\n\n## Done when\n\nA disc image built from homebrew boots through its apploader under `run_guest`.\n\n## Pointers\n\nBlocked by `/dev/di`. `cpu/src/boot.c`, `cpu/src/dol.c`.\n"
+    },
+    {
+      "title": "loader: load REL modules",
+      "milestone": "M5 Disc boot",
+      "labels": [
+        "area: loader",
+        "type: feature"
+      ],
+      "body": "## Context\n\nMany games load relocatable modules (REL) at runtime through `OSLink`. They run guest-side, but the loader format and relocations must work in our memory map.\n\n## Task\n\nWrite a test REL with the devkitPro tools, load and link it from a test program, and fix whatever fails.\n\n## Done when\n\nA test program links a REL module and calls into it under `run_guest`.\n\n## Pointers\n\nWiiBrew's REL format page.\n"
+    },
+    {
+      "title": "ios: ES titles, tickets and contents",
+      "milestone": "M5 Disc boot",
+      "labels": [
+        "area: ios",
+        "type: feature"
+      ],
+      "body": "## Context\n\nES handles only a few ioctls (title ID, device ID). Disc games and channels also ask for TMDs, tickets, views and content reads.\n\n## Task\n\nImplement the ES ioctlvs a disc boot needs, backed by the NAND directory; signature checks are deliberately absent.\n\n## Done when\n\nA test program lists the titles on the emulated NAND and reads a content.\n\n## Pointers\n\n`cpu/src/ios.c`, WiiBrew's `/dev/es` page.\n"
+    },
+    {
+      "title": "wiiu: a launcher to pick a program",
+      "milestone": "M6 First release",
+      "labels": [
+        "area: wiiu",
+        "type: feature",
+        "design decision"
+      ],
+      "body": "## Context\n\n`vm_test` always runs `sd:/wiiu/vm/test.dol`. People need a way to choose a program, and later a disc image.\n\n## Task\n\nPropose the launcher's scope (file browser, recent programs, per-program settings) and build a first version on top of `vm_test`.\n\n## Done when\n\nA user can pick any DOL in a folder on the SD card and run it.\n\n## Pointers\n\n`tools/wiiuprogs/vm_test`.\n"
+    }
+  ]
+}

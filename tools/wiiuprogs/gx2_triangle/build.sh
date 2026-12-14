@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the GX2 triangle inside the pinned devkitPro container.
 #
 # The same image as the Wii side carries devkitPPC, wut and CMake, so no

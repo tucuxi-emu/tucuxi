@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Report WiiToWiiU implementation progress from docs/progress.json.
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Report Tucuxi implementation progress from docs/progress.json.
 
 The manifest is the single source of truth. Each item has a status
 (done / partial / todo) and a weight; the score is the weighted fraction of

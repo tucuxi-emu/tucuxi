@@ -1,7 +1,7 @@
-# Doxygen configuration for WiiToWiiU.
+# Doxygen configuration for Tucuxi.
 # Run from the repository root: doxygen Doxyfile
 
-PROJECT_NAME           = "WiiToWiiU"
+PROJECT_NAME           = "Tucuxi"
 PROJECT_BRIEF          = "Running Wii software on Wii U in Wii U mode"
 OUTPUT_DIRECTORY       = docs/doxygen
 

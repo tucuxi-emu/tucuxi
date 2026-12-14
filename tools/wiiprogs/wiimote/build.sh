@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the wiimote smoke test inside the pinned devkitPro devkitPPC container.
 #
 # Nothing from devkitPro is installed on the host: the container image *is* the

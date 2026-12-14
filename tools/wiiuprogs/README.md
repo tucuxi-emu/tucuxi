@@ -1,6 +1,6 @@
 # Wii U Programs
 
-Target-side test programs for WiiToWiiU, mirroring `tools/wiiprogs`. They build
+Target-side test programs for Tucuxi, mirroring `tools/wiiprogs`. They build
 with the pinned devkitPro container (`devkitPPC` + wut) and run on Wii U hardware
 or Cemu.
 

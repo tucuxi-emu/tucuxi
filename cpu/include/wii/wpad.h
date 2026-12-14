@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file wpad.h
  * @brief Host-side Wii Remote input model.

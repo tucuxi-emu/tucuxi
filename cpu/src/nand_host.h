@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file nand_host.h
  * @brief The few host filesystem calls the NAND model needs.

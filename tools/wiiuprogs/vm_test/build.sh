@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build the Phase 2 VM host inside the pinned devkitPro container.
 #
 # This program compiles the shared cpu/ sources, so the repository root is

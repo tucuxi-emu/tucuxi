@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* POSIX directory calls are outside C99; request them explicitly because the
  * library builds with -std=c99. */
 #define _POSIX_C_SOURCE 200809L

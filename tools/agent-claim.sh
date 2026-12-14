@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Local claim board so concurrent agents do not edit the same area.
 #
 #   tools/agent-claim.sh list                         show current claims
@@ -45,7 +46,7 @@ cpu-ps        paired single: opcode 4 ALU and psq_* (cpu/src/cpu.c)
 cpu-system    supervisor, exceptions, IRQ, memory, loaders
 ios           vIOS / cpu/src/ios.c services
 wpad          input model and backends
-gx-decoder    gxToGx2 submodule
+gx-decoder    gxToGx2/ library
 gx2-replay    tools/wiiuprogs/gx2_replay and other Wii U targets
 fixtures      tools/wiiprogs, cpu/tests/guest
 run-guest     cpu/tools/run_guest.c

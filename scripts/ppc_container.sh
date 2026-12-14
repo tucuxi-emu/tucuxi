@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Open an interactive devkitPPC shell with the repository mounted at /workdir.
 # Handy for poking at the toolchain; normal builds should use the per-program
 # build.sh, which pins the same image digest.

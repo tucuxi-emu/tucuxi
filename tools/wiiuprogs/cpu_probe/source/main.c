@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * cpu_probe — report the memory/privilege facts the CPU-side plan depends on.
  *

@@ -1,13 +1,14 @@
 # Continuous integration
 
-The repository uses Forgejo Actions (the server reports Forgejo 16.0.6). The
-workflow lives at:
+The same two jobs are defined twice:
 
-```
-.forgejo/workflows/ci.yml
-```
+- `.github/workflows/ci.yml` for GitHub Actions, the public CI;
+- `.forgejo/workflows/ci.yml` for the maintainer's self-hosted Forgejo mirror
+  (Forgejo 16).
 
-It runs on pushes to `main`, on pull requests, and on manual dispatch.
+Both run on pushes to `main`, on pull requests, and on manual dispatch. Keep
+them in step when changing either; the work itself lives in `tools/check.sh`
+and `tools/ci-devkitpro.sh`, so the workflow files stay small.
 
 ## Jobs
 
@@ -57,7 +58,11 @@ No repository secrets are required. Checkout uses the runner's scoped token.
 
 ### Checkout details
 
-The `host` job uses `actions/checkout@v4`, resolved through the instance's
+On GitHub, both jobs use `actions/checkout@v4` on the runner, and the
+`devkitpro` job runs `tools/ci-devkitpro.sh` with `docker run` in the pinned
+image, so nothing has to run inside the image except the build.
+
+On Forgejo, the `host` job uses `actions/checkout@v4`, resolved through the instance's
 `DEFAULT_ACTIONS_URL`. The `devkitpro` image has no Node, so a JavaScript action
 would fail there; that job checks out with `git` instead, using the
 `FORGEJO_TOKEN` environment variable the runner provides and the

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <gfd.h>
 #include <gx2/draw.h>
 #include <gx2/shaders.h>
@@ -15,8 +16,8 @@
 
 #include <coreinit/debug.h>
 
-/* Keep the target's packet reader standalone: the devkitPro CI job can build
- * this app without cloning the host-only gxToGx2 submodule. The wire format
+/* Keep the target's packet reader standalone, so this app does not depend on
+ * the gxToGx2 library. The wire format
  * (packet version 2) is kept in sync with gxToGx2/include/gx/draw.h:
  *
  *   header   magic 'GXP1', version 2, draw count, vertex count, flags

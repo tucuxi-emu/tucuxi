@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Give an agent its own git worktree and branch, with submodules initialized.
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Give an agent its own git worktree and branch.
 #
 #   tools/agent-worktree.sh <agent> <topic> [base]   create
 #   tools/agent-worktree.sh list                     show worktrees
@@ -7,7 +8,7 @@
 #
 # The branch is <agent>/<topic> (e.g. hermes/ps-alu) cut from base (default
 # main). The worktree lives beside the main checkout in
-# ../WiiToWiiU-worktrees/<agent>-<topic>, so the main checkout stays on main
+# ../<clone>-worktrees/<agent>-<topic>, so the main checkout stays on main
 # and every agent has its own files, build directories and branch.
 set -euo pipefail
 
@@ -35,9 +36,8 @@ remove)
 	[ $# -eq 3 ] || usage
 	path="$trees/$2-$3"
 	[ -d "$path" ] || { echo "no worktree at $path" >&2; exit 1; }
-	# git refuses to remove a worktree with initialized submodules unless
-	# forced, and --force would also discard work; so check cleanliness here.
-	if [ -n "$(git -C "$path" status --porcelain --ignore-submodules=none)" ]; then
+	# Check cleanliness here so a worktree with work in it is never removed.
+	if [ -n "$(git -C "$path" status --porcelain)" ]; then
 		echo "worktree $path has uncommitted changes; commit or discard them first" >&2
 		git -C "$path" status --short >&2
 		exit 1
@@ -67,19 +67,6 @@ if git -C "$main_checkout" show-ref --verify --quiet "refs/heads/$branch"; then
 else
 	git -C "$main_checkout" worktree add -b "$branch" "$path" "$base"
 fi
-
-# Submodules come from the LAN Forgejo server; reuse the main checkout's
-# clones as a local reference so this is fast and works offline when possible.
-for sub in gxToGx2 vIOS; do
-	ref="$main_checkout/.git/modules/$sub"
-	if [ -d "$ref" ]; then
-		git -C "$path" submodule update --init --reference "$ref" -- "$sub" ||
-			echo "warning: could not initialize $sub" >&2
-	else
-		git -C "$path" submodule update --init -- "$sub" ||
-			echo "warning: could not initialize $sub" >&2
-	fi
-done
 
 echo
 echo "worktree: $path"

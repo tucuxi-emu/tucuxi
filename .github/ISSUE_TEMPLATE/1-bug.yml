@@ -1,0 +1,46 @@
+name: Bug report
+description: The VM, a tool or a test program does something wrong.
+labels: ["type: bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do not attach or link game files, firmware or keys.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: The exact commands, e.g. `cpu/build/run_guest program.dol 50000000 0x80001000`, and the program (link its source if it is not in this repository).
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: The full `run_guest` output, `vm_test.txt` or log. Debug variables such as `WII_BREAK` and `WII_TRACE` help (see AGENTS.md).
+      render: text
+  - type: input
+    id: commit
+    attributes:
+      label: Commit
+      description: Output of `git rev-parse --short HEAD`.
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - Host VM (run_guest or tests)
+        - Wii U (vm_test or another program)
+        - Both
+        - Build or tooling
+    validations:
+      required: true

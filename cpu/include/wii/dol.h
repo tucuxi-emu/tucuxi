@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file dol.h
  * @brief Wii DOL and ELF image loaders.

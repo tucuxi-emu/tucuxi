@@ -1,8 +1,16 @@
-# WiiToWiiU documentation
+# Tucuxi documentation
 
 This directory is the entry point for design, process and status documents. The
 machine-readable progress manifest is `progress.json`; `progress.md` is generated
 from it.
+
+## Start here
+
+- [Roadmap](roadmap.md) — milestones M0–M6, their exit criteria and how
+  issues are organized.
+- [Testing on a Wii U](hardware-testing.md) — running `vm_test`, reference
+  results and what to report.
+- [Contributing](../CONTRIBUTING.md) — workflow, standards and legal rules.
 
 ## Design
 
@@ -17,6 +25,7 @@ from it.
   guest address space is a segment table rather than a direct map.
 - [Core allocation ADR](decisions/0002-core-allocation.md) — guest + IOS on one
   core, GX2 worker on another.
+- [All decisions](decisions/README.md) — the ADR index.
 
 ## Process
 
@@ -24,7 +33,8 @@ from it.
   bookkeeping.
 - [Agent guide](../AGENTS.md) — rules for concurrent AI agents (worktrees,
   claims, handoffs), commands and guest-debugging recipes.
-- [CI](ci.md) — Forgejo Actions jobs, runner requirements, local equivalents.
+- [CI](ci.md) — GitHub Actions (and Forgejo) jobs, runner requirements, local
+  equivalents.
 - [Progress](progress.md) — generated implementation percentage by area.
 - [Progress manifest](progress.json) — edit this, then regenerate the report.
 - [TODO and project status](todos.md) — current working state, priorities and

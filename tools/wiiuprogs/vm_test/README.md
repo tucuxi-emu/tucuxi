@@ -12,8 +12,8 @@ Runs the Phase 2 virtual-machine core on hardware. It:
 It is the hardware harness, not a launcher: full IOS services and guest thread
 scheduling are not implemented yet.
 
-With the `gxToGx2` submodule checked out (the normal developer setup; the CI
-checkout has none), `vm_test` is also the **full Wii to Wii U graphics path**:
+`vm_test` is also the **full Wii to Wii U graphics path** (built from
+`gxToGx2/`):
 
 - the guest is paced like a Wii game waiting for vsync: each display refresh
   runs it until it completes one frame (at most 2,000,000 instructions);

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file main.c
  * @brief Wii U host for the Phase 2 VM.
@@ -6,7 +7,7 @@
  * falls back to flat heap buffers, loads a DOL from the SD card (or a built-in
  * fallback program), runs the interpreter and prints the result.
  *
- * Built with the gxToGx2 submodule (WII_HAVE_GXTOGX2), it is the full Wii to
+ * Built with gxToGx2 (WII_HAVE_GXTOGX2), it is the full Wii to
  * Wii U graphics path instead: the guest runs in slices between frames, its GX
  * commands go through the wii_gpu device, and each completed guest frame is
  * drawn with GX2 on the TV and the GamePad. The console is replaced by the

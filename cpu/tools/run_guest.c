@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* mkdtemp, mkdir and rmdir are POSIX; the tool builds with -std=c99. */
 #define _POSIX_C_SOURCE 200809L
 
@@ -331,7 +332,7 @@ main(int argc, char **argv)
    wii_cpu_set_guest_mode(&cpu, true);
    wii_cpu_set_sc_halt(&cpu, true);
    wii_cpu_attach_irq(&cpu, &irq);
-   /* Keep the optional GX fields out of the no-submodule build used by CI. */
+   /* The GX fields exist only when gxToGx2 is built in (WII_HAVE_GXTOGX2). */
    ios_tick_ctx tick_ctx = { 0 };
    tick_ctx.ios = &ios;
    tick_ctx.cpu = &cpu;

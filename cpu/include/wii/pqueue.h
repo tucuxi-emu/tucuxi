@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file pqueue.h
  * @brief Fixed-capacity priority queue for IOS work.

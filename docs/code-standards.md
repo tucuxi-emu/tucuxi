@@ -133,8 +133,8 @@ items, not noise.
 - Imperative subject, <= 72 characters, scoped: `cpu: add paired-single loads`.
 - Body explains why and notes verification commands.
 - One logical change per commit; refactors separate from behaviour.
-- The WiiToWiiU README requires AI disclosure: add a final paragraph saying what
-  was AI-assisted. Do not hide it in the subject.
+- AI assistance is disclosed: end the body with a line such as
+  `AI-assisted: interpreter fix and tests.` Do not hide it in the subject.
 - Do not commit generated build output, `docs/doxygen/`, guest binaries, or
   console-unique keys.
 

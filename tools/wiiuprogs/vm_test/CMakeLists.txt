@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.13)
 
 project(vm_test LANGUAGES C)
@@ -33,9 +34,9 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 
-# With the gxToGx2 submodule, vm_test is the full Wii to Wii U graphics path:
-# the guest's GX stream is decoded by wii_gpu and replayed through GX2. The
-# CI checkout has no submodules, so without it the console-only host builds.
+# With gxToGx2, vm_test is the full Wii to Wii U graphics path: the guest's
+# GX stream is decoded by wii_gpu and replayed through GX2. Pointing
+# GXTOGX2_DIR elsewhere builds the console-only harness instead.
 if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	target_sources(${PROJECT_NAME} PRIVATE
 		${CPU_DIR}/src/gpu.c

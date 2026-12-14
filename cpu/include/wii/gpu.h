@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
  * @brief The guest-visible GX device: command capture, pixel engine
@@ -22,7 +23,7 @@
  * copy-to-XFB bit) or at draw done, whichever comes first; boundaries with no
  * draws do not produce empty frames.
  *
- * Only built when the gxToGx2 submodule is present (WII_HAVE_GXTOGX2).
+ * Only built together with gxToGx2 (WII_HAVE_GXTOGX2).
  */
 
 #pragma once

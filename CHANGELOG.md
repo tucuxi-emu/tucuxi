@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to WiiToWiiU are recorded here. The format follows
+All notable changes to Tucuxi are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 semantic versioning once there is a release to version.
 
@@ -170,6 +170,15 @@ semantic versioning once there is a release to version.
   write, read back, stats, attributes, listing, usage, rename, delete, a
   traversal attempt) and reads CONF settings; the devkitPro job requires all
   of it to pass.
+- Contributor documentation for the public repository: `CONTRIBUTING.md`
+  (workflow, standards, legal rules, AI-assisted contributions),
+  `CODE_OF_CONDUCT.md`, `SECURITY.md`, `docs/roadmap.md` (milestones M0–M6
+  with exit criteria) and `docs/hardware-testing.md` (running `vm_test`,
+  reference results, what to report).
+- GitHub project setup: Actions CI (`.github/workflows/ci.yml`, the same jobs
+  as Forgejo), issue forms (bug, hardware test report, feature or task), a
+  pull request template, and `tools/github/project.json` with labels,
+  milestones and 26 starter issues, applied by `tools/github/bootstrap.py`.
 
 ### Changed
 
@@ -183,6 +192,16 @@ semantic versioning once there is a release to version.
 - The host test runner holds 256 tests instead of 128, and a test dropped
   because the registry is full now fails the run instead of vanishing. The
   suite had reached exactly 128.
+- gxToGx2 is part of this repository instead of a submodule (its history is
+  kept under `gxToGx2/`), so CI now builds and tests it along with the
+  graphics `vm_test`. The empty `vIOS` submodule is gone; IOS services live
+  in `cpu/src/ios.c`.
+- Licensed under GPL-2.0-or-later (`LICENSE`), compatible with Dolphin. Source
+  files carry `SPDX-License-Identifier` headers.
+- The project is now called Tucuxi (a river dolphin, after Dolphin) instead
+  of WiiToWiiU, which used Nintendo trademarks in its name. The README is
+  rewritten for a public audience, and `AGENTS.md` no longer assumes the
+  maintainer's machine or server.
 
 ### Fixed
 

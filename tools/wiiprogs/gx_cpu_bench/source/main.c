@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * CPU benchmark with a GX frame per batch: measures interpreter speed.
  *

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Build every Wii and Wii U artifact inside the pinned devkitPro image.
 #
 # This is the devkitpro CI job as a script so it can also be run by hand:

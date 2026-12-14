@@ -4,7 +4,9 @@ Updated: 2026-12-13
 Baseline commit: `c402967` (Wii U WPAD backend docs)
 Latest successful CI run: 124 (host checks, Wii and Wii U builds)
 
-This is the working roadmap. The weighted percentages live in
+This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
+overview, organized into milestones that match the GitHub milestones. The
+weighted percentages live in
 `docs/progress.json` / `docs/progress.md`; this file records what is actually
 usable, what is in the working tree, and what must happen next.
 
@@ -90,7 +92,8 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
       frame building and the `vm_test` GX2 renderer. Cross-build verified.
 - [x] Run the live path on hardware: `vm_test` with `gx_libogc_spin` drew
       all 3,600 frames on a retail Wii U, and its result matched the host run.
-- [ ] Measure guest frame rate on hardware (time the 3,600-frame spin).
+- [x] Measure guest frame rate on hardware: the spin holds 60 fps, and
+      `gx_cpu_bench` measured the interpreter at 3.98 MIPS (7.45 fps).
 - [ ] Indexed vertex attributes (guest arrays), lighting, TEV lowering,
       textures, blending, z/cull/scissor state and EFB/XFB copies.
 - [x] Load a serialized packet from target content instead of an embedded
@@ -207,7 +210,8 @@ metadata and receive input without falling back to stubs.
 - [ ] Aroma and MCP bridge.
 - [ ] Launcher UI.
 - [ ] Hardware test-kit batching so one trip covers several milestones.
-- [ ] CI coverage for the initialized GX submodule.
+- [x] CI coverage for GX: gxToGx2 is part of the repository, so CI builds and
+      tests it and builds the graphics `vm_test`.
 - [ ] Keep the progress manifest and phase documents current with each
       capability commit.
 
@@ -232,7 +236,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-The guest-to-GX2 path works end to end on a retail Wii U. Next, measure the
-interpreter's frame rate there, then widen the translation: indexed
-vertex attributes, then TEV colour/alpha stages and textures, which almost
-every real program needs.
+The guest-to-GX2 path works end to end on a retail Wii U, and the interpreter
+has a measured baseline. Next steps are tracked as GitHub milestones (see
+[`roadmap.md`](roadmap.md)): textures and TEV on screen (M1), the same-ISA
+recompiler (M2) and Wii Remote input (M3), which can proceed in parallel.
