@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Decoding a frame's textures for a renderer on another thread. */
+#include "test.h"
+
+#include <string.h>
+
+#include "gx/frame_textures.h"
+
+/* Guest memory at 0x9000: a 4x4 RGB565 image (pure red), an 8x4 C8 image
+ * (texel i reads index i & 3) at 0x9100 and its RGB5A3 palette at 0x9200. */
+static uint8_t s_memory[0x400];
+static uint8_t s_tmem[GX_TMEM_TLUT_SIZE];
+static gx_frame s_frame;
+
+static const uint8_t *
+read_memory(void *user, uint32_t address, uint32_t size)
+{
+   (void) user;
+   if (address < 0x9000u || address - 0x9000u > sizeof(s_memory) ||
+       size > sizeof(s_memory) - (address - 0x9000u)) {
+      return NULL;
+   }
+   return &s_memory[address - 0x9000u];
+}
+
+static void
+setup(gx_frame_builder *builder, gx_fifo_decoder *decoder)
+{
+   memset(s_memory, 0, sizeof(s_memory));
+   for (unsigned i = 0; i < 16; i++) {
+      s_memory[i * 2u] = 0xF8; /* RGB565 0xF800: red */
+   }
+   for (unsigned i = 0; i < 32; i++) {
+      s_memory[0x100u + i] = (uint8_t) (i & 3u);
+   }
+   /* Palette entries 0-3: opaque RGB555 black, red, green, blue. */
+   static const uint16_t palette[4] = { 0x8000, 0xFC00, 0x83E0, 0x801F };
+   for (unsigned i = 0; i < 4; i++) {
+      s_memory[0x200u + i * 2u] = (uint8_t) (palette[i] >> 8);
+      s_memory[0x200u + i * 2u + 1u] = (uint8_t) palette[i];
+   }
+   GX_CHECK(gx_fifo_decoder_init(decoder, NULL));
+   GX_CHECK(gx_frame_builder_init(builder, decoder, &s_frame));
+   gx_frame_builder_set_memory(builder, read_memory, NULL);
+   gx_frame_builder_set_tmem(builder, s_tmem);
+   /* GX_LoadTlut: 32 bytes from 0x9200 into TLUT offset 0x200 (0x40000). */
+   gx_frame_builder_on_bp(builder, 0x64, 0x9200u >> 5);
+   gx_frame_builder_on_bp(builder, 0x65, 0x200u | (1u << 10));
+   GX_CHECK(builder->tlut_copies == 1u);
+}
+
+static gx_texture_map
+map(uint32_t address, unsigned width, unsigned height, unsigned format)
+{
+   gx_texture_map m;
+   memset(&m, 0, sizeof(m));
+   m.address = address;
+   m.width = (uint16_t) width;
+   m.height = (uint16_t) height;
+   m.format = (uint8_t) format;
+   if (gx_texture_uses_tlut(format)) {
+      m.tlut_offset = 0x40000u;
+      m.tlut_format = 2; /* RGB5A3 */
+   }
+   return m;
+}
+
+/* State 0 samples the red image; state 1 the same image with another wrap
+ * mode in map 0 and the C8 image in map 1; state 2 an unreadable image. */
+static void
+fill_frame(void)
+{
+   gx_frame_clear(&s_frame);
+   s_frame.state_count = 3;
+   memset(s_frame.states, 0, 3 * sizeof(s_frame.states[0]));
+   s_frame.states[0].texmaps = 0x01;
+   s_frame.states[0].maps[0] = map(0x9000u, 4, 4, 4);
+   s_frame.states[1].texmaps = 0x03;
+   s_frame.states[1].maps[0] = map(0x9000u, 4, 4, 4);
+   s_frame.states[1].maps[0].wrap_s = 1;
+   s_frame.states[1].maps[1] = map(0x9100u, 8, 4, 9);
+   s_frame.states[2].texmaps = 0x04;
+   s_frame.states[2].maps[2] = map(0x00100000u, 4, 4, 4);
+}
+
+static gx_frame_textures s_textures;
+static uint8_t s_pool[4096];
+
+GX_TEST(frame_textures_decode_each_image_once_and_index_it_per_state)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   fill_frame();
+
+   GX_CHECK(gx_frame_textures_build(&s_textures, &s_frame, &builder, s_pool, sizeof(s_pool)));
+   /* Red image (shared by states 0 and 1), C8 image, unreadable image. */
+   GX_CHECK(s_textures.count == 3u);
+   GX_CHECK(s_textures.index[0][0] == 0u);
+   GX_CHECK(s_textures.index[1][0] == 0u);
+   GX_CHECK(s_textures.index[1][1] == 1u);
+   GX_CHECK(s_textures.index[2][2] == 2u);
+   GX_CHECK(s_textures.index[0][1] == GX_FRAME_NO_TEXTURE);
+   GX_CHECK(s_textures.index[2][0] == GX_FRAME_NO_TEXTURE);
+   GX_CHECK(s_textures.failed == 1u);
+   GX_CHECK(s_textures.pool_used == 4u * 4u * 4u + 8u * 4u * 4u);
+
+   const uint8_t *red = gx_frame_texture_texels(&s_textures, &s_textures.textures[0]);
+   GX_CHECK(red && red[0] == 255u && red[1] == 0u && red[2] == 0u && red[3] == 255u);
+   GX_CHECK(red[15 * 4] == 255u);
+
+   /* C8 through the palette: texels 0-3 are black, red, green, blue. */
+   const uint8_t *c8 = gx_frame_texture_texels(&s_textures, &s_textures.textures[1]);
+   GX_CHECK(c8 != NULL);
+   GX_CHECK(c8[1 * 4 + 0] == 255u && c8[1 * 4 + 1] == 0u);
+   GX_CHECK(c8[2 * 4 + 1] == 255u && c8[2 * 4 + 0] == 0u);
+   GX_CHECK(c8[3 * 4 + 2] == 255u);
+   GX_CHECK(c8[0 * 4 + 3] == 255u && c8[0 * 4 + 0] == 0u);
+
+   GX_CHECK(!s_textures.textures[2].decoded);
+   GX_CHECK(gx_frame_texture_texels(&s_textures, &s_textures.textures[2]) == NULL);
+}
+
+GX_TEST(frame_textures_count_images_that_do_not_fit)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   fill_frame();
+   /* Room for the 4x4 image (64 bytes) only. */
+   GX_CHECK(gx_frame_textures_build(&s_textures, &s_frame, &builder, s_pool, 100));
+   GX_CHECK(s_textures.textures[0].decoded);
+   GX_CHECK(!s_textures.textures[1].decoded);
+   GX_CHECK(s_textures.failed == 2u);
+   GX_CHECK(s_textures.pool_used == 64u);
+
+   /* A palette texture without TMEM cannot decode either. */
+   gx_frame_builder_set_tmem(&builder, NULL);
+   GX_CHECK(gx_frame_textures_build(&s_textures, &s_frame, &builder, s_pool, sizeof(s_pool)));
+   GX_CHECK(s_textures.textures[0].decoded);
+   GX_CHECK(!s_textures.textures[1].decoded);
+   GX_CHECK(!gx_frame_textures_build(NULL, &s_frame, &builder, s_pool, sizeof(s_pool)));
+}
+
+GX_TEST(frame_textures_drop_maps_past_the_texture_limit)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   /* 40 states, each sampling a different (unreadable) image. */
+   gx_frame_clear(&s_frame);
+   s_frame.state_count = 40;
+   memset(s_frame.states, 0, 40 * sizeof(s_frame.states[0]));
+   for (unsigned s = 0; s < 40; s++) {
+      s_frame.states[s].texmaps = 0x01;
+      s_frame.states[s].maps[0] = map(0x00200000u + s * 0x100u, 4, 4, 4);
+   }
+   GX_CHECK(gx_frame_textures_build(&s_textures, &s_frame, &builder, s_pool, sizeof(s_pool)));
+   GX_CHECK(s_textures.count == GX_FRAME_MAX_TEXTURES);
+   GX_CHECK(s_textures.dropped == 40u - GX_FRAME_MAX_TEXTURES);
+   GX_CHECK(s_textures.index[39][0] == GX_FRAME_NO_TEXTURE);
+   GX_CHECK(s_textures.index[31][0] == 31u);
+}
