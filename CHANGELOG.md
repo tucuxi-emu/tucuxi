@@ -185,7 +185,9 @@ semantic versioning once there is a release to version.
   a `gx_draw_state`: its TEV stages, the texture maps they sample, TEV and
   konst colours, swap tables, blend, depth, alpha test and cull. Packet
   version 3 serializes both; `gx2_replay` reads it and its `triangle.gxp`
-  is regenerated.
+  is regenerated. `run_guest` prints each draw's state, and CI builds
+  `gx_libogc_textured` and checks its texture coordinates, TEV stage,
+  texture maps (against the `.elf`'s symbols), blend and depth state.
 
 ### Changed
 
