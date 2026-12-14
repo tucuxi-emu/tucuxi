@@ -1027,3 +1027,33 @@ WII_TEST(cpu_paired_single_select_estimates_and_indexed_load)
    WII_CHECK_U32(word, 0x40800000u);
    fixture_free(&fixture);
 }
+
+WII_TEST(cpu_eqv_and_orc)
+{
+   /* X-form (31 << 26 | rS << 21 | rA << 16 | rB << 11 | XO << 1 | Rc);
+    * eqv is XO 284, orc is XO 412. gcc emits eqv in table-driven CRC loops. */
+   const uint32_t code[] = {
+      0x38800F0Fu, /* li r4, 0x0F0F */
+      0x38A000FFu, /* li r5, 0x00FF */
+      0x7C832A38u, /* eqv r3, r4, r5 -> ~(r4 ^ r5) */
+      0x7C862239u, /* eqv. r6, r4, r4 -> all ones, CR0 LT */
+      0x7D400026u, /* mfcr r10 */
+      0x7C872B38u, /* orc r7, r4, r5 -> r4 | ~r5 */
+      0x7CA82B39u, /* orc. r8, r5, r5 -> all ones, CR0 LT */
+      0x7D600026u, /* mfcr r11 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.unsupported_count, 0u);
+   WII_CHECK_U32(fixture.cpu.gpr[3], 0xFFFFF00Fu);
+   WII_CHECK_U32(fixture.cpu.gpr[6], 0xFFFFFFFFu);
+   WII_CHECK_U32(fixture.cpu.gpr[10] >> 28, 0x8u);
+   WII_CHECK_U32(fixture.cpu.gpr[7], 0xFFFFFF0Fu);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0xFFFFFFFFu);
+   WII_CHECK_U32(fixture.cpu.gpr[11] >> 28, 0x8u);
+
+   fixture_free(&fixture);
+}

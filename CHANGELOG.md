@@ -202,3 +202,5 @@ semantic versioning once there is a release to version.
 - `vm_test` releases partial Wii U mappings and fallback allocations on every
   initialization and shutdown path.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.
+- Interpreter: `eqv` and `orc` (opcode 31, XO 284 and 412) were missing.
+  gcc emits `eqv` in table-driven CRC32 loops; `gx_cpu_bench` stopped on it.

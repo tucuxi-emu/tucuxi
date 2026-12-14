@@ -1763,6 +1763,14 @@ wii_cpu_step(wii_cpu *cpu)
          cpu->gpr[ra] = cpu->gpr[rd] ^ cpu->gpr[rb];
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
          break;
+      case 284: /* eqv */
+         cpu->gpr[ra] = ~(cpu->gpr[rd] ^ cpu->gpr[rb]);
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
+         break;
+      case 412: /* orc */
+         cpu->gpr[ra] = cpu->gpr[rd] | ~cpu->gpr[rb];
+         if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
+         break;
       case 124: /* nor */
          cpu->gpr[ra] = ~(cpu->gpr[rd] | cpu->gpr[rb]);
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[ra]);
