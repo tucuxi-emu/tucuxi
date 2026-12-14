@@ -144,10 +144,9 @@ and reads CONF settings (`mem[0x80001000..0C] = 0, 0, 1, 0x58`).
 
 Not modelled: owner and permission checks (every caller has full access),
 attributes across runs (they are kept in memory), FST order in listings, and
-capacity limits. libogc's setting.txt getters (`CONF_GetRegion`,
-`CONF_GetArea`, `CONF_GetVideo`) hang on this branch because newlib's
-`strchr` uses `eqv`; the interpreter gains `eqv` in the `claude/vm-perf`
-change.
+capacity limits. libogc's setting.txt getters work: `CONF_GetRegion`,
+`CONF_GetArea` and `CONF_GetVideo` return US, USA and NTSC (they needed
+`eqv`, which newlib's `strchr` uses).
 
 ## IRQ and scheduling (3C start)
 
