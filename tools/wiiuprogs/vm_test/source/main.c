@@ -41,7 +41,7 @@
 #include "wii/memory.h"
 #include "wii/nand.h"
 #include "vm/memory.h"
-#include "wpad_wiiu.h"
+#include "vm/wpad.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include <whb/gfx.h>
@@ -140,7 +140,7 @@ ios_tick(void *ctx)
 {
    ios_tick_ctx *state = ctx;
    if (state->wpad != NULL && (state->poll_counter++ & 0xFFu) == 0) {
-      wpad_wiiu_poll(state->wpad);
+      vm_wpad_poll(state->wpad);
    }
 #ifdef WII_HAVE_GXTOGX2
    if (state->gpu != NULL) {
@@ -435,7 +435,7 @@ main(int argc, char **argv)
          wii_wpad wpad;
          wii_wpad_init(&wpad);
          wii_ios_attach_wpad(&ios, &wpad);
-         wpad_wiiu_init(&wpad);
+         vm_wpad_init(&wpad);
          wii_init_boot_info(&guest, "TEST");
 
          uint32_t entry = 0x80003100u;
@@ -491,7 +491,7 @@ main(int argc, char **argv)
          vm_perf_summary(&perf, &cpu, 0, extra, sizeof(extra));
          report(&cpu, &guest, memory.mapped, loaded, reason, extra);
 #endif
-         wpad_wiiu_shutdown();
+         vm_wpad_shutdown();
          if (have_nand) {
             wii_nand_close_all(&nand);
          }

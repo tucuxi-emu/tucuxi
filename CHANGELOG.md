@@ -211,6 +211,8 @@ semantic versioning once there is a release to version.
   `tucuxi_vm` library with `vm_memory` (`lib/include/vm/memory.h`), the guest
   MEM1/MEM2 mapping that was inline in `vm_test`'s `main.c`; `vm_test` now
   links it. Behaviour is unchanged.
+  The padscore Wii Remote backend moved there too (`vm/wpad.h`, `vm_wpad_*`,
+  formerly `vm_test`'s `wpad_wiiu.c`).
 
 ### Fixed
 

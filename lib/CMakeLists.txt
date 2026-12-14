@@ -14,12 +14,12 @@ endif()
 
 add_library(tucuxi_vm STATIC
 	source/memory.c
+	source/wpad.c
 )
 
 target_include_directories(tucuxi_vm
-	PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include
-	# wii/memory.h for the bank sizes.
-	PRIVATE ${CPU_DIR}/include
+	# The vm/ headers build on the portable VM's wii/ types.
+	PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include ${CPU_DIR}/include
 )
 
 target_compile_options(tucuxi_vm PRIVATE -Wall)

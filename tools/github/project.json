@@ -266,7 +266,7 @@
         "type: feature",
         "blocked"
       ],
-      "body": "## Context\n\nOnce a remote connects, libogc opens the L2CAP control (PSM 0x11) and interrupt (PSM 0x13) channels, sets a reporting mode and expects HID input reports.\n\n## Task\n\nImplement the L2CAP signalling and the Wii Remote HID protocol subset libogc uses (status, reporting mode, LEDs, IR enable, memory reads for calibration), feeding input reports from the existing `wii_wpad` model.\n\n## Done when\n\nA libogc program reads buttons, accelerometer and IR through `WPAD_ReadPending` under `run_guest`, then on a Wii U with the `padscore` backend.\n\n## Pointers\n\nBlocked by the connection issue. `cpu/src/wpad.c`, `tools/wiiuprogs/vm_test/source/wpad_wiiu.c`.\n"
+      "body": "## Context\n\nOnce a remote connects, libogc opens the L2CAP control (PSM 0x11) and interrupt (PSM 0x13) channels, sets a reporting mode and expects HID input reports.\n\n## Task\n\nImplement the L2CAP signalling and the Wii Remote HID protocol subset libogc uses (status, reporting mode, LEDs, IR enable, memory reads for calibration), feeding input reports from the existing `wii_wpad` model.\n\n## Done when\n\nA libogc program reads buttons, accelerometer and IR through `WPAD_ReadPending` under `run_guest`, then on a Wii U with the `padscore` backend.\n\n## Pointers\n\nBlocked by the connection issue. `cpu/src/wpad.c`, `lib/source/wpad.c`.\n"
     },
     {
       "title": "hardware: check that vm_test reads real Wii U input",
