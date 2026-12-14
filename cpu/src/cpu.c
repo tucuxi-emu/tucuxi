@@ -34,10 +34,7 @@
 #define SPR_TBU_WRITE 285u
 #define SPR_PVR   287u
 
-/* FPSCR exception and status bits, in PowerPC bit-number order. Only the
- * numeric status needed by the interpreter is modelled;
- * instruction-generated overflow/underflow/inexact status and enabled-
- * exception traps remain future work. */
+/* FPSCR exception and status bits, in PowerPC bit-number order. */
 #define FPSCR_FX     0x80000000u
 #define FPSCR_FEX    0x40000000u
 #define FPSCR_VX     0x20000000u
@@ -255,6 +252,62 @@ fpu_note_single_rounding(wii_cpu *cpu, double exact, double rounded)
    } else if (inexact) {
       cpu->fpscr |= FPSCR_XX;
    }
+}
+
+/* Exact rounding error of a + b, computed without extended precision
+ * (Knuth's TwoSum). Valid while the sum and both operands are finite. */
+static double
+fpu_two_sum_error(double a, double b, double sum)
+{
+   const double bb = sum - a;
+   return (a - (sum - bb)) + (b - bb);
+}
+
+/* Exact rounding error of a * b (Dekker's two-product). Valid for normal
+ * operands whose split does not overflow; callers guard the range. */
+static double
+fpu_two_product_error(double a, double b, double product)
+{
+   const double split = 134217729.0; /* 2^27 + 1 */
+   const double at = a * split;
+   const double ah = at - (at - a);
+   const double al = a - ah;
+   const double bt = b * split;
+   const double bh = bt - (bt - b);
+   const double bl = b - bh;
+   return ((ah * bh - product) + ah * bl + al * bh) + al * bl;
+}
+
+/* Record a double-precision result that lost bits, and the underflow that a
+ * tiny result implies. */
+static void
+fpu_note_double_rounding(wii_cpu *cpu, double result, bool inexact)
+{
+   if (!inexact) {
+      return;
+   }
+   cpu->fpscr |= FPSCR_XX;
+   if (result != 0.0 && fabs(result) < DBL_MIN) {
+      cpu->fpscr |= FPSCR_UX;
+   }
+}
+
+/* Inexact status for a fused double operation, from the exact product and
+ * sum errors. The caller guards the operand range that the split needs. */
+static void
+fpu_note_double_fused(wii_cpu *cpu, double a, double c, double b, double result,
+                      bool subtract)
+{
+   if (!isfinite(result) || !isfinite(a) || !isfinite(b) || !isfinite(c) ||
+       fabs(a) >= 1e300 || fabs(c) >= 1e300) {
+      return;
+   }
+   const double product = a * c;
+   const double product_error = fpu_two_product_error(a, c, product);
+   const double addend = subtract ? -b : b;
+   const double sum = product + addend;
+   const double sum_error = fpu_two_sum_error(product, addend, sum);
+   fpu_note_double_rounding(cpu, result, (sum_error + product_error) != 0.0);
 }
 
 static void
@@ -1460,6 +1513,16 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             result = a / b;
             overflow_operands = isfinite(a) && isfinite(b);
+            if (!single && isfinite(a) && isfinite(b)) {
+               if (result == 0.0 && a != 0.0) {
+                  cpu->fpscr |= FPSCR_UX | FPSCR_XX;
+               } else if (isfinite(result) && result != 0.0 &&
+                          fabs(result) < 1e300 && fabs(b) < 1e300) {
+                  const double p = result * b;
+                  const double pe = fpu_two_product_error(result, b, p);
+                  fpu_note_double_rounding(cpu, result, ((a - p) - pe) != 0.0);
+               }
+            }
             if (isinf(result) && b == 0.0) {
                cpu->fpscr |= FPSCR_ZX;
             } else if (isnan(result)) {
@@ -1475,6 +1538,11 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             result = a - b;
             overflow_operands = isfinite(a) && isfinite(b);
+            if (!single && isfinite(result)) {
+               /* TwoSum wants the operand that was added: -b for fsub. */
+               fpu_note_double_rounding(
+                  cpu, result, fpu_two_sum_error(a, -b, result) != 0.0);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b)) {
                cpu->fpscr |= FPSCR_VXISI;
             }
@@ -1484,6 +1552,10 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             result = a + b;
             overflow_operands = isfinite(a) && isfinite(b);
+            if (!single && isfinite(result)) {
+               fpu_note_double_rounding(
+                  cpu, result, fpu_two_sum_error(a, b, result) != 0.0);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b)) {
                cpu->fpscr |= FPSCR_VXISI;
             }
@@ -1505,6 +1577,16 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, c);
             result = a * c;
             overflow_operands = isfinite(a) && isfinite(c);
+            if (!single && isfinite(a) && isfinite(c)) {
+               if (result == 0.0 && a != 0.0 && c != 0.0) {
+                  cpu->fpscr |= FPSCR_UX | FPSCR_XX;
+               } else if (isfinite(result) && result != 0.0 &&
+                          fabs(a) < 1e300 && fabs(c) < 1e300) {
+                  fpu_note_double_rounding(
+                     cpu, result,
+                     fpu_two_product_error(a, c, result) != 0.0);
+               }
+            }
             if (isnan(result) && !isnan(a) && !isnan(c)) {
                cpu->fpscr |= FPSCR_VXIMZ;
             }
@@ -1525,6 +1607,9 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, c);
             result = product - b;
             overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
+            if (!single) {
+               fpu_note_double_fused(cpu, a, c, b, result, true);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1535,6 +1620,9 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, c);
             result = product + b;
             overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
+            if (!single) {
+               fpu_note_double_fused(cpu, a, c, b, result, false);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1545,6 +1633,9 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, c);
             result = -(product - b);
             overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
+            if (!single) {
+               fpu_note_double_fused(cpu, a, c, b, result, true);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1555,6 +1646,9 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, c);
             result = -(product + b);
             overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
+            if (!single) {
+               fpu_note_double_fused(cpu, a, c, b, result, false);
+            }
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }

@@ -176,7 +176,8 @@ the same visible state as the GX reference.
       single-precision results, and overflow status for double arithmetic.
 - [x] Paired-single FPSCR status: per-lane OX/UX/XX, invalid operations and
       zero divide, from double intermediates.
-- [ ] Double-precision underflow and inexact status.
+- [x] Double-precision underflow and inexact status, with TwoSum and Dekker
+      error-free transforms for arithmetic and fused operations.
 - [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
       The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
       `gx_libogc_triangle` now reaches its draw and emits a primitive.

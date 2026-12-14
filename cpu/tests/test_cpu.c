@@ -1031,6 +1031,173 @@ WII_TEST(cpu_ps_invalid_operation_flags)
    }
 }
 
+WII_TEST(cpu_double_rounding_status)
+{
+   /* 0.1 + 0.2 is not exact in double: XX. */
+   {
+      const uint32_t code[] = {0xFCE1102Au, 0x44000002u}; /* fadd f7, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.1;
+      fixture.cpu.fpr[2] = 0.2;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[7] == 0.1 + 0.2);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      WII_CHECK((fixture.cpu.fpscr & 0x08000000u) == 0); /* UX */
+      fixture_free(&fixture);
+   }
+
+   /* 0.5 + 0.25 is exact. */
+   {
+      const uint32_t code[] = {0xFCE1102Au, 0x44000002u}; /* fadd f7, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.5;
+      fixture.cpu.fpr[2] = 0.25;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[7] == 0.75);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) == 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* Subtraction uses the same exact-error test: 1 - 1e-16 is inexact. */
+   {
+      const uint32_t code[] = {0xFC811028u, 0x44000002u}; /* fsub f4, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 1e-16;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[4] == 0.9999999999999999);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+   {
+      const uint32_t code[] = {0xFC811028u, 0x44000002u}; /* fsub f4, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.75;
+      fixture.cpu.fpr[2] = 0.25;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[4] == 0.5);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) == 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* 0.1 * 0.2 is inexact in double; 2 * 4 is exact. */
+   {
+      const uint32_t code[] = {0xFC8501B2u, 0x44000002u}; /* fmul f4, f5, f6 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[5] = 0.1;
+      fixture.cpu.fpr[6] = 0.2;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+   {
+      const uint32_t code[] = {0xFC8501B2u, 0x44000002u}; /* fmul f4, f5, f6 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[5] = 2.0;
+      fixture.cpu.fpr[6] = 4.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[4] == 8.0);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) == 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* 1 / 3 is inexact; 4 / 2 is exact. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 3.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 4.0;
+      fixture.cpu.fpr[2] = 2.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[3] == 2.0);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) == 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* A division underflowing to zero is tiny and inexact. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1e-320;
+      fixture.cpu.fpr[2] = 1e10;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[3] == 0.0);
+      WII_CHECK((fixture.cpu.fpscr & 0x08000000u) != 0); /* UX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* Fused multiply-add: 0.1 * 0.2 + 0.3 is inexact. */
+   {
+      const uint32_t code[] = {0xFCE118BAu, 0x44000002u}; /* fmadd f7, f1, f2, f3 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.1;
+      fixture.cpu.fpr[2] = 0.2;
+      fixture.cpu.fpr[3] = 0.3;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* Fused multiply-subtract: 1 * 1 - 1e-16 is inexact. */
+   {
+      const uint32_t code[] = {0xFCE118B8u, 0x44000002u}; /* fmsub f7, f1, f2, f3 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 1.0;
+      fixture.cpu.fpr[3] = 1e-16;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[7] == 1.0 - 1e-16);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* Fused multiply-subtract that is exact sets no status. */
+   {
+      const uint32_t code[] = {0xFCE118B8u, 0x44000002u}; /* fmsub f7, f1, f2, f3 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 2.0;
+      fixture.cpu.fpr[2] = 3.0;
+      fixture.cpu.fpr[3] = 4.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[7] == 2.0);
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) == 0); /* XX */
+      fixture_free(&fixture);
+   }
+}
+
 WII_TEST(cpu_fpu_enabled_exception_vector)
 {
    const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */

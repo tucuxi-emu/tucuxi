@@ -21,10 +21,10 @@ semantic versioning once there is a release to version.
   `FEX` is now the summary of enabled exceptions, not of all status bits.
 - Interpreter: FPSCR overflow, underflow and inexact status for scalar and
   paired-single single-precision results (per lane for paired-single), and
-  overflow status for double arithmetic. Paired-single arithmetic now runs
-  from double intermediates and records the invalid-operation and
-  zero-divide exceptions each lane can raise. Double underflow/inexact
-  remains open.
+  for double arithmetic using TwoSum and Dekker error-free transforms,
+  including the fused multiply-add and multiply-subtract forms.
+  Paired-single arithmetic now runs from double intermediates and records
+  the invalid-operation and zero-divide exceptions each lane can raise.
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
   the TV and the GamePad. The pieces:
