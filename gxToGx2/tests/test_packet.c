@@ -336,3 +336,94 @@ GX_TEST(frame_serialization_round_trip)
    bytes[GX_PACKET_HEADER_SIZE + GX_PACKET_DRAW_SIZE + 11] = 2;
    GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written));
 }
+
+/* Guest memory for the builder: positions at 0x8000 (index 8), stride 12. */
+static uint8_t s_positions[3 * 12];
+
+static const uint8_t *
+read_positions(void *user, uint32_t address, uint32_t size)
+{
+   (void) user;
+   if (address < 0x8000u || address - 0x8000u > sizeof(s_positions) ||
+       size > sizeof(s_positions) - (address - 0x8000u)) {
+      return NULL;
+   }
+   return &s_positions[address - 0x8000u];
+}
+
+static void
+store_be_float(uint8_t *p, float value)
+{
+   uint32_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   p[0] = (uint8_t) (bits >> 24);
+   p[1] = (uint8_t) (bits >> 16);
+   p[2] = (uint8_t) (bits >> 8);
+   p[3] = (uint8_t) bits;
+}
+
+GX_TEST(frame_builder_resolves_indexed_positions_through_memory)
+{
+   for (unsigned v = 0; v < 3; v++) {
+      store_be_float(&s_positions[v * 12u + 0], (float) v);
+      store_be_float(&s_positions[v * 12u + 4], 10.0f + (float) v);
+      store_be_float(&s_positions[v * 12u + 8], 0.0f);
+   }
+
+   stream s = { .length = 0 };
+   put_cp(&s, 0x50, 0x00002400u); /* POS index8, CLR0 direct */
+   put_cp(&s, 0x70, 0x00016009u); /* POS XYZ F32, CLR0 RGBA8888 */
+   put_cp(&s, 0xA0, 0x00008000u); /* position array base */
+   put_cp(&s, 0xB0, 12u);         /* position array stride */
+   put_u8(&s, 0x90);
+   put_u8(&s, 0x00);
+   put_u8(&s, 0x03);
+   for (unsigned v = 0; v < 3; v++) {
+      put_u8(&s, (uint8_t) (2u - v)); /* indices 2, 1, 0 */
+      put_be32(&s, 0x80402010u);
+   }
+   /* Index 3 lies past the array: that draw is dropped as unmapped. */
+   put_u8(&s, 0x98); /* points */
+   put_u8(&s, 0x00);
+   put_u8(&s, 0x01);
+   put_u8(&s, 0x03);
+   put_be32(&s, 0xFFFFFFFFu);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   memset(&callbacks, 0, sizeof(callbacks));
+   callbacks.user = &builder;
+   callbacks.on_xf = gx_frame_builder_on_xf;
+   callbacks.on_primitive = gx_frame_builder_on_primitive;
+   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
+   GX_CHECK(gx_frame_builder_init(&builder, &decoder, &s_frame));
+   gx_frame_builder_set_memory(&builder, read_positions, NULL);
+   GX_CHECK(gx_fifo_decode(&decoder, s.bytes, s.length) == GX_FIFO_OK);
+
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.vertex_count == 3u);
+   /* No projection loaded: positions pass through untransformed. */
+   GX_CHECK(s_frame.flags == GX_FRAME_FLAG_UNTRANSFORMED);
+   GX_CHECK(s_frame.vertices[0].position[0] == 2.0f);
+   GX_CHECK(s_frame.vertices[0].position[1] == 12.0f);
+   GX_CHECK(s_frame.vertices[2].position[0] == 0.0f);
+   GX_CHECK(s_frame.vertices[1].color[0] == 0x80u);
+   GX_CHECK(s_frame.vertices[1].color[3] == 0x10u);
+   GX_CHECK(s_frame.dropped_draws == 1u);
+   GX_CHECK(builder.last_error == GX_VERTEX_UNMAPPED);
+}
+
+GX_TEST(frame_builder_shadows_bp_loads)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   GX_CHECK(gx_fifo_decoder_init(&decoder, NULL));
+   GX_CHECK(gx_frame_builder_init(&builder, &decoder, &s_frame));
+   gx_frame_builder_on_bp(&builder, 0x00, 0x00000C11u); /* 1 texgen, 1 chan, 4 stages */
+   gx_gen_mode mode;
+   GX_CHECK(gx_bp_gen_mode(&builder.bp, &mode));
+   GX_CHECK(mode.texgens == 1u);
+   GX_CHECK(mode.color_channels == 1u);
+   GX_CHECK(mode.tev_stages == 4u);
+}

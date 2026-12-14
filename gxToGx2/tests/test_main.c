@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 
-#define MAX_TESTS 128
+#define MAX_TESTS 256
 
 typedef struct test_entry
 {

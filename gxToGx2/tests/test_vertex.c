@@ -257,3 +257,176 @@ GX_TEST(vertex_array_entry_sizes)
    GX_CHECK(gx_vertex_array_entry_size(&state, 0, GX_ATTR_POSMTXIDX) == 0);
    GX_CHECK(gx_vertex_array_entry_size(&state, 0, GX_ATTR_TEX5) == 0);
 }
+
+/* A fake guest memory for indexed attributes: one buffer mapped at
+ * FAKE_BASE. Spans that leave it are unmapped. */
+#define FAKE_BASE 0x00010000u
+
+typedef struct fake_memory
+{
+   uint8_t bytes[256];
+   uint32_t reads; /* number of successful reads */
+} fake_memory;
+
+static
+const uint8_t *
+fake_read(void *user, uint32_t address, uint32_t size)
+{
+   fake_memory *memory = user;
+   if (address < FAKE_BASE || address - FAKE_BASE > sizeof(memory->bytes) ||
+       size > sizeof(memory->bytes) - (address - FAKE_BASE)) {
+      return NULL;
+   }
+   memory->reads++;
+   return &memory->bytes[address - FAKE_BASE];
+}
+
+static
+void
+put_be_float(uint8_t *p, float value)
+{
+   uint32_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   p[0] = (uint8_t)(bits >> 24);
+   p[1] = (uint8_t)(bits >> 16);
+   p[2] = (uint8_t)(bits >> 8);
+   p[3] = (uint8_t)bits;
+}
+
+/* VCD sources: index8 is 2, index16 is 3. */
+#define VCD_POS_INDEX8 (2u << 9)
+#define VCD_NRM_INDEX8 (2u << 11)
+#define VCD_CLR0_INDEX16 (3u << 13)
+#define VCD_TEX0_INDEX8 (2u << 0)
+#define NRM_INDEX3 (1u << 31)
+
+GX_TEST(vertex_decode_indexed_position_and_color_from_arrays)
+{
+   gx_cp_state state;
+   gx_vertex vertex;
+   fake_memory memory;
+
+   memset(&memory, 0, sizeof(memory));
+   gx_cp_reset(&state);
+   state.vcd_lo = VCD_POSMTXIDX | VCD_POS_INDEX8 | VCD_CLR0_INDEX16;
+   state.vat[0].group0 = POS_XYZ | POS_FORMAT_F32 | CLR0_RGBA | CLR0_FORMAT_RGBA8888;
+   /* Position array: stride 16 (12 bytes of xyz plus padding) at +0x00;
+    * colour array: stride 4 at +0x80. */
+   state.array_base[0] = FAKE_BASE;
+   state.array_stride[0] = 16;
+   state.array_base[2] = FAKE_BASE + 0x80u;
+   state.array_stride[2] = 4;
+   put_be_float(&memory.bytes[2 * 16 + 0], 1.5f);
+   put_be_float(&memory.bytes[2 * 16 + 4], -2.0f);
+   put_be_float(&memory.bytes[2 * 16 + 8], 0.25f);
+   const uint8_t rgba[4] = {0x11, 0x22, 0x33, 0x44};
+   memcpy(&memory.bytes[0x80 + 4 * 3], rgba, sizeof(rgba));
+
+   /* Matrix index byte, then an 8-bit position index and a 16-bit colour
+    * index, all big-endian. */
+   const uint8_t bytes[] = {0x06, 0x02, 0x00, 0x03};
+   GX_CHECK(gx_cp_vertex_size(&state, 0) == sizeof(bytes));
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, bytes, sizeof(bytes), fake_read, &memory,
+                                     &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.matrix_index[0] == 6);
+   GX_CHECK(vertex.position[0] == 1.5f);
+   GX_CHECK(vertex.position[1] == -2.0f);
+   GX_CHECK(vertex.position[2] == 0.25f);
+   GX_CHECK(vertex.colors[0][0] == 0x11 / 255.0f);
+   GX_CHECK(vertex.colors[0][3] == 0x44 / 255.0f);
+   GX_CHECK(memory.reads == 2u);
+
+   /* Without a memory accessor the old answer stands. */
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, bytes, sizeof(bytes), NULL, NULL, &vertex) ==
+            GX_VERTEX_INDEXED);
+}
+
+GX_TEST(vertex_decode_indexed_texcoord_keeps_fixed_point_shift)
+{
+   gx_cp_state state;
+   gx_vertex vertex;
+   fake_memory memory;
+
+   memset(&memory, 0, sizeof(memory));
+   gx_cp_reset(&state);
+   state.vcd_lo = VCD_POS_DIRECT;
+   state.vcd_hi = VCD_TEX0_INDEX8;
+   /* Position: two u8 components. Texcoord 0: s16 st with an 8-bit shift. */
+   state.vat[0].group0 = TEX0_ST | TEX0_FORMAT_S16 | (8u << TEX0_FRAC_SHIFT);
+   state.array_base[4] = FAKE_BASE + 0x10u; /* texcoord 0 is CP array 4 */
+   state.array_stride[4] = 4;
+   /* Entry 1: s = 0x0180 (1.5), t = 0xFF00 (-1.0). */
+   memory.bytes[0x14] = 0x01;
+   memory.bytes[0x15] = 0x80;
+   memory.bytes[0x16] = 0xFF;
+   memory.bytes[0x17] = 0x00;
+
+   const uint8_t bytes[] = {7, 9, 1};
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, bytes, sizeof(bytes), fake_read, &memory,
+                                     &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.position[0] == 7.0f && vertex.position[1] == 9.0f);
+   GX_CHECK(vertex.present[GX_ATTR_TEX0]);
+   GX_CHECK(vertex.texcoords[0][0] == 1.5f);
+   GX_CHECK(vertex.texcoords[0][1] == -1.0f);
+}
+
+GX_TEST(vertex_decode_indexed_normals_one_index_or_three)
+{
+   gx_cp_state state;
+   gx_vertex vertex;
+   fake_memory memory;
+
+   memset(&memory, 0, sizeof(memory));
+   gx_cp_reset(&state);
+   state.vcd_lo = VCD_POS_DIRECT | VCD_NRM_INDEX8;
+   state.vat[0].group0 = NRM_THREE_VECTORS | NRM_FORMAT_S8;
+   state.array_base[1] = FAKE_BASE;
+   state.array_stride[1] = 9;
+   /* s8 entries: entry e holds bytes e*9 .. e*9+8 = value 10*e + position. */
+   for (unsigned i = 0; i < 4 * 9; i++) {
+      memory.bytes[i] = (uint8_t)(10u * (i / 9u) + i % 9u);
+   }
+
+   /* One index selects all three vectors of entry 2. */
+   const uint8_t one[] = {0, 0, 2};
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, one, sizeof(one), fake_read, &memory,
+                                     &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.normals[0][0] == 20.0f);
+   GX_CHECK(vertex.normals[1][0] == 23.0f);
+   GX_CHECK(vertex.normals[2][2] == 28.0f);
+
+   /* Index-3 mode: vector n comes from n*3 bytes into its own entry. */
+   state.vat[0].group0 |= NRM_INDEX3;
+   const uint8_t three[] = {0, 0, 1, 3, 0};
+   GX_CHECK(gx_cp_vertex_size(&state, 0) == sizeof(three));
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, three, sizeof(three), fake_read, &memory,
+                                     &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.normals[0][0] == 10.0f); /* entry 1, bytes 0-2 */
+   GX_CHECK(vertex.normals[1][0] == 33.0f); /* entry 3, bytes 3-5 */
+   GX_CHECK(vertex.normals[2][2] == 8.0f);  /* entry 0, bytes 6-8 */
+}
+
+GX_TEST(vertex_decode_indexed_reports_unmapped_and_short_vertices)
+{
+   gx_cp_state state;
+   gx_vertex vertex;
+   fake_memory memory;
+
+   memset(&memory, 0, sizeof(memory));
+   gx_cp_reset(&state);
+   state.vcd_lo = 3u << 9; /* position index16 */
+   state.vat[0].group0 = POS_XYZ | POS_FORMAT_F32;
+   state.array_base[0] = FAKE_BASE;
+   state.array_stride[0] = 12;
+
+   /* Entry 21 starts at +252: its 12 bytes run off the end of the buffer. */
+   const uint8_t past_end[] = {0x00, 21};
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, past_end, sizeof(past_end), fake_read,
+                                     &memory, &vertex) == GX_VERTEX_UNMAPPED);
+   const uint8_t inside[] = {0x00, 20};
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, inside, sizeof(inside), fake_read, &memory,
+                                     &vertex) == GX_VERTEX_OK);
+   /* The index itself must be present in the vertex. */
+   GX_CHECK(gx_vertex_decode_indexed(&state, 0, inside, 1, fake_read, &memory, &vertex) ==
+            GX_VERTEX_SHORT);
+}

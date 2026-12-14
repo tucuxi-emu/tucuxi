@@ -74,9 +74,30 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->decoder = decoder;
    builder->frame = frame;
    builder->last_error = GX_VERTEX_OK;
+   builder->memory_read = NULL;
+   builder->memory_user = NULL;
    gx_xf_reset(&builder->xf);
+   gx_bp_reset(&builder->bp);
    gx_frame_clear(frame);
    return true;
+}
+
+void
+gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void *user)
+{
+   if (builder) {
+      builder->memory_read = read;
+      builder->memory_user = user;
+   }
+}
+
+void
+gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
+{
+   gx_frame_builder *builder = user;
+   if (builder) {
+      gx_bp_load(&builder->bp, command, value);
+   }
 }
 
 void
@@ -117,8 +138,9 @@ gx_frame_builder_on_primitive(void *user,
    for (uint32_t i = 0; i < command->count; i++) {
       gx_vertex vertex;
       const gx_vertex_status status =
-         gx_vertex_decode(cp, command->vat, vertices + i * command->vertex_size,
-                          command->vertex_size, &vertex);
+         gx_vertex_decode_indexed(cp, command->vat, vertices + i * command->vertex_size,
+                                  command->vertex_size, builder->memory_read,
+                                  builder->memory_user, &vertex);
       if (status != GX_VERTEX_OK) {
          /* Roll back: the draw is all or nothing. */
          frame->vertex_count = first;

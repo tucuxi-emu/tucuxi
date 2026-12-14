@@ -5,7 +5,10 @@ GX-to-GX2 translation layer for WiiToWiiU.
 Status: a libogc GX triangle goes all the way from the guest to GX2. Capture,
 decoding, the XF position transform and frame building are host-tested; the
 fixed-shader GX2 renderer builds for the Wii U and is used by the parent's
-`vm_test`. TEV, textures and EFB/XFB copies are still to come.
+`vm_test`. Indexed vertex attributes resolve through a caller-supplied memory
+callback, GX textures decode to RGBA8 and the BP texture/TEV/blend state is
+shadowed, all host-tested; none of that reaches GX2 yet. TEV lowering and
+EFB/XFB copies are still to come.
 
 The canonical design and phased plan lives in the parent repository:
 
@@ -58,8 +61,18 @@ C99 toolchain:
 - `include/gx/vertex.h` — converts one raw vertex's directly supplied attributes
   (matrix indices, position, normal/tangent/binormal, colors, texture
   coordinates) into normalized floats, applying fixed-point shifts and color
-  encodings. Indexed attributes are reported, not resolved; the array entry
-  size helper supports resolving them from guest arrays.
+  encodings. `gx_vertex_decode_indexed` also resolves indexed attributes
+  (8/16-bit indices, index-3 normals) through a `gx_memory_read` callback, so
+  the library itself never touches guest memory.
+
+- `include/gx/texture.h` — decodes GX textures (I4, I8, IA4, IA8, RGB565,
+  RGB5A3, RGBA8, C4, C8, C14X2 with a TLUT, CMPR) from their tiled big-endian
+  layout to linear RGBA8, following Dolphin's software decoder.
+
+- `include/gx/bp_state.h` — BP register shadow with the write mask applied,
+  and decoders for gen mode, TEV stages (combiners, order, konst selects,
+  swap tables), TEV/konst registers, texture maps, TLUT loads, blend, depth
+  and alpha test.
 
 - `include/gx/xf_state.h` — shadow of the transform unit: position matrices,
   viewport and projection. `gx_xf_transform_position` takes an object-space
@@ -69,7 +82,9 @@ C99 toolchain:
 
 - `include/gx/draw.h` — frames: a builder on the decoder that decodes every
   primitive with `gx_vertex_decode`, transforms it, and appends it to a shared
-  clip-space vertex pool, one draw per GX primitive. Frames serialize to packet
+  clip-space vertex pool, one draw per GX primitive. With
+  `gx_frame_builder_set_memory` it resolves indexed attributes; it also feeds
+  BP loads to its `bp` shadow (`gx_frame_builder_on_bp`). Frames serialize to packet
   version 2 (`GXP1`, big-endian) for offline replay.
 
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
@@ -103,8 +118,8 @@ XF loads from guest memory into this decoder.
 
 ## Not implemented yet
 
-- Indexed vertex attributes (they need guest arrays; the builder drops such
-  draws and counts them);
-- lighting, TEV lowering, texture decoding and blending;
-- BP raster state beyond frame boundaries (scissor, z mode, cull mode);
+- lighting, TEV lowering (see the parent's ADR 0004), texture upload and
+  caching, TMEM TLUT copies, and applying blend/z/cull state in GX2;
+- scissor and the remaining BP raster registers;
+- normal scaling (direct and indexed normals are left unscaled);
 - EFB copies and the real XFB size.

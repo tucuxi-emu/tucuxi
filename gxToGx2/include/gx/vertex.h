@@ -8,10 +8,12 @@
  * fixed-function units interpret them, which is the input a GX2 vertex
  * stream must reproduce.
  *
- * Only directly supplied attributes are converted here. Indexed attributes
- * name an entry in a guest array and need that array's contents, so callers
- * resolve them with gx_cp_array_base(), gx_cp_array_stride() and the array
- * entry sizes in this header before decoding the entry as a direct value.
+ * Directly supplied attributes are converted by gx_vertex_decode(). Indexed
+ * attributes name an entry in a CP array in guest memory; this library never
+ * touches guest memory itself, so gx_vertex_decode_indexed() takes a
+ * #gx_memory_read callback that maps a guest span to host bytes. The entry at
+ * `array_base + index * array_stride` is then decoded exactly like the direct
+ * form (Dolphin `VertexLoader_Position`/`_Color`/`_TextCoord`/`_Normal`).
  */
 
 #pragma once
@@ -47,8 +49,23 @@ typedef enum gx_vertex_status {
    GX_VERTEX_SHORT,         /**< Fewer bytes than the vertex format needs. */
    GX_VERTEX_INDEXED,       /**< The vertex uses indexed attributes; see file. */
    GX_VERTEX_BAD_FORMAT,    /**< An attribute uses an undefined color encoding. */
-   GX_VERTEX_INVALID_ARGUMENT /**< NULL state, bytes or output, or bad VAT. */
+   GX_VERTEX_INVALID_ARGUMENT, /**< NULL state, bytes or output, or bad VAT. */
+   GX_VERTEX_UNMAPPED       /**< An indexed entry lies outside readable memory. */
 } gx_vertex_status;
+
+/**
+ * Map a span of guest memory to host bytes.
+ *
+ * @param user     Caller context passed through unchanged.
+ * @param address  Guest address exactly as the CP array base holds it
+ *                 (normally physical); the callback decides how to map it.
+ * @param size     Number of bytes wanted.
+ *
+ * @return A host pointer to @p size readable big-endian bytes, or NULL if any
+ *         part of the span is not memory. The bytes are only read, and only
+ *         until the decode call returns.
+ */
+typedef const uint8_t *(*gx_memory_read)(void *user, uint32_t address, uint32_t size);
 
 /**
  * Bytes occupied by one entry of an indexed attribute's array.
@@ -86,3 +103,33 @@ gx_vertex_decode(const gx_cp_state *state,
                  const uint8_t *bytes,
                  uint32_t length,
                  gx_vertex *out);
+
+/**
+ * Decode one vertex whose attributes may be direct or indexed.
+ *
+ * Direct attributes behave as in gx_vertex_decode(). For an indexed attribute
+ * the 8- or 16-bit big-endian index is read from @p bytes and the array entry
+ * is fetched through @p read and decoded with the direct rules. Normals with
+ * the VAT's "index 3" bit take three indices, one per vector, and vector n
+ * is read `n * 3 * component size` bytes into its entry, as Dolphin does;
+ * without the bit one index selects all of the vectors.
+ *
+ * @param state    CP state describing the vertex.
+ * @param vat      Vertex attribute table the vertex was encoded with.
+ * @param bytes    Raw vertex bytes.
+ * @param length   Number of bytes available.
+ * @param read     Guest memory accessor; with NULL, indexed attributes yield
+ *                 #GX_VERTEX_INDEXED exactly like gx_vertex_decode().
+ * @param user     Passed to @p read.
+ * @param[out] out Receives the expanded vertex; always fully initialized.
+ *
+ * @return A #gx_vertex_status; #GX_VERTEX_UNMAPPED when @p read returns NULL.
+ */
+gx_vertex_status
+gx_vertex_decode_indexed(const gx_cp_state *state,
+                         unsigned vat,
+                         const uint8_t *bytes,
+                         uint32_t length,
+                         gx_memory_read read,
+                         void *user,
+                         gx_vertex *out);

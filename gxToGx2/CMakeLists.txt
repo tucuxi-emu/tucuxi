@@ -9,9 +9,11 @@ set(CMAKE_C_EXTENSIONS OFF)
 # Host-testable pieces: CP state and FIFO decoding. The GX2 renderer
 # (src/render) is not listed here; it needs wut and is built separately.
 add_library(gx_to_gx2 STATIC
+	src/decode/bp_state.c
 	src/decode/cp_state.c
 	src/decode/fifo.c
 	src/decode/vertex.c
+	src/decode/texture.c
 	src/decode/xf_state.c
 	src/capture/capture.c
 	src/draw/packet.c
@@ -29,6 +31,8 @@ add_executable(gx_to_gx2_tests
 	tests/test_vertex.c
 	tests/test_capture.c
 	tests/test_packet.c
+	tests/test_texture.c
+	tests/test_bp_state.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

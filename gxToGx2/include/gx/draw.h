@@ -10,10 +10,12 @@
  * primitive type: one vertex buffer, one draw per GX primitive.
  *
  * Covered: direct vertex attributes in any VAT and format that
- * gx_vertex_decode() handles, per-vertex or default position matrices,
- * perspective and orthographic projections, and the viewport. Not yet
- * covered: indexed attributes (they need guest memory), lighting, texturing
- * and TEV; the colour is vertex colour 0, or opaque white without one.
+ * gx_vertex_decode() handles, indexed attributes once a memory accessor is
+ * set with gx_frame_builder_set_memory(), per-vertex or default position
+ * matrices, perspective and orthographic projections, and the viewport. Not
+ * yet covered: lighting, texturing and TEV; the colour is vertex colour 0, or
+ * opaque white without one. The builder does shadow BP state (textures, TEV,
+ * blending) in gx_frame_builder.bp so a renderer can ask what a draw needs.
  *
  * The serialized form (packet version 2) is big-endian:
  *
@@ -28,6 +30,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "gx/bp_state.h"
 #include "gx/fifo.h"
 #include "gx/vertex.h"
 #include "gx/xf_state.h"
@@ -83,8 +86,11 @@ typedef struct gx_frame_builder
 {
    gx_fifo_decoder *decoder; /**< Decoder whose CP state describes the draws. */
    gx_xf_state xf;           /**< XF shadow, fed by gx_frame_builder_on_xf(). */
+   gx_bp_state bp;           /**< BP shadow, fed by gx_frame_builder_on_bp(). */
    gx_frame *frame;          /**< Frame being filled. */
    gx_vertex_status last_error; /**< Why the last dropped draw was dropped. */
+   gx_memory_read memory_read; /**< Guest memory for indexed attributes, or NULL. */
+   void *memory_user;        /**< Passed to memory_read. */
 } gx_frame_builder;
 
 /** Empty a frame. */
@@ -101,6 +107,22 @@ bool
 gx_frame_builder_init(gx_frame_builder *builder,
                       gx_fifo_decoder *decoder,
                       gx_frame *frame);
+
+/**
+ * Give the builder access to guest memory so indexed vertex attributes can be
+ * resolved. Without it (the default) indexed draws are dropped with
+ * #GX_VERTEX_INDEXED.
+ *
+ * @param builder Builder from gx_frame_builder_init().
+ * @param read    Accessor, or NULL to forget a previous one.
+ * @param user    Passed to @p read.
+ */
+void
+gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void *user);
+
+/** FIFO BP-load callback: updates the builder's BP shadow. */
+void
+gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value);
 
 /** FIFO XF-load callback: updates the builder's XF shadow. */
 void

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #define VAT_BYTE_DEQUANT 30
+#define VAT_NORMAL_INDEX3 31
 
 static unsigned component_bytes(unsigned format);
 static unsigned color_bytes(unsigned format);
@@ -233,12 +234,133 @@ decode_attribute(reader *r,
    }
 }
 
+/* Read an 8- or 16-bit big-endian array index from the vertex. */
+static
+bool
+read_index(reader *r, unsigned source, uint32_t *index)
+{
+   const uint8_t *p = NULL;
+
+   if (source == GX_ATTR_INDEX16) {
+      if (!take(r, 2, &p)) {
+         return false;
+      }
+      *index = (uint32_t)p[0] << 8 | p[1];
+      return true;
+   }
+   if (!take(r, 1, &p)) {
+      return false;
+   }
+   *index = p[0];
+   return true;
+}
+
+/* Fetch `size` bytes of an array entry into a reader over guest memory. */
+static
 gx_vertex_status
-gx_vertex_decode(const gx_cp_state *state,
-                 unsigned vat,
-                 const uint8_t *bytes,
-                 uint32_t length,
-                 gx_vertex *out)
+fetch_entry(const gx_cp_state *state,
+            gx_attr attribute,
+            uint32_t index,
+            uint32_t offset,
+            uint32_t size,
+            gx_memory_read read,
+            void *user,
+            reader *entry)
+{
+   const uint32_t address = gx_cp_array_base(state, attribute) +
+                            index * gx_cp_array_stride(state, attribute) + offset;
+   const uint8_t *bytes = read(user, address, size);
+   if (bytes == NULL) {
+      return GX_VERTEX_UNMAPPED;
+   }
+   entry->bytes = bytes;
+   entry->length = size;
+   entry->offset = 0;
+   return GX_VERTEX_OK;
+}
+
+/* Normals with the VAT's index-3 bit carry one index per vector; vector n
+ * comes from n * 3 components into the entry its own index selects. */
+static
+gx_vertex_status
+decode_normal_index3(reader *r,
+                     const gx_cp_state *state,
+                     const gx_attribute *a,
+                     bool dequantize,
+                     gx_memory_read read,
+                     void *user,
+                     gx_vertex *out)
+{
+   const uint32_t vector_size = component_bytes(a->component_format) * GX_ATTR_MAX_COMPONENTS;
+
+   for (unsigned v = 0; v < GX_ATTR_MAX_COMPONENTS; v++) {
+      uint32_t index = 0;
+      reader entry;
+      if (!read_index(r, a->source, &index)) {
+         return GX_VERTEX_SHORT;
+      }
+      const gx_vertex_status status =
+         fetch_entry(state, GX_ATTR_NRM, index, v * vector_size, vector_size, read, user, &entry);
+      if (status != GX_VERTEX_OK) {
+         return status;
+      }
+      if (!read_vector(&entry, a, GX_ATTR_MAX_COMPONENTS, dequantize, out->normals[v])) {
+         return GX_VERTEX_SHORT;
+      }
+   }
+   return GX_VERTEX_OK;
+}
+
+/* Resolve one indexed attribute through guest memory and decode the entry
+ * with the direct rules. */
+static
+gx_vertex_status
+decode_indexed_attribute(reader *r,
+                         const gx_cp_state *state,
+                         unsigned vat,
+                         gx_attr attribute,
+                         const gx_attribute *a,
+                         bool dequantize,
+                         gx_memory_read read,
+                         void *user,
+                         gx_vertex *out)
+{
+   const bool three_vectors = (attribute == GX_ATTR_NRM) && a->components > 1;
+
+   if (three_vectors && (state->vat[vat].group0 & (1u << VAT_NORMAL_INDEX3)) != 0) {
+      return decode_normal_index3(r, state, a, dequantize, read, user, out);
+   }
+
+   uint32_t index = 0;
+   if (!read_index(r, a->source, &index)) {
+      return GX_VERTEX_SHORT;
+   }
+   uint32_t size = gx_vertex_array_entry_size(state, vat, attribute);
+   if (three_vectors) {
+      /* One index selects the normal, tangent and binormal together. */
+      size *= GX_ATTR_MAX_COMPONENTS;
+   }
+   if (size == 0) {
+      return GX_VERTEX_BAD_FORMAT;
+   }
+
+   reader entry;
+   const gx_vertex_status status = fetch_entry(state, attribute, index, 0, size, read, user,
+                                               &entry);
+   if (status != GX_VERTEX_OK) {
+      return status;
+   }
+   return decode_attribute(&entry, attribute, a, dequantize, out);
+}
+
+gx_vertex_status
+gx_vertex_decode_indexed(const gx_cp_state *state,
+                         unsigned vat,
+                         const uint8_t *bytes,
+                         uint32_t length,
+                         gx_memory_read read,
+                         void *user,
+                         gx_vertex *out)
 {
    if (state == NULL || out == NULL || vat >= GX_VAT_COUNT || (bytes == NULL && length != 0)) {
       return GX_VERTEX_INVALID_ARGUMENT;
@@ -266,19 +388,32 @@ gx_vertex_decode(const gx_cp_state *state,
          continue;
       }
 
-      /* An indexed attribute names an entry in a guest array instead of
-       * carrying its value; the caller resolves those from memory. */
-      if (a.source != GX_ATTR_DIRECT) {
-         return GX_VERTEX_INDEXED;
+      gx_vertex_status status;
+      if (a.source == GX_ATTR_DIRECT) {
+         status = decode_attribute(&r, attribute, &a, dequantize, out);
+      } else if (read == NULL) {
+         /* Without memory the entry cannot be resolved. */
+         status = GX_VERTEX_INDEXED;
+      } else {
+         status = decode_indexed_attribute(&r, state, vat, attribute, &a, dequantize, read,
+                                           user, out);
       }
-
-      const gx_vertex_status status = decode_attribute(&r, attribute, &a, dequantize, out);
       if (status != GX_VERTEX_OK) {
          return status;
       }
    }
 
    return GX_VERTEX_OK;
+}
+
+gx_vertex_status
+gx_vertex_decode(const gx_cp_state *state,
+                 unsigned vat,
+                 const uint8_t *bytes,
+                 uint32_t length,
+                 gx_vertex *out)
+{
+   return gx_vertex_decode_indexed(state, vat, bytes, length, NULL, NULL, out);
 }
 
 uint32_t

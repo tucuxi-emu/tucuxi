@@ -1,0 +1,268 @@
+/**
+ * @file
+ * @brief BP register shadow: write mask, TEV registers and decoders.
+ *
+ * Field positions are from Dolphin `VideoCommon/BPMemory.h` (GenMode,
+ * TevStageCombiner, TwoTevStageOrders, TevKSel, TexMode0/1, TexImage0/3,
+ * TexTLUT, BlendMode, ZMode, AlphaTest) and `BPStructs.cpp` (mask and TLUT
+ * load handling).
+ */
+
+#include "gx/bp_state.h"
+
+#include <string.h>
+
+#define BP_VALUE_MASK 0xFFFFFFu
+#define TEV_REGISTER_KONST (1u << 23)
+#define TEXMAP_HIGH_OFFSET 0x20u /* maps 4-7 sit 0x20 above maps 0-3 */
+
+static uint32_t
+field(uint32_t word, unsigned shift, unsigned width)
+{
+   return (word >> shift) & ((1u << width) - 1u);
+}
+
+/* Sign-extend an 11-bit TEV register component. */
+static int16_t
+s11(uint32_t value)
+{
+   value &= 0x7FFu;
+   return (int16_t) ((value & 0x400u) ? (int32_t) value - 0x800 : (int32_t) value);
+}
+
+/* 0xE0 + 2n holds R (bits 0-10) and A (12-22) of register n; 0xE1 + 2n holds
+ * B and G. Bit 23 picks the konst bank over the colour registers. */
+static void
+store_tev_register(gx_bp_state *state, uint8_t address, uint32_t value)
+{
+   const unsigned index = (unsigned) (address - GX_BP_TEV_REGISTER0) / 2u;
+   const bool ra = ((address - GX_BP_TEV_REGISTER0) & 1u) == 0;
+   int16_t *rgba = (value & TEV_REGISTER_KONST) ? state->tev_konst[index]
+                                                : state->tev_registers[index];
+   if (ra) {
+      rgba[0] = s11(value);
+      rgba[3] = s11(value >> 12);
+   } else {
+      rgba[2] = s11(value);
+      rgba[1] = s11(value >> 12);
+   }
+}
+
+void
+gx_bp_reset(gx_bp_state *state)
+{
+   if (state) {
+      memset(state, 0, sizeof(*state));
+      state->mask = BP_VALUE_MASK;
+   }
+}
+
+bool
+gx_bp_load(gx_bp_state *state, uint8_t address, uint32_t value)
+{
+   if (!state) {
+      return false;
+   }
+   value &= BP_VALUE_MASK;
+   if (address == GX_BP_MASK) {
+      state->regs[address] = value;
+      state->mask = value;
+      return false;
+   }
+
+   /* The mask covers exactly one following load, then resets. */
+   const uint32_t merged = (state->regs[address] & ~state->mask) | (value & state->mask);
+   state->mask = BP_VALUE_MASK;
+   state->regs[address] = merged;
+
+   if (address >= GX_BP_TEV_REGISTER0 && address < GX_BP_TEV_REGISTER0 + 2u * GX_TEV_REGISTERS) {
+      store_tev_register(state, address, merged);
+   }
+   if (address == GX_BP_TLUT_LOAD) {
+      if (state->tlut_loads != UINT32_MAX) {
+         state->tlut_loads++;
+      }
+      return true;
+   }
+   return false;
+}
+
+bool
+gx_bp_gen_mode(const gx_bp_state *state, gx_gen_mode *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_GEN_MODE];
+   out->texgens = (uint8_t) field(value, 0, 4);
+   out->color_channels = (uint8_t) field(value, 4, 3);
+   out->tev_stages = (uint8_t) (field(value, 10, 4) + 1u);
+   out->cull_mode = (uint8_t) field(value, 14, 2);
+   out->indirect_stages = (uint8_t) field(value, 16, 3);
+   return true;
+}
+
+/* The colour and alpha combiners share bias, op, clamp, scale and dest
+ * positions; only the input selectors differ. */
+static void
+decode_combiner_common(uint32_t value, gx_tev_combiner *out)
+{
+   out->bias = (uint8_t) field(value, 16, 2);
+   out->subtract = field(value, 18, 1) != 0;
+   out->clamp = field(value, 19, 1) != 0;
+   out->scale = (uint8_t) field(value, 20, 2);
+   out->dest = (uint8_t) field(value, 22, 2);
+}
+
+static void
+decode_color_combiner(uint32_t value, gx_tev_combiner *out)
+{
+   out->d = (uint8_t) field(value, 0, 4);
+   out->c = (uint8_t) field(value, 4, 4);
+   out->b = (uint8_t) field(value, 8, 4);
+   out->a = (uint8_t) field(value, 12, 4);
+   decode_combiner_common(value, out);
+}
+
+static void
+decode_alpha_combiner(uint32_t value, gx_tev_combiner *out)
+{
+   out->d = (uint8_t) field(value, 4, 3);
+   out->c = (uint8_t) field(value, 7, 3);
+   out->b = (uint8_t) field(value, 10, 3);
+   out->a = (uint8_t) field(value, 13, 3);
+   decode_combiner_common(value, out);
+}
+
+bool
+gx_bp_tev_stage(const gx_bp_state *state, unsigned stage, gx_tev_stage *out)
+{
+   if (!state || !out || stage >= GX_TEV_STAGES) {
+      return false;
+   }
+   memset(out, 0, sizeof(*out));
+   const uint32_t color = state->regs[GX_BP_TEV_COLOR_ENV0 + 2u * stage];
+   const uint32_t alpha = state->regs[GX_BP_TEV_ALPHA_ENV0 + 2u * stage];
+   decode_color_combiner(color, &out->color);
+   decode_alpha_combiner(alpha, &out->alpha);
+   out->ras_swap = (uint8_t) field(alpha, 0, 2);
+   out->tex_swap = (uint8_t) field(alpha, 2, 2);
+
+   /* Orders and konst selects pack two stages per register. */
+   const bool odd = (stage & 1u) != 0;
+   const uint32_t order = state->regs[GX_BP_TEV_ORDER0 + stage / 2u];
+   const unsigned order_shift = odd ? 12u : 0u;
+   out->texmap = (uint8_t) field(order, order_shift + 0u, 3);
+   out->texcoord = (uint8_t) field(order, order_shift + 3u, 3);
+   out->texture_enabled = field(order, order_shift + 6u, 1) != 0;
+   out->channel = (uint8_t) field(order, order_shift + 7u, 3);
+
+   const uint32_t ksel = state->regs[GX_BP_TEV_KSEL0 + stage / 2u];
+   const unsigned ksel_shift = odd ? 14u : 4u;
+   out->konst_color = (uint8_t) field(ksel, ksel_shift, 5);
+   out->konst_alpha = (uint8_t) field(ksel, ksel_shift + 5u, 5);
+   return true;
+}
+
+bool
+gx_bp_swap_table(const gx_bp_state *state, unsigned table, uint8_t out[4])
+{
+   if (!state || !out || table >= GX_TEV_SWAP_TABLES) {
+      return false;
+   }
+   const uint32_t rg = state->regs[GX_BP_TEV_KSEL0 + 2u * table];
+   const uint32_t ba = state->regs[GX_BP_TEV_KSEL0 + 2u * table + 1u];
+   out[0] = (uint8_t) field(rg, 0, 2);
+   out[1] = (uint8_t) field(rg, 2, 2);
+   out[2] = (uint8_t) field(ba, 0, 2);
+   out[3] = (uint8_t) field(ba, 2, 2);
+   return true;
+}
+
+bool
+gx_bp_texture_map(const gx_bp_state *state, unsigned map, gx_texture_map *out)
+{
+   if (!state || !out || map >= GX_TEXMAPS) {
+      return false;
+   }
+   const unsigned offset = (map & 3u) + ((map & 4u) ? TEXMAP_HIGH_OFFSET : 0u);
+   const uint32_t mode0 = state->regs[GX_BP_TEX_MODE0 + offset];
+   const uint32_t mode1 = state->regs[GX_BP_TEX_MODE1 + offset];
+   const uint32_t image0 = state->regs[GX_BP_TEX_IMAGE0 + offset];
+   const uint32_t image3 = state->regs[GX_BP_TEX_IMAGE3 + offset];
+   const uint32_t tlut = state->regs[GX_BP_TEX_TLUT + offset];
+
+   memset(out, 0, sizeof(*out));
+   out->address = field(image3, 0, 24) << 5;
+   out->width = (uint16_t) (field(image0, 0, 10) + 1u);
+   out->height = (uint16_t) (field(image0, 10, 10) + 1u);
+   out->format = (uint8_t) field(image0, 20, 4);
+   out->wrap_s = (uint8_t) field(mode0, 0, 2);
+   out->wrap_t = (uint8_t) field(mode0, 2, 2);
+   out->mag_filter = (uint8_t) field(mode0, 4, 1);
+   out->min_filter = (uint8_t) field(mode0, 5, 3);
+   out->min_lod = (uint8_t) field(mode1, 0, 8);
+   out->max_lod = (uint8_t) field(mode1, 8, 8);
+   out->tlut_offset = field(tlut, 0, 10) << 9;
+   out->tlut_format = (uint8_t) field(tlut, 10, 2);
+   return true;
+}
+
+bool
+gx_bp_tlut_load(const gx_bp_state *state, gx_tlut_load *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t load = state->regs[GX_BP_TLUT_LOAD];
+   out->source = field(state->regs[GX_BP_TLUT_SOURCE], 0, 24) << 5;
+   out->tmem_offset = field(load, 0, 10) << 9;
+   out->size = field(load, 10, 11) << 5;
+   return true;
+}
+
+bool
+gx_bp_blend_mode(const gx_bp_state *state, gx_blend_mode *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_BLEND_MODE];
+   out->blend = field(value, 0, 1) != 0;
+   out->logic_op = field(value, 1, 1) != 0;
+   out->color_update = field(value, 3, 1) != 0;
+   out->alpha_update = field(value, 4, 1) != 0;
+   out->destination = (uint8_t) field(value, 5, 3);
+   out->source = (uint8_t) field(value, 8, 3);
+   out->subtract = field(value, 11, 1) != 0;
+   out->logic = (uint8_t) field(value, 12, 4);
+   return true;
+}
+
+bool
+gx_bp_z_mode(const gx_bp_state *state, gx_z_mode *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_Z_MODE];
+   out->test = field(value, 0, 1) != 0;
+   out->func = (uint8_t) field(value, 1, 3);
+   out->update = field(value, 4, 1) != 0;
+   return true;
+}
+
+bool
+gx_bp_alpha_compare(const gx_bp_state *state, gx_alpha_compare *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_ALPHA_COMPARE];
+   out->ref0 = (uint8_t) field(value, 0, 8);
+   out->ref1 = (uint8_t) field(value, 8, 8);
+   out->comp0 = (uint8_t) field(value, 16, 3);
+   out->comp1 = (uint8_t) field(value, 19, 3);
+   out->logic = (uint8_t) field(value, 22, 2);
+   return true;
+}
