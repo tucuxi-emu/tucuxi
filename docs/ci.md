@@ -35,7 +35,9 @@ job summary; pull requests build without publishing. See
 
 ### `devkitpro` — Wii and Wii U builds
 
-Runs inside the pinned image:
+Runs inside the pinned image (`tools/container/env.sh`, which every build
+script sources; `tools/tests/test_build_image.py` checks the workflows and
+docs repeat the same digest):
 
 ```
 docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
