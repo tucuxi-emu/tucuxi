@@ -14,6 +14,7 @@ endif()
 
 add_library(tucuxi_vm STATIC
 	source/memory.c
+	source/perf.c
 	source/wpad.c
 )
 

@@ -41,6 +41,7 @@
 #include "wii/memory.h"
 #include "wii/nand.h"
 #include "vm/memory.h"
+#include "vm/perf.h"
 #include "vm/wpad.h"
 
 #ifdef WII_HAVE_GXTOGX2
@@ -180,90 +181,6 @@ write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
    /* main() unmounts the card: the guest NAND may still be on it. */
 }
 
-/* Interpreter throughput. Guest time is spent inside wii_cpu_run (the
- * interpreter plus the device ticks it calls); wall time also includes
- * presenting frames and waiting for vsync. */
-typedef struct vm_perf
-{
-   OSTime start;            /* wall clock when the guest started */
-   OSTime guest;            /* time spent inside wii_cpu_run */
-   uint64_t first_instruction;
-   uint32_t refreshes;      /* display refreshes while the guest ran */
-   OSTime log_at;           /* next periodic UDP report */
-   uint64_t log_instructions;
-   OSTime log_guest;
-   uint32_t log_frames;
-   OSTime log_wall;
-} vm_perf;
-
-static void
-vm_perf_start(vm_perf *perf, const wii_cpu *cpu)
-{
-   memset(perf, 0, sizeof(*perf));
-   perf->start = OSGetSystemTime();
-   perf->first_instruction = cpu->instructions;
-   perf->log_at = perf->start + OSSecondsToTicks(2);
-   perf->log_wall = perf->start;
-   perf->log_instructions = cpu->instructions;
-}
-
-/* Millions of instructions per second over `ticks`. */
-static uint32_t
-vm_perf_mips_x100(uint64_t instructions, OSTime ticks)
-{
-   const uint64_t us = (uint64_t) OSTicksToMicroseconds(ticks);
-   return us ? (uint32_t) (instructions * 100u / us) : 0;
-}
-
-/* One line summarizing the whole run, for the result file and the log:
- * interpreter MIPS (instructions over time inside the interpreter), guest
- * frames per second over wall time, and how busy the interpreter kept the
- * core. Values are fixed point with two decimals. */
-static void
-vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
-                size_t size)
-{
-   const OSTime wall = OSGetSystemTime() - perf->start;
-   const uint64_t instructions = cpu->instructions - perf->first_instruction;
-   const uint64_t wall_us = (uint64_t) OSTicksToMicroseconds(wall);
-   const uint64_t guest_us = (uint64_t) OSTicksToMicroseconds(perf->guest);
-   const uint32_t mips = vm_perf_mips_x100(instructions, perf->guest);
-   const uint32_t fps = wall_us ? (uint32_t) ((uint64_t) frames * 100000000u / wall_us) : 0;
-   const uint32_t busy = wall_us ? (uint32_t) (guest_us * 10000u / wall_us) : 0;
-   const uint32_t per_frame = frames ? (uint32_t) (instructions / frames) : 0;
-   snprintf(out, size,
-            "perf instructions=%llu guest_ms=%llu wall_ms=%llu mips=%u.%02u "
-            "guest_fps=%u.%02u instructions_per_frame=%u interpreter_busy=%u.%02u%% "
-            "refreshes=%u\n",
-            (unsigned long long) instructions, (unsigned long long) (guest_us / 1000u),
-            (unsigned long long) (wall_us / 1000u), mips / 100u, mips % 100u, fps / 100u,
-            fps % 100u, per_frame, busy / 100u, busy % 100u, perf->refreshes);
-}
-
-#ifdef WII_HAVE_GXTOGX2
-/* Every two seconds, log the MIPS and frame rate of the last interval. */
-static void
-vm_perf_tick(vm_perf *perf, const wii_cpu *cpu, uint32_t frames)
-{
-   const OSTime now = OSGetSystemTime();
-   if (now < perf->log_at) {
-      return;
-   }
-   const uint32_t mips = vm_perf_mips_x100(cpu->instructions - perf->log_instructions,
-                                           perf->guest - perf->log_guest);
-   const uint64_t wall_us = (uint64_t) OSTicksToMicroseconds(now - perf->log_wall);
-   const uint32_t fps =
-      wall_us ? (uint32_t) ((uint64_t) (frames - perf->log_frames) * 100000000u / wall_us) : 0;
-   WHBLogPrintf("vm_test: mips=%u.%02u guest_fps=%u.%02u frames=%u", mips / 100u,
-                mips % 100u, fps / 100u, fps % 100u, frames);
-   perf->log_at = now + OSSecondsToTicks(2);
-   perf->log_instructions = cpu->instructions;
-   perf->log_guest = perf->guest;
-   perf->log_frames = frames;
-   perf->log_wall = now;
-}
-#endif
-
 /* Read the result words, log the halt and write sd:/vm_test.txt. */
 static void
 report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
@@ -351,7 +268,10 @@ run_with_graphics(wii_cpu *cpu, wii_memory *guest, wii_irq *irq, wii_ios *ios,
          perf.guest += OSGetSystemTime() - slice_start;
          perf.refreshes++;
          executed += slice;
-         vm_perf_tick(&perf, cpu, gpu.frames_completed);
+         char rate[96];
+         if (vm_perf_interval(&perf, cpu, gpu.frames_completed, rate, sizeof(rate))) {
+            WHBLogPrintf("vm_test: %s", rate);
+         }
          if (reason != WII_HALT_STEP_LIMIT || executed >= VM_MAX_STEPS) {
             running = false;
             const gx_trace *c = &gpu.counts;

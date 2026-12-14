@@ -212,7 +212,8 @@ semantic versioning once there is a release to version.
   MEM1/MEM2 mapping that was inline in `vm_test`'s `main.c`; `vm_test` now
   links it. Behaviour is unchanged.
   The padscore Wii Remote backend moved there too (`vm/wpad.h`, `vm_wpad_*`,
-  formerly `vm_test`'s `wpad_wiiu.c`).
+  formerly `vm_test`'s `wpad_wiiu.c`) and the throughput counters
+  (`vm/perf.h`).
 
 ### Fixed
 
