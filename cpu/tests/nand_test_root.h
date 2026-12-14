@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Temporary NAND roots for host tests. Each test gets a fresh directory
  * under $TMPDIR (or /tmp), removed again with everything in it. Include
- * after defining _POSIX_C_SOURCE (for mkdtemp). */
+ * after defining _POSIX_C_SOURCE and, for macOS, _DARWIN_C_SOURCE (for
+ * mkdtemp). */
 #pragma once
 
 #include <stdbool.h>

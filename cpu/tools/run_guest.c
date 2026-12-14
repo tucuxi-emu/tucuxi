@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* mkdtemp, mkdir and rmdir are POSIX; the tool builds with -std=c99. */
 #define _POSIX_C_SOURCE 200809L
+/* macOS 27's SDK declares mkdtemp only at __DARWIN_C_FULL, which a strict
+ * _POSIX_C_SOURCE hides; _DARWIN_C_SOURCE restores it. Ignored elsewhere. */
+#define _DARWIN_C_SOURCE
 
 #include <errno.h>
 #include <stdbool.h>
