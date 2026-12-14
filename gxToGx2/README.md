@@ -71,18 +71,24 @@ C99 toolchain:
   swap tables), TEV/konst registers, texture maps, TLUT loads, blend, depth
   and alpha test.
 
-- `include/gx/xf_state.h` — shadow of the transform unit: position matrices,
-  viewport and projection. `gx_xf_transform_position` takes an object-space
-  position through the position matrix, the perspective or orthographic
-  projection and the viewport (relative to the 640x528 EFB) to clip space,
-  with GX's [-w, 0] depth range remapped to GX2's [-w, w].
+- `include/gx/xf_state.h` — shadow of the transform unit: position and
+  texture matrices, post-transform matrices, viewport, projection and texgen
+  registers. `gx_xf_transform_position` takes an object-space position
+  through the position matrix, the perspective or orthographic projection and
+  the viewport (relative to the 640x528 EFB) to clip space, with GX's [-w, 0]
+  depth range remapped to GX2's [-w, w]. `gx_xf_texgen` generates a texture
+  coordinate the way XF does for a regular texgen: source row, input form,
+  2x4 or 3x4 texture matrix, and the dual-tex post matrix.
 
 - `include/gx/draw.h` — frames: a builder on the decoder that decodes every
-  primitive with `gx_vertex_decode`, transforms it, and appends it to a shared
-  clip-space vertex pool, one draw per GX primitive. With
-  `gx_frame_builder_set_memory` it resolves indexed attributes; it also feeds
-  BP loads to its `bp` shadow (`gx_frame_builder_on_bp`). Frames serialize to packet
-  version 2 (`GXP1`, big-endian) for offline replay.
+  primitive with `gx_vertex_decode`, transforms it, generates its texture
+  coordinates, and appends it to a shared clip-space vertex pool, one draw per
+  GX primitive. Each draw names a `gx_draw_state` decoded from the BP shadow
+  (TEV stages, the texture maps they sample, TEV registers, swap tables,
+  blend, depth, alpha test, cull); consecutive draws with equal state share
+  one. With `gx_frame_builder_set_memory` it resolves indexed attributes.
+  Frames serialize to packet version 3 (`GXP1`, big-endian) for offline
+  replay.
 
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with a fixed position/colour shader, the EFB shown 4:3 in each render

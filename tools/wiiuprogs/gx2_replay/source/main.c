@@ -18,17 +18,26 @@
 
 /* Keep the target's packet reader standalone, so this app does not depend on
  * the gxToGx2 library. The wire format
- * (packet version 2) is kept in sync with gxToGx2/include/gx/draw.h:
+ * (packet version 3) is kept in sync with gxToGx2/include/gx/draw.h:
  *
- *   header   magic 'GXP1', version 2, draw count, vertex count, flags
- *   draws    primitive, first vertex, vertex count      (12 bytes each)
- *   vertices clip x, y, z, w as floats, then RGBA8      (20 bytes each)
+ *   header   magic 'GXP1', version 3, draw count, vertex count, flags,
+ *            state count, texture coordinates per vertex  (28 bytes)
+ *   draws    primitive, first vertex, vertex count, state   (16 bytes each)
+ *   states   one draw state record each                    (684 bytes each)
+ *   vertices clip x, y, z, w as floats, RGBA8, then s, t, q floats for
+ *            each texture coordinate          (20 + 12 * coordinates each)
+ *
+ * This fixed-shader replay draws vertex colours only, so it skips the states
+ * and the texture coordinates.
  */
 #define GX_PACKET_MAGIC 0x47585031u
-#define GX_PACKET_VERSION 2u
-#define GX_PACKET_HEADER_SIZE 20u
-#define GX_PACKET_DRAW_SIZE 12u
+#define GX_PACKET_VERSION 3u
+#define GX_PACKET_HEADER_SIZE 28u
+#define GX_PACKET_DRAW_SIZE 16u
+#define GX_PACKET_STATE_SIZE 684u
 #define GX_PACKET_VERTEX_SIZE 20u
+#define GX_PACKET_TEXCOORD_SIZE 12u
+#define GX_PACKET_MAX_TEXCOORDS 8u
 #define REPLAY_MAX_DRAWS 64u
 #define REPLAY_MAX_VERTICES 1024u
 
@@ -104,7 +113,10 @@ static bool
 load_packet(void)
 {
    static uint8_t bytes[GX_PACKET_HEADER_SIZE + REPLAY_MAX_DRAWS * GX_PACKET_DRAW_SIZE +
-                        REPLAY_MAX_VERTICES * GX_PACKET_VERTEX_SIZE];
+                        REPLAY_MAX_DRAWS * GX_PACKET_STATE_SIZE +
+                        REPLAY_MAX_VERTICES * (GX_PACKET_VERTEX_SIZE +
+                                               GX_PACKET_MAX_TEXCOORDS *
+                                                  GX_PACKET_TEXCOORD_SIZE)];
    FILE *file = fopen("/vol/content/triangle.gxp", "rb");
    if (!file) {
       return false;
@@ -118,9 +130,13 @@ load_packet(void)
    }
    const uint32_t draws = read_be32(bytes + 8);
    const uint32_t vertices = read_be32(bytes + 12);
+   const uint32_t states = read_be32(bytes + 20);
+   const uint32_t texcoords = read_be32(bytes + 24);
+   const uint32_t vertex_size = GX_PACKET_VERTEX_SIZE + texcoords * GX_PACKET_TEXCOORD_SIZE;
    if (draws == 0 || draws > REPLAY_MAX_DRAWS || vertices > REPLAY_MAX_VERTICES ||
+       states > REPLAY_MAX_DRAWS || texcoords > GX_PACKET_MAX_TEXCOORDS ||
        length < GX_PACKET_HEADER_SIZE + draws * GX_PACKET_DRAW_SIZE +
-                   vertices * GX_PACKET_VERTEX_SIZE) {
+                   states * GX_PACKET_STATE_SIZE + vertices * vertex_size) {
       return false;
    }
    const uint8_t *cursor = bytes + GX_PACKET_HEADER_SIZE;
@@ -130,17 +146,19 @@ load_packet(void)
       draw->first = read_be32(cursor + 4);
       draw->count = read_be32(cursor + 8);
       if (draw->primitive > GX_PRIM_POINTS || draw->count == 0 ||
-          draw->first > vertices || draw->count > vertices - draw->first) {
+          draw->first > vertices || draw->count > vertices - draw->first ||
+          read_be32(cursor + 12) >= states) {
          return false;
       }
       cursor += GX_PACKET_DRAW_SIZE;
    }
+   cursor += states * GX_PACKET_STATE_SIZE;
    for (uint32_t i = 0; i < vertices; i++) {
       for (unsigned c = 0; c < 4; c++) {
          s_frame.positions[i][c] = read_float(cursor + c * 4u);
       }
       memcpy(s_frame.colours[i], cursor + 16u, 4);
-      cursor += GX_PACKET_VERTEX_SIZE;
+      cursor += vertex_size;
    }
    s_frame.draw_count = draws;
    s_frame.vertex_count = vertices;

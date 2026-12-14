@@ -298,44 +298,155 @@ GX_TEST(frame_collects_several_primitives_and_drops_indexed)
    GX_CHECK(builder.last_error == GX_VERTEX_INDEXED);
 }
 
+/* A frame with two states and two texture coordinates per vertex. */
+static void
+fill_round_trip_frame(gx_frame *frame)
+{
+   gx_frame_clear(frame);
+   frame->draw_count = 2;
+   frame->vertex_count = 4;
+   frame->state_count = 2;
+   frame->flags = GX_FRAME_FLAG_UNTRANSFORMED;
+   frame->draws[0] = (gx_frame_draw) { GX_PRIMITIVE_TRIANGLES, 0, 3, 0 };
+   frame->draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1, 1 };
+   memset(frame->states, 0, 2 * sizeof(frame->states[0]));
+   gx_draw_state *state = &frame->states[0];
+   state->gen.texgens = 2;
+   state->gen.tev_stages = 2;
+   state->gen.cull_mode = 2;
+   state->texcoords = 2;
+   state->texmaps = 0x02;
+   state->stages[1].texture_enabled = true;
+   state->stages[1].texmap = 1;
+   state->stages[1].texcoord = 1;
+   state->stages[1].color.d = 8;
+   state->stages[1].alpha.clamp = true;
+   state->maps[1].address = 0x00123400u;
+   state->maps[1].width = 8;
+   state->maps[1].height = 4;
+   state->maps[1].format = 9;
+   state->maps[1].tlut_offset = 0x40000u;
+   state->tev_registers[2][3] = -1024;
+   state->tev_konst[3][0] = 255;
+   state->swap_tables[1][0] = 3;
+   state->blend.blend = true;
+   state->blend.source = 4;
+   state->blend.destination = 5;
+   state->depth.test = true;
+   state->depth.func = 3;
+   state->alpha.comp1 = 7;
+   frame->states[1].gen.tev_stages = 1;
+   frame->states[1].texcoords = 1;
+   for (unsigned i = 0; i < 4; i++) {
+      memset(frame->vertices[i].texcoords, 0, sizeof(frame->vertices[i].texcoords));
+      for (unsigned c = 0; c < 4; c++) {
+         frame->vertices[i].position[c] = (float) i - 0.5f * (float) c;
+      }
+      frame->vertices[i].color[0] = (uint8_t) (i * 40u);
+      frame->vertices[i].color[3] = 0x7Fu;
+      frame->vertices[i].texcoords[0][0] = (float) i * 0.25f;
+      frame->vertices[i].texcoords[1][2] = 2.0f + (float) i;
+   }
+}
+
 GX_TEST(frame_serialization_round_trip)
 {
    static gx_frame decoded;
-   uint8_t bytes[GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE + 4 * GX_PACKET_VERTEX_SIZE];
+   enum {
+      SIZE = GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE + 2 * GX_PACKET_STATE_SIZE +
+             4 * (GX_PACKET_VERTEX_SIZE + 2 * GX_PACKET_TEXCOORD_SIZE)
+   };
+   static uint8_t bytes[SIZE];
    size_t written = 0;
 
-   gx_frame_clear(&s_frame);
-   s_frame.draw_count = 2;
-   s_frame.vertex_count = 4;
-   s_frame.flags = GX_FRAME_FLAG_UNTRANSFORMED;
-   s_frame.draws[0] = (gx_frame_draw) { GX_PRIMITIVE_TRIANGLES, 0, 3 };
-   s_frame.draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1 };
-   for (unsigned i = 0; i < 4; i++) {
-      for (unsigned c = 0; c < 4; c++) {
-         s_frame.vertices[i].position[c] = (float) i - 0.5f * (float) c;
-      }
-      s_frame.vertices[i].color[0] = (uint8_t) (i * 40u);
-      s_frame.vertices[i].color[3] = 0x7Fu;
-   }
-
+   fill_round_trip_frame(&s_frame);
    GX_CHECK(gx_frame_serialized_size(&s_frame) == sizeof(bytes));
    GX_CHECK(gx_frame_serialize(&s_frame, bytes, sizeof(bytes), &written));
    GX_CHECK(written == sizeof(bytes));
+   /* Header: version 3, two states, two texture coordinates per vertex. */
+   GX_CHECK(bytes[7] == 3u);
+   GX_CHECK(bytes[23] == 2u);
+   GX_CHECK(bytes[27] == 2u);
    GX_CHECK(gx_frame_deserialize(&decoded, bytes, written));
    GX_CHECK(decoded.draw_count == 2u);
    GX_CHECK(decoded.vertex_count == 4u);
+   GX_CHECK(decoded.state_count == 2u);
    GX_CHECK(decoded.flags == GX_FRAME_FLAG_UNTRANSFORMED);
    GX_CHECK(decoded.draws[1].primitive == GX_PRIMITIVE_POINTS);
    GX_CHECK(decoded.draws[1].first == 3u);
+   GX_CHECK(decoded.draws[1].state == 1u);
    GX_CHECK(decoded.vertices[3].position[2] == 2.0f);
    GX_CHECK(decoded.vertices[2].color[0] == 80u);
    GX_CHECK(decoded.vertices[1].color[3] == 0x7Fu);
+   GX_CHECK(decoded.vertices[3].texcoords[0][0] == 0.75f);
+   GX_CHECK(decoded.vertices[3].texcoords[1][2] == 5.0f);
+
+   const gx_draw_state *state = &decoded.states[0];
+   GX_CHECK(state->gen.texgens == 2u);
+   GX_CHECK(state->gen.cull_mode == 2u);
+   GX_CHECK(state->texmaps == 0x02u);
+   GX_CHECK(state->stages[1].texture_enabled);
+   GX_CHECK(state->stages[1].texmap == 1u);
+   GX_CHECK(state->stages[1].color.d == 8u);
+   GX_CHECK(state->stages[1].alpha.clamp);
+   GX_CHECK(state->maps[1].address == 0x00123400u);
+   GX_CHECK(state->maps[1].height == 4u);
+   GX_CHECK(state->maps[1].format == 9u);
+   GX_CHECK(state->maps[1].tlut_offset == 0x40000u);
+   GX_CHECK(state->tev_registers[2][3] == -1024);
+   GX_CHECK(state->tev_konst[3][0] == 255);
+   GX_CHECK(state->swap_tables[1][0] == 3u);
+   GX_CHECK(state->blend.blend && state->blend.source == 4u);
+   GX_CHECK(state->blend.destination == 5u);
+   GX_CHECK(state->depth.test && state->depth.func == 3u);
+   GX_CHECK(state->alpha.comp1 == 7u);
+   GX_CHECK(decoded.states[1].gen.tev_stages == 1u);
 
    GX_CHECK(!gx_frame_serialize(&s_frame, bytes, sizeof(bytes) - 1, &written));
    GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written - 1));
-   /* A draw reaching past the vertex pool is rejected. */
-   bytes[GX_PACKET_HEADER_SIZE + GX_PACKET_DRAW_SIZE + 11] = 2;
-   GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written));
+}
+
+GX_TEST(frame_deserialize_rejects_malformed_v3_packets)
+{
+   static gx_frame decoded;
+   static uint8_t bytes[GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE +
+                        2 * GX_PACKET_STATE_SIZE +
+                        4 * (GX_PACKET_VERTEX_SIZE + 2 * GX_PACKET_TEXCOORD_SIZE)];
+   static uint8_t copy[sizeof(bytes)];
+   size_t written = 0;
+   fill_round_trip_frame(&s_frame);
+   GX_CHECK(gx_frame_serialize(&s_frame, bytes, sizeof(bytes), &written));
+   const size_t draw1 = GX_PACKET_HEADER_SIZE + GX_PACKET_DRAW_SIZE;
+   const size_t state0 = GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE;
+
+   /* Version 2 packets are no longer accepted. */
+   memcpy(copy, bytes, written);
+   copy[7] = 2;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* A draw reaching past the vertex pool. */
+   memcpy(copy, bytes, written);
+   copy[draw1 + 11] = 2;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* A draw naming a missing state. */
+   memcpy(copy, bytes, written);
+   copy[draw1 + 15] = 2;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* More texture coordinates per vertex than a frame holds. */
+   memcpy(copy, bytes, written);
+   copy[27] = GX_FRAME_TEXCOORDS + 1u;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* A state using more texture coordinates than the packet carries. */
+   memcpy(copy, bytes, written);
+   copy[state0 + 5] = 3;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* More than 16 TEV stages. */
+   memcpy(copy, bytes, written);
+   copy[state0 + 2] = 17;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
+   /* A stage sampling texture map 8. */
+   memcpy(copy, bytes, written);
+   copy[state0 + 8 + 18 + 2] = 8;
+   GX_CHECK(!gx_frame_deserialize(&decoded, copy, written));
 }
 
 /* Guest memory for the builder: positions at 0x8000 (index 8), stride 12. */
@@ -427,4 +538,131 @@ GX_TEST(frame_builder_shadows_bp_loads)
    GX_CHECK(mode.texgens == 1u);
    GX_CHECK(mode.color_channels == 1u);
    GX_CHECK(mode.tev_stages == 4u);
+}
+
+/* BP load: 0x61, then the register in the top byte and a 24-bit value. */
+static void
+put_bp(stream *s, uint8_t address, uint32_t value)
+{
+   put_u8(s, 0x61);
+   put_be32(s, ((uint32_t) address << 24) | (value & 0xFFFFFFu));
+}
+
+/* A triangle in VAT 0 with direct position, colour and one ST F32 texcoord. */
+static void
+put_textured_triangle(stream *s, const float texcoords[3][2])
+{
+   put_u8(s, 0x90);
+   put_u8(s, 0x00);
+   put_u8(s, 0x03);
+   for (unsigned i = 0; i < 3; i++) {
+      put_float(s, (float) i);
+      put_float(s, 0.0f);
+      put_float(s, 0.0f);
+      put_be32(s, 0xFFFFFFFFu);
+      put_float(s, texcoords[i][0]);
+      put_float(s, texcoords[i][1]);
+   }
+}
+
+GX_TEST(frame_builder_carries_texcoords_and_draw_state)
+{
+   /* The gx_libogc_textured setup, with register values as libogc writes
+    * them: one texgen (GX_TG_MTX2x4, GX_TG_TEX0, GX_IDENTITY), one colour
+    * channel, one TEV stage sampling map 0 then map 1, 8x8 RGB5A3 and 8x4
+    * CI8 textures, SRCALPHA/INVSRCALPHA blending and a LEQUAL depth test. */
+   stream s = { .length = 0 };
+   put_cp(&s, 0x50, 0x00002200u); /* VCD_LO: POS, CLR0 direct */
+   put_cp(&s, 0x60, 0x00000001u); /* VCD_HI: TEX0 direct */
+   put_cp(&s, 0x70, 0x01216009u); /* VAT A: POS XYZ F32, CLR0 RGBA8, TEX0 ST F32 */
+   const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+   put_xf(&s, 60u * 4u, identity, 12);
+   put_xf_word(&s, 0x1018, 60u << 6); /* MATINDEX A: TEX0 -> GX_IDENTITY */
+   put_xf_word(&s, 0x103F, 1u);       /* one texgen */
+   put_xf_word(&s, 0x1040, 5u << 7);  /* ST, AB11, regular, from TEX0 */
+
+   put_bp(&s, 0x00, 0x000011u);       /* GEN_MODE: 1 texgen, 1 channel, 1 stage */
+   put_bp(&s, 0x40, 0x000017u);       /* Z mode: test, LEQUAL, update */
+   put_bp(&s, 0x41, 0x0004B9u);       /* blend, colour+alpha update, SRCALPHA/INVSRCALPHA */
+   put_bp(&s, 0x88, 0x501C07u);       /* map 0: 8x8 RGB5A3 */
+   put_bp(&s, 0x94, 0x0091A0u);       /* map 0 at 0x00123400 */
+   put_bp(&s, 0x89, 0x900C07u);       /* map 1: 8x4 CI8 */
+   put_bp(&s, 0x95, 0x0091C0u);       /* map 1 at 0x00123800 */
+   put_bp(&s, 0x28, 0x000040u);       /* stage 0: TEXCOORD0, TEXMAP0, COLOR0A0 */
+
+   const float first[3][2] = { { 0.5f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f } };
+   put_textured_triangle(&s, first);
+   put_textured_triangle(&s, first);  /* same state: shares entry 0 */
+   put_bp(&s, 0x28, 0x000041u);       /* stage 0 now samples TEXMAP1 */
+   put_textured_triangle(&s, first);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   memset(&callbacks, 0, sizeof(callbacks));
+   callbacks.user = &builder;
+   callbacks.on_xf = gx_frame_builder_on_xf;
+   callbacks.on_bp = gx_frame_builder_on_bp;
+   callbacks.on_primitive = gx_frame_builder_on_primitive;
+   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
+   GX_CHECK(gx_frame_builder_init(&builder, &decoder, &s_frame));
+   GX_CHECK(gx_fifo_decode(&decoder, s.bytes, s.length) == GX_FIFO_OK);
+
+   GX_CHECK(s_frame.draw_count == 3u);
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.state_count == 2u);
+   GX_CHECK(s_frame.draws[0].state == 0u);
+   GX_CHECK(s_frame.draws[1].state == 0u);
+   GX_CHECK(s_frame.draws[2].state == 1u);
+   GX_CHECK((s_frame.flags & GX_FRAME_FLAG_TEXGEN_UNSUPPORTED) == 0u);
+
+   for (unsigned i = 0; i < 3; i++) {
+      GX_CHECK(near(s_frame.vertices[i].texcoords[0][0], first[i][0]));
+      GX_CHECK(near(s_frame.vertices[i].texcoords[0][1], first[i][1]));
+      GX_CHECK(near(s_frame.vertices[i].texcoords[0][2], 1.0f));
+      GX_CHECK(s_frame.vertices[i].texcoords[1][0] == 0.0f);
+   }
+
+   const gx_draw_state *a = &s_frame.states[0];
+   GX_CHECK(a->gen.texgens == 1u);
+   GX_CHECK(a->gen.tev_stages == 1u);
+   GX_CHECK(a->texcoords == 1u);
+   GX_CHECK(a->texmaps == 0x01u);
+   GX_CHECK(a->stages[0].texture_enabled);
+   GX_CHECK(a->stages[0].texmap == 0u);
+   GX_CHECK(a->maps[0].address == 0x00123400u);
+   GX_CHECK(a->maps[0].width == 8u && a->maps[0].height == 8u);
+   GX_CHECK(a->maps[0].format == 5u);
+   /* Map 1 is set up but unused by this state, so it stays zero. */
+   GX_CHECK(a->maps[1].address == 0u);
+   GX_CHECK(a->blend.blend);
+   GX_CHECK(a->blend.source == 4u && a->blend.destination == 5u);
+   GX_CHECK(a->depth.test && a->depth.func == 3u && a->depth.update);
+
+   const gx_draw_state *b = &s_frame.states[1];
+   GX_CHECK(b->texmaps == 0x02u);
+   GX_CHECK(b->stages[0].texmap == 1u);
+   GX_CHECK(b->maps[1].address == 0x00123800u);
+   GX_CHECK(b->maps[1].height == 4u && b->maps[1].format == 9u);
+   GX_CHECK(b->maps[0].address == 0u);
+}
+
+GX_TEST(frame_builder_flags_unsupported_texgens)
+{
+   stream s = { .length = 0 };
+   put_cp(&s, 0x50, 0x00002200u);
+   put_cp(&s, 0x60, 0x00000001u);
+   put_cp(&s, 0x70, 0x01216009u);
+   put_xf_word(&s, 0x103F, 1u);
+   put_xf_word(&s, 0x1040, (1u << 4) | (5u << 7)); /* GX_TG_BUMP0: emboss */
+   const float coords[3][2] = { { 1, 1 }, { 1, 1 }, { 1, 1 } };
+   put_textured_triangle(&s, coords);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK((s_frame.flags & GX_FRAME_FLAG_TEXGEN_UNSUPPORTED) != 0u);
+   GX_CHECK(s_frame.vertices[0].texcoords[0][0] == 0.0f);
+   GX_CHECK(s_frame.vertices[0].texcoords[0][2] == 1.0f);
 }
