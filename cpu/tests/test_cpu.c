@@ -734,7 +734,7 @@ WII_TEST(cpu_fpu_invalid_operation_flags)
 
    /* inf * 0 raises VXIMZ. */
    {
-      const uint32_t code[] = {0xFC853032u, 0x44000002u};
+      const uint32_t code[] = {0xFC8501B2u, 0x44000002u}; /* fmul f4, f5, f6 */
       cpu_fixture fixture;
       fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
       fixture.cpu.fpr[5] = INFINITY;
@@ -829,6 +829,85 @@ WII_TEST(cpu_fpu_enabled_exception_traps)
        * bits. */
       WII_CHECK_U32(fixture.cpu.fpscr & 0x0001F000u, 0x00010000u);
       WII_CHECK((fixture.cpu.fpscr & 0x00000010u) == 0); /* ZE untouched */
+      fixture_free(&fixture);
+   }
+}
+
+WII_TEST(cpu_fpu_rounding_status)
+{
+   /* Single-precision overflow: a finite double result rounds past the
+    * largest single. */
+   {
+      const uint32_t code[] = {0xECA1102Au, 0x44000002u}; /* fadds f5, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 3e38f;
+      fixture.cpu.fpr[2] = 3e38f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isinf(fixture.cpu.fpr[5]));
+      WII_CHECK((fixture.cpu.fpscr & 0x10000000u) != 0); /* OX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* Double-precision overflow from finite operands. */
+   {
+      const uint32_t code[] = {0xFCE1102Au, 0x44000002u}; /* fadd f7, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1e308;
+      fixture.cpu.fpr[2] = 1e308;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isinf(fixture.cpu.fpr[7]));
+      WII_CHECK((fixture.cpu.fpscr & 0x10000000u) != 0); /* OX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* The `frsp` conversion reports overflow and inexact for a value far
+    * above the single range. */
+   {
+      const uint32_t code[] = {0xFC800818u, 0x44000002u}; /* frsp f4, f1 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1e300;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isinf(fixture.cpu.fpr[4]));
+      WII_CHECK((fixture.cpu.fpscr & 0x10000000u) != 0); /* OX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* A single-precision multiply underflows to zero: UX and XX. */
+   {
+      const uint32_t code[] = {0xECC30132u, 0x44000002u}; /* fmuls f6, f3, f4 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[3] = 1e-30f;
+      fixture.cpu.fpr[4] = 1e-30f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[6] == 0.0);
+      WII_CHECK((fixture.cpu.fpscr & 0x08000000u) != 0); /* UX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* An exactly representable single result sets none of OX, UX or XX. */
+   {
+      const uint32_t code[] = {0xECC30132u, 0x44000002u}; /* fmuls f6, f3, f4 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[3] = 2.0;
+      fixture.cpu.fpr[4] = 4.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[6] == 8.0);
+      WII_CHECK((fixture.cpu.fpscr & (0x10000000u | 0x08000000u |
+                                      0x02000000u)) == 0);
       fixture_free(&fixture);
    }
 }

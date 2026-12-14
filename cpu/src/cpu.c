@@ -235,10 +235,35 @@ fpu_flag_snan(wii_cpu *cpu, double value)
 }
 
 static void
+fpu_note_single_rounding(wii_cpu *cpu, double exact, double rounded)
+{
+   if (!isfinite(exact)) {
+      return;
+   }
+   const bool inexact = rounded != exact;
+   if (isinf(rounded)) {
+      /* Rounding a finite result past the largest single is an overflow; it
+       * is always inexact. */
+      cpu->fpscr |= FPSCR_OX | FPSCR_XX;
+   } else if (rounded != 0.0 && fabs(rounded) < FLT_MIN) {
+      /* A subnormal result that lost bits is a tiny inexact result. */
+      if (inexact) {
+         cpu->fpscr |= FPSCR_UX | FPSCR_XX;
+      }
+   } else if (rounded == 0.0 && exact != 0.0 && fabs(exact) < FLT_MIN) {
+      cpu->fpscr |= FPSCR_UX | FPSCR_XX;
+   } else if (inexact) {
+      cpu->fpscr |= FPSCR_XX;
+   }
+}
+
+static void
 fpu_set_result(wii_cpu *cpu, unsigned frd, double value, bool single)
 {
    if (single) {
-      value = (double) (float) value;
+      const double rounded = (double) (float) value;
+      fpu_note_single_rounding(cpu, value, rounded);
+      value = rounded;
    }
    cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
                 (fpu_result_class(value) << 12);
@@ -1276,12 +1301,14 @@ wii_cpu_step(wii_cpu *cpu)
          const double product = a * c;
          double result = 0.0;
          bool single = opcode == 59;
+         bool overflow_operands = false;
 
          switch (arithmetic_xo) {
          case 18: /* fdiv / fdivs */
             fpu_flag_snan(cpu, a);
             fpu_flag_snan(cpu, b);
             result = a / b;
+            overflow_operands = isfinite(a) && isfinite(b);
             if (isinf(result) && b == 0.0) {
                cpu->fpscr |= FPSCR_ZX;
             } else if (isnan(result)) {
@@ -1296,6 +1323,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, a);
             fpu_flag_snan(cpu, b);
             result = a - b;
+            overflow_operands = isfinite(a) && isfinite(b);
             if (isnan(result) && !isnan(a) && !isnan(b)) {
                cpu->fpscr |= FPSCR_VXISI;
             }
@@ -1304,6 +1332,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, a);
             fpu_flag_snan(cpu, b);
             result = a + b;
+            overflow_operands = isfinite(a) && isfinite(b);
             if (isnan(result) && !isnan(a) && !isnan(b)) {
                cpu->fpscr |= FPSCR_VXISI;
             }
@@ -1324,6 +1353,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, a);
             fpu_flag_snan(cpu, c);
             result = a * c;
+            overflow_operands = isfinite(a) && isfinite(c);
             if (isnan(result) && !isnan(a) && !isnan(c)) {
                cpu->fpscr |= FPSCR_VXIMZ;
             }
@@ -1343,6 +1373,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             fpu_flag_snan(cpu, c);
             result = product - b;
+            overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1352,6 +1383,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             fpu_flag_snan(cpu, c);
             result = product + b;
+            overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1361,6 +1393,7 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             fpu_flag_snan(cpu, c);
             result = -(product - b);
+            overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
@@ -1370,12 +1403,16 @@ wii_cpu_step(wii_cpu *cpu)
             fpu_flag_snan(cpu, b);
             fpu_flag_snan(cpu, c);
             result = -(product + b);
+            overflow_operands = isfinite(a) && isfinite(b) && isfinite(c);
             if (isnan(result) && !isnan(a) && !isnan(b) && !isnan(c)) {
                cpu->fpscr |= isnan(product) ? FPSCR_VXIMZ : FPSCR_VXISI;
             }
             break;
          }
 
+         if (!single && overflow_operands && isinf(result)) {
+            cpu->fpscr |= FPSCR_OX | FPSCR_XX;
+         }
          fpu_set_result(cpu, frd, result, single);
          break;
       }
