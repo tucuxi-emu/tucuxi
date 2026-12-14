@@ -666,3 +666,142 @@ GX_TEST(frame_builder_flags_unsupported_texgens)
    GX_CHECK(s_frame.vertices[0].texcoords[0][0] == 0.0f);
    GX_CHECK(s_frame.vertices[0].texcoords[0][2] == 1.0f);
 }
+
+/* Guest memory for TLUT tests: a palette at 0x9000, a C8 image at 0xA000. */
+static uint8_t s_tlut_memory[0x2000];
+
+static const uint8_t *
+read_tlut_memory(void *user, uint32_t address, uint32_t size)
+{
+   (void) user;
+   if (address < 0x9000u || address - 0x9000u > sizeof(s_tlut_memory) ||
+       size > sizeof(s_tlut_memory) - (address - 0x9000u)) {
+      return NULL;
+   }
+   return &s_tlut_memory[address - 0x9000u];
+}
+
+/* 5-bit channel to 8 bits, by bit replication. */
+static uint8_t
+expand5(unsigned v)
+{
+   return (uint8_t) ((v << 3) | (v >> 2));
+}
+
+static uint8_t s_tmem[GX_TMEM_TLUT_SIZE];
+
+/* The gx_libogc_textured palette texture: a 16-entry opaque RGB555 ramp from
+ * black to green, and an 8x4 C8 image whose texel i holds index i & 15. */
+static void
+fill_tlut_memory(void)
+{
+   memset(s_tlut_memory, 0, sizeof(s_tlut_memory));
+   for (unsigned i = 0; i < 16; i++) {
+      const unsigned entry = 0x8000u | ((i * 2u) << 5);
+      s_tlut_memory[i * 2u] = (uint8_t) (entry >> 8);
+      s_tlut_memory[i * 2u + 1u] = (uint8_t) entry;
+   }
+   for (unsigned i = 0; i < 32; i++) {
+      s_tlut_memory[0x1000u + i] = (uint8_t) (i & 15u);
+   }
+}
+
+static void
+init_tlut_builder(gx_frame_builder *builder, gx_fifo_decoder *decoder)
+{
+   GX_CHECK(gx_fifo_decoder_init(decoder, NULL));
+   GX_CHECK(gx_frame_builder_init(builder, decoder, &s_frame));
+   gx_frame_builder_set_memory(builder, read_tlut_memory, NULL);
+   gx_frame_builder_set_tmem(builder, s_tmem);
+}
+
+GX_TEST(frame_builder_copies_tlut_loads_and_decodes_c8)
+{
+   fill_tlut_memory();
+   memset(s_tmem, 0xEE, sizeof(s_tmem));
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   init_tlut_builder(&builder, &decoder);
+
+   /* libogc GX_LoadTlut to GX_TLUT0 (TMEM 0xC0000) with GX_TLUT_16: BP 0x64
+    * is the source >> 5; BP 0x65 is (0xC0000 - 0x80000) >> 9 = 0x200 with
+    * one 32-byte unit in bits 10-20. */
+   gx_frame_builder_on_bp(&builder, 0x64, 0x9000u >> 5);
+   gx_frame_builder_on_bp(&builder, 0x65, 0x200u | (1u << 10));
+   GX_CHECK(builder.tlut_copies == 1u);
+   GX_CHECK(builder.tlut_failures == 0u);
+   GX_CHECK(s_tmem[0x40000u] == 0x80u && s_tmem[0x40003u] == 0x40u);
+   GX_CHECK(s_tmem[0x40020u] == 0xEEu); /* only 32 bytes moved */
+
+   /* The palette is a snapshot: rewriting guest memory changes nothing. */
+   s_tlut_memory[2] = 0x00;
+
+   /* GX_InitTexObjCI(8x4, GX_TF_CI8, GX_TLUT0) in map 0: TX_SETIMAGE0 8x4
+    * format 9, TX_SETIMAGE3 address >> 5, TX_SETTLUT offset 0x200 in
+    * RGB5A3 (2). */
+   gx_frame_builder_on_bp(&builder, 0x88, 0x900C07u);
+   gx_frame_builder_on_bp(&builder, 0x94, 0xA000u >> 5);
+   gx_frame_builder_on_bp(&builder, 0x98, 0x200u | (2u << 10));
+   gx_texture_map map;
+   GX_CHECK(gx_bp_texture_map(&builder.bp, 0, &map));
+
+   gx_tlut tlut;
+   GX_CHECK(gx_frame_builder_tlut(&builder, &map, &tlut));
+   GX_CHECK(tlut.entries == s_tmem + 0x40000u);
+   GX_CHECK(tlut.format == GX_TLUT_RGB5A3);
+
+   uint8_t rgba[8 * 4 * 4];
+   GX_CHECK(gx_frame_builder_decode_texture(&builder, &map, rgba, sizeof(rgba)));
+   for (unsigned y = 0; y < 4; y++) {
+      for (unsigned x = 0; x < 8; x++) {
+         const unsigned index = (y * 8u + x) & 15u;
+         const uint8_t *t = &rgba[(y * 8u + x) * 4u];
+         GX_CHECK(t[0] == 0u);
+         GX_CHECK(t[1] == expand5(index * 2u));
+         GX_CHECK(t[2] == 0u);
+         GX_CHECK(t[3] == 255u);
+      }
+   }
+   GX_CHECK(rgba[1 * 4 + 1] == 16u);   /* entry 1: G5 = 2 */
+   GX_CHECK(rgba[15 * 4 + 1] == 247u); /* entry 15: G5 = 30 */
+}
+
+GX_TEST(frame_builder_rejects_tlut_loads_it_cannot_copy)
+{
+   fill_tlut_memory();
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   init_tlut_builder(&builder, &decoder);
+
+   /* Source outside readable memory. */
+   gx_frame_builder_on_bp(&builder, 0x64, 0x100000u >> 5);
+   gx_frame_builder_on_bp(&builder, 0x65, 0x200u | (1u << 10));
+   /* The last 512-byte unit with two 32-byte units would run past TMEM. */
+   gx_frame_builder_on_bp(&builder, 0x64, 0x9000u >> 5);
+   gx_frame_builder_on_bp(&builder, 0x65, 0x3FFu | (32u << 10));
+   GX_CHECK(builder.tlut_copies == 0u);
+   GX_CHECK(builder.tlut_failures == 2u);
+   /* Exactly filling the last unit is fine. */
+   gx_frame_builder_on_bp(&builder, 0x65, 0x3FFu | (16u << 10));
+   GX_CHECK(builder.tlut_copies == 1u);
+
+   /* Without TMEM, loads are counted as failures and palettes are missing. */
+   gx_frame_builder_set_tmem(&builder, NULL);
+   gx_frame_builder_on_bp(&builder, 0x65, 0x200u | (1u << 10));
+   GX_CHECK(builder.tlut_failures == 3u);
+   gx_frame_builder_on_bp(&builder, 0x88, 0x900C07u);
+   gx_frame_builder_on_bp(&builder, 0x94, 0xA000u >> 5);
+   gx_texture_map map;
+   GX_CHECK(gx_bp_texture_map(&builder.bp, 0, &map));
+   gx_tlut tlut;
+   uint8_t rgba[8 * 4 * 4];
+   GX_CHECK(!gx_frame_builder_tlut(&builder, &map, &tlut));
+   GX_CHECK(!gx_frame_builder_decode_texture(&builder, &map, rgba, sizeof(rgba)));
+
+   /* A non-indexed format needs no TMEM: 4x4 RGB565 of zero bytes is black. */
+   gx_frame_builder_on_bp(&builder, 0x88, 0x400C03u);
+   GX_CHECK(gx_bp_texture_map(&builder.bp, 0, &map));
+   uint8_t black[4 * 4 * 4];
+   GX_CHECK(gx_frame_builder_decode_texture(&builder, &map, black, sizeof(black)));
+   GX_CHECK(black[0] == 0u && black[3] == 255u);
+}

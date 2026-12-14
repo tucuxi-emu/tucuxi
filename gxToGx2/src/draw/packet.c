@@ -91,6 +91,9 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->last_error = GX_VERTEX_OK;
    builder->memory_read = NULL;
    builder->memory_user = NULL;
+   builder->tmem = NULL;
+   builder->tlut_copies = 0;
+   builder->tlut_failures = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
    gx_frame_clear(frame);
@@ -107,12 +110,80 @@ gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void
 }
 
 void
+gx_frame_builder_set_tmem(gx_frame_builder *builder, uint8_t *tmem)
+{
+   if (builder) {
+      builder->tmem = tmem;
+   }
+}
+
+/* Copy the palette of the TLUT load just shadowed into TMEM (Dolphin
+ * BPStructs.cpp, BPMEM_LOADTLUT1). A load that would run past TMEM, or whose
+ * source is not readable memory, copies nothing. */
+static void
+copy_tlut(gx_frame_builder *builder)
+{
+   gx_tlut_load load;
+   gx_bp_tlut_load(&builder->bp, &load);
+   const uint8_t *source = NULL;
+   if (builder->tmem && builder->memory_read && load.size != 0 &&
+       load.tmem_offset <= GX_TMEM_TLUT_SIZE &&
+       load.size <= GX_TMEM_TLUT_SIZE - load.tmem_offset) {
+      source = builder->memory_read(builder->memory_user, load.source, load.size);
+   }
+   if (!source) {
+      builder->tlut_failures++;
+      return;
+   }
+   memcpy(builder->tmem + load.tmem_offset, source, load.size);
+   builder->tlut_copies++;
+}
+
+void
 gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
 {
    gx_frame_builder *builder = user;
-   if (builder) {
-      gx_bp_load(&builder->bp, command, value);
+   if (builder && gx_bp_load(&builder->bp, command, value)) {
+      copy_tlut(builder);
    }
+}
+
+bool
+gx_frame_builder_tlut(const gx_frame_builder *builder, const gx_texture_map *map,
+                      gx_tlut *out)
+{
+   if (!builder || !map || !out || !builder->tmem ||
+       map->tlut_offset >= GX_TMEM_TLUT_SIZE) {
+      return false;
+   }
+   out->entries = builder->tmem + map->tlut_offset;
+   out->count = (GX_TMEM_TLUT_SIZE - map->tlut_offset) / 2u;
+   out->format = map->tlut_format;
+   return true;
+}
+
+bool
+gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_texture_map *map,
+                                uint8_t *rgba, size_t rgba_size)
+{
+   if (!builder || !map || !rgba || !builder->memory_read) {
+      return false;
+   }
+   const uint32_t size = gx_texture_size(map->format, map->width, map->height);
+   if (size == 0) {
+      return false;
+   }
+   gx_tlut tlut;
+   const gx_tlut *palette = NULL;
+   if (gx_texture_uses_tlut(map->format)) {
+      if (!gx_frame_builder_tlut(builder, map, &tlut)) {
+         return false;
+      }
+      palette = &tlut;
+   }
+   const uint8_t *image = builder->memory_read(builder->memory_user, map->address, size);
+   return image != NULL && gx_texture_decode(map->format, map->width, map->height, image,
+                                             size, palette, rgba, rgba_size);
 }
 
 void
