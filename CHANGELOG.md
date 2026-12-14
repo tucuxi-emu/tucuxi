@@ -30,6 +30,12 @@ semantic versioning once there is a release to version.
   with USB V0 control, interrupt and bulk transfers. `cpu/src/bt.c` answers
   libbte's HCI commands. The new `cpu/tests/guest/bte_init` fixture brings up
   libbte, and CI requires all four of its steps to succeed.
+- `/dev/di` over a raw disc image (ISO or GCM). `cpu/src/di.c` opens the image
+  and `cpu/src/ios.c` serves the retail command block ABI: Inquiry,
+  ReadDiskID, Read, UnencryptedRead (system area), Seek, Reset,
+  GetCoverStatus, GetLength and RequestError, with Dolphin's DI result codes.
+  `WII_DISC_IMAGE` attaches an image to `run_guest`. Encrypted partition data
+  and partition opening are not modelled yet.
 - Interpreter: byte-reversed loads and stores (`lhbrx`, `lwbrx`, `sthbrx`,
   `stwbrx`).
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one

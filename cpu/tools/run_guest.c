@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "wii/cpu.h"
+#include "wii/di.h"
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
@@ -343,9 +344,31 @@ main(int argc, char **argv)
    wii_bt bt;
    wii_bt_init(&bt);
    wii_ios_attach_bt(&ios, &bt);
+
+   /* The guest disc image. WII_DISC_IMAGE names a raw ISO/GCM dump; unset
+    * leaves /dev/di openable with no image attached. */
+   wii_di di;
+   memset(&di, 0, sizeof(di));
+   const char *disc_path = getenv("WII_DISC_IMAGE");
+   if (disc_path && disc_path[0] != '\0') {
+      if (!wii_di_init(&di, disc_path)) {
+         fprintf(stderr, "disc: cannot open %s\n", disc_path);
+         free(file_data);
+         free(mem1);
+         free(mem2);
+         return 2;
+      }
+      wii_ios_attach_di(&ios, &di);
+      printf("disc: %s (%llu bytes)\n", disc_path,
+             (unsigned long long) di.size);
+   } else {
+      printf("disc: none\n");
+   }
+
    /* Static: wii_nand holds open-file and attribute tables. */
    static nand_setup nand;
    if (!nand_setup_open(&nand)) {
+      wii_di_close(&di);
       free(file_data);
       free(mem1);
       free(mem2);
@@ -644,6 +667,7 @@ main(int argc, char **argv)
       }
    }
 
+   wii_di_close(&di);
    nand_setup_close(&nand);
    const int result = reason == WII_HALT_SC ? 0 : 1;
    free(file_data);

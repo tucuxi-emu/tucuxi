@@ -328,8 +328,9 @@ Roadmap, in order of what a game needs to boot:
 1. `/dev/es` — title/ticket/content bookkeeping; return plausible TMDs, accept
    unsigned content (signature bypass), report the IOS version the game expects.
 2. `/dev/fs` + `/` — NAND filesystem; map to host files or an emulated tree.
-3. `/dev/di` — disc interface; serve an ISO/WBFS image. Wii discs are encrypted
-   and partitioned; this needs AES and ticket handling, or pre-decrypted images.
+3. `/dev/di` — disc interface; raw ISO/GCM images are served. Wii discs are
+   encrypted and partitioned, so WBFS, AES and ticket handling are still
+   needed for partition data.
 4. `/dev/sdio/slot0`, `/dev/usb/*` — memory cards and USB storage.
 5. `/dev/net/ip/top` — sockets; map to Wii U sockets.
 6. `/dev/ai`, `/dev/vi`, `/dev/dsp` — audio/video/DSP; GX2/VI host services.

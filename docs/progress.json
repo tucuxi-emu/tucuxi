@@ -44,7 +44,7 @@
         {"name": "ES titles, tickets and signature bypass", "status": "partial", "weight": 5},
         {"name": "PPC IRQ delivery and async completion", "status": "done", "weight": 3},
         {"name": "FS and NAND filesystem", "status": "partial", "weight": 5},
-        {"name": "DI and disc image access", "status": "todo", "weight": 5},
+        {"name": "DI and disc image access", "status": "partial", "weight": 5},
         {"name": "SDIO and USB storage", "status": "todo", "weight": 4},
         {"name": "Network sockets", "status": "todo", "weight": 3},
         {"name": "AI, VI and DSP services", "status": "todo", "weight": 4},

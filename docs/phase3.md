@@ -79,14 +79,30 @@ path.
 Order of work, driven by what a boot needs:
 
 Implemented: `IOS_Ioctlv` parsing plus ES `GetTitleId` (0x20) and
-`GetDeviceId` (0x07), and `/dev/fs` with NAND files (below).
+`GetDeviceId` (0x07), `/dev/fs` with NAND files (below), and `/dev/di` over a
+raw disc image (below).
 
 Next:
 
 1. More ES ioctlvs: TMD, ticket and content reads; signature checks are
    intentionally absent.
-2. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
+2. More `/dev/di`: partition opening, AES/ticket decryption and WBFS
+   containers (raw ISO/GCM reads are done).
 3. `/dev/sdio` and `/dev/usb` storage.
+
+### `/dev/di`
+
+`cpu/src/di.c` opens a raw ISO/GCM image and `wii_ios_attach_di()` routes
+`/dev/di` ioctls to it. The command block is 0x20 bytes and positions in it
+are 32-bit words, so the byte offset of a read is `position * 4`. Implemented
+commands: Inquiry (0x12), ReadDiskID (0x70), Read (0x71), GetLength (0x83),
+GetCoverStatus (0x88), Reset (0x8A), ClosePartition (0x8C), UnencryptedRead
+(0x8D, system area 0..0x50000 bytes), Seek (0xAB) and RequestError (0xE0).
+Results are Dolphin's DI result codes: 1 success, 16 read timed out, 32
+security error. Not implemented: OpenPartition (0x8B) and the ticket/AES
+path, so encrypted partition data reads as the stored ciphertext; WBFS
+containers are not read. `run_guest` attaches an image with
+`WII_DISC_IMAGE`.
 
 ### `/dev/fs` and the NAND
 
