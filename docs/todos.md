@@ -190,7 +190,7 @@ the same visible state as the GX reference.
 - [ ] Guest threading and scheduler hardening beyond the current libogc
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter
-      correctness. ADR 0008 (proposed) and the portable front end
+      correctness. ADR 0009 (proposed) and the portable front end
       (`cpu/src/recomp.c`: block discovery and classification, 16 host tests)
       are in place. `codegen_probe` passed on a retail Wii U (2026-12-14):
       a 32 MiB area at 0x01800000 on core 1 executes generated code through
@@ -258,7 +258,7 @@ metadata and receive input without falling back to stubs.
 - [ ] In-app debug server.
 - [ ] Aroma and MCP bridge.
 - [ ] Launcher UI. First version in `tools/wiiuprogs/launcher` (issue #26,
-      ADR 0008): picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it,
+      ADR 0009): picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it,
       returning to the menu afterwards. Not yet: subfolders, ELF/REL, recent
       programs, per-program settings, disc images and a graphical menu.
 - [ ] Hardware test-kit batching so one trip covers several milestones.

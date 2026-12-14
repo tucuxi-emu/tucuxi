@@ -1,4 +1,4 @@
-# ADR 0008 — A same-ISA block recompiler for guest code
+# ADR 0009 — A same-ISA block recompiler for guest code
 
 Date: 2026-12-14
 Status: proposed. Depends on the Wii U codegen probe (`tools/wiiuprogs/codegen_probe`)

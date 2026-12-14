@@ -3,7 +3,7 @@
  * recomp_probe — run emitted blocks on the console and compare them with the
  * interpreter.
  *
- * Stage (c)/(d) of ADR 0008. It builds two guest blocks from hand-encoded
+ * Stage (c)/(d) of ADR 0009. It builds two guest blocks from hand-encoded
  * PowerPC, discovers them with the portable front end, emits them with
  * `wii_recomp_emit_block`, places the words in the Wii U codegen area, seals
  * it and calls the results with real `wii_cpu` objects. The same programs run

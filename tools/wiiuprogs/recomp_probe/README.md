@@ -1,6 +1,6 @@
 # recomp_probe
 
-The first executable check of the M2 recompiler emitter (ADR 0008 stage c).
+The first executable check of the M2 recompiler emitter (ADR 0009 stage c).
 
 The program runs three blocks:
 
@@ -57,7 +57,7 @@ Read `sd:/recomp_probe.txt`.
 This probe and the emitter are deliberately small: the non-record integer ALU
 set, compares, `mfcr`/`mtcrf`, common integer loads and stores, `b`, `bl`,
 `bc`, `bdnz`, `bdz` and `blr` are supported. Other memory forms, other
-conditional branches and floating point still go to the interpreter (ADR 0008
+conditional branches and floating point still go to the interpreter (ADR 0009
 stages d–f).
 
 ## Previous hardware result (2026-12-14, block A only)
@@ -75,5 +75,5 @@ status: 0
 ```
 
 The emitted block matched the interpreter in all 32 GPRs, returned to the
-expected guest PC and passed every expected value. Stage (c) of ADR 0008 is
+expected guest PC and passed every expected value. Stage (c) of ADR 0009 is
 verified beyond the host-test interpreter.

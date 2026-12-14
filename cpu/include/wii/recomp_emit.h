@@ -6,7 +6,7 @@
  * @defgroup wii_recomp_emit Recompiler emitter
  * @{
  *
- * This is stage (c) of ADR 0008: translate a discovered block of integer
+ * This is stage (c) of ADR 0009: translate a discovered block of integer
  * instructions into a host function with the signature
  * `void (*)(wii_cpu *cpu)`. Guest GPRs stay in `cpu->gpr[]` for this stage, so
  * every guest operation is a short load/operate/store sequence against a

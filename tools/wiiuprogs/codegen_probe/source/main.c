@@ -2,7 +2,7 @@
 /*
  * codegen_probe — can an Aroma app generate and run PowerPC code?
  *
- * The M2 recompiler (ADR 0008) writes Espresso instructions at run time and
+ * The M2 recompiler (ADR 0009) writes Espresso instructions at run time and
  * executes them from the codegen area. wut documents that area in
  * <coreinit/codegen.h>, but it also says codegen must be enabled in the app's
  * cos.xml and used from a specific core. This probe answers, on retail

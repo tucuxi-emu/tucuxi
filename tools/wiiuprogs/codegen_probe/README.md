@@ -1,6 +1,6 @@
 # codegen_probe
 
-Answers the hardware question behind ADR 0008: can a Tucuxi app generate
+Answers the hardware question behind ADR 0009: can a Tucuxi app generate
 PowerPC code at run time and execute it from the Wii U's codegen area?
 
 The probe:
@@ -37,7 +37,7 @@ Status meanings:
 | 3 | could not switch the area back to executable |
 | 4 | generated code ran but returned something other than 42 |
 
-Paste the report into `docs/decisions/0008-same-isa-block-recompiler.md` (or
+Paste the report into `docs/decisions/0009-same-isa-block-recompiler.md` (or
 the pull request) along with the firmware and Aroma versions.
 
 ## Hardware result (2026-12-14)

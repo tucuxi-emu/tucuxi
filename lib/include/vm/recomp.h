@@ -8,7 +8,7 @@
  *
  * `vm_recomp` compiles a guest block the first time the guest reaches it,
  * stores the code pointer in a small cache, and calls it. It is the first
- * running form of ADR 0008: the interpreter still owns the process, and the
+ * running form of ADR 0009: the interpreter still owns the process, and the
  * dispatcher only replaces the instruction loop.
  *
  * Not in this slice: interrupt delivery, decrementer accounting finer than a

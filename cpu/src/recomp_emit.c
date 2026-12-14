@@ -3,7 +3,7 @@
  * @file recomp_emit.c
  * @brief Emit Espresso code for integer basic blocks.
  *
- * Stage (c) of ADR 0008. Guest GPRs live in the wii_cpu context; host r31
+ * Stage (c) of ADR 0009. Guest GPRs live in the wii_cpu context; host r31
  * points at the context. Each guest operation loads its sources into host r3
  * and r4, computes into r0 and stores the result. The generated function never
  * calls a helper, so the guest state is complete when it returns.

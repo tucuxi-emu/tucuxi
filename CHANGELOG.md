@@ -292,8 +292,8 @@ semantic versioning once there is a release to version.
   stops, appends one line per run to `sd:/launcher.txt`, and frees the OSScreen
   menu before `WHBGfxInit()`. It starts the TEV compile thread and shares the
   shader store with `vm_test`, so programs draw with their TEV shaders once
-  compiled. First version: one folder, DOL only (issue #26, ADR 0008).
-- ADR 0008 (proposed): a same-ISA block recompiler for guest code, covering
+  compiled. First version: one folder, DOL only (issue #26, ADR 0009).
+- ADR 0009 (proposed): a same-ISA block recompiler for guest code, covering
   block discovery, the code cache, staged register mapping, memory helpers,
   self-modifying code and a per-block differential test plan against the
   interpreter.
@@ -303,11 +303,11 @@ semantic versioning once there is a release to version.
   block and stay with the interpreter.
 - `tools/wiiuprogs/codegen_probe`: a hardware probe that reports the Wii U
   codegen area, its core and whether generated PowerPC code can be copied and
-  executed (ADR 0008's open question). On a retail Wii U (2026-12-14) it
+  executed (ADR 0009's open question). On a retail Wii U (2026-12-14) it
   found a 32 MiB area at `0x01800000` on core 1; the RW/copy/RX path executed
   generated code correctly (42 from an add-one function), while
   `OSCodegenCopy` itself returned false. M2's codegen prerequisite is met.
-- Recompiler emitter (ADR 0008 stage c): `wii_recomp_emit_block` turns
+- Recompiler emitter (ADR 0009 stage c): `wii_recomp_emit_block` turns
   non-record integer ALU blocks plus `b`, `bl` and `blr` into a callable
   PowerPC function over the `wii_cpu` context. Host tests execute the
   emitted words through the interpreter and compare the guest state.
