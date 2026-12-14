@@ -26,11 +26,12 @@ Clean with `./build.sh clean`.
 
 ### Reproducibility
 
-The build runs in `devkitpro/devkitppc`, pinned by digest in
+The build runs in the project's build image (`devkitpro/devkitppc` plus
+CafeGLSL, see `tools/container/README.md`), pinned by digest in
 `tools/container/env.sh`:
 
 ```
-docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
+ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd6d2709b94bdfa7118092600a2b9f9
 ```
 
 That image ships devkitPPC r51-1 and libogc 3.2.1-1, so the compiler and libraries
