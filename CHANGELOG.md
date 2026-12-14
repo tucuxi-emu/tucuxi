@@ -122,6 +122,8 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- `vm_test` did not link after the Bluetooth device landed (`bt.c` was missing
+  from its sources).
 - `run_guest`: the pixel engine finish interrupt was raised on PI cause bit
   30 instead of bit 10, so libogc never ran its handler and `GX_DrawDone`
   slept forever. The PE interrupt status write (`0xCC00100A`) now
