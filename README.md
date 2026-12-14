@@ -96,14 +96,35 @@ Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the
 [`good first issue`](https://github.com/tucuxi-emu/tucuxi/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
-## AI disclosure
+## How this project is built (AI disclosure)
 
-Much of this project has been written with AI coding agents, directed and
-reviewed by the maintainer, who makes the design decisions. Commits say what
-was AI-assisted. AI makes the large amount of exploratory and repetitive work
-tractable; it does not replace review, tests or verification on real
-hardware. Contributions written with AI help are welcome under the same rules
-(see [CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions)).
+Tucuxi is human-designed and AI-implemented, and it is checked on real
+hardware.
+
+- **Design is the maintainer's.** The original plan and the major engineering
+  decisions (the CPU and memory model, the IOS request scheduling built on a
+  binary heap, how graphics are translated) were made by the maintainer and
+  are recorded in the [ADRs](docs/decisions/README.md).
+- **Most of the code is written by AI coding agents** (Claude and DeepSeek)
+  working under that direction. Designs are argued between models and the
+  maintainer before code is written, and commits say what was AI-assisted.
+- **Every change is reviewed and tested.** Nothing reaches `main` without a
+  pull request, host tests cover each instruction, device and service, and the
+  important results are verified on a retail Wii U. The host VM and the
+  console are expected to agree exactly, down to the benchmark checksum.
+
+Why AI at all? Emulating the Wii inside the Wii U means writing out a very
+large number of instruction encodings, register layouts, memory offsets and
+protocol details. None of it is out of reach by hand, but it is slow and
+tedious: the maintainer estimates that what took about three days with AI
+agents would have taken around four weeks of full-time work. For a project
+with this much mechanical detail, that trade-off is worth it, as long as
+everything is still designed, reviewed and verified by a person. AI does not
+replace any of those steps, or the many trips with an SD card between the PC
+and the Wii U.
+
+Contributions written with AI help are welcome under the same rules (see
+[CONTRIBUTING.md](CONTRIBUTING.md#ai-assisted-contributions)).
 
 ## License
 

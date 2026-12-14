@@ -202,6 +202,10 @@ semantic versioning once there is a release to version.
   of WiiToWiiU, which used Nintendo trademarks in its name. The README is
   rewritten for a public audience, and `AGENTS.md` no longer assumes the
   maintainer's machine or server.
+- The README's AI disclosure now says concretely who does what: the design
+  is the maintainer's (recorded in the ADRs), most code is written by AI
+  agents under that direction, and every change is reviewed, tested and
+  checked on hardware. It also explains why AI is used at all.
 
 ### Fixed
 
