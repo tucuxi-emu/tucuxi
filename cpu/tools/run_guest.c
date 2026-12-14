@@ -81,8 +81,41 @@ typedef struct ios_tick_ctx
 #endif
 } ios_tick_ctx;
 
-/* PI interrupt bit for the pixel engine finish signal. */
-#define PI_PE_FINISH (1u << 30)
+/* PI cause bit for the pixel engine finish signal (PE_FINISH is bit 10 of
+ * INTSR; libogc maps it to IRQ_PI_PEFINISH). */
+#define PI_PE_FINISH (1u << 10)
+/* PI cause bit for the pixel engine token signal. */
+#define PI_PE_TOKEN (1u << 9)
+/* PE interrupt status/control. Writing bit 3 (finish) or bit 2 (token)
+ * acknowledges that interrupt, which drops its PI cause line. */
+#define PE_INTERRUPT_STATUS 0xCC00100Au
+#define PE_ACK_FINISH 0x08u
+#define PE_ACK_TOKEN  0x04u
+
+#ifdef WII_HAVE_GXTOGX2
+typedef struct
+{
+   gx_fifo_capture *capture;
+   wii_irq *irq;
+} broadway_ctx;
+
+/* Unmodelled Broadway devices: the PE interrupt acknowledgement, then GX. */
+static bool
+broadway_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
+{
+   broadway_ctx *state = ctx;
+   if (write && value != NULL && address == PE_INTERRUPT_STATUS && size == 2) {
+      if (*value & PE_ACK_FINISH) {
+         wii_irq_clear(state->irq, PI_PE_FINISH);
+      }
+      if (*value & PE_ACK_TOKEN) {
+         wii_irq_clear(state->irq, PI_PE_TOKEN);
+      }
+      return true;
+   }
+   return gx_mmio(state->capture, address, size, write, value);
+}
+#endif
 
 static void
 ios_tick(void *ctx)
@@ -233,7 +266,8 @@ main(int argc, char **argv)
    static uint8_t gx_capture_bytes[256 * 1024];
    gx_fifo_capture gx_capture;
    gx_fifo_capture_init(&gx_capture, gx_capture_bytes, sizeof(gx_capture_bytes));
-   wii_ios_attach_broadway(&ios, gx_mmio, &gx_capture);
+   broadway_ctx broadway = { &gx_capture, &irq };
+   wii_ios_attach_broadway(&ios, broadway_mmio, &broadway);
    gx_fifo_decoder gx_trace_decoder;
    gx_trace gx_trace;
    gx_trace_init(&gx_trace, &gx_trace_decoder);

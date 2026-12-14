@@ -15,8 +15,8 @@ semantic versioning once there is a release to version.
 - Interpreter: byte-reversed loads and stores (`lhbrx`, `lwbrx`, `sthbrx`,
   `stwbrx`).
 - `gx_libogc_triangle`: a fixture that calls `GX_Init` and draws one
-  triangle through the libogc GX API. `GX_Init` now completes on the host; the
-  fixture stops at the first paired-single arithmetic instruction (see
+  triangle through the libogc GX API. It now runs to completion on the host:
+  `GX_Init`, the draw, `GX_DrawDone` and a clean exit (see
   `docs/phase4-gx2.md`).
 - Interpreter: Broadway paired-single quantized loads and stores (`psq_l`,
   `psq_lu`, `psq_st`, `psq_stu`) with GQR float, u8/s8 and u16/s16 types,
@@ -122,6 +122,11 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- `run_guest`: the pixel engine finish interrupt was raised on PI cause bit
+  30 instead of bit 10, so libogc never ran its handler and `GX_DrawDone`
+  slept forever. The PE interrupt status write (`0xCC00100A`) now
+  acknowledges finish and token, so the interrupt no longer fires
+  continuously.
 - Interpreter: XO-form arithmetic (`add.`, `subf.`, `neg.`, `mullw.`, `divw.`
   and the carrying forms) ignored the record bit and left CR0 stale. libogc's
   `USB_OpenDevice` used `subf.` and built the device path `57e305`.
