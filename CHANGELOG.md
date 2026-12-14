@@ -203,6 +203,11 @@ semantic versioning once there is a release to version.
   `devkitPPC image` workflow publishes it to the GitHub Container Registry
   as `ghcr.io/tucuxi-emu/devkitppc-cafeglsl`. A minimal program linking it
   grows by about 12.6 MB of code and data.
+- The shader compile thread (step 3 of the threading and shader cache plan):
+  `vm_shader_compiler` runs CafeGLSL on the main core below the main
+  thread's priority (ADR 0007); the main thread pumps it once per refresh,
+  handing over requests from the `gx_shader_cache` table and recording the
+  results. Every shader is compiled in uniform block mode.
 
 ### Changed
 

@@ -69,9 +69,21 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/decode/xf_state.c
 		${GXTOGX2_DIR}/src/draw/packet.c
 		${GXTOGX2_DIR}/src/render/gx2_renderer.c
+		${GXTOGX2_DIR}/src/shader/shader_cache.c
+		${GXTOGX2_DIR}/src/shader/shader_id.c
+		${GXTOGX2_DIR}/src/shader/shader_store.c
 	)
 	target_include_directories(tucuxi_vm_gx PUBLIC ${GXTOGX2_DIR}/include)
 	target_compile_definitions(tucuxi_vm_gx PUBLIC WII_HAVE_GXTOGX2=1)
 	target_link_libraries(tucuxi_vm_gx PUBLIC tucuxi_vm)
 	target_compile_options(tucuxi_vm_gx PRIVATE -Wall)
+
+	# The shader compile thread needs CafeGLSL, which the build image ships
+	# (tools/container). It is C++ inside, so programs linking it enable CXX.
+	find_package(cafeglsl QUIET)
+	if(cafeglsl_FOUND)
+		target_sources(tucuxi_vm_gx PRIVATE source/shader_compiler.c)
+		target_link_libraries(tucuxi_vm_gx PUBLIC cafeglsl::cafeglsl)
+		target_compile_definitions(tucuxi_vm_gx PUBLIC VM_HAVE_CAFEGLSL=1)
+	endif()
 endif()

@@ -15,6 +15,7 @@ first user.
 |---|---|
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
 | `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer, the handoff of completed frames from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
+| `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread on the main core below the main thread's priority (ADR 0007), fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
