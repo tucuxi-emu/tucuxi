@@ -170,8 +170,9 @@ the same visible state as the GX reference.
 - [x] Exact `fres`, `frsqrte`, `ps_res` and `ps_rsqrte` estimates from
       Broadway's table, with the invalid-operation and zero-divide FPSCR
       sub-bits those instructions can raise.
-- [ ] Remaining FPSCR status (overflow, underflow and inexact) and
-      enabled-exception traps.
+- [x] Enabled-exception traps (`VE`, `OE`, `UE`, `ZE`, `XE` with
+      MSR[FE0/FE1]), and `FEX` as the enabled-exception summary.
+- [ ] Overflow, underflow and inexact FPSCR status.
 - [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
       The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
       `gx_libogc_triangle` now reaches its draw and emits a primitive.

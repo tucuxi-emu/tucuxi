@@ -780,6 +780,82 @@ WII_TEST(cpu_fpu_division_flags)
    fixture_free(&fixture);
 }
 
+WII_TEST(cpu_fpu_enabled_exception_traps)
+{
+   /* ZX enabled and MSR[FE0] set: the divide by zero takes a trap. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 0.0;
+      fixture.cpu.fpscr = 0x00000010u; /* ZE */
+      fixture.cpu.msr = WII_MSR_FE0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_TRAP);
+      WII_CHECK(isinf(fixture.cpu.fpr[3]));
+      WII_CHECK((fixture.cpu.fpscr & 0x04000000u) != 0); /* ZX */
+      WII_CHECK((fixture.cpu.fpscr & 0x40000000u) != 0); /* FEX */
+      fixture_free(&fixture);
+   }
+
+   /* The same exception with MSR's FP exception modes clear stays pending
+    * but does not interrupt. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 0.0;
+      fixture.cpu.fpscr = 0x00000010u; /* ZE */
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x40000000u) != 0); /* FEX */
+      fixture_free(&fixture);
+   }
+
+   /* Without the ZE enable, ZX is set but FEX stays clear. */
+   {
+      const uint32_t code[] = {0xFC611024u, 0x44000002u};
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0;
+      fixture.cpu.fpr[2] = 0.0;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK((fixture.cpu.fpscr & 0x04000000u) != 0); /* ZX */
+      WII_CHECK((fixture.cpu.fpscr & 0x40000000u) == 0); /* FEX */
+      /* The FPRF for +infinity lands in its field, not over the enable
+       * bits. */
+      WII_CHECK_U32(fixture.cpu.fpscr & 0x0001F000u, 0x00010000u);
+      WII_CHECK((fixture.cpu.fpscr & 0x00000010u) == 0); /* ZE untouched */
+      fixture_free(&fixture);
+   }
+}
+
+WII_TEST(cpu_fpu_enabled_exception_vector)
+{
+   const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   fixture.cpu.fpr[1] = 1.0;
+   fixture.cpu.fpr[2] = 0.0;
+   fixture.cpu.fpscr = 0x00000010u; /* ZE */
+   fixture.cpu.msr = WII_MSR_FE0 | WII_MSR_FE1;
+   /* Program exception vector: branch to itself. */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000700u, 4, 0x48000000u));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_STEP_LIMIT);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000700u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
+   WII_CHECK_U32(fixture.cpu.srr1 & (WII_MSR_FE0 | WII_MSR_FE1),
+                 WII_MSR_FE0 | WII_MSR_FE1);
+   WII_CHECK_U32(fixture.cpu.exception_count, 1u);
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_string_moves_use_consecutive_registers)
 {
    const uint32_t source[] = {0x11223344u, 0x55667788u, 0x99AABBCCu};

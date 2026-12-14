@@ -58,6 +58,12 @@
                        FPSCR_VXZDZ | FPSCR_VXIMZ | FPSCR_VXVC | \
                        FPSCR_VXSOFT | FPSCR_VXSQRT | FPSCR_VXCVI)
 #define FPSCR_FPRF_MASK 0x0001F000u
+/* Exception enable bits. */
+#define FPSCR_VE 0x00000080u
+#define FPSCR_OE 0x00000040u
+#define FPSCR_UE 0x00000020u
+#define FPSCR_ZE 0x00000010u
+#define FPSCR_XE 0x00000008u
 
 static uint32_t
 sign_extend16(uint32_t value)
@@ -182,8 +188,25 @@ fpu_update_summary(wii_cpu *cpu)
       cpu->fpscr &= ~FPSCR_VX;
    }
 
-   if ((cpu->fpscr & (FPSCR_VX | FPSCR_OX | FPSCR_UX | FPSCR_ZX |
-                      FPSCR_XX)) != 0) {
+   /* FEX reports an enabled exception: the summary of the status bits whose
+    * enable bit is set, not simply any status at all. */
+   uint32_t enabled = 0;
+   if ((cpu->fpscr & FPSCR_VE) != 0) {
+      enabled |= cpu->fpscr & FPSCR_VX;
+   }
+   if ((cpu->fpscr & FPSCR_OE) != 0) {
+      enabled |= cpu->fpscr & FPSCR_OX;
+   }
+   if ((cpu->fpscr & FPSCR_UE) != 0) {
+      enabled |= cpu->fpscr & FPSCR_UX;
+   }
+   if ((cpu->fpscr & FPSCR_ZE) != 0) {
+      enabled |= cpu->fpscr & FPSCR_ZX;
+   }
+   if ((cpu->fpscr & FPSCR_XE) != 0) {
+      enabled |= cpu->fpscr & FPSCR_XX;
+   }
+   if (enabled != 0) {
       cpu->fpscr |= FPSCR_FEX;
    } else {
       cpu->fpscr &= ~FPSCR_FEX;
@@ -217,7 +240,8 @@ fpu_set_result(wii_cpu *cpu, unsigned frd, double value, bool single)
    if (single) {
       value = (double) (float) value;
    }
-   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) | fpu_result_class(value);
+   cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
+                (fpu_result_class(value) << 12);
    cpu->fpr[frd] = value;
    fpu_update_summary(cpu);
 }
@@ -230,7 +254,7 @@ fpu_set_integer_result(wii_cpu *cpu, unsigned frd, int32_t value)
    const uint64_t raw = (uint64_t) (int64_t) value;
    memcpy(&cpu->fpr[frd], &raw, sizeof(raw));
    cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
-                fpu_result_class((double) value);
+                (fpu_result_class((double) value) << 12);
    fpu_update_summary(cpu);
 }
 
@@ -316,6 +340,36 @@ enter_exception(wii_cpu *cpu, uint32_t vector, uint32_t srr0, uint32_t srr1)
    cpu->srr1 = srr1;
    cpu->msr &= ~(WII_MSR_EE | WII_MSR_RI);
    cpu->pc = WII_VECTOR_BASE + vector;
+}
+
+/* Take the floating-point enabled-exception program interrupt when the
+ * instruction raised a status bit whose enable is set and MSR enables
+ * floating-point exceptions. A pending exception does not re-interrupt every
+ * instruction; it interrupts when it is generated, as Dolphin does.
+ *
+ * @return true if an exception was taken, in which case the caller must not
+ *         advance the PC.
+ */
+static bool
+fpu_check_enabled_exception(wii_cpu *cpu, uint32_t fpscr_before)
+{
+   const uint32_t raised = cpu->fpscr & ~fpscr_before;
+   const bool enabled =
+      ((raised & FPSCR_VX_MASK) != 0 && (cpu->fpscr & FPSCR_VE) != 0) ||
+      ((raised & FPSCR_OX) != 0 && (cpu->fpscr & FPSCR_OE) != 0) ||
+      ((raised & FPSCR_UX) != 0 && (cpu->fpscr & FPSCR_UE) != 0) ||
+      ((raised & FPSCR_ZX) != 0 && (cpu->fpscr & FPSCR_ZE) != 0) ||
+      ((raised & FPSCR_XX) != 0 && (cpu->fpscr & FPSCR_XE) != 0);
+   if (!enabled || (cpu->msr & (WII_MSR_FE0 | WII_MSR_FE1)) == 0) {
+      return false;
+   }
+
+   if (cpu->guest_mode) {
+      enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr);
+   } else {
+      cpu->halt = WII_HALT_TRAP;
+   }
+   return true;
 }
 
 static void
@@ -558,7 +612,7 @@ cpu_ps_store(wii_cpu *cpu, unsigned reg, float ps0, float ps1)
    cpu->fpr[reg] = ps0;
    cpu->ps1[reg] = ps1;
    cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
-                fpu_result_class(ps0);
+                (fpu_result_class(ps0) << 12);
    fpu_update_summary(cpu);
 }
 
@@ -754,6 +808,7 @@ wii_cpu_step(wii_cpu *cpu)
    unsigned rb;
    uint32_t simm;
    uint32_t uimm;
+   uint32_t fpscr_before;
 
    if (!cpu || !cpu->memory) {
       return WII_HALT_MEMORY_FAULT;
@@ -800,6 +855,7 @@ wii_cpu_step(wii_cpu *cpu)
 
    cpu->last_instruction = instruction;
    cpu->instructions++;
+   fpscr_before = cpu->fpscr;
 
    opcode = instruction >> 26;
    rd = (instruction >> 21) & 0x1F;
@@ -1408,7 +1464,7 @@ wii_cpu_step(wii_cpu *cpu)
       case 72: /* fmr */
          cpu->fpr[frd] = cpu->fpr[frc];
          cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
-                      fpu_result_class(cpu->fpr[frd]);
+                      (fpu_result_class(cpu->fpr[frd]) << 12);
          break;
       case 136: /* fnabs */
          fpu_set_result(cpu, frd, -fabs(cpu->fpr[frc]), false);
@@ -2090,6 +2146,10 @@ wii_cpu_step(wii_cpu *cpu)
 
    default:
       return unsupported(cpu);
+   }
+
+   if (fpu_check_enabled_exception(cpu, fpscr_before)) {
+      return cpu->halt;
    }
 
    cpu->pc = next_pc;

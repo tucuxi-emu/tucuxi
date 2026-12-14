@@ -15,6 +15,10 @@ semantic versioning once there is a release to version.
   raise the FPSCR sub-bits they can set (`VXSQRT`, `VXIDI`, `VXZDZ`, `VXIMZ`,
   `VXISI`, `VXVC`, `VXCVI`) instead of treating every NaN result as a
   signalling NaN, and `fcmpu` no longer raises exceptions.
+- Interpreter: FPSCR enabled-exception traps. When an enabled exception
+  (`VE`, `OE`, `UE`, `ZE` or `XE`) occurs and MSR[FE0] or MSR[FE1] is set, the
+  interpreter takes the floating-point enabled-exception program interrupt;
+  `FEX` is now the summary of enabled exceptions, not of all status bits.
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
   the TV and the GamePad. The pieces:
@@ -322,6 +326,9 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Interpreter: FPRF result classes were written into FPSCR without their
+  field shift, so a result such as infinity overwrote exception-enable bits
+  (dividing by zero also set `ZE`).
 - `vm_test` did not link after the Bluetooth device landed (`bt.c` was missing
   from its sources). It also now attaches the Bluetooth controller.
 - `gx_libogc_triangle` drew without loading a projection, relying on whatever
