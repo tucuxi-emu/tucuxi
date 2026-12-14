@@ -8,9 +8,18 @@
  * Broadway MMIO and tick, and a gxToGx2 renderer that draws each completed
  * guest frame with GX2 on the TV and the GamePad.
  *
- * Pacing: each display refresh runs the guest until it completes one frame,
- * like a Wii game waiting for vsync, in chunks of VM_CHUNK_STEPS and at most
- * VM_SLICE_STEPS, so a guest that draws nothing still makes progress.
+ * Threads (ADR 0002, prototype layout): the guest runs on its own thread
+ * (vm/runner.h) and the presenting thread, which owns GX2 and ProcUI, is the
+ * program's main thread. The guest side calls vm_display_run_frame() and
+ * vm_display_publish(); the presenting side calls vm_display_present(). A
+ * completed frame is copied into one of VM_DISPLAY_SLOTS handoff slots and
+ * passed through an OSMessageQueue, so the two sides share nothing else
+ * while running. With both slots waiting, the guest waits too, which keeps
+ * it at most one frame per display refresh, as a Wii game waiting for vsync.
+ *
+ * vm_display_run_frame() runs the guest in chunks of VM_CHUNK_STEPS until it
+ * completes a frame or VM_SLICE_STEPS pass, so a guest that draws nothing
+ * still returns regularly.
  *
  * Part of the optional `tucuxi_vm_gx` library, built only when gxToGx2 is
  * available; it defines WII_HAVE_GXTOGX2 for its users. The host owns the
@@ -21,6 +30,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include <coreinit/messagequeue.h>
 
 #include "gx/gx2_renderer.h"
 #include "vm/machine.h"
@@ -33,13 +44,17 @@
 #define VM_SLICE_STEPS 2000000u
 /** @brief Bytes of undecoded GX pipe data the capture can hold. */
 #define VM_CAPTURE_SIZE (256u * 1024u)
+/** @brief Completed frames in flight between the guest and presenting threads. */
+#define VM_DISPLAY_SLOTS 2u
 
 /**
  * @brief GX device, renderer and pacing state.
  *
- * @note Large (it holds the capture buffer and two frames): give it static
+ * @note Large (it holds the capture buffer and four frames): give it static
  *       storage. The machine's tick points at `gpu`, so it must not move
- *       after vm_display_init().
+ *       after vm_display_init(). Fields up to `executed` belong to the guest
+ *       thread, the renderer to the presenting thread; the slots change hands
+ *       only through the two queues.
  */
 typedef struct vm_display
 {
@@ -50,6 +65,15 @@ typedef struct vm_display
    bool have_renderer;               /**< false: run the guest, show no picture. */
    vm_machine *machine;              /**< The machine whose tick this display drives. */
    uint64_t executed;                /**< Instructions run by vm_display_run_frame(). */
+   gx_frame slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
+   OSMessageQueue free_slots;        /**< Slots the guest may fill. */
+   OSMessageQueue ready_slots;       /**< Filled slots, oldest first. */
+   OSMessage free_messages[VM_DISPLAY_SLOTS];
+   OSMessage ready_messages[VM_DISPLAY_SLOTS];
+   uint32_t published;               /**< Frames handed over (guest thread). */
+   OSTime publish_wait;              /**< Time waiting for a free slot (guest thread). */
+   OSTime publish_copy;              /**< Time copying frames into slots (guest thread). */
+   uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
 } vm_display;
 
 /**
@@ -59,6 +83,9 @@ typedef struct vm_display
  * PE interrupts work even without a picture. The display replaces the CPU's
  * tick with one that services the GPU between the machine's input and vIOS
  * steps, calling it directly: the tick runs before every guest instruction.
+ *
+ * Call it on the presenting thread (it sets up the GX2 renderer) before the
+ * guest thread starts.
  *
  * @param[out] display Display to set up. Cleared first.
  * @param machine      Machine after vm_machine_start(), which would otherwise
@@ -75,9 +102,9 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
 /**
  * @brief Run the guest for one display refresh.
  *
- * Runs chunks until the guest completes a frame, stops, or VM_SLICE_STEPS
- * pass. Adds the time to `perf->guest`, counts the refresh, and adds the
- * instructions to `display->executed`.
+ * Guest thread. Runs chunks until the guest completes a frame, stops, or
+ * VM_SLICE_STEPS pass. Adds the time to `perf->guest` and the instructions
+ * to `display->executed`.
  *
  * @param display Display from vm_display_init().
  * @param machine Started machine (vm_machine_start()).
@@ -90,10 +117,28 @@ wii_halt_reason
 vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf);
 
 /**
- * @brief Draw the latest guest frame over a clear colour on the TV and GamePad.
+ * @brief Hand a frame the guest just completed to the presenting thread.
  *
- * Uploads a newly completed frame if there is one and redraws the last one
- * otherwise. Waits for vsync through WHBGfxFinishRender().
+ * Guest thread. Does nothing if no frame completed since the last call.
+ * Otherwise waits for a free slot, polling every millisecond so that
+ * `*stop` can end the wait, copies the frame into it (gx_frame_copy()) and
+ * queues it.
+ *
+ * @param display Display from vm_display_init().
+ * @param stop    Set (non-zero) by another thread to give up waiting.
+ *
+ * @return true if a frame was handed over; false if none was ready or the
+ *         wait was stopped.
+ */
+bool
+vm_display_publish(vm_display *display, const uint32_t *stop);
+
+/**
+ * @brief Draw the next guest frame over a clear colour on the TV and GamePad.
+ *
+ * Presenting thread. Takes the oldest handed-over frame, if any, uploads it
+ * and returns its slot; otherwise redraws the last one. Waits for vsync
+ * through WHBGfxFinishRender() and counts the refresh in `presented`.
  *
  * @param display Display from vm_display_init().
  * @param rgb     Clear colour, each component 0..1.
@@ -103,6 +148,8 @@ vm_display_present(vm_display *display, const float rgb[3]);
 
 /**
  * @brief Summarize the GX traffic in one line ending in a newline.
+ *
+ * Guest thread (it reads the device's counters).
  *
  * `gx primitives=... vertices=... lists=... draw_done=... frames=...
  * unknown=... lost=...`, for the result file and the log.

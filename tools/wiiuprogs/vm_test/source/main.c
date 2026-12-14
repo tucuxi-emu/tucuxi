@@ -9,9 +9,10 @@
  * interpreter and prints the result.
  *
  * Built with gxToGx2 (WII_HAVE_GXTOGX2), it is the full Wii to
- * Wii U graphics path instead: the guest runs in slices between frames, its GX
- * commands go through the wii_gpu device, and each completed guest frame is
- * drawn with GX2 on the TV and the GamePad. The console is replaced by the
+ * Wii U graphics path instead: the guest runs on its own thread on core 2
+ * (vm/runner.h), its GX commands go through the wii_gpu device, and each
+ * completed guest frame is handed to this thread, which keeps ProcUI and GX2,
+ * and drawn on the TV and the GamePad. The console is replaced by the
  * picture, so progress is logged over UDP and to sd:/vm_test.txt, and the
  * clear colour shows the VM state (see vm_status_colour()).
  *
@@ -43,6 +44,7 @@
 #include <whb/log_udp.h>
 
 #include "vm/display.h"
+#include "vm/runner.h"
 #endif
 
 static void
@@ -144,7 +146,7 @@ report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
 }
 
 #ifdef WII_HAVE_GXTOGX2
-/* The whole graphics run is bounded; vm/display.h paces each refresh. */
+/* The whole graphics run is bounded; vm/display.h paces each frame. */
 #define VM_MAX_STEPS 4000000000ull
 
 /* Clear colour by VM state: blue while the guest runs, green once it exits
@@ -164,44 +166,80 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
    }
 }
 
-/* Run the guest one frame per refresh and present its GX output until the
- * user leaves the app; report once the guest stops. */
+/* The guest runs on its own core; this thread keeps ProcUI and GX2
+ * (vm/runner.h). */
+#define VM_GUEST_CORE 2u
+
+typedef struct graphics_run
+{
+   vm_machine *machine;
+   vm_display *display;
+   vm_runner *runner;
+   bool loaded;
+} graphics_run;
+
+/* Guest thread: two-second throughput reports. */
+static void
+log_interval(void *ctx, const char *text)
+{
+   (void) ctx;
+   WHBLogPrintf("vm_test: %s", text);
+}
+
+/* Guest thread, once the guest stops: the result file and the log. */
+static void
+report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
+{
+   graphics_run *run = ctx;
+   char extra[512];
+   const int used = vm_display_summary(run->display, extra, sizeof(extra));
+   vm_perf_summary(perf, &run->machine->cpu, run->display->gpu.frames_completed,
+                   extra + used, sizeof(extra) - (size_t) used);
+   /* Where the guest thread's time outside the interpreter went. */
+   const size_t perf_used = strlen(extra);
+   snprintf(extra + perf_used, sizeof(extra) - perf_used,
+            "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
+            "callback_ms=%llu published=%u\n",
+            (unsigned long long) OSTicksToMilliseconds(run->runner->frame_time),
+            (unsigned long long) OSTicksToMilliseconds(run->display->publish_wait),
+            (unsigned long long) OSTicksToMicroseconds(run->display->publish_copy),
+            (unsigned long long) OSTicksToMilliseconds(run->runner->callback_time),
+            run->display->published);
+   report(&run->machine->cpu, &run->machine->guest, run->machine->memory.mapped,
+          run->loaded, reason, extra);
+}
+
+/* Run the guest on its own core, at most one frame per refresh, and present
+ * its GX output here until the user leaves the app. */
 static void
 run_with_graphics(vm_machine *machine, bool loaded)
 {
-   /* Static: large, and the machine's tick points into it. */
+   /* Static: large, and the machine's tick and the guest thread point into
+    * them. */
    static vm_display display;
+   static vm_runner runner;
+   static graphics_run run;
    if (!vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh")) {
       WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
    }
+   run.machine = machine;
+   run.display = &display;
+   run.runner = &runner;
+   run.loaded = loaded;
+   if (!vm_runner_start(&runner, machine, &display, VM_GUEST_CORE, VM_MAX_STEPS,
+                        log_interval, report_run, &run)) {
+      WHBLogPrint("vm_test: could not start the guest thread");
+   }
 
-   wii_cpu *cpu = &machine->cpu;
-   wii_halt_reason reason = WII_HALT_NONE;
-   bool running = true;
-   vm_perf perf;
-   vm_perf_start(&perf, cpu);
    while (WHBProcIsRunning()) {
-      if (running) {
-         reason = vm_display_run_frame(&display, machine, &perf);
-         const uint32_t frames = display.gpu.frames_completed;
-         char rate[96];
-         if (vm_perf_interval(&perf, cpu, frames, rate, sizeof(rate))) {
-            WHBLogPrintf("vm_test: %s", rate);
-         }
-         if (reason != WII_HALT_STEP_LIMIT || display.executed >= VM_MAX_STEPS) {
-            running = false;
-            char extra[512];
-            const int used = vm_display_summary(&display, extra, sizeof(extra));
-            vm_perf_summary(&perf, cpu, frames, extra + used, sizeof(extra) - (size_t) used);
-            report(cpu, &machine->guest, machine->memory.mapped, loaded, reason, extra);
-         }
-      }
-
       float rgb[3];
-      vm_status_colour(loaded, running, reason, rgb);
+      vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
    }
 
+   /* Leaving early stops the guest at its next frame boundary; it still
+    * reports, with halt=step-limit. */
+   vm_runner_join(&runner);
    vm_display_free(&display);
 }
 #endif

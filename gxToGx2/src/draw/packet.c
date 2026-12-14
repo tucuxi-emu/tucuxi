@@ -79,6 +79,28 @@ gx_frame_clear(gx_frame *frame)
 }
 
 bool
+gx_frame_copy(gx_frame *destination, const gx_frame *source)
+{
+   if (!destination || !source || source->draw_count > GX_FRAME_MAX_DRAWS ||
+       source->state_count > GX_FRAME_MAX_STATES ||
+       source->vertex_count > GX_FRAME_MAX_VERTICES) {
+      return false;
+   }
+   destination->draw_count = source->draw_count;
+   destination->vertex_count = source->vertex_count;
+   destination->state_count = source->state_count;
+   destination->flags = source->flags;
+   destination->dropped_draws = source->dropped_draws;
+   memcpy(destination->draws, source->draws, source->draw_count * sizeof(source->draws[0]));
+   memcpy(destination->states, source->states, source->state_count * sizeof(source->states[0]));
+   memcpy(destination->state_records, source->state_records,
+          source->state_count * sizeof(source->state_records[0]));
+   memcpy(destination->vertices, source->vertices,
+          source->vertex_count * sizeof(source->vertices[0]));
+   return true;
+}
+
+bool
 gx_frame_builder_init(gx_frame_builder *builder,
                       gx_fifo_decoder *decoder,
                       gx_frame *frame)

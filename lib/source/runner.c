@@ -1,0 +1,106 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "vm/runner.h"
+
+#include <string.h>
+
+static int
+guest_main(int argc, void *argv)
+{
+   (void) argc;
+   vm_runner *runner = argv;
+   vm_machine *machine = runner->machine;
+   vm_display *display = runner->display;
+
+   vm_perf perf;
+   vm_perf_start(&perf, &machine->cpu);
+   wii_halt_reason reason;
+   do {
+      const OSTime frame_start = OSGetSystemTime();
+      reason = vm_display_run_frame(display, machine, &perf);
+      runner->frame_time += OSGetSystemTime() - frame_start;
+      char rate[96];
+      if (runner->interval &&
+          vm_perf_interval(&perf, &machine->cpu, display->gpu.frames_completed, rate,
+                           sizeof(rate))) {
+         const OSTime callback_start = OSGetSystemTime();
+         runner->interval(runner->ctx, rate);
+         runner->callback_time += OSGetSystemTime() - callback_start;
+      }
+      /* Waits for a free slot when the display is behind: the pacing. */
+      vm_display_publish(display, &runner->stop);
+   } while (reason == WII_HALT_STEP_LIMIT && display->executed < runner->max_steps &&
+            !__atomic_load_n(&runner->stop, __ATOMIC_ACQUIRE));
+
+   perf.refreshes = __atomic_load_n(&display->presented, __ATOMIC_ACQUIRE);
+   if (runner->done) {
+      runner->done(runner->ctx, reason, &perf);
+   }
+   __atomic_store_n(&runner->reason, (uint32_t) reason, __ATOMIC_RELEASE);
+   __atomic_store_n(&runner->running, 0u, __ATOMIC_RELEASE);
+   return 0;
+}
+
+bool
+vm_runner_start(vm_runner *runner, vm_machine *machine, vm_display *display, unsigned core,
+                uint64_t max_steps, vm_runner_interval_fn interval, vm_runner_done_fn done,
+                void *ctx)
+{
+   if (core > 2u) {
+      return false;
+   }
+   memset(&runner->thread, 0, sizeof(runner->thread));
+   runner->machine = machine;
+   runner->display = display;
+   runner->max_steps = max_steps;
+   runner->interval = interval;
+   runner->done = done;
+   runner->ctx = ctx;
+   runner->reason = WII_HALT_NONE;
+   runner->stop = 0;
+   runner->running = 1;
+   runner->started = false;
+   runner->callback_time = 0;
+   runner->frame_time = 0;
+
+   /* The default priority (16) on a core of its own: nothing to compete with. */
+   if (!OSCreateThread(&runner->thread, guest_main, 1, runner,
+                       runner->stack + sizeof(runner->stack), sizeof(runner->stack), 16,
+                       (OSThreadAttributes) (OS_THREAD_ATTRIB_AFFINITY_CPU0 << core))) {
+      runner->running = 0;
+      return false;
+   }
+   OSSetThreadName(&runner->thread, "tucuxi guest");
+   runner->started = true;
+   OSResumeThread(&runner->thread);
+   return true;
+}
+
+bool
+vm_runner_running(const vm_runner *runner)
+{
+   return __atomic_load_n(&runner->running, __ATOMIC_ACQUIRE) != 0;
+}
+
+wii_halt_reason
+vm_runner_reason(const vm_runner *runner)
+{
+   return (wii_halt_reason) __atomic_load_n(&runner->reason, __ATOMIC_ACQUIRE);
+}
+
+void
+vm_runner_stop(vm_runner *runner)
+{
+   __atomic_store_n(&runner->stop, 1u, __ATOMIC_RELEASE);
+}
+
+void
+vm_runner_join(vm_runner *runner)
+{
+   if (!runner->started) {
+      return;
+   }
+   vm_runner_stop(runner);
+   int result = 0;
+   OSJoinThread(&runner->thread, &result);
+   runner->started = false;
+}

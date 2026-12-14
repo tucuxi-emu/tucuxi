@@ -158,6 +158,20 @@ void
 gx_frame_clear(gx_frame *frame);
 
 /**
+ * Copy a frame's contents: its counts and flags, and only the draws, states
+ * (with their records) and vertices in use, so a mostly empty frame costs
+ * little to copy. Used to hand a completed frame to another thread.
+ *
+ * @param[out] destination Frame to overwrite; entries past the counts are
+ *                         left as they were.
+ * @param source           Frame to copy.
+ *
+ * @return false for NULL arguments or counts over the frame limits.
+ */
+bool
+gx_frame_copy(gx_frame *destination, const gx_frame *source);
+
+/**
  * Bind a builder to a decoder and a destination frame. The frame is cleared;
  * the XF shadow is reset.
  *
