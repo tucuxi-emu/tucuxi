@@ -1,7 +1,8 @@
 # ADR 0004 — TEV on Latte: how GX pixel pipelines become GX2 shaders
 
 Date: 2026-12-13
-Status: proposed
+Status: proposed; measured 2026-12-14 (see Measurements), recommended for
+acceptance
 
 ## Context
 
@@ -125,6 +126,51 @@ Order of work:
 If the prototype shows compile times or memory that cannot be used, fall back
 to option 2. In that case, the IR and the host tests from step 1 carry over,
 and only the back end changes.
+
+## Measurements (2026-12-14)
+
+Step 2 of the order above (the acceptance gate), measured on a retail Wii U
+with `vm_test` (issue #3). The TEV generator does not exist yet, so the
+shaders are stand-ins of the right shape: TEV-like chains of textured stages
+with a std140 uniform block, written as GLSL 3.30
+(`tools/wiiuprogs/vm_test/source/shader_bench.c`). They compile through the
+real pipeline: the shader table, the compile thread on the main core below
+the main thread's priority (ADR 0007), and back.
+
+CafeGLSL 1.0.0-rc1 (it reports v0.3.0), static library, from the build
+image (`tools/container`), every shader in uniform block mode:
+
+| | Time |
+|---|---|
+| `InitGLSLCompiler` | 38 ms |
+| Trivial pixel shader, GLSL 3.30 / 4.50 with bindings | 3.1 / 4.1 ms |
+| 1 TEV stage | 3.6 ms |
+| 2 stages | 6.1 ms |
+| 4 stages | 10.7 ms |
+| 8 stages | 20.5 ms |
+| 50 shaders, 1-16 stages, back to back | 1,130 ms |
+
+Compile time is about 1.3 ms plus 2.3 ms per stage, stable to a few percent
+over three runs. Both GLSL 3.30 and 4.50 with explicit bindings compile.
+
+- **Binary size:** CafeGLSL adds about 12.6 MB of code and data to an app
+  (`vm_test`: 4.3 MB text, 8.4 MB data; a 3.0 MB `.wuhb`).
+- **Memory:** about 4 MB of heap for the compiler with 14 or 50 shaders, so
+  nearly all of it is the compiler's own state.
+- **Interference:** during 1.1 s of continuous compiling, none of the 69
+  refreshes was late (longest gap 16.9 ms, one refresh), and the guest on
+  core 2 ran at its usual speed with identical results. The one stall seen
+  in testing was the main thread writing a file to the SD card (500 ms), not
+  compiling: SD access must stay off the main thread, so the shader store's
+  reads and writes belong on the compile thread or an I/O thread.
+
+Recommendation: accept option 3. A first-seen shader is ready a few
+milliseconds after the frame that needs it (one to three frames for typical
+1-4 stage setups), with a fallback meanwhile; a cache of a few hundred
+shaders compiles in about a second at boot, or loads from the SD store
+without compiling. The binary growth and 4 MB of memory are affordable on
+the Wii U. The Latte microcode fallback (option 2) is not needed for
+compile time.
 
 ## Consequences
 
