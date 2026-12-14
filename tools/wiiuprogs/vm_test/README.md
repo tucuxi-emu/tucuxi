@@ -47,15 +47,21 @@ a free handoff slot, copying frames (microseconds) and the log callback.
 ## Shader compile benchmark
 
 Built with CafeGLSL (the build image has it), `vm_test` also measures the
-shader compile thread (issue #3). At boot it queues 14 shaders through the
-shader table: two probes (a trivial GLSL 3.30 shader, and a GLSL 4.50 one with
-explicit bindings) and three variants each of TEV-like chains of 1, 2, 4 and
-8 stages (`source/shader_bench.c`, a stand-in until the TEV generator
-exists). They compile on the compile thread, on core 1 below the main thread,
-while the guest runs. Once all are back, `sd:/vm_shaders.txt` records the
-compiler version, its init time, each probe's result, the average and longest
-compile per stage count, the total wall time, the MEM2 heap used, and the
-first failure's compiler log if any shader failed.
+shader compile thread on real TEV shaders from the generator
+(`gx/tev_glsl.h`). At boot it queues 58 distinct shaders through the shader
+table: two dialect probes (a trivial GLSL 3.30 shader, and a GLSL 4.50 one
+with explicit bindings), every libogc `GX_SetTevOp` preset alone and in four
+two-stage pairs, and chains of 1 to 16 textured stages, three variants each
+(`source/shader_bench.c`). They compile on the compile thread, on core 1
+below the main thread, while the guest runs. At exit, `sd:/vm_shaders.txt`
+records the compiler version, its init time, each probe's result, the
+average and longest compile for 1, 2, 4 and 8 stages, the totals, malloc's
+memory use, both thread priorities, how presenting fared during and after
+the compiles, and the first failure's compiler log if any shader failed.
+
+Measured on a retail Wii U (2026-12-14): all 58 compile; 1, 2, 4 and 8
+stages take about 9.4, 15.2, 31.6 and 65.3 ms (roughly 1.4 ms plus 8 ms per
+stage), 3.5 s for the set, with no late refresh while compiling.
 
 ## Build
 

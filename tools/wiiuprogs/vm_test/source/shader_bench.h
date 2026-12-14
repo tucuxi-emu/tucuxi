@@ -3,19 +3,13 @@
  * @file shader_bench.h
  * @brief Shader compile benchmark for vm_test (issue #3, ADR 0004).
  *
- * Until the TEV shader generator exists (issue #4), vm_test measures the
- * compile thread with representative stand-ins: preset draw states with 1 to
- * 16 TEV stages (three variants each; 1, 2, 4 and 8 are reported, the rest
- * load the main core for about a second), queued through the real shader
- * table at boot, and a small GLSL writer that turns their shader IDs into
- * TEV-like pixel shaders. Two trivial probes go first, one in GLSL 3.30
- * and one in 4.50 with explicit bindings, to tell a broken compiler from a
- * dialect it does not accept.
- *
- * The writer is not the TEV generator: it approximates the combiners in
- * float and ignores integer wrap, compare modes, swap tables and indirect
- * texturing. It exists so compile times are measured on shaders of the right
- * size and shape. Plain C, no Wii U headers.
+ * vm_test measures the compile thread on real TEV shaders from the
+ * generator (gx/tev_glsl.h), queued as presets through the shader table at
+ * boot: two dialect probes (a trivial GLSL 3.30 shader and a GLSL 4.50 one
+ * with explicit bindings), every libogc GX_SetTevOp preset alone and in four
+ * two-stage pairs, then chains of 1 to 16 textured stages (three variants
+ * each; 1, 2, 4 and 8 are reported, the rest load the main core for about a
+ * second). Plain C, no Wii U headers.
  */
 #pragma once
 
@@ -27,27 +21,28 @@
 /** Stage counts measured, and variants of each. */
 #define SHADER_BENCH_SIZES 4u
 #define SHADER_BENCH_VARIANTS 3u
-/** Probe shaders queued before the stage sets. */
+/** Probe shaders queued first. */
 #define SHADER_BENCH_PROBES 2u
+/** GX_SetTevOp presets and pairs queued after the probes. */
+#define SHADER_BENCH_PRESETS 9u
 
 /** Stage count of size class `n` (1, 2, 4, 8). */
 unsigned
 shader_bench_stages(unsigned n);
 
 /**
- * Queue the probes, the presets of the reported sizes, then the rest, as
- * GX_SHADER_SOURCE_PRESET requests.
+ * Queue the probes, the GX_SetTevOp presets, the chains of the reported
+ * sizes, then the rest, as GX_SHADER_SOURCE_PRESET requests.
  *
- * @return Shaders queued.
+ * @return Distinct shaders queued (equal setups share one).
  */
 unsigned
 shader_bench_queue(gx_shader_cache *cache);
 
 /**
- * Write the pixel shader for a shader ID queued by shader_bench_queue().
- * Matches vm_shader_source_fn. Call it from one thread at a time (the
- * compile thread): it reads only `id`, but formats konst inputs in a static
- * buffer.
+ * Write the pixel shader for a shader ID queued by shader_bench_queue():
+ * the probes' fixed sources, or gx_tev_pixel_glsl(). Matches
+ * vm_shader_source_fn; thread-safe.
  */
 bool
 shader_bench_source(void *ctx, const gx_shader_id *id, char *source, size_t size);
