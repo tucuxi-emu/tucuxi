@@ -204,3 +204,7 @@ semantic versioning once there is a release to version.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.
 - Interpreter: `eqv` and `orc` (opcode 31, XO 284 and 412) were missing.
   gcc emits `eqv` in table-driven CRC32 loops; `gx_cpu_bench` stopped on it.
+- Interpreter: the floating-point update and indexed loads/stores (`lfsu`,
+  `lfdu`, `stfsu`, `stfdu`, `lfsx`, `lfsux`, `lfdx`, `lfdux`, `stfsx`,
+  `stfsux`, `stfdx`, `stfdux`) were missing; only the plain D-forms and
+  `stfiwx` existed. All twelve now share one access helper.

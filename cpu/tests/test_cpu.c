@@ -1057,3 +1057,75 @@ WII_TEST(cpu_eqv_and_orc)
 
    fixture_free(&fixture);
 }
+
+WII_TEST(cpu_fp_load_store_update_and_indexed_forms)
+{
+   /* D-form (op << 26 | frS << 21 | rA << 16 | d): lfsu 49, lfdu 51, stfsu 53,
+    * stfdu 55. X-form under opcode 31 (frS << 21 | rA << 16 | rB << 11 |
+    * XO << 1): lfsx 535, lfsux 567, lfdx 599, lfdux 631, stfsx 663,
+    * stfsux 695, stfdx 727, stfdux 759. Update forms write the address back
+    * to rA. */
+   const uint32_t code[] = {
+      0x3CA08000u, /* lis r5, 0x8000 */
+      0x38A50200u, /* addi r5, r5, 0x200 */
+      0x38C00008u, /* li r6, 8 */
+      0xC4250000u, /* lfsu f1, 0(r5): r5 stays 0x80000200 */
+      0xCC450008u, /* lfdu f2, 8(r5): r5 = 0x80000208 */
+      0x7C65342Eu, /* lfsx f3, r5, r6 (0x80000210) */
+      0x7C8534AEu, /* lfdx f4, r5, r6 (0x80000210 as double) */
+      0x38E00020u, /* li r7, 32 */
+      0x7CA53C6Eu, /* lfsux f5, r5, r7: r5 = 0x80000208 + 32 */
+      0x3D008000u, /* lis r8, 0x8000 */
+      0x61080300u, /* ori r8, r8, 0x300 */
+      0xD4280004u, /* stfsu f1, 4(r8): r8 = 0x80000304 */
+      0xDC480004u, /* stfdu f2, 4(r8): r8 = 0x80000308 */
+      0x39200010u, /* li r9, 16 */
+      0x7C684D2Eu, /* stfsx f3, r8, r9 (0x80000318) */
+      0x7C884DAEu, /* stfdx f4, r8, r9 (0x80000318) overwrites */
+      0x7C284D6Eu, /* stfsux f1, r8, r9: r8 = 0x80000318 */
+      0x7C484DEEu, /* stfdux f2, r8, r9: r8 = 0x80000328 */
+      0x3D408000u, /* lis r10, 0x8000 */
+      0x614A0200u, /* ori r10, r10, 0x200 */
+      0x39600008u, /* li r11, 8 */
+      0x7CCA5CEEu, /* lfdux f6, r10, r11: r10 = 0x80000208 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u, 4, 0x3FC00000u)); /* 1.5f */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000208u, 4, 0x40091EB8u)); /* 3.14 hi */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x8000020Cu, 4, 0x51EB851Fu)); /* 3.14 lo */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000210u, 4, 0xC0000000u)); /* -2.0f */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000214u, 4, 0x00000000u));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000228u, 4, 0x41200000u)); /* 10.0f */
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.unsupported_count, 0u);
+
+   WII_CHECK(fixture.cpu.fpr[1] == 1.5);
+   WII_CHECK(fixture.cpu.ps1[1] == 1.5); /* a single fills both slots */
+   WII_CHECK(fixture.cpu.fpr[2] == 3.14);
+   WII_CHECK(fixture.cpu.fpr[3] == -2.0);
+   WII_CHECK(fixture.cpu.fpr[4] == -2.0); /* 0xC0000000_00000000 */
+   WII_CHECK(fixture.cpu.fpr[5] == 10.0);
+   WII_CHECK(fixture.cpu.fpr[6] == 3.14);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x80000228u);
+   WII_CHECK_U32(fixture.cpu.gpr[6], 8u);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0x80000328u);
+   WII_CHECK_U32(fixture.cpu.gpr[10], 0x80000208u);
+
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000304u, 4, &word));
+   WII_CHECK_U32(word, 0x3FC00000u);          /* stfsu f1 */
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000308u, 4, &word));
+   WII_CHECK_U32(word, 0x40091EB8u);          /* stfdu f2, high word */
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000318u, 4, &word));
+   WII_CHECK_U32(word, 0x3FC00000u);          /* stfsux f1 replaced stfdx */
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x8000031Cu, 4, &word));
+   WII_CHECK_U32(word, 0x00000000u);          /* stfdx f4, low word */
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000328u, 4, &word));
+   WII_CHECK_U32(word, 0x40091EB8u);          /* stfdux f2 */
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x8000032Cu, 4, &word));
+   WII_CHECK_U32(word, 0x51EB851Fu);
+   fixture_free(&fixture);
+}

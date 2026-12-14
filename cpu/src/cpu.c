@@ -672,6 +672,46 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx)
    }
 }
 
+/* The floating-point loads and stores. `kind` is the primary opcode minus
+ * 48 (bit 0 is the update form and is ignored here): 0/1 lfs, 2/3 lfd,
+ * 4/5 stfs, 6/7 stfd. The indexed opcode-31 forms map onto the same kinds. */
+static bool
+fp_memory_access(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address)
+{
+   switch (kind >> 1) {
+   case 0: { /* lfs: Broadway loads a single into both paired-single slots */
+      uint32_t bits = 0;
+      if (!cpu_mem_read(cpu, address, 4, &bits)) {
+         return false;
+      }
+      float value;
+      memcpy(&value, &bits, sizeof(value));
+      cpu->fpr[fr] = (double) value;
+      cpu->ps1[fr] = cpu->fpr[fr];
+      return true;
+   }
+   case 1: { /* lfd */
+      uint64_t bits = 0;
+      if (!cpu_mem_read64(cpu, address, &bits)) {
+         return false;
+      }
+      memcpy(&cpu->fpr[fr], &bits, sizeof(bits));
+      return true;
+   }
+   case 2: { /* stfs */
+      const float value = (float) cpu->fpr[fr];
+      uint32_t bits = 0;
+      memcpy(&bits, &value, sizeof(bits));
+      return cpu_mem_write(cpu, address, 4, bits);
+   }
+   default: { /* stfd */
+      uint64_t bits = 0;
+      memcpy(&bits, &cpu->fpr[fr], sizeof(bits));
+      return cpu_mem_write64(cpu, address, bits);
+   }
+   }
+}
+
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {
@@ -1087,47 +1127,20 @@ wii_cpu_step(wii_cpu *cpu)
       break;
    }
 
-   case 48: { /* lfs */
+   case 48: /* lfs */
+   case 49: /* lfsu */
+   case 50: /* lfd */
+   case 51: /* lfdu */
+   case 52: /* stfs */
+   case 53: /* stfsu */
+   case 54: /* stfd */
+   case 55: { /* stfdu */
       const uint32_t address = effective_address(cpu, ra, simm);
-      uint32_t bits = 0;
-      if (!cpu_mem_read(cpu, address, 4, &bits)) {
+      if (!fp_memory_access(cpu, opcode - 48u, rd, address)) {
          return cpu->halt;
       }
-      float value;
-      memcpy(&value, &bits, sizeof(value));
-      cpu->fpr[rd] = (double) value;
-      /* Broadway loads a single into both paired-single slots. */
-      cpu->ps1[rd] = cpu->fpr[rd];
-      break;
-   }
-
-   case 50: { /* lfd */
-      const uint32_t address = effective_address(cpu, ra, simm);
-      uint64_t bits = 0;
-      if (!cpu_mem_read64(cpu, address, &bits)) {
-         return cpu->halt;
-      }
-      memcpy(&cpu->fpr[rd], &bits, sizeof(bits));
-      break;
-   }
-
-   case 52: { /* stfs */
-      const uint32_t address = effective_address(cpu, ra, simm);
-      const float value = (float) cpu->fpr[rd];
-      uint32_t bits = 0;
-      memcpy(&bits, &value, sizeof(bits));
-      if (!cpu_mem_write(cpu, address, 4, bits)) {
-         return cpu->halt;
-      }
-      break;
-   }
-
-   case 54: { /* stfd */
-      const uint32_t address = effective_address(cpu, ra, simm);
-      uint64_t bits = 0;
-      memcpy(&bits, &cpu->fpr[rd], sizeof(bits));
-      if (!cpu_mem_write64(cpu, address, bits)) {
-         return cpu->halt;
+      if ((opcode & 1u) && ra) {
+         cpu->gpr[ra] = address;
       }
       break;
    }
@@ -1945,6 +1958,24 @@ wii_cpu_step(wii_cpu *cpu)
             if (!cpu_mem_write(cpu, address + offset, 4, 0)) {
                return cpu->halt;
             }
+         }
+         break;
+      }
+      case 535: /* lfsx */
+      case 567: /* lfsux */
+      case 599: /* lfdx */
+      case 631: /* lfdux */
+      case 663: /* stfsx */
+      case 695: /* stfsux */
+      case 727: /* stfdx */
+      case 759: { /* stfdux */
+         /* XO bits 6-8 select the access like opcodes 48-55, bit 5 is update. */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!fp_memory_access(cpu, ((xo - 535u) >> 5), rd, address)) {
+            return cpu->halt;
+         }
+         if (((xo - 535u) & 0x20u) && ra) {
+            cpu->gpr[ra] = address;
          }
          break;
       }
