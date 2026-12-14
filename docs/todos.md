@@ -201,8 +201,9 @@ the same visible state as the GX reference.
       total); the probe now checks those too. Common integer loads and stores
       use fault-aware helpers, and the probe has a memory block. Next: the
       block cache and dispatcher are in `vm_recomp`; the probe's loop block
-      checks them. Next: hardware run, then interrupt boundaries and the
-      benchmark.
+      checks them, and a 1,000,000-iteration loop measures throughput on
+      hardware. Next: interrupt boundaries and `vm_test` integration for
+      `gx_cpu_bench`.
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the

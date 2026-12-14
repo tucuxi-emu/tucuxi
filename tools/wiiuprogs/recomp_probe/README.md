@@ -11,6 +11,8 @@ The program runs three blocks:
    the GPRs and the touched memory compared with the interpreter.
 4. Block D: a 10-iteration sum loop split across three blocks, run through
    `vm_recomp`'s block cache and dispatcher.
+5. Block E: a 1,000,000-iteration integer loop, timed through the interpreter
+   and the dispatcher to report both MIPS figures.
 
 Each is discovered with `wii_recomp_discover` and emitted with
 `wii_recomp_emit_block`; the words go into the Wii U codegen area
@@ -40,6 +42,8 @@ after it, so a crash still says how far it got.
 | 12 | GPR/CR/memory mismatch, wrong expected value, or wrong guest PC |
 | 13 | the interpreter failed on block D |
 | 14 | `vm_recomp_init` failed |
+| 15 | the interpreter failed on block E |
+| 16 | `vm_recomp_init` failed for block E |
 
 ## Build and run
 

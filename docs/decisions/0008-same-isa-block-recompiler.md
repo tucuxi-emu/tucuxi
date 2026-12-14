@@ -125,7 +125,8 @@ into Espresso machine code at run time:
   the stage-c emitter.
 - (e) Block cache and dispatcher: started. `vm_recomp` compiles on first use,
   caches by guest PC and calls blocks; there is no chaining, invalidation or
-  block-boundary interrupt delivery yet.
+  block-boundary interrupt delivery yet. A 1,000,000-iteration integer loop
+  measures interpreted and recompiled throughput on hardware.
 - (f): not started.
 
 ## Codegen probe result (2026-12-14)

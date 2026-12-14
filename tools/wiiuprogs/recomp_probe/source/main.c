@@ -66,17 +66,27 @@ static uint32_t sMismatchMaskC;
 static uint32_t sMemoryMismatchesC;
 static uint32_t sMismatchesD;
 static uint32_t sMemoryMismatchesD;
+static uint32_t sBlocksE;
+static uint32_t sInstructionsE;
+static uint32_t sMismatchesE;
+static uint32_t sMemoryMismatchesE;
+static uint32_t sInterpUsE;
+static uint32_t sRecompUsE;
+static uint32_t sInterpMipsE;
+static uint32_t sRecompMipsE;
 static uint32_t sExpectedErrors;
 static uint32_t sPcA;
 static uint32_t sPcB4;
 static uint32_t sPcB5;
 static uint32_t sPcC;
 static uint32_t sPcD;
+static uint32_t sPcE;
 static uint32_t sHaltA;
 static uint32_t sHaltB4;
 static uint32_t sHaltB5;
 static uint32_t sHaltC;
 static uint32_t sHaltD;
+static uint32_t sHaltE;
 static uint32_t sStatus;
 
 static const uint32_t sProgramA[] = {
@@ -116,6 +126,20 @@ static const uint32_t sProgramD[] = {
    0x3884FFFFu, /* addi r4, r4, -1 */
    0x2C040000u, /* cmpwi r4, 0 */
    0x4082FFF4u, /* bne 0x80003110 */
+   0x90650000u, /* stw r3, 0(r5) */
+   0x4E800020u, /* blr */
+};
+
+static const uint32_t sProgramE[] = {
+   0x38600000u, /* li r3, 0 */
+   0x3C80000Fu, /* lis r4, 0x000f */
+   0x60844240u, /* ori r4, r4, 0x4240 (1,000,000) */
+   0x3CA08000u, /* lis r5, 0x8000 */
+   0x60A51000u, /* ori r5, r5, 0x1000 */
+   0x38630001u, /* addi r3, r3, 1 */
+   0x3884FFFFu, /* addi r4, r4, -1 */
+   0x2C040000u, /* cmpwi r4, 0 */
+   0x4082FFF4u, /* bne 0x80003114 */
    0x90650000u, /* stw r3, 0(r5) */
    0x4E800020u, /* blr */
 };
@@ -161,6 +185,12 @@ save_report(const char *stage)
    fprintf(file, "D: blocks=%u instructions=%u halt=%u pc=%08X mismatches=%u\n",
            (unsigned) sBlocksD, (unsigned) sInstructionsD, (unsigned) sHaltD,
            (unsigned) sPcD, (unsigned) sMismatchesD);
+   fprintf(file, "E: blocks=%u instructions=%u interp_us=%u recomp_us=%u "
+           "interp_mips=%u recomp_mips=%u mismatches=%u\n",
+           (unsigned) sBlocksE, (unsigned) sInstructionsE,
+           (unsigned) sInterpUsE, (unsigned) sRecompUsE,
+           (unsigned) sInterpMipsE, (unsigned) sRecompMipsE,
+           (unsigned) sMismatchesE);
    fprintf(file, "expected errors: %u\n", (unsigned) sExpectedErrors);
    fprintf(file, "status: %u\n", (unsigned) sStatus);
    fclose(file);
@@ -225,7 +255,7 @@ run_interp(const uint32_t *program,
    cpu->gpr[3] = argument;
    cpu->gpr[8] = r8_value;
    cpu->lr = EXIT_ADDR;
-   (void) wii_cpu_run(cpu, 1000);
+   (void) wii_cpu_run(cpu, 10000000);
    return cpu->halt == WII_HALT_SC;
 }
 
@@ -305,8 +335,10 @@ main(int argc, char **argv)
    wii_cpu interp_b5;
    wii_cpu interp_c;
    wii_cpu interp_d;
+   wii_cpu interp_e;
    uint32_t interp_memory_c[2] = { 0, 0 };
    uint32_t interp_memory_d = 0;
+   uint32_t interp_memory_e = 0;
    const wii_recomp_ops ops = {
       (uint32_t) (uintptr_t) &wii_recomp_load,
       (uint32_t) (uintptr_t) &wii_recomp_store,
@@ -373,6 +405,22 @@ main(int argc, char **argv)
    }
    sHaltD = (uint32_t) interp_d.halt;
    PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &interp_memory_d));
+
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   const OSTime interp_start = OSGetSystemTime();
+   if (!run_interp(sProgramE, WII_ARRAY_SIZE(sProgramE), 0, 0, &interp_e)) {
+      sHaltE = (uint32_t) interp_e.halt;
+      sStatus = 15;
+      goto done;
+   }
+   sInterpUsE = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() -
+                                                 interp_start);
+   sHaltE = (uint32_t) interp_e.halt;
+   if (sInterpUsE != 0) {
+      sInterpMipsE = (uint32_t) (interp_e.instructions * 1000u /
+                                 sInterpUsE);
+   }
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &interp_memory_e));
 
    if (!vm_codegen_init(&sCodegen, 256u * 1024u)) {
       sStatus = 8;
@@ -498,9 +546,47 @@ main(int argc, char **argv)
       sExpectedErrors++;
    }
 
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   wii_cpu recomp_e;
+   vm_recomp dispatcher_e;
+   wii_cpu_init(&recomp_e, &sMemory, PROGRAM_ADDR);
+   recomp_e.lr = EXIT_ADDR;
+   if (!vm_recomp_init(&dispatcher_e, &recomp_e, &sCodegen)) {
+      sStatus = 16;
+      goto done;
+   }
+   save_report("running block E");
+   const OSTime recomp_start = OSGetSystemTime();
+   for (unsigned i = 0; i < 2000000u && recomp_e.halt == WII_HALT_NONE &&
+                        recomp_e.pc != EXIT_ADDR; i++) {
+      if (!vm_recomp_step(&dispatcher_e)) {
+         break;
+      }
+   }
+   sRecompUsE = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() -
+                                                 recomp_start);
+   sBlocksE = dispatcher_e.count;
+   sInstructionsE = (uint32_t) dispatcher_e.instructions;
+   if (sRecompUsE != 0) {
+      sRecompMipsE = (uint32_t) ((uint64_t) sInstructionsE * 1000u /
+                                 sRecompUsE);
+   }
+   sPcE = recomp_e.pc;
+   sMismatchesE = compare_gprs(&interp_e, &recomp_e);
+   uint32_t memory_e = 0;
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &memory_e));
+   if (memory_e != interp_memory_e) {
+      sMemoryMismatchesE++;
+   }
+   if (recomp_e.gpr[3] != 1000000u || recomp_e.gpr[4] != 0u ||
+       memory_e != 1000000u || sPcE != EXIT_ADDR) {
+      sExpectedErrors++;
+   }
+
    sStatus = (sMismatchesA == 0 && sMismatchesB == 0 &&
               sMismatchesC == 0 && sMemoryMismatchesC == 0 &&
               sMismatchesD == 0 && sMemoryMismatchesD == 0 &&
+              sMismatchesE == 0 && sMemoryMismatchesE == 0 &&
               sExpectedErrors == 0) ? 0u : 12u;
 
 done:
@@ -519,6 +605,12 @@ done:
    print_line("D blocks=%u instructions=%u pc=%08X mismatches=%u memory=%u",
               (unsigned) sBlocksD, (unsigned) sInstructionsD, (unsigned) sPcD,
               (unsigned) sMismatchesD, (unsigned) sMemoryMismatchesD);
+   print_line("E blocks=%u instructions=%u interp=%u.%03u MIPS recomp=%u.%03u MIPS",
+              (unsigned) sBlocksE, (unsigned) sInstructionsE,
+              (unsigned) (sInterpMipsE / 1000u),
+              (unsigned) (sInterpMipsE % 1000u),
+              (unsigned) (sRecompMipsE / 1000u),
+              (unsigned) (sRecompMipsE % 1000u));
    print_line("expected_errors=%u status=%u", (unsigned) sExpectedErrors,
               (unsigned) sStatus);
 

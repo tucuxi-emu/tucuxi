@@ -336,6 +336,9 @@ semantic versioning once there is a release to version.
   first use, caches it by guest PC and calls it; `vm_codegen` can reopen the
   area between blocks. `recomp_probe` gains a loop block that sums 1..10 over
   three blocks and compares the result and memory with the interpreter.
+- Recompiler throughput probe: block E runs a 1,000,000-iteration integer loop
+  through `vm_recomp` and reports interpreted and recompiled MIPS from the
+  same guest program on hardware.
 
 ### Changed
 
