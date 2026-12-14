@@ -43,3 +43,21 @@ Read `sd:/recomp_probe.txt`.
 This probe and the emitter are deliberately small: only the non-record
 integer ALU set, `b`, `bl` and `blr` are supported. Memory, compares, CR
 updates and floating point still go to the interpreter (ADR 0008 stages d–f).
+
+## Hardware result (2026-12-14)
+
+On a retail Wii U under Aroma:
+
+```
+area: 01800000+00040000
+emitted: 32 words
+interp halt: 1
+recomp pc: 80006000
+mismatches: 0
+expected errors: 0
+status: 0
+```
+
+The emitted block matched the interpreter in all 32 GPRs, returned to the
+expected guest PC and passed every expected value. Stage (c) of ADR 0008 is
+verified beyond the host-test interpreter.

@@ -115,7 +115,9 @@ into Espresso machine code at run time:
 - (c) Emitter: implemented for the non-record integer ALU set, `b`, `bl` and
   `blr` (`cpu/src/recomp_emit.c`). The host tests run the emitted words
   through the interpreter as a host CPU and compare guest state;
-  `tools/wiiuprogs/recomp_probe` is the hardware check. Its run is pending.
+  `tools/wiiuprogs/recomp_probe` ran on a retail Wii U (2026-12-14): 32
+  emitted words, zero GPR mismatches against the interpreter, correct guest
+  PC and status 0.
 - (d)–(f): not started.
 
 ## Codegen probe result (2026-12-14)

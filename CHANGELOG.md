@@ -316,6 +316,8 @@ semantic versioning once there is a release to version.
   RW/RX path.
 - `tools/wiiuprogs/recomp_probe`: emits one integer block, runs it from the
   codegen area and compares all GPRs and the guest PC with the interpreter.
+  On a retail Wii U (2026-12-14) the emitted block matched all 32 GPRs, the
+  expected values and the guest PC (status 0).
 
 ### Changed
 
