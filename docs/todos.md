@@ -140,8 +140,10 @@ for every supported GX vertex format.
       console with CafeGLSL, with precompiled fallbacks.
 - [x] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
       CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
-- [ ] GX tiling/palette decode and GX2 surface upload. Decode done; TMEM TLUT
-      copy (BP 0x64/0x65 parameters are shadowed) and GX2 upload are not.
+- [ ] GX tiling/palette decode and GX2 surface upload. Decode done, and TLUT
+      loads copy palettes into a TMEM shadow that colour-indexed textures
+      decode from (`gx_frame_builder_decode_texture`, issue #6); GX2 upload
+      is not.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, cull (gen mode), blend and alpha test are shadowed and

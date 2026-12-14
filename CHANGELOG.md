@@ -188,6 +188,11 @@ semantic versioning once there is a release to version.
   is regenerated. `run_guest` prints each draw's state, and CI builds
   `gx_libogc_textured` and checks its texture coordinates, TEV stage,
   texture maps (against the `.elf`'s symbols), blend and depth state.
+- TLUT loads copy their palette from guest memory into a 512 KiB TMEM shadow
+  in `wii_gpu`, and `gx_frame_builder_decode_texture` decodes a texture map,
+  colour-indexed formats through that palette (issue #6). `run_guest`
+  prints each map's first texels, and CI checks `gx_libogc_textured`'s CI8
+  texture against its palette.
 
 ### Changed
 
