@@ -21,6 +21,7 @@ add_library(gx_to_gx2 STATIC
 	src/shader/shader_id.c
 	src/shader/shader_cache.c
 	src/shader/shader_store.c
+	src/shader/tev_glsl.c
 )
 
 target_include_directories(gx_to_gx2 PUBLIC include)
@@ -43,9 +44,13 @@ add_executable(gx_to_gx2_tests
 	tests/test_shader_id.c
 	tests/test_shader_cache.c
 	tests/test_shader_store.c
+	tests/test_tev_glsl.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)
+# Golden TEV shaders (tests/golden), compared by test_tev_glsl.c.
+target_compile_definitions(gx_to_gx2_tests PRIVATE
+	GX_TEST_GOLDEN_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/golden")
 target_compile_options(gx_to_gx2_tests PRIVATE -Wall -Wextra -Werror)
 
 add_test(NAME gx_to_gx2_tests COMMAND gx_to_gx2_tests)
