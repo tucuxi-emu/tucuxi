@@ -139,8 +139,8 @@ for every supported GX vertex format.
       proposed in ADR 0004: GLSL generated per TEV state, compiled on the
       console with CafeGLSL, with precompiled fallbacks. The cache around it
       is in place on the host: shader IDs, the table and compile FIFO, and
-      the SD store format (`gx/shader_*.h`); the generator, the compile
-      thread and CafeGLSL are not.
+      the SD store format (`gx/shader_*.h`), and on the Wii U the compile
+      thread with CafeGLSL, measured in ADR 0004; the generator is not.
 - [x] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
       CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
 - [ ] GX tiling/palette decode and GX2 surface upload. Decode done, and TLUT

@@ -97,6 +97,15 @@ The threads meet only at frame boundaries: completed frames go through two
 Code a `vm_runner` callback runs is on the guest thread; GX2 calls belong on
 the presenting thread only.
 
+Rules measured on hardware:
+
+- Nothing on the main thread touches the SD card while presenting. One file
+  write stalled presenting for 500 ms; the shader store's reads and writes
+  belong on the compile thread or an I/O thread.
+- The main thread never waits on the compile thread (its queue operations
+  do not block), so a compile can at worst delay it by a preemption, never
+  hold it. 1.1 s of continuous compiling delayed no refresh.
+
 ## Conventions
 
 - Public headers go in `include/vm/`, sources in `source/`, following
