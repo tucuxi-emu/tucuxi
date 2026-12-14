@@ -1,0 +1,141 @@
+# ADR 0008 — A same-ISA block recompiler for guest code
+
+Date: 2026-12-14
+Status: proposed. Depends on the Wii U codegen probe (`tools/wiiuprogs/codegen_probe`)
+and maintainer review.
+
+## Context
+
+The interpreter runs `gx_cpu_bench` at about 42 MIPS on an x86 host and
+3.98 MIPS on a retail Wii U, roughly 310 Wii U cycles per guest instruction
+(`docs/todos.md`). M2's exit criterion is 60 fps on `gx_cpu_bench`, at least
+32 MIPS, with the interpreter's checksum. An interpreter cannot close that gap
+by tuning alone.
+
+Broadway (Wii) and Espresso (Wii U) are both 750CL-derived cores. They share
+the integer, floating-point and paired-single instruction encodings, so a guest
+instruction usually means the same thing to the host core. What differs is
+everything around the core:
+
+- the guest owns supervisor state that a Cafe OS app does not (ADR 0001);
+- guest memory is packed into the app's mappable window behind a segment table;
+- MMIO and faults must become guest exceptions, never host crashes;
+- the guest expects a decrementer and timebase driven by its own clock;
+- the app runs in user mode, so BATs and the guest's exception vectors are
+  emulated, not installed.
+
+The interpreter remains the reference implementation and the fallback for
+everything this recompiler does not handle. It is not removed when the
+recompiler lands.
+
+## Decision
+
+Implement a dynamic binary translator (DBT) that compiles guest basic blocks
+into Espresso machine code at run time:
+
+1. **Front end (portable).** Discover guest blocks and classify each
+   instruction (`cpu/include/wii/recomp.h`, `cpu/src/recomp.c`). A block is a
+   run of translatable integer instructions ending at a branch, the block
+   limit, or the first instruction the integer translator does not support.
+   Untranslatable instructions are excluded from the block; the dispatcher
+   runs one interpreter step and resumes translation after it. This keeps
+   fallback correct without interpreting whole blocks.
+2. **Block cache.** A hash table keyed by guest start PC holds block headers:
+   guest range, generation counter, emitted code pointer and link metadata.
+   The emitted code lives in the Wii U codegen area obtained through
+   `OSGetCodegenVirtAddrRange`/`OSCodegenCopy` (exact API and permissions are
+   the subject of the codegen probe). Blocks are invalidated by generation;
+   the table is fixed-size and evicts the oldest generation, never the block
+   being executed.
+3. **Entry and exit ABI.** A translated block is called as
+   `void (*)(wii_cpu *cpu)`. Host `r31` holds the `wii_cpu` pointer; the
+   dispatcher saves the host callee-saved registers and LR around the call.
+   Guest GPRs, CR, LR, CTR, XER, MSR and SPRs live in the context at block
+   boundaries. The block returns to the dispatcher on every exit; direct
+   chaining between blocks is a later optimisation, added behind the same
+   boundary checks.
+4. **Register mapping, staged.** The first executable slice keeps guest GPRs
+   in `cpu->gpr[]` and uses host scratch registers for each operation. That is
+   slower than a pinned mapping but easy to verify, and it already removes
+   fetch/decode/dispatch. Once the differential tests pass, pin guest
+   `r14..r30` to host `r14..r30` (nonvolatile across helper calls) and keep
+   host `r31` as the context pointer. Guest `r0..r13` and `r31` stay in the
+   context. The mapping is an emitter detail, not part of the front-end API.
+5. **Memory accesses.** A guest access is translated inline when the segment
+   table can prove it is RAM: `host = base[(address >> 28) & 0xF] +
+   (address & 0x0FFFFFFF)`, with a size and segment bound check. Anything else
+   (unmapped page, MMIO window, invalid segment) calls a helper that performs
+   the existing `wii_mem_read`/`wii_mem_write` dispatch and may raise a guest
+   DSI. Generated code never dereferences an address it has not translated
+   and bounds-checked.
+6. **Branches and fallback.** Direct branches to the same block become host
+   branches. `blr`, `bclr`, `bctr` and `bcctr` read the guest LR/CTR from the
+   context. A branch that leaves the block writes the guest PC and returns to
+   the dispatcher. Calls (`bl`) set the guest LR to the guest return address,
+   not the host LR.
+7. **Interrupts, decrementer and timebase.** The dispatcher checks external
+   interrupts and decrementer delivery before entering a block. A block
+   advances `tb` and `dec` by its instruction count when it exits, so the
+   timing granularity becomes one block (at most 64 instructions) instead of
+   one instruction. This is an accepted approximation for M2; if a title
+   depends on exact decrementer placement, the emitter can add a check at
+   backward branches later. Differential tests run both engines with the same
+   timing policy.
+8. **Precise exceptions.** Before any helper call or guest-faulting
+   instruction, the emitter records the guest PC in the context. A helper that
+   raises an exception sets `halt`, `srr0`, `dar`/`dsisr` and returns a status
+   word; the block returns immediately and the dispatcher resumes at the
+   guest vector. No guest fault may escape as a host fault.
+9. **Self-modifying code.** A translated block records its guest range. Every
+   translated store checks whether the target range overlaps a cached block;
+   if it does, the overlapping blocks are invalidated before the store
+   retires. `dcbi` and `icbi` invalidate conservatively, and the code cache is
+   flushed after code is written. The store check is a helper call in the
+   first slice and can be inlined once profiling shows it matters.
+10. **Testing.** The front end, encoders and cache policy are host-tested.
+    On Wii U, `vm_test` gains a differential mode that starts two CPUs from
+    the same state, runs one with the interpreter and one with the
+    recompiler, and compares GPRs, FPRs, CR, PC, LR, CTR, XER and touched
+    memory at every block boundary. The corpus is every fixture in
+    `tools/wiiprogs` plus `gx_cpu_bench`; the benchmark checksum
+    `0xB5FEFF78` and the M2 frame-rate target gate the switch from
+    interpreter to recompiler.
+11. **Staging.** (a) portable front end and tests; (b) codegen probe on
+    hardware; (c) integer ALU and branch emission without memory; (d) memory,
+    helpers and exceptions; (e) block cache, chaining and the benchmark;
+    (f) floating point and paired-single. The recompiler stays behind a
+    switch until (e) passes on hardware.
+
+## Alternatives considered
+
+- **Tune the interpreter only.** The measured 3.98 MIPS is already a
+  straightforward switch interpreter; removing the remaining overhead cannot
+  reach the roughly 32 MIPS M2 needs.
+- **Threaded bytecode interpreter.** Two to three times faster at best, still
+  far short of the target, and it loses the same-ISA copy advantage.
+- **Translate to C and compile at run time.** There is no C compiler on the
+  console, and an ahead-of-time cache would require identifying and compiling
+  each binary before it runs, which conflicts with unmodified retail binaries.
+- **Static recompilation and relocation.** Rewriting every absolute address
+  needs heuristics that silently corrupt data, and self-modifying code defeats
+  it (ADR 0001 already rejected this for translation).
+- **Host-side x86 JIT.** Irrelevant: the target is the console's Espresso.
+
+## Consequences
+
+- Two execution engines must stay behaviourally identical; the differential
+  harness is mandatory, not optional, and the interpreter stays in the tree.
+- The recompiler needs a fixed code cache (about 1–4 MB) plus a block table,
+  both allocated at VM start, not in the hot path.
+- Guest timing becomes block-granular. This is a deliberate, documented
+  divergence from the interpreter and from real hardware until finer checks
+  are added.
+- Debugging gets harder: a bad block can execute arbitrary native code. The
+  in-app debug server (`docs/cpu-side.md` §8.5) and a "recompile off" switch
+  are prerequisites for hardware bring-up.
+- The codegen area's availability, size, permissions and Aroma requirements
+  are unproven. If an app cannot obtain executable memory, this ADR cannot be
+  implemented as written and M2 needs a new decision.
+- The portable front end is useful even before codegen works: it validates
+  block boundaries and classification against the interpreter, and it is the
+  input to any future emitter.

@@ -293,6 +293,17 @@ semantic versioning once there is a release to version.
   menu before `WHBGfxInit()`. It starts the TEV compile thread and shares the
   shader store with `vm_test`, so programs draw with their TEV shaders once
   compiled. First version: one folder, DOL only (issue #26, ADR 0008).
+- ADR 0008 (proposed): a same-ISA block recompiler for guest code, covering
+  block discovery, the code cache, staged register mapping, memory helpers,
+  self-modifying code and a per-block differential test plan against the
+  interpreter.
+- Recompiler front end: `cpu/src/recomp.c` discovers integer basic blocks and
+  classifies every instruction as integer, compare, memory, branch, system or
+  floating point, with 16 host tests. Untranslatable instructions end the
+  block and stay with the interpreter.
+- `tools/wiiuprogs/codegen_probe`: a hardware probe that reports the Wii U
+  codegen area, its core and whether generated PowerPC code can be copied and
+  executed (ADR 0008's open question).
 
 ### Changed
 
