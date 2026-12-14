@@ -198,6 +198,10 @@ semantic versioning once there is a release to version.
   in `cpu/src/ios.c`.
 - Licensed under GPL-2.0-or-later (`LICENSE`), compatible with Dolphin. Source
   files carry `SPDX-License-Identifier` headers.
+- The project is now called Tucuxi (a river dolphin, after Dolphin) instead
+  of WiiToWiiU, which used Nintendo trademarks in its name. The README is
+  rewritten for a public audience, and `AGENTS.md` no longer assumes the
+  maintainer's machine or server.
 
 ### Fixed
 

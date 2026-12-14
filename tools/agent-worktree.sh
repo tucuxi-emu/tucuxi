@@ -8,7 +8,7 @@
 #
 # The branch is <agent>/<topic> (e.g. hermes/ps-alu) cut from base (default
 # main). The worktree lives beside the main checkout in
-# ../WiiToWiiU-worktrees/<agent>-<topic>, so the main checkout stays on main
+# ../<clone>-worktrees/<agent>-<topic>, so the main checkout stays on main
 # and every agent has its own files, build directories and branch.
 set -euo pipefail
 

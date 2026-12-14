@@ -1,6 +1,6 @@
 # gx2_triangle — Wii U GX2 smoke test
 
-The first target-side check for WiiToWiiU. A minimal wut program that initialises
+The first target-side check for Tucuxi. A minimal wut program that initialises
 GX2 (via WHBGfx), loads a bundled GFD shader, and draws an animated triangle on
 both the TV and the GamePad. If this builds and runs, the Wii U toolchain, GX2
 pipeline and `.wuhb` packaging all work — the foundation the `gxToGx2` layer will

@@ -1,6 +1,6 @@
 # wiimote — WPAD smoke test
 
-The first end-to-end check for WiiToWiiU: a minimal libogc program that brings up
+The first end-to-end check for Tucuxi: a minimal libogc program that brings up
 video, the console and the Wii Remote subsystem, then prints live IR and button
 state for all four remote slots. It is the unmodified devkitPro WPAD example
 (`wiimote.c`), kept small on purpose — if this runs, the toolchain, libogc and

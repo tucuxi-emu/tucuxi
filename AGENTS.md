@@ -1,24 +1,30 @@
 # Agent guide
 
 Instructions for AI coding agents (Claude Code, Hermes and others) working on
-WiiToWiiU. Several agents may work on this repository at the same time on the
+Tucuxi. Several agents may work on this repository at the same time on the
 same machine. These rules keep them out of each other's way. Humans may find
-the command and debugging sections useful too.
+the command and debugging sections useful too; contributors should also read
+`CONTRIBUTING.md`, whose rules (tests, legal limits, AI disclosure) apply to
+agents as well.
 
-WiiToWiiU runs Wii software in Wii U mode: a PowerPC (Broadway) interpreter and
+Tucuxi runs Wii software in Wii U mode: a PowerPC (Broadway) interpreter and
 guest environment, emulated IOS services, and a GX → GX2 graphics translation
 layer. Start with `README.md`, then `docs/todos.md` (current status and
 priorities) and `docs/code-standards.md` (rules every change must follow).
 
 ## Working alongside other agents
 
+These rules are for a machine where several agents share one clone. A single
+agent working in its own clone or fork can skip the worktree and claim steps,
+but still works on a branch and never pushes to `main`.
+
 1. **Work in your own worktree, never in the main checkout.** The main checkout
-   (`~/Documents/WiiToWiiU`) belongs to the user and stays on `main`. Do not
+   (the clone the human works in) belongs to them and stays on `main`. Do not
    switch its branch, commit in it or build in it. Create your own worktree:
 
    ```sh
    tools/agent-worktree.sh <agent> <topic>      # e.g. hermes ps-alu
-   cd ../WiiToWiiU-worktrees/<agent>-<topic>
+   cd ../<clone>-worktrees/<agent>-<topic>
    ```
 
    This creates the branch `<agent>/<topic>` from `main` and places the
@@ -54,7 +60,7 @@ priorities) and `docs/code-standards.md` (rules every change must follow).
    ```
 
    Then give the user the compare URL to open a pull request:
-   `https://github.com/tucuxi-emu/tucuxi/compare/main...<agent>/<topic>`.
+   `<repository URL>/compare/main...<agent>/<topic>`.
 
 5. **Leave a handoff.** Another agent, or you in a new session, may continue
    your work without your context. Put it in the final commit body, or in the

@@ -1,6 +1,6 @@
 # gxToGx2
 
-GX-to-GX2 translation layer for WiiToWiiU.
+GX-to-GX2 translation layer for Tucuxi.
 
 Status: a libogc GX triangle goes all the way from the guest to GX2. Capture,
 decoding, the XF position transform and frame building are host-tested; the
