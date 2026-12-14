@@ -27,6 +27,7 @@ add_library(wii_cpu STATIC
 	src/recomp.c
 	src/recomp_emit.c
 	src/recomp_mem.c
+	src/recomp_names.c
 )
 
 target_include_directories(wii_cpu PUBLIC include)
@@ -72,6 +73,7 @@ add_executable(wii_cpu_tests
 	tests/test_recomp.c
 	tests/test_recomp_emit.c
 	tests/test_recomp_mem.c
+	tests/test_recomp_exec.c
 )
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)
 target_include_directories(wii_cpu_tests PRIVATE tests)

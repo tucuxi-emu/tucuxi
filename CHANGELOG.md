@@ -349,6 +349,24 @@ semantic versioning once there is a release to version.
   recompiler is enabled. The first boot froze because the guest ran on core 2
   while codegen is restricted to core 1; the interpreter layout still uses
   core 2.
+- Recompiler: blocks keep floating-point, paired-single and every other
+  instruction without a native form. The interpreter's decode and execute
+  half is now `wii_cpu_execute`, and generated code calls it through
+  `wii_recomp_execute` for those instructions, so they keep the interpreter's
+  exact semantics without ending the block. System instructions that can
+  change control flow, translation or timing still end a block
+  (`wii_recomp_ends_block`). Record forms, `andi.`/`andis.` and
+  `mfspr`/`mtspr` for XER, LR and CTR are now native. `vm_recomp` remembers
+  addresses where no block can start, emits the prefix of a block that fails
+  part-way, and keeps its emission buffer off the guest stack; `vm_test`'s
+  code area grows from 4 to 16 MiB. A new host test bridge
+  (`cpu/tests/test_recomp_exec.c`) runs emitted blocks that call helpers and
+  compares them with the plain interpreter.
+- Recompiler coverage counters. `vm_recomp` counts instructions run natively,
+  by the interpreter helper and by dispatcher steps (with the reason), and the
+  operations most often run outside native code (`wii_recomp_op_key`,
+  `wii_recomp_name`); `vm_test` writes them to `sd:/vm_test.txt` as `recomp`,
+  `recomp_helper` and `recomp_interp` lines.
 
 ### Changed
 
@@ -433,6 +451,11 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Recompiler: CR logical instructions (`crxor`, `cror`, `mcrf`, ...) in the
+  middle of a block were emitted as nothing, because every opcode-19 word was
+  treated as the block's final branch. `crclr 6` comes before every variadic
+  call, so CR bit 6 kept a stale value.
+- Recompiler: native `srawi` set the host's XER[CA], not the guest's.
 - Interpreter: FPRF result classes were written into FPSCR without their
   field shift, so a result such as infinity overwrote exception-enable bits
   (dividing by zero also set `ZE`).

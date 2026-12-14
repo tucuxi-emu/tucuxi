@@ -13,10 +13,15 @@
  * context pointer in host `r31`. That is slower than pinning guest registers,
  * but it is easy to verify and it removes fetch, decode and dispatch.
  *
- * Supported instructions are the non-record integer ALU set, compares,
- * `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz` and `blr`. Memory, other
- * conditional branches, system and floating-point instructions return false;
- * the caller must fall back to the interpreter for those blocks. The emitter
+ * Native forms exist for the non-record integer ALU set, compares,
+ * `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz`, `blr` and, with helpers,
+ * the common integer loads and stores. Every other instruction in a block
+ * (floating point, paired singles, record forms, CR logic, SPR access,
+ * indirect branches, ...) becomes a call to @ref wii_recomp_execute when
+ * ::wii_recomp_ops.execute is set, so it runs with the interpreter's exact
+ * semantics without ending the block. Without that helper the emitter
+ * rejects such a block and reports where (::wii_recomp_emitter.failed_index)
+ * so the caller can emit the prefix before it. The emitter
  * is portable C: the instruction words it writes are host-order PowerPC, and
  * the context offsets come from `offsetof(wii_cpu, ...)` for the ABI it is
  * compiled for.
@@ -36,7 +41,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 16u + 64u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 24u + 64u)
 
 /** @brief Absolute addresses of the helpers generated memory code calls. */
 typedef struct wii_recomp_ops
@@ -45,6 +50,8 @@ typedef struct wii_recomp_ops
    uint32_t load;
    /** Address of @ref wii_recomp_store; zero if memory is not supported. */
    uint32_t store;
+   /** Address of @ref wii_recomp_execute; zero to emit native code only. */
+   uint32_t execute;
 } wii_recomp_ops;
 
 /** @brief Destination for emitted instruction words. */
@@ -62,6 +69,12 @@ typedef struct wii_recomp_emitter
    size_t exit_fixups[WII_RECOMP_MAX_BLOCK];
    /** Number of entries in ::exit_fixups. */
    unsigned exit_fixup_count;
+   /** After a failed emission: index of the instruction that failed. */
+   unsigned failed_index;
+   /** After a successful emission: instructions written as native code. */
+   unsigned native_count;
+   /** After a successful emission: instructions run by the interpreter helper. */
+   unsigned helper_count;
 } wii_recomp_emitter;
 
 /**
@@ -86,15 +99,19 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * complete at every return.
  *
  * On failure the emitter restores ::wii_recomp_emitter.count, leaving the
- * buffer as it was. ::wii_recomp_emitter.overflow is set when the failure was
- * a full buffer; a false return with `overflow == false` means the block
- * contains an instruction or exit this emitter does not support.
+ * buffer as it was, and sets ::wii_recomp_emitter.failed_index to the
+ * instruction it could not emit (the block's count when the block exit
+ * failed). ::wii_recomp_emitter.overflow is set when the failure was a full
+ * buffer; a false return with `overflow == false` means the block contains
+ * an instruction or exit this emitter cannot write without
+ * ::wii_recomp_ops.execute.
  *
  * @param emitter Emitter and destination buffer.
  * @param block   Block discovered by @ref wii_recomp_discover.
- * @param ops     Helper addresses for memory instructions; NULL when the
- *                block has none. A memory block with NULL or zero helpers is
- *                rejected.
+ * @param ops     Helper addresses; NULL for native code only. A memory
+ *                instruction needs ::wii_recomp_ops.load or
+ *                ::wii_recomp_ops.store; any instruction without a native
+ *                form needs ::wii_recomp_ops.execute.
  *
  * @return true if the whole block was emitted, false otherwise.
  */
@@ -102,6 +119,20 @@ bool
 wii_recomp_emit_block(wii_recomp_emitter *emitter,
                       const wii_recomp_block *block,
                       const wii_recomp_ops *ops);
+
+/**
+ * @brief Whether the emitter writes an instruction as native code.
+ *
+ * Assumes memory helpers are available. A false result means the
+ * instruction runs through @ref wii_recomp_execute inside a block. Branches
+ * are judged as the last instruction of a block. Used for reports.
+ *
+ * @param instruction Guest instruction word.
+ *
+ * @return true for a native form, false for an interpreter call.
+ */
+bool
+wii_recomp_is_native(uint32_t instruction);
 
 #ifdef __cplusplus
 }

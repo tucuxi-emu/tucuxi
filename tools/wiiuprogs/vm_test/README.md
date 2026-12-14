@@ -93,8 +93,17 @@ paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs
 Copy `build/vm_test.wuhb` to `sd:/wiiu/apps/` and launch it from the Homebrew
 Launcher. Build with `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh` to
 run guest code through the block recompiler; without it the interpreter is
-used. The recompiler falls back to the interpreter for blocks it cannot
-translate and logs `vm_test: recompiler enabled` at startup.
+used. Instructions without a native form run inside blocks through the
+interpreter; the build logs `vm_test: recompiler enabled` at startup. The
+result file then has three more lines:
+
+- `recomp`: instructions run as native code, by the interpreter helper inside
+  blocks and by dispatcher interpreter steps (`no_block` for unknown
+  encodings, `events` for interrupt delivery, `full` for a full cache), the
+  native percentage and the block cache use;
+- `recomp_helper`: the operations most often run by the helper, as
+  `mnemonic=count`;
+- `recomp_interp`: the same for dispatcher interpreter steps.
 
 To run the Phase 1 guest fixture instead of the fallback:
 

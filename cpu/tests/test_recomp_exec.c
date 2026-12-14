@@ -1,0 +1,607 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "test.h"
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "wii/cpu.h"
+#include "wii/recomp.h"
+#include "wii/recomp_emit.h"
+#include "wii/recomp_mem.h"
+
+/*
+ * End-to-end tests for blocks that call helpers. The emitted code is
+ * PowerPC, so the interpreter runs it as the "host" CPU, as in
+ * test_recomp_emit.c. The helpers are C, so their addresses are stubs: when
+ * the host reaches one, the bridge copies the guest registers from the
+ * mirror in guest memory into a real wii_cpu, calls the C helper with the
+ * host's argument registers, copies the registers back and returns to the
+ * host's LR with the result in r3.
+ *
+ * Every test also runs the guest program through the plain interpreter from
+ * the same state, and the two results must be identical: the recompiled
+ * block is checked against the reference, not against expectations written
+ * from the emitter.
+ */
+
+#define GUEST_ADDR  0x80003100u
+#define EXIT_ADDR   0x80006000u
+#define STUB_LOAD   0x80007000u
+#define STUB_STORE  0x80007100u
+#define STUB_EXEC   0x80007200u
+#define DATA_ADDR   0x80008000u
+#define CODE_ADDR   0x80010000u
+#define MIRROR_ADDR 0x80020000u
+#define STACK_ADDR  0x80030000u
+
+static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC };
+
+typedef struct exec_side
+{
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_cpu cpu;
+} exec_side;
+
+typedef void (*setup_fn)(wii_cpu *cpu, wii_memory *memory);
+
+static void
+side_init(exec_side *side, const uint32_t *program, size_t count,
+          setup_fn setup)
+{
+   side->mem1 = calloc(1, 0x100000);
+   side->mem2 = calloc(1, 0x100000);
+   WII_CHECK(side->mem1 != NULL);
+   WII_CHECK(side->mem2 != NULL);
+   WII_CHECK(wii_memory_init(&side->memory, side->mem1, 0x100000,
+                             side->mem2, 0x100000));
+   for (size_t i = 0; i < count; i++) {
+      WII_CHECK(wii_mem_write(&side->memory, GUEST_ADDR + (uint32_t) i * 4u,
+                              4, program[i]));
+   }
+   wii_cpu_init(&side->cpu, &side->memory, GUEST_ADDR);
+   side->cpu.gpr[1] = 0x80040000u;
+   side->cpu.lr = 0x80005000u;
+   if (setup) {
+      setup(&side->cpu, &side->memory);
+   }
+}
+
+static void
+side_free(exec_side *side)
+{
+   free(side->mem1);
+   free(side->mem2);
+}
+
+/* --- Mirror of wii_cpu in guest memory (big-endian, host offsets). --- */
+
+static void
+put32(wii_memory *memory, size_t offset, uint32_t value)
+{
+   WII_CHECK(wii_mem_write(memory, MIRROR_ADDR + (uint32_t) offset, 4, value));
+}
+
+static uint32_t
+get32(wii_memory *memory, size_t offset)
+{
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(memory, MIRROR_ADDR + (uint32_t) offset, 4, &value));
+   return value;
+}
+
+static void
+put_double(wii_memory *memory, size_t offset, double value)
+{
+   uint64_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   put32(memory, offset, (uint32_t) (bits >> 32));
+   put32(memory, offset + 4, (uint32_t) bits);
+}
+
+static double
+get_double(wii_memory *memory, size_t offset)
+{
+   const uint64_t bits = ((uint64_t) get32(memory, offset) << 32) |
+                         get32(memory, offset + 4);
+   double value;
+   memcpy(&value, &bits, sizeof(value));
+   return value;
+}
+
+/* The 32-bit scalar fields the helpers and the emitted code can touch. */
+static const size_t k_scalars[] = {
+   offsetof(wii_cpu, fpscr), offsetof(wii_cpu, pc),   offsetof(wii_cpu, lr),
+   offsetof(wii_cpu, ctr),   offsetof(wii_cpu, cr),   offsetof(wii_cpu, xer),
+   offsetof(wii_cpu, msr),   offsetof(wii_cpu, srr0), offsetof(wii_cpu, srr1),
+   offsetof(wii_cpu, dsisr), offsetof(wii_cpu, dar),  offsetof(wii_cpu, dec),
+};
+
+static uint32_t *
+scalar(wii_cpu *cpu, size_t offset)
+{
+   return (uint32_t *) ((uint8_t *) cpu + offset);
+}
+
+static void
+mirror_from_cpu(wii_memory *memory, wii_cpu *cpu)
+{
+   for (unsigned i = 0; i < 32; i++) {
+      put32(memory, offsetof(wii_cpu, gpr) + i * 4u, cpu->gpr[i]);
+      put_double(memory, offsetof(wii_cpu, fpr) + i * 8u, cpu->fpr[i]);
+      put_double(memory, offsetof(wii_cpu, ps1) + i * 8u, cpu->ps1[i]);
+   }
+   for (size_t i = 0; i < WII_ARRAY_SIZE(k_scalars); i++) {
+      put32(memory, k_scalars[i], *scalar(cpu, k_scalars[i]));
+   }
+   for (unsigned i = 0; i < 0x40; i++) {
+      put32(memory, offsetof(wii_cpu, spr_high) + i * 4u, cpu->spr_high[i]);
+   }
+}
+
+static void
+cpu_from_mirror(wii_memory *memory, wii_cpu *cpu)
+{
+   for (unsigned i = 0; i < 32; i++) {
+      cpu->gpr[i] = get32(memory, offsetof(wii_cpu, gpr) + i * 4u);
+      cpu->fpr[i] = get_double(memory, offsetof(wii_cpu, fpr) + i * 8u);
+      cpu->ps1[i] = get_double(memory, offsetof(wii_cpu, ps1) + i * 8u);
+   }
+   for (size_t i = 0; i < WII_ARRAY_SIZE(k_scalars); i++) {
+      *scalar(cpu, k_scalars[i]) = get32(memory, k_scalars[i]);
+   }
+   for (unsigned i = 0; i < 0x40; i++) {
+      cpu->spr_high[i] = get32(memory, offsetof(wii_cpu, spr_high) + i * 4u);
+   }
+}
+
+/*
+ * Emit the block at GUEST_ADDR and run it on @p side: the host interpreter
+ * executes the code, the bridge runs the helpers against side->cpu. On
+ * return side->cpu holds the guest state the block left in the mirror.
+ */
+static void
+run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
+{
+   uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
+   wii_recomp_block block;
+   wii_cpu host;
+
+   WII_CHECK(wii_recomp_discover(&side->memory, GUEST_ADDR, &block));
+   wii_recomp_emitter_init(emitter, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(wii_recomp_emit_block(emitter, &block, &k_ops));
+   WII_CHECK(!emitter->overflow);
+   for (size_t i = 0; i < emitter->count; i++) {
+      WII_CHECK(wii_mem_write(&side->memory, CODE_ADDR + (uint32_t) i * 4u,
+                              4, code[i]));
+   }
+   WII_CHECK(wii_mem_write(&side->memory, EXIT_ADDR, 4, 0x44000002u));
+   WII_CHECK(wii_mem_zero(&side->memory, MIRROR_ADDR, sizeof(wii_cpu)));
+   mirror_from_cpu(&side->memory, &side->cpu);
+
+   wii_cpu_init(&host, &side->memory, CODE_ADDR);
+   host.gpr[3] = MIRROR_ADDR;
+   host.gpr[1] = STACK_ADDR;
+   host.lr = EXIT_ADDR;
+
+   for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
+        steps++) {
+      if (host.pc == STUB_LOAD || host.pc == STUB_STORE ||
+          host.pc == STUB_EXEC) {
+         bool ok;
+
+         cpu_from_mirror(&side->memory, &side->cpu);
+         if (host.pc == STUB_LOAD) {
+            ok = wii_recomp_load(&side->cpu, host.gpr[4], host.gpr[5],
+                                 host.gpr[6] != 0, host.gpr[7]);
+         } else if (host.pc == STUB_STORE) {
+            ok = wii_recomp_store(&side->cpu, host.gpr[4], host.gpr[5],
+                                  host.gpr[6]);
+         } else {
+            ok = wii_recomp_execute(&side->cpu, host.gpr[4], host.gpr[5]);
+         }
+         mirror_from_cpu(&side->memory, &side->cpu);
+         host.gpr[3] = ok ? 1u : 0u;
+         host.pc = host.lr;
+         continue;
+      }
+      wii_cpu_step(&host);
+   }
+   WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
+   cpu_from_mirror(&side->memory, &side->cpu);
+}
+
+/* Run the reference interpreter for @p steps instructions. */
+static void
+run_reference(exec_side *side, unsigned steps)
+{
+   for (unsigned i = 0; i < steps && side->cpu.halt == WII_HALT_NONE; i++) {
+      wii_cpu_step(&side->cpu);
+   }
+}
+
+static void
+check_same(exec_side *ref, exec_side *rec)
+{
+   for (unsigned i = 0; i < 32; i++) {
+      uint64_t a;
+      uint64_t b;
+
+      WII_CHECK_U32(rec->cpu.gpr[i], ref->cpu.gpr[i]);
+      memcpy(&a, &ref->cpu.fpr[i], 8);
+      memcpy(&b, &rec->cpu.fpr[i], 8);
+      WII_CHECK(a == b);
+      memcpy(&a, &ref->cpu.ps1[i], 8);
+      memcpy(&b, &rec->cpu.ps1[i], 8);
+      WII_CHECK(a == b);
+   }
+   for (size_t i = 0; i < WII_ARRAY_SIZE(k_scalars); i++) {
+      if (k_scalars[i] == offsetof(wii_cpu, dec)) {
+         continue; /* block-granular timing, by design */
+      }
+      WII_CHECK_U32(*scalar(&rec->cpu, k_scalars[i]),
+                    *scalar(&ref->cpu, k_scalars[i]));
+   }
+   WII_CHECK(memcmp(ref->mem1 + (DATA_ADDR & 0x0FFFFFFFu),
+                    rec->mem1 + (DATA_ADDR & 0x0FFFFFFFu), 0x1000) == 0);
+}
+
+/* Run @p program both ways; the reference executes @p steps instructions. */
+static void
+differential(const uint32_t *program, size_t count, setup_fn setup,
+             unsigned steps, wii_recomp_emitter *emitter)
+{
+   exec_side ref;
+   exec_side rec;
+
+   side_init(&ref, program, count, setup);
+   side_init(&rec, program, count, setup);
+   run_reference(&ref, steps);
+   run_recompiled(&rec, emitter);
+   check_same(&ref, &rec);
+   side_free(&ref);
+   side_free(&rec);
+}
+
+static void
+put_float(wii_memory *memory, uint32_t address, float value)
+{
+   uint32_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   WII_CHECK(wii_mem_write(memory, address, 4, bits));
+}
+
+static void
+put_double_mem(wii_memory *memory, uint32_t address, double value)
+{
+   uint64_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   WII_CHECK(wii_mem_write(memory, address, 4, (uint32_t) (bits >> 32)));
+   WII_CHECK(wii_mem_write(memory, address + 4, 4, (uint32_t) bits));
+}
+
+static void
+setup_cr_ones(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->cr = 0xFFFFFFFFu;
+   cpu->gpr[3] = 41;
+}
+
+/* Regression: CR logical operations sit mid-block and used to be dropped. */
+WII_TEST(recomp_exec_crxor_mid_block_is_executed)
+{
+   const uint32_t program[] = {
+      0x4CC63182u, /* crxor 6, 6, 6 (crclr 6) */
+      0x38630001u, /* addi r3, r3, 1 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_cr_ones, 3, &emitter);
+   WII_CHECK_U32(emitter.helper_count, 1);
+   WII_CHECK_U32(emitter.native_count, 2);
+}
+
+/* Without the interpreter helper a CR logical operation must be rejected,
+ * not emitted as nothing. */
+WII_TEST(recomp_emit_rejects_crxor_without_execute_helper)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x4CC63182u, /* crxor 6, 6, 6 */
+      0x4E800020u, /* blr */
+   };
+   exec_side side;
+   uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
+   wii_recomp_emitter emitter;
+   wii_recomp_block block;
+
+   side_init(&side, program, WII_ARRAY_SIZE(program), NULL);
+   WII_CHECK(wii_recomp_discover(&side.memory, GUEST_ADDR, &block));
+   wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(!wii_recomp_emit_block(&emitter, &block, NULL));
+   WII_CHECK_U32(emitter.failed_index, 1);
+   WII_CHECK_U32((uint32_t) emitter.count, 0);
+   side_free(&side);
+}
+
+static void
+setup_float(wii_cpu *cpu, wii_memory *memory)
+{
+   cpu->gpr[4] = DATA_ADDR;
+   cpu->gpr[7] = 0x30;
+   cpu->fpscr = 0;
+   put_float(memory, DATA_ADDR + 0x00, 1.5f);
+   put_double_mem(memory, DATA_ADDR + 0x08, 1.0 / 3.0);
+   put_float(memory, DATA_ADDR + 0x10, -2.25f);
+   put_float(memory, DATA_ADDR + 0x14, 1.0e-3f);
+}
+
+WII_TEST(recomp_exec_scalar_float_block_matches_interpreter)
+{
+   const uint32_t program[] = {
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xC8440008u, /* lfd f2, 8(r4) */
+      0xEC6208BAu, /* fmadds f3, f2, f2, f1 */
+      0xFC81102Au, /* fadd f4, f1, f2 */
+      0xFCA4182Eu, /* fsel f5, f4, f0, f3 */
+      0xFCC0201Eu, /* fctiwz f6, f4 */
+      0x7CC43FAEu, /* stfiwx f6, r4, r7 */
+      0xD8640020u, /* stfd f3, 32(r4) */
+      0xD0840028u, /* stfs f4, 40(r4) */
+      0xFC811000u, /* fcmpu cr1, f1, f2 */
+      0xFCE0048Eu, /* mffs f7 */
+      0x41850008u, /* bgt cr1, +8 */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_float,
+                WII_ARRAY_SIZE(program), &emitter);
+   /* Only the final conditional branch is native in this block. */
+   WII_CHECK_U32(emitter.native_count, 1);
+   WII_CHECK_U32(emitter.helper_count, WII_ARRAY_SIZE(program) - 1u);
+}
+
+static void
+setup_paired(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_float(cpu, memory);
+   /* GQR0: float; GQR1: load and store as signed 16-bit, scale 2^-8. */
+   cpu->spr_high[0] = 0;
+   cpu->spr_high[1] = (8u << 24) | (7u << 16) | (8u << 8) | 7u;
+   WII_CHECK(wii_mem_write(memory, DATA_ADDR + 0x30, 2, 0x0180u)); /* 1.5 */
+   WII_CHECK(wii_mem_write(memory, DATA_ADDR + 0x32, 2, 0xFF00u)); /* -1.0 */
+}
+
+WII_TEST(recomp_exec_paired_single_block_matches_interpreter)
+{
+   const uint32_t program[] = {
+      0xE0240010u, /* psq_l f1, 16(r4), 0, 0 (two floats) */
+      0xE0441030u, /* psq_l f2, 48(r4), 0, 1 (two s16, scale 8) */
+      0x106208FAu, /* ps_madd f3, f2, f3, f1 (f3 starts at 0) */
+      0x1082082Au, /* ps_add f4, f2, f1 */
+      0x10A414A0u, /* ps_merge10 f5, f4, f2 */
+      0xF0A41040u, /* psq_st f5, 64(r4), 0, 1 */
+      0xF0840048u, /* psq_st f4, 72(r4), 0, 0 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_paired,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, WII_ARRAY_SIZE(program) - 1u);
+}
+
+static void
+setup_integer(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 0x7FFFFFFFu;
+   cpu->gpr[4] = 1;
+   cpu->gpr[5] = 0x00F00000u;
+   cpu->gpr[6] = DATA_ADDR;
+   cpu->ctr = 0x80004000u;
+   cpu->xer = 0;
+}
+
+WII_TEST(recomp_exec_record_forms_spr_and_bctr_match_interpreter)
+{
+   const uint32_t program[] = {
+      0x7C632215u, /* add. r3, r3, r4 (overflows to negative) */
+      0x7CE32014u, /* addc r7, r3, r4 */
+      0x7D032114u, /* adde r8, r3, r4 */
+      0x7CA90034u, /* cntlzw r9, r5 */
+      0x54AA063Fu, /* rlwinm. r10, r5, 0, 24, 31 */
+      0x7D6802A6u, /* mflr r11 */
+      0x91660000u, /* stw r11, 0(r6) */
+      0x95860008u, /* stwu r12, 8(r6) */
+      0x81860000u, /* lwz r12, 0(r6) */
+      0x4E800420u, /* bctr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_integer,
+                WII_ARRAY_SIZE(program), &emitter);
+}
+
+static void
+setup_fault(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_float(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[5] = 0x81000000u; /* past the end of MEM1 */
+}
+
+/* A fault in an interpreter call leaves the block at the exception vector
+ * with the precise SRR0, and the instructions after it do not run. */
+WII_TEST(recomp_exec_fault_in_helper_exits_precisely)
+{
+   const uint32_t program[] = {
+      0x38600001u, /* li r3, 1 */
+      0xC0250000u, /* lfs f1, 0(r5) -> DSI */
+      0x38600002u, /* li r3, 2 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fault, 2, &emitter);
+}
+
+static void
+setup_sc(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[3] = 5;
+}
+
+/* sc ends the block and leaves through the system-call vector. */
+WII_TEST(recomp_exec_sc_ends_block_at_vector)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x44000002u, /* sc */
+      0x38630001u, /* addi r3, r3, 1 (next block) */
+   };
+   exec_side side;
+   wii_recomp_block block;
+   wii_recomp_emitter emitter;
+
+   side_init(&side, program, WII_ARRAY_SIZE(program), setup_sc);
+   WII_CHECK(wii_recomp_discover(&side.memory, GUEST_ADDR, &block));
+   WII_CHECK_U32(block.count, 2);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_SYSTEM);
+   side_free(&side);
+
+   differential(program, WII_ARRAY_SIZE(program), setup_sc, 2, &emitter);
+}
+
+/* The integer memory helpers, end to end. */
+WII_TEST(recomp_exec_memory_helpers_match_interpreter)
+{
+   const uint32_t program[] = {
+      0x3D008000u, /* lis r8, 0x8000 */
+      0x61088000u, /* ori r8, r8, 0x8000 (DATA_ADDR) */
+      0x38E0007Bu, /* li r7, 123 */
+      0x90E80004u, /* stw r7, 4(r8) */
+      0x95280010u, /* stwu r9, 16(r8) */
+      0x8068FFF4u, /* lwz r3, -12(r8) */
+      0xA8880000u, /* lha r4, 0(r8) */
+      0x48000010u, /* b +16 */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_integer,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+}
+
+/* A native-only emitter reports where it stopped, so the dispatcher can
+ * emit the prefix. */
+WII_TEST(recomp_emit_reports_failed_index_for_float)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x38630001u, /* addi r3, r3, 1 */
+      0xFC22182Au, /* fadd f1, f2, f3 */
+      0x4E800020u, /* blr */
+   };
+   exec_side side;
+   uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
+   wii_recomp_emitter emitter;
+   wii_recomp_block block;
+
+   side_init(&side, program, WII_ARRAY_SIZE(program), NULL);
+   WII_CHECK(wii_recomp_discover(&side.memory, GUEST_ADDR, &block));
+   WII_CHECK_U32(block.count, 4);
+   wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(!wii_recomp_emit_block(&emitter, &block, NULL));
+   WII_CHECK_U32(emitter.failed_index, 2);
+   side_free(&side);
+}
+
+WII_TEST(recomp_is_native_reports_emitter_coverage)
+{
+   WII_CHECK(wii_recomp_is_native(0x38630001u));  /* addi */
+   WII_CHECK(wii_recomp_is_native(0x80640000u));  /* lwz */
+   WII_CHECK(wii_recomp_is_native(0x4E800020u));  /* blr */
+   WII_CHECK(!wii_recomp_is_native(0xFC22182Au)); /* fadd */
+   WII_CHECK(wii_recomp_is_native(0x7C632215u));  /* add. */
+   WII_CHECK(wii_recomp_is_native(0x7C0803A6u));  /* mtlr r0 */
+   WII_CHECK(!wii_recomp_is_native(0x7CE32014u)); /* addc */
+   WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
+   WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
+   WII_CHECK(!wii_recomp_is_native(0x4E800420u)); /* bctr */
+}
+
+static void
+setup_srawi(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 0xFFFFFFF1u; /* negative, with one bits shifted out */
+   cpu->gpr[5] = 0x00000010u; /* positive */
+   cpu->xer = 0;
+}
+
+/* Regression: srawi sets XER[CA] when a negative value loses one bits. The
+ * native form must update the guest XER, not only the host's. */
+WII_TEST(recomp_exec_srawi_sets_guest_carry)
+{
+   const uint32_t program[] = {
+      0x7C640E70u, /* srawi r4, r3, 1 */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t clears[] = {
+      0x7C640E70u, /* srawi r4, r3, 1 (sets CA) */
+      0x7CA60E70u, /* srawi r6, r5, 1 (clears CA) */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_srawi,
+                WII_ARRAY_SIZE(program), &emitter);
+   differential(clears, WII_ARRAY_SIZE(clears), setup_srawi,
+                WII_ARRAY_SIZE(clears), &emitter);
+}
+
+static void
+setup_record(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 0x7FFFFFFFu;
+   cpu->gpr[4] = 1;
+   cpu->gpr[5] = 0x00F000F0u;
+   cpu->gpr[7] = 0x80004321u;
+   cpu->ctr = 0x12345678u;
+   cpu->lr = 0x80005000u;
+   cpu->xer = 0x80000000u; /* SO set: every record form must copy it */
+   cpu->cr = 0x0F0F0F0Fu;
+}
+
+WII_TEST(recomp_exec_native_record_forms_and_spr_moves)
+{
+   const uint32_t program[] = {
+      0x7C632215u, /* add. r3, r3, r4 (negative) */
+      0x7CA62B79u, /* or. r6, r5, r5 */
+      0x70A8000Fu, /* andi. r8, r5, 0x000F */
+      0x74A900F0u, /* andis. r9, r5, 0x00F0 */
+      0x54AA063Fu, /* rlwinm. r10, r5, 0, 24, 31 */
+      0x7CEB0E71u, /* srawi. r11, r7, 1 */
+      0x7D8400D1u, /* neg. r12, r4 */
+      0x7D8903A6u, /* mtctr r12 */
+      0x7DA802A6u, /* mflr r13 */
+      0x7DC902A6u, /* mfctr r14 */
+      0x7C8803A6u, /* mtlr r4 */
+      0x7DE102A6u, /* mfxer r15 */
+      0x48000010u, /* b +16 */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_record,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(emitter.native_count, WII_ARRAY_SIZE(program));
+}

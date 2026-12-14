@@ -342,6 +342,7 @@ main(int argc, char **argv)
    const wii_recomp_ops ops = {
       (uint32_t) (uintptr_t) &wii_recomp_load,
       (uint32_t) (uintptr_t) &wii_recomp_store,
+      0, /* native code only: these blocks check the emitter itself */
    };
 
    if (!emit_program(sProgramA, WII_ARRAY_SIZE(sProgramA), code_a, &count_a,

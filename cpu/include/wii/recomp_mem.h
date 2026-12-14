@@ -59,6 +59,26 @@ wii_recomp_store(wii_cpu *cpu,
                  unsigned size,
                  uint32_t value);
 
+/**
+ * @brief Run one guest instruction with the interpreter from inside a block.
+ *
+ * Generated code calls this for every instruction it does not emit natively:
+ * floating point, paired singles, record forms, string and multiple moves,
+ * SPR access and the rest. It sets `cpu->pc` to @p pc and calls
+ * @ref wii_cpu_execute, so the instruction has exactly the interpreter's
+ * semantics. Timing is not advanced; the dispatcher does that per block.
+ *
+ * @param cpu         Guest CPU.
+ * @param pc          Guest address of @p instruction.
+ * @param instruction Guest instruction word.
+ *
+ * @return true if execution continues at `pc + 4`; false if the
+ *         instruction branched, raised a guest exception or halted the CPU,
+ *         in which case the block must return with `cpu->pc` as it is.
+ */
+bool
+wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction);
+
 #ifdef __cplusplus
 }
 #endif

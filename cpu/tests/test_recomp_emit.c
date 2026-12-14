@@ -495,10 +495,12 @@ WII_TEST(recomp_emit_rejects_memory_block)
    fixture_free(&fixture);
 }
 
-WII_TEST(recomp_emit_rejects_record_forms)
+/* Without the interpreter helper, an instruction with no native form is
+ * rejected (record forms are native now; addc is not). */
+WII_TEST(recomp_emit_rejects_non_native_without_helper)
 {
    const uint32_t program[] = {
-      0x7C642039u, /* and. r3, r4, r5 */
+      0x7CE32014u, /* addc r7, r3, r4 */
       0x4E800020u, /* blr */
    };
    emit_fixture fixture;

@@ -136,6 +136,18 @@ write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
    /* main() unmounts the card: the guest NAND may still be on it. */
 }
 
+/* Append the recompiler's counters (where instructions ran, and the
+ * operations that most often ran outside native code) when it was used. */
+static void
+append_recomp(const vm_machine *machine, char *extra, size_t size)
+{
+   const size_t used = strlen(extra);
+
+   if (machine->recompiler && used < size) {
+      (void) vm_recomp_summary(&machine->recomp, 12, extra + used, size - used);
+   }
+}
+
 /* Read the result words, log the halt and write sd:/vm_test.txt. */
 static void
 report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
@@ -201,7 +213,7 @@ static void
 report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
 {
    graphics_run *run = ctx;
-   char extra[512];
+   static char extra[2048];
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf, &run->machine->cpu, run->display->gpu.frames_completed,
                    extra + used, sizeof(extra) - (size_t) used);
@@ -215,6 +227,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             (unsigned long long) OSTicksToMicroseconds(run->display->publish_copy),
             (unsigned long long) OSTicksToMilliseconds(run->runner->callback_time),
             run->display->published);
+   append_recomp(run->machine, extra, sizeof(extra));
    report(&run->machine->cpu, &run->machine->guest, run->machine->memory.mapped,
           run->loaded, reason, extra);
 }
@@ -575,7 +588,7 @@ main(int argc, char **argv)
 
       vm_machine_start(&machine, entry);
 #ifdef TUCUXI_RECOMPILER
-      if (vm_machine_enable_recompiler(&machine, 4u * 1024u * 1024u)) {
+      if (vm_machine_enable_recompiler(&machine, 16u * 1024u * 1024u)) {
          WHBLogPrint("vm_test: recompiler enabled");
       } else {
          WHBLogPrint("vm_test: recompiler unavailable; using interpreter");
@@ -588,8 +601,9 @@ main(int argc, char **argv)
       vm_perf_start(&perf, &machine.cpu);
       const wii_halt_reason reason = vm_machine_run(&machine, 1000000);
       perf.guest = OSGetSystemTime() - perf.start;
-      char extra[256];
+      static char extra[2048];
       vm_perf_summary(&perf, &machine.cpu, 0, extra, sizeof(extra));
+      append_recomp(&machine, extra, sizeof(extra));
       report(&machine.cpu, &machine.guest, machine.memory.mapped, loaded, reason, extra);
 #endif
       /* Close the NAND's files before the card goes away. */
