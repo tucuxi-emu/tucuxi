@@ -193,6 +193,10 @@ semantic versioning once there is a release to version.
   colour-indexed formats through that palette (issue #6). `run_guest`
   prints each map's first texels, and CI checks `gx_libogc_textured`'s CI8
   texture against its palette.
+- ADR 0007: the guest runs on core 2, and GX2, presentation and the shader
+  cache stay on the main core 1, with shader compiles on a lower-priority
+  thread there. It supersedes ADR 0002's core assignment, based on the
+  threading prototype's hardware measurements.
 
 ### Changed
 
