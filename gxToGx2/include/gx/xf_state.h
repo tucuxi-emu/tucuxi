@@ -7,13 +7,16 @@
  * commands: addresses 0x0000-0x00FF hold the position/texture matrices, and
  * the registers at 0x1000-0x1057 hold, among others, the viewport and the
  * projection. This module keeps the parts needed to take a vertex position to
- * clip space the way the hardware would.
+ * clip space, and to generate its texture coordinates, the way the hardware
+ * would. Register layouts follow Dolphin's `VideoCommon/XFMemory.h`.
  */
 
 #pragma once
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "gx/vertex.h"
 
 /** Words of XF matrix memory tracked (position/texture matrices). */
 #define GX_XF_MATRIX_WORDS 0x100u
@@ -22,8 +25,26 @@
 /** Number of XF registers tracked (0x1000-0x1057). */
 #define GX_XF_REGISTER_COUNT 0x58u
 
-/** XF register: default matrix indices (position index in bits 0-5). */
+/** First XF post-transform (dual texture) matrix word. */
+#define GX_XF_POST_MATRIX_BASE 0x0500u
+/** Words of post-transform matrix memory (0x0500-0x05FF). */
+#define GX_XF_POST_MATRIX_WORDS 0x100u
+
+/** XF register: dual texture transform enable (bit 0). */
+#define GX_XF_DUALTEX 0x1012u
+/** XF register: default matrix indices: position in bits 0-5, then texture
+ *  matrices 0-3 in 6-bit fields from bit 6. */
 #define GX_XF_MATINDEX_A 0x1018u
+/** XF register: default texture matrix indices 4-7, 6 bits each. */
+#define GX_XF_MATINDEX_B 0x1019u
+/** XF register: number of texture coordinates generated (bits 0-3). */
+#define GX_XF_NUM_TEXGENS 0x103Fu
+/** XF registers: one texgen description per coordinate (TexMtxInfo). */
+#define GX_XF_TEXGEN0 0x1040u
+/** XF registers: one post-transform description per coordinate (PostMtxInfo). */
+#define GX_XF_POST_TEXGEN0 0x1050u
+/** Texture coordinates XF can generate. */
+#define GX_XF_TEXGENS 8u
 /** XF registers: viewport scale x/y/z, then offset x/y/z (floats). */
 #define GX_XF_VIEWPORT 0x101Au
 /** XF registers: six projection parameters, then the projection type. */
@@ -39,6 +60,7 @@
 
 typedef struct gx_xf_state {
    uint32_t matrices[GX_XF_MATRIX_WORDS];       /**< Raw matrix words. */
+   uint32_t post_matrices[GX_XF_POST_MATRIX_WORDS]; /**< Raw post-transform words. */
    uint32_t registers[GX_XF_REGISTER_COUNT];    /**< Raw register words. */
    bool projection_loaded; /**< Set once any projection register is written. */
    bool viewport_loaded;   /**< Set once any viewport register is written. */
@@ -55,6 +77,13 @@ gx_xf_reset(gx_xf_state *state);
  */
 void
 gx_xf_load(gx_xf_state *state, uint16_t address, const uint8_t *values, unsigned count);
+
+/** Result of generating one texture coordinate. */
+typedef enum gx_texgen_status {
+   GX_TEXGEN_OK = 0,      /**< Generated. */
+   GX_TEXGEN_UNSUPPORTED, /**< Emboss or colour texgen; the output is 0, 0, 1. */
+   GX_TEXGEN_INVALID      /**< NULL arguments or texgen >= #GX_XF_TEXGENS. */
+} gx_texgen_status;
 
 /** Read a tracked word as a float; 0 for untracked addresses. */
 float
@@ -83,3 +112,33 @@ gx_xf_transform_position(const gx_xf_state *state,
                          uint32_t matrix_index,
                          const float position[3],
                          float clip[4]);
+
+/**
+ * Number of texture coordinates XF generates per vertex (the NUM_TEXGENS
+ * register, clamped to #GX_XF_TEXGENS).
+ */
+unsigned
+gx_xf_texgen_count(const gx_xf_state *state);
+
+/**
+ * Generate texture coordinate `texgen` for a decoded vertex, as XF does for a
+ * regular texgen.
+ *
+ * The source row (position, normal, binormals or one of the vertex's eight
+ * texture coordinates as (s, t, 1)) is taken through the texture matrix
+ * named by the vertex's texture matrix index, or by MATINDEX A/B when the
+ * vertex has none. A 2x4 matrix (ST projection) gives s and t with q = 1; a
+ * 3x4 matrix (STQ) also gives q. With the AB11 input form the third input
+ * component is 1. When dual texture transform is enabled, the result is then
+ * optionally normalized and taken through the post-transform matrix.
+ *
+ * @param state  XF shadow.
+ * @param texgen Coordinate to generate, 0-7.
+ * @param vertex Decoded vertex.
+ * @param out    s, t, q. The renderer divides by q per pixel for projective
+ *               coordinates.
+ *
+ * @return A #gx_texgen_status.
+ */
+gx_texgen_status
+gx_xf_texgen(const gx_xf_state *state, unsigned texgen, const gx_vertex *vertex, float out[3]);
