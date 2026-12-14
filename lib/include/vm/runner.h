@@ -3,10 +3,10 @@
  * @file runner.h
  * @brief The guest on its own core, handing frames to the presenting thread.
  *
- * ADR 0002 separates guest execution from GX2. In this prototype layout the
- * program's main thread keeps ProcUI and GX2 (as every Wii U app does, which
- * avoids coordinating ProcUI's foreground release across cores), and the
- * runner starts a thread on another core that runs the guest one frame at a
+ * ADR 0007 (revising ADR 0002's cores): the program's main thread keeps
+ * ProcUI and GX2 on core 1 (as every Wii U app does, which avoids
+ * coordinating ProcUI's foreground release across cores), and the runner
+ * starts a thread on core 2 that runs the guest one frame at a
  * time (vm_display_run_frame()) and publishes each completed frame
  * (vm_display_publish()). The threads meet only at frame boundaries, through
  * the display's queues, and through a few atomic status words.

@@ -8,7 +8,7 @@
  * Broadway MMIO and tick, and a gxToGx2 renderer that draws each completed
  * guest frame with GX2 on the TV and the GamePad.
  *
- * Threads (ADR 0002, prototype layout): the guest runs on its own thread
+ * Threads (ADR 0007): the guest runs on its own thread
  * (vm/runner.h) and the presenting thread, which owns GX2 and ProcUI, is the
  * program's main thread. The guest side calls vm_display_run_frame() and
  * vm_display_publish(); the presenting side calls vm_display_present(). A
