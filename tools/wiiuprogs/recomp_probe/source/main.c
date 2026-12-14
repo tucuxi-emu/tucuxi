@@ -186,7 +186,7 @@ save_report(const char *stage)
            (unsigned) sBlocksD, (unsigned) sInstructionsD, (unsigned) sHaltD,
            (unsigned) sPcD, (unsigned) sMismatchesD);
    fprintf(file, "E: blocks=%u instructions=%u interp_us=%u recomp_us=%u "
-           "interp_mips=%u recomp_mips=%u mismatches=%u\n",
+           "interp_millimips=%u recomp_millimips=%u mismatches=%u\n",
            (unsigned) sBlocksE, (unsigned) sInstructionsE,
            (unsigned) sInterpUsE, (unsigned) sRecompUsE,
            (unsigned) sInterpMipsE, (unsigned) sRecompMipsE,
