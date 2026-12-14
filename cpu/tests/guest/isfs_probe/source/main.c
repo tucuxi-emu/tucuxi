@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * ISFS and SYSCONF fixture.
  *
@@ -32,7 +33,7 @@
 static volatile u32 *const s_out = (volatile u32 *) 0x80001000;
 static u32 s_step;
 
-static const char s_message[32] ATTRIBUTE_ALIGN(32) = "WiiToWiiU NAND round trip ok!!";
+static const char s_message[32] ATTRIBUTE_ALIGN(32) = "Tucuxi NAND round trip ok!";
 static u8 s_buffer[64] ATTRIBUTE_ALIGN(32);
 static char s_names[13 * 4] ATTRIBUTE_ALIGN(32);
 static fstats s_file_stats ATTRIBUTE_ALIGN(32);

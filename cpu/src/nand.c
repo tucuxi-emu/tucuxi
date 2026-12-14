@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file nand.c
  * @brief IOS FS operations over a host directory tree.

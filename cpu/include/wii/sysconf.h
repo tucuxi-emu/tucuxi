@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file sysconf.h
  * @brief Default Wii system settings: SYSCONF and setting.txt images.

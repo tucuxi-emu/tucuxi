@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* /dev/fs and NAND file descriptors through the IPC mailbox.
  *
  * Request layouts and ioctl numbers are written from libogc's ipc.c/isfs.c
