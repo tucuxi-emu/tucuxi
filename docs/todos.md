@@ -150,13 +150,19 @@ for every supported GX vertex format.
       CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
 - [ ] GX tiling/palette decode and GX2 surface upload. Decode done, and TLUT
       loads copy palettes into a TMEM shadow that colour-indexed textures
-      decode from (`gx_frame_builder_decode_texture`, issue #6). Frames'
-      textures are decoded at the handoff and uploaded as linear RGBA8 each
-      frame (issue #2); no cache across frames, no mipmaps yet.
+      decode from (`gx_frame_builder_decode_texture`, issue #6). Images are
+      decoded once and kept across frames (`gx/texture_cache.h`,
+      `gx_frame_textures_build_cached()`), and only new ones are uploaded;
+      mip pyramids are generated on upload. Guest writes to texels are only
+      caught for TLUT reloads, else via `vm_display_invalidate_texture()`.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
+      Wrap, mag/min filter, LOD clamps and mip generation are applied;
+      anisotropy, the min filter's mip-vs-linear detail and GX's LOD bias are
+      not.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
-      scissor. Depth, cull (gen mode), blend and alpha test are shadowed and
-      decoded; nothing reaches GX2 yet.
+      scissor. Depth, blend and alpha test reach GX2; culling is translated
+      (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the
+      front face on a console.
 - [ ] EFB color/depth buffers, EFB copy to texture and EFB copy to scanout.
 - [ ] XFB/VI presentation path and GamePad output.
 

@@ -104,9 +104,19 @@ C99 toolchain:
   shader ID layout, generator and compiler, with each entry's source and a
   CRC-32; its reader stops cleanly at a cut-short or corrupt tail.
 
+- `include/gx/texture_image.h`, `texture_cache.h` — the identity of a GX
+  image (address, size, format, palette; not the sampler), the mip chain it
+  can have and how many levels its LOD range asks for, and the cache of
+  images the renderer holds across frames, with LRU replacement.
+  `gx_frame_textures_build_cached()` skips decoding images already held.
+
+- `include/gx/cull.h` — GX's GEN_MODE cull mode to GX2's rasterizer state.
+  The front face is a compile-time constant fixed by a hardware test; until
+  then culling is off.
+
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with a fixed position/colour shader, the EFB shown 4:3 in each render
-  target.
+  target; keeps its textures across frames and generates mips on upload.
 
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
@@ -134,8 +144,9 @@ XF loads from guest memory into this decoder.
 
 ## Not implemented yet
 
-- lighting, TEV lowering (see the parent's ADR 0004), texture upload and
-  caching, and applying blend/z/cull state in GX2;
+- lighting and TEV lowering beyond GLSL generation (see the parent's ADR
+  0004), and culling until its front face is fixed on hardware (`gx/cull.h`,
+  `tools/wiiprogs/gx_cull`);
 - scissor and the remaining BP raster registers;
 - normal scaling (direct and indexed normals are left unscaled);
 - EFB copies and the real XFB size.

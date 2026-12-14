@@ -29,6 +29,7 @@
 #include <stdint.h>
 
 #include "gx/draw.h"
+#include "gx/texture_cache.h"
 
 /** Distinct textures one frame can carry. */
 #define GX_FRAME_MAX_TEXTURES 32u
@@ -41,7 +42,16 @@ typedef struct gx_frame_texture
    gx_texture_map map;  /**< The map it was decoded from (image fields identify it). */
    uint32_t offset;     /**< Byte offset of its RGBA8 texels in the pool. */
    bool decoded;        /**< false: undecodable or no room; use a fallback. */
+   uint8_t state;       /**< #GX_FRAME_TEXTURE_NEW or #GX_FRAME_TEXTURE_CACHED. */
 } gx_frame_texture;
+
+/** A frame texture's state. */
+enum {
+   /** Decoded for this frame: the renderer uploads it (or re-uploads it). */
+   GX_FRAME_TEXTURE_NEW = 0,
+   /** The renderer already holds this image; nothing is in the pool. */
+   GX_FRAME_TEXTURE_CACHED = 1
+};
 
 /** A frame's decoded textures. */
 typedef struct gx_frame_textures
@@ -54,6 +64,7 @@ typedef struct gx_frame_textures
    size_t pool_used;    /**< Bytes of the pool in use. */
    uint32_t failed;     /**< Images not decoded: no room or undecodable. */
    uint32_t dropped;    /**< Maps left without a texture: more than 32 images. */
+   uint32_t cached;     /**< Images the renderer already held (cached builds). */
 } gx_frame_textures;
 
 /**
@@ -71,6 +82,31 @@ typedef struct gx_frame_textures
 bool
 gx_frame_textures_build(gx_frame_textures *out, const gx_frame *frame,
                         const gx_frame_builder *builder, uint8_t *pool, size_t pool_size);
+
+/**
+ * As gx_frame_textures_build(), but skips the images in a cache of what the
+ * renderer already holds.
+ *
+ * An image the cache has (gx_texture_cache_lookup()) is recorded with
+ * state #GX_FRAME_TEXTURE_CACHED and no texels, so it costs no decode time
+ * and no pool space; a new one is decoded and taken into the cache
+ * (gx_texture_cache_take()). With a NULL cache this is
+ * gx_frame_textures_build().
+ *
+ * @param[out] out  Receives the textures and the per-state index.
+ * @param frame     The frame (its states' `texmaps` and `maps`).
+ * @param builder   The builder that made it, for guest memory and TMEM.
+ * @param pool      RGBA8 storage for the decodes, owned by the caller.
+ * @param pool_size Its size in bytes.
+ * @param cache     What the renderer already holds, or NULL.
+ *
+ * @return false for NULL arguments other than `cache`; otherwise true, with
+ *         failures counted.
+ */
+bool
+gx_frame_textures_build_cached(gx_frame_textures *out, const gx_frame *frame,
+                               const gx_frame_builder *builder, uint8_t *pool,
+                               size_t pool_size, gx_texture_cache *cache);
 
 /** The RGBA8 texels of a decoded texture. */
 const uint8_t *

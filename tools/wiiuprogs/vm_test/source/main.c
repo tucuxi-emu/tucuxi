@@ -379,11 +379,13 @@ bench_append_drawing(vm_display *display)
    }
    fprintf(file, "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
                  "missing_textures=%u texture_failures=%u textures_ms=%llu "
-                 "set_shaders_us=%u max_upload_us=%u\n",
+                 "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
+                 "mips=%u evictions=%u\n",
            s_bench.tev_ok ? "on" : "off", vertex_ok, s_compiler.vertex_us / 1000u, r->tev_draws,
            r->fallback_draws, r->missing_textures, display->texture_failures,
            (unsigned long long) OSTicksToMilliseconds(display->publish_textures),
-           display->set_shaders_us, display->max_upload_us);
+           display->set_shaders_us, display->max_upload_us, display->texture_hits,
+           r->texture_uploads, r->texture_reuses, r->mip_levels, r->texture_evictions);
    fprintf(file, "phases first_tev_refresh=%u tv_us=%u@%u drc_us=%u@%u gpu_us=%u@%u "
                  "finish_us=%u@%u\n",
            display->first_tev_refresh, display->phase_max_us[0], display->phase_max_at[0],

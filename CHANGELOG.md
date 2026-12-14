@@ -240,6 +240,27 @@ semantic versioning once there is a release to version.
 
 ### Changed
 
+- Textures are decoded and uploaded once per image, not once per frame. A
+  `gx_texture_cache` (`gx/texture_cache.h`) lists the images the renderer
+  holds, keyed by `gx_texture_image_of()` (address, size, format, palette, not
+  the sampler); the guest side decodes only new images
+  (`gx_frame_textures_build_cached()`) and the renderer uploads only those,
+  keeping the rest in its arena across frames. A TLUT load makes the images
+  that read it stale, and `vm_display_invalidate_texture()` covers texels
+  rewritten in place. `vm_shaders.txt`'s `draw` line counts hits, uploads,
+  reuses and evictions.
+- Textures have mip pyramids: levels are generated once on upload with a 2x2
+  box filter (`gx_texture_mip_down()`), to the count the sampler's LOD range
+  can ask for (`gx_texture_image_lods()`), and the sampler clamps its LODs to
+  them.
+- Culling follows a draw's GEN_MODE cull mode through `gx_cull_rules_for()`,
+  which inverts GX's naming (GX names the face it culls) into GX2's. It stays
+  off until the front-face test, `tools/wiiprogs/gx_cull`, has run on a
+  console (`GX_CULL_VERIFIED` in `gx/cull.h`).
+- `gx_cull`: a fixture that draws one quad per cull mode over a magenta and
+  cyan 2x2 texture, to record which winding GX treats as front. Documented in
+  `docs/hardware-testing.md`.
+
 - Container build scripts detect an engine (Apple `container`, `podman`,
   `docker`) instead of assuming Apple's `container` CLI; `CONTAINER_ENGINE`
   still overrides.

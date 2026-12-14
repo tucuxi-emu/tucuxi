@@ -32,9 +32,12 @@ scheduling are not implemented yet.
 - each completed guest frame is drawn with GX2 on the TV and the GamePad, the
   640x528 EFB shown 4:3. Once the compile thread is ready, draws use their
   generated TEV shaders, textures (decoded on the guest thread at the
-  handoff), depth test and blending; until a draw's shader is compiled it
-  uses the fixed position/colour shader. `vm_shaders.txt` ends with `draw`
-  and `phases` lines: TEV and fallback draws, texture problems, and the
+  handoff, and only when the renderer does not already hold the image),
+  depth test and blending; until a draw's shader is compiled it uses the
+  fixed position/colour shader. Culling waits for `tools/wiiprogs/gx_cull`
+  to fix the front face on hardware. `vm_shaders.txt` ends with `draw`
+  and `phases` lines: TEV and fallback draws, texture problems and cache
+  counts (`texture_hits`, `uploads`, `reuses`, `mips`, `evictions`), and the
   longest time in each phase of a refresh.
 
 The console is replaced by the picture. Messages go to UDP logging

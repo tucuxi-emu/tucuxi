@@ -59,6 +59,25 @@ value on your console is worth reporting.
 | `gx_libogc_spin` | `halt=sc`, `mem80001000=00000E10`, `frames=3600` | a triangle turning for a minute at 60 fps |
 | `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 4 MIPS with the interpreter | a spinning triangle above a filling progress bar, about 7.5 fps |
 
+### `gx_cull`: which winding is GX's front face
+
+The GX2 renderer leaves culling off until this test has run on a console,
+because GX's front face through this project's clip space is not verified.
+`gx_cull` draws four quads left to right, one per cull mode (`GX_CULL_NONE`,
+`GX_CULL_BACK`, `GX_CULL_FRONT`, `GX_CULL_ALL`), each wound clockwise as seen
+by the viewer and textured magenta (top-left) over cyan (top-right):
+
+```sh
+tools/wiiprogs/gx_cull/build.sh
+cp tools/wiiprogs/gx_cull/gx_cull.dol <sd>/wiiu/vm/test.dol
+```
+
+**Expected** (and the value the renderer assumes): column 1 shows the quad,
+column 2 hides it, column 3 shows it, column 4 shows nothing, and cyan is on
+the right of each quad. Report the four columns, and whether cyan is on the
+right or the left, in a hardware report. Then set `GX_CULL_VERIFIED` (and
+`GX_CULL_FRONT_FACE` if cyan was mirrored) in `gxToGx2/include/gx/cull.h`.
+
 The `perf` line reports the interpreter's speed (`mips`), the guest frame
 rate (`guest_fps`) and how much of the time the interpreter was busy.
 

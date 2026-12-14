@@ -151,6 +151,9 @@ typedef struct gx_frame_builder
    uint8_t *tmem;            /**< Palette half of TMEM (#GX_TMEM_TLUT_SIZE), or NULL. */
    uint32_t tlut_copies;     /**< TLUT loads copied into `tmem`. */
    uint32_t tlut_failures;   /**< TLUT loads that could not be copied. */
+   /** TMEM byte offset of the most recent TLUT load: the images that read
+    *  it are stale after it (gx_texture_cache_invalidate_tlut()). */
+   uint32_t last_tlut_offset;
 } gx_frame_builder;
 
 /** Empty a frame. */

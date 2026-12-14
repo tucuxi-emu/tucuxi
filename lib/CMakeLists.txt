@@ -66,9 +66,12 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/decode/fifo.c
 		${GXTOGX2_DIR}/src/decode/vertex.c
 		${GXTOGX2_DIR}/src/decode/texture.c
+		${GXTOGX2_DIR}/src/decode/texture_image.c
 		${GXTOGX2_DIR}/src/decode/xf_state.c
 		${GXTOGX2_DIR}/src/draw/packet.c
 		${GXTOGX2_DIR}/src/draw/frame_textures.c
+		${GXTOGX2_DIR}/src/draw/texture_cache.c
+		${GXTOGX2_DIR}/src/render/cull.c
 		${GXTOGX2_DIR}/src/render/gx2_renderer.c
 		${GXTOGX2_DIR}/src/shader/shader_cache.c
 		${GXTOGX2_DIR}/src/shader/shader_id.c

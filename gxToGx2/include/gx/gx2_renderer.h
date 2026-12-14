@@ -21,9 +21,19 @@
  * for the GPU (GX2Invalidate) before they are drawn with; vm_shader_compiler
  * does that.
  *
- * Every draw applies its state's depth test and blending. Culling stays off:
- * GX's front face through this clip space is not verified yet. Logic op
- * blending is not translated (drawn unblended).
+ * Textures outlive frames. A frame lists the images its draws sample; the
+ * ones marked GX_FRAME_TEXTURE_CACHED (gx/frame_textures.h) are already in
+ * the arena and are not touched, so a frame only uploads what is new. Images
+ * are placed in the arena free space and their slots reused, so a frame keeps
+ * its images between refreshes; an image that outgrows its slot or no longer
+ * fits is uploaded or dropped. Mip levels are generated once, on upload, to
+ * the count the sampler's LOD range can ask for (gx/texture_image.h), and the
+ * sampler clamps its LODs to them.
+ *
+ * Every draw applies its state's depth test and blending. Culling follows
+ * the state's mode once the front face has been verified on hardware
+ * (gx/cull.h); until then it stays off. Logic op blending is not translated
+ * (drawn unblended).
  *
  * The 640x528 EFB is shown 4:3, pillarboxed in the middle of each render
  * target.
@@ -55,11 +65,16 @@
 #include "gx/draw.h"
 #include "gx/frame_textures.h"
 #include "gx/shader_cache.h"
+#include "gx/texture_cache.h"
 
 /** Vertex shaders, one per texture coordinate count (0-8). */
 #define GX2_RENDERER_VERTEX_SHADERS 9u
 /** Bytes for a frame's uploaded textures (pitch padding included). */
 #define GX2_RENDERER_TEXTURE_ARENA (6u * 1024u * 1024u)
+/** Textures the renderer can hold across frames: the cache's slots. */
+#define GX2_RENDERER_TEXTURES GX_TEXTURE_CACHE_SLOTS
+/** Free regions the texture arena tracks; past them it only grows. */
+#define GX2_RENDERER_ARENA_HOLES 16u
 
 typedef struct gx2_renderer
 {
@@ -84,15 +99,26 @@ typedef struct gx2_renderer
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
    uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS];
    uint8_t *uniforms;       /**< One 256-byte block per state. */
-   GX2Texture textures[GX_FRAME_MAX_TEXTURES]; /**< Images in `texture_arena`. */
-   uint32_t texture_count;
-   uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes, reused each frame. */
+   GX2Texture textures[GX2_RENDERER_TEXTURES]; /**< Images held, by cache slot. */
+   uint32_t texture_count;  /**< Texture slots the uploaded frame can name. */
+   /** Bump allocator over `texture_arena`: images are never moved while the
+    *  GPU may read them, so replaced ones leave holes that are reused. */
+   uint32_t arena_used;
+   uint32_t arena_free[GX2_RENDERER_ARENA_HOLES]; /**< Hole offsets. */
+   uint32_t arena_free_count;
+   uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
+   /** Images held: the upload confirms them, the draw path reads them. */
+   gx_texture_cache texture_cache;
 
    /* Counters since init. */
    uint32_t tev_draws;      /**< Draws with their TEV shader. */
    uint32_t fallback_draws; /**< Draws with the fixed shader (shader not ready). */
    uint32_t missing_textures; /**< Texture bindings that used the white fallback. */
+   uint32_t texture_uploads;   /**< Images given GPU memory (with or without mips). */
+   uint32_t texture_reuses;    /**< Images kept from an earlier frame. */
+   uint32_t mip_levels;        /**< Mip levels generated, all images. */
+   uint32_t texture_evictions; /**< Held images dropped for room. */
 } gx2_renderer;
 
 /**
@@ -117,9 +143,10 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
 
 /**
  * Copy a frame's vertices, draws and states into the renderer, look up (and
- * request) each state's shader, write its uniforms, and upload its decoded
- * textures. NULL clears the frame. `textures` may be NULL (draws then sample
- * white).
+ * request) each state's shader, write its uniforms, and take its textures:
+ * images marked cached are kept from earlier frames, new ones uploaded with
+ * their mips. Textures the frame does not sample stay held for later frames.
+ * NULL clears the frame. `textures` may be NULL (draws then sample white).
  */
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,

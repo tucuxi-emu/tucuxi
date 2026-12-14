@@ -130,3 +130,32 @@ gx_texture_decode(unsigned format,
                   const gx_tlut *tlut,
                   uint8_t *rgba,
                   size_t rgba_size);
+
+/**
+ * Filter one RGBA8 mip level down to the next.
+ *
+ * Each destination texel is the average of the 1 to 2 texels per axis it
+ * covers (a box filter), rounded to nearest. At an odd edge the last column
+ * or row is its own neighbour, so it weighs twice. Alpha is averaged like
+ * the colour, so it is straight, not premultiplied. The sizes follow
+ * gx_texture_mip_chain(): `dest_width` is `(src_width + 1) / 2` and
+ * `dest_height` is `(src_height + 1) / 2`.
+ *
+ * Every function here is pure: no allocation, no global state.
+ *
+ * @param source       RGBA8 texels, `src_width * src_height` of them.
+ * @param src_width    Source width in texels, 1 to #GX_TEXTURE_MAX_SIDE.
+ * @param src_height   Source height in texels, 1 to #GX_TEXTURE_MAX_SIDE.
+ * @param[out] dest    Destination, `dest_width * dest_height * 4` bytes.
+ * @param dest_width   Destination width; `src_width == 1` keeps it at 1.
+ * @param dest_height  Destination height; `src_height == 1` keeps it at 1.
+ *
+ * @return false for NULL arguments or sizes that do not halve the source.
+ */
+bool
+gx_texture_mip_down(const uint8_t *source,
+                    unsigned src_width,
+                    unsigned src_height,
+                    uint8_t *dest,
+                    unsigned dest_width,
+                    unsigned dest_height);
