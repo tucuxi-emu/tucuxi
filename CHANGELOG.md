@@ -25,6 +25,23 @@ semantic versioning once there is a release to version.
   `WPAD_ERR_NONE`, and the guest reads the A button injected with
   `WII_WPAD_BUTTONS`. Verification is on the host; a retail Wii U run is next.
 
+- Interpreter: Broadway's table-based `fres`, `frsqrte`, `ps_res` and
+  `ps_rsqrte` estimates, bit for bit. The tables and interpolation match
+  Dolphin's hardware-verified implementation; the previous exact reciprocals
+  differed in the low mantissa bits. The estimate and arithmetic paths now
+  raise the FPSCR sub-bits they can set (`VXSQRT`, `VXIDI`, `VXZDZ`, `VXIMZ`,
+  `VXISI`, `VXVC`, `VXCVI`) instead of treating every NaN result as a
+  signalling NaN, and `fcmpu` no longer raises exceptions.
+- Interpreter: FPSCR enabled-exception traps. When an enabled exception
+  (`VE`, `OE`, `UE`, `ZE` or `XE`) occurs and MSR[FE0] or MSR[FE1] is set, the
+  interpreter takes the floating-point enabled-exception program interrupt;
+  `FEX` is now the summary of enabled exceptions, not of all status bits.
+- Interpreter: FPSCR overflow, underflow and inexact status for scalar and
+  paired-single single-precision results (per lane for paired-single), and
+  for double arithmetic using TwoSum and Dekker error-free transforms,
+  including the fused multiply-add and multiply-subtract forms.
+  Paired-single arithmetic now runs from double intermediates and records
+  the invalid-operation and zero-divide exceptions each lane can raise.
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
   the TV and the GamePad. The pieces:
@@ -260,6 +277,15 @@ semantic versioning once there is a release to version.
   damaged tail. On a Wii U, 58 shaders load in 55-59 ms (about 550 ms
   cold) instead of compiling for 3.5 s. The compile thread makes no GX2
   call; two such calls had frozen the app.
+- REL modules (issue #24): `tools/relbuild.py` packs a linked PowerPC module
+  ELF (built freestanding at address 0 with `--emit-relocs`) into the REL
+  section table, name, delta-coded relocation lists and imp table, and
+  `tools/wiiprogs/rel_probe` links the packed module guest-side with
+  ADDR32, ADDR16_LO/HI/HA, ADDR24, REL24, ADDR14 and REL14 relocations, then
+  calls its `_prolog`. The module keeps its link-time layout in the file, so
+  PC-relative branches need no relocation. CI builds the module and requires
+  the probe's link status, `_prolog` result and relocation count. Imports,
+  exports by name and `OSLinkFixed` are not covered yet.
 
 ### Changed
 
@@ -323,6 +349,9 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Interpreter: FPRF result classes were written into FPSCR without their
+  field shift, so a result such as infinity overwrote exception-enable bits
+  (dividing by zero also set `ZE`).
 - `vm_test` did not link after the Bluetooth device landed (`bt.c` was missing
   from its sources). It also now attaches the Bluetooth controller.
 - `gx_libogc_triangle` drew without loading a projection, relying on whatever

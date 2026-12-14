@@ -22,6 +22,7 @@ add_library(wii_cpu STATIC
 	src/irq.c
 	src/dsp.c
 	src/boot.c
+	src/fpu_estimate.c
 	src/cpu.c
 )
 

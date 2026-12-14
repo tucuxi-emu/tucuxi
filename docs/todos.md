@@ -167,7 +167,17 @@ the same visible state as the GX reference.
 
 - [x] Basic double/single arithmetic, fused multiply-add, unary operations,
       compares, conversions and FPSCR status.
-- [ ] Complete FPU exception/trap behavior and exact estimate instructions.
+- [x] Exact `fres`, `frsqrte`, `ps_res` and `ps_rsqrte` estimates from
+      Broadway's table, with the invalid-operation and zero-divide FPSCR
+      sub-bits those instructions can raise.
+- [x] Enabled-exception traps (`VE`, `OE`, `UE`, `ZE`, `XE` with
+      MSR[FE0/FE1]), and `FEX` as the enabled-exception summary.
+- [x] Overflow, underflow and inexact FPSCR status for scalar
+      single-precision results, and overflow status for double arithmetic.
+- [x] Paired-single FPSCR status: per-lane OX/UX/XX, invalid operations and
+      zero divide, from double intermediates.
+- [x] Double-precision underflow and inexact status, with TwoSum and Dekker
+      error-free transforms for arithmetic and fused operations.
 - [x] Paired-single arithmetic, compares, loads/stores and quantized formats.
       The opcode-4 ALU, indexed `psq_*x` forms and `dcbz_l` are implemented;
       `gx_libogc_triangle` now reaches its draw and emits a primitive.
@@ -181,7 +191,11 @@ the same visible state as the GX reference.
       interpreter. A real Broadway is a 729 MHz core, so the Wii U build needs
       a recompiler; Espresso shares Broadway's ISA (paired singles included),
       so most guest instructions could be copied through unchanged.
-- [ ] Relocatable (REL) module loading.
+- [x] Self-contained REL modules: `tools/relbuild.py` turns a freestanding
+      module ELF into a REL (section table, delta-coded relocation lists and
+      imp table), and `tools/wiiprogs/rel_probe` links and calls it under
+      `run_guest`, covering ADDR32, ADDR16_LO/HI/HA, ADDR24, REL24, ADDR14
+      and REL14. Imports, exports by name and `OSLinkFixed` are not done.
 - [ ] Apploader and disc boot metadata.
 
 Exit criterion: a non-trivial Wii homebrew application runs for multiple frames
