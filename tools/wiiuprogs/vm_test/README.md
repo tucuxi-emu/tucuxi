@@ -44,6 +44,19 @@ the file, with `halt=step-limit`. A `threads` line says where the guest
 thread's time went: `frame_ms` inside the interpreter loop, then waiting for
 a free handoff slot, copying frames (microseconds) and the log callback.
 
+## Shader compile benchmark
+
+Built with CafeGLSL (the build image has it), `vm_test` also measures the
+shader compile thread (issue #3). At boot it queues 14 shaders through the
+shader table: two probes (a trivial GLSL 3.30 shader, and a GLSL 4.50 one with
+explicit bindings) and three variants each of TEV-like chains of 1, 2, 4 and
+8 stages (`source/shader_bench.c`, a stand-in until the TEV generator
+exists). They compile on the compile thread, on core 1 below the main thread,
+while the guest runs. Once all are back, `sd:/vm_shaders.txt` records the
+compiler version, its init time, each probe's result, the average and longest
+compile per stage count, the total wall time, the MEM2 heap used, and the
+first failure's compiler log if any shader failed.
+
 ## Build
 
 ```sh

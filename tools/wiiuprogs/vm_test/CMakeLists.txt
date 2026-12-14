@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 cmake_minimum_required(VERSION 3.13)
 
-project(vm_test LANGUAGES C)
+# CXX: CafeGLSL, linked through tucuxi_vm_gx, is C++ inside.
+project(vm_test LANGUAGES C CXX)
 
 if(NOT DEFINED CPU_DIR)
 	set(CPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../cpu")
@@ -31,6 +32,8 @@ dkp_target_generate_symbol_list(${PROJECT_NAME})
 # harness instead.
 if(TARGET tucuxi_vm_gx)
 	target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm_gx)
+	# The shader compile benchmark; empty unless CafeGLSL was found.
+	target_sources(${PROJECT_NAME} PRIVATE source/shader_bench.c)
 
 	# The fixed position/colour shader shared with gx2_triangle.
 	dkp_add_asset_target(${PROJECT_NAME}_content

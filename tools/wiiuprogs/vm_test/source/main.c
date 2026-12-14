@@ -47,6 +47,15 @@
 #include "vm/runner.h"
 #endif
 
+#ifdef VM_HAVE_CAFEGLSL
+#include <cafeglsl/CafeGLSLCompiler.h>
+#include <coreinit/memexpheap.h>
+#include <coreinit/memheap.h>
+
+#include "shader_bench.h"
+#include "vm/shader_compiler.h"
+#endif
+
 static void
 fallback_program(wii_memory *memory)
 {
@@ -209,6 +218,125 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
           run->loaded, reason, extra);
 }
 
+#ifdef VM_HAVE_CAFEGLSL
+/* The shader compile benchmark (issue #3): preset shaders compiled on the
+ * compile thread (core 1, below the main thread) while the guest runs, with
+ * the results written to sd:/vm_shaders.txt once all are back. */
+typedef struct shader_bench_stats
+{
+   uint32_t count[SHADER_BENCH_SIZES];
+   uint64_t total_us[SHADER_BENCH_SIZES];
+   uint32_t max_us[SHADER_BENCH_SIZES];
+   uint32_t probe_us[SHADER_BENCH_PROBES];
+   bool probe_ok[SHADER_BENCH_PROBES];
+   unsigned queued;
+   bool reported;
+   uint32_t heap_before;
+   OSTime start;
+   char failure[VM_SHADER_LOG_SIZE + 64];
+} shader_bench_stats;
+
+static shader_bench_stats s_bench;
+static vm_shader_compiler s_compiler;
+
+static uint32_t
+mem2_free(void)
+{
+   return MEMGetTotalFreeSizeForExpHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2));
+}
+
+/* Main thread: one compile came back. */
+static void
+bench_result(void *ctx, const gx_shader_entry *entry, uint32_t compile_us)
+{
+   shader_bench_stats *bench = ctx;
+   int probe;
+   unsigned stages;
+   if (!shader_bench_kind(&entry->id, &probe, &stages)) {
+      return;
+   }
+   const bool ok = entry->status == GX_SHADER_READY;
+   if (!ok && bench->failure[0] == '\0') {
+      snprintf(bench->failure, sizeof(bench->failure), "probe=%d stages=%u log=%s", probe,
+               stages, s_compiler.log);
+   }
+   if (probe >= 0) {
+      bench->probe_us[probe] = compile_us;
+      bench->probe_ok[probe] = ok;
+      WHBLogPrintf("vm_test: shader probe %d %s %u us", probe, ok ? "ok" : "failed",
+                   compile_us);
+      return;
+   }
+   for (unsigned n = 0; n < SHADER_BENCH_SIZES; n++) {
+      if (shader_bench_stages(n) == stages && ok) {
+         bench->count[n]++;
+         bench->total_us[n] += compile_us;
+         if (compile_us > bench->max_us[n]) {
+            bench->max_us[n] = compile_us;
+         }
+      }
+   }
+   WHBLogPrintf("vm_test: shader stages=%u %s %u us", stages, ok ? "ok" : "failed",
+                compile_us);
+}
+
+static void
+bench_start(gx_shader_cache *cache)
+{
+   static gx_shader_entry entries[256];
+   static uint32_t queue[64];
+   memset(&s_bench, 0, sizeof(s_bench));
+   s_bench.heap_before = mem2_free();
+   s_bench.start = OSGetSystemTime();
+   gx_shader_cache_init(cache, entries, 256, queue, 64);
+   s_bench.queued = shader_bench_queue(cache);
+   /* Lower priority (a larger number) than the main thread, same core. */
+   int priority = OSGetThreadPriority(OSGetCurrentThread()) + 8;
+   if (priority > 31) {
+      priority = 31;
+   }
+   if (!vm_shader_compiler_start(&s_compiler, cache, shader_bench_source, bench_result,
+                                 &s_bench, 1, priority)) {
+      WHBLogPrint("vm_test: could not start the shader compile thread");
+   }
+}
+
+/* Main thread, once every queued shader is back: sd:/vm_shaders.txt. */
+static void
+bench_report(void)
+{
+   const uint32_t heap_after = mem2_free();
+   const uint64_t wall_ms = OSTicksToMilliseconds(OSGetSystemTime() - s_bench.start);
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "w");
+   if (!file) {
+      WHBLogPrint("vm_test: cannot write vm_shaders.txt");
+      return;
+   }
+   fprintf(file, "compiler=%s\n", GetGLSLCompilerVersion());
+   fprintf(file, "init_ms=%u\n", s_compiler.init_us / 1000u);
+   fprintf(file, "probe_glsl330=%s us=%u\n", s_bench.probe_ok[0] ? "ok" : "failed",
+           s_bench.probe_us[0]);
+   fprintf(file, "probe_glsl450=%s us=%u\n", s_bench.probe_ok[1] ? "ok" : "failed",
+           s_bench.probe_us[1]);
+   for (unsigned n = 0; n < SHADER_BENCH_SIZES; n++) {
+      const uint32_t avg = s_bench.count[n] ? (uint32_t) (s_bench.total_us[n] / s_bench.count[n]) : 0;
+      fprintf(file, "stages%u compiled=%u avg_us=%u max_us=%u\n", shader_bench_stages(n),
+              s_bench.count[n], avg, s_bench.max_us[n]);
+   }
+   fprintf(file, "queued=%u compiled=%u failed=%u wall_ms=%llu heap_used_kb=%d\n",
+           s_bench.queued, s_compiler.compiled, s_compiler.failed, (unsigned long long) wall_ms,
+           (int) (((int64_t) s_bench.heap_before - (int64_t) heap_after) / 1024));
+   if (s_bench.failure[0]) {
+      fprintf(file, "first_failure %s\n", s_bench.failure);
+   }
+   fclose(file);
+   WHBLogPrintf("vm_test: shaders compiled=%u failed=%u wall_ms=%llu", s_compiler.compiled,
+                s_compiler.failed, (unsigned long long) wall_ms);
+}
+#endif
+
 /* Run the guest on its own core, at most one frame per refresh, and present
  * its GX output here until the user leaves the app. */
 static void
@@ -231,15 +359,33 @@ run_with_graphics(vm_machine *machine, bool loaded)
       WHBLogPrint("vm_test: could not start the guest thread");
    }
 
+#ifdef VM_HAVE_CAFEGLSL
+   static gx_shader_cache shaders;
+   bench_start(&shaders);
+#endif
+
    while (WHBProcIsRunning()) {
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
+#ifdef VM_HAVE_CAFEGLSL
+      /* After the frame's work: finished shaders in, queued requests out. */
+      vm_shader_compiler_pump(&s_compiler);
+      if (!s_bench.reported && s_compiler.initialized &&
+          s_compiler.compiled + s_compiler.failed == s_bench.queued) {
+         s_bench.reported = true;
+         bench_report();
+      }
+#endif
    }
 
    /* Leaving early stops the guest at its next frame boundary; it still
     * reports, with halt=step-limit. */
    vm_runner_join(&runner);
+#ifdef VM_HAVE_CAFEGLSL
+   vm_shader_compiler_stop(&s_compiler);
+   vm_shader_compiler_free_all(&shaders);
+#endif
    vm_display_free(&display);
 }
 #endif
