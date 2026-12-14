@@ -105,8 +105,10 @@ hardware.
   decisions (the CPU and memory model, the IOS request scheduling built on a
   binary heap, how graphics are translated) were made by the maintainer and
   are recorded in the [ADRs](docs/decisions/README.md).
-- **Most of the code is written by AI coding agents** (Claude and DeepSeek)
-  working under that direction. Designs are argued between models and the
+- **Most of the code is written by AI coding agents** working under that
+  direction: local open-weight models where they are good enough, and cloud
+  models such as Anthropic's Claude where they are not. The pinned FAQ issue
+  lists them. Designs are argued between models and the
   maintainer before code is written, and commits say what was AI-assisted.
 - **Every change is reviewed and tested.** Nothing reaches `main` without a
   pull request, host tests cover each instruction, device and service, and the
