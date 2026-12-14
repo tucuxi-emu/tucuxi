@@ -3,9 +3,10 @@
  * @file main.c
  * @brief Wii U host for the Phase 2 VM.
  *
- * Maps guest MEM1/MEM2 through OSAllocVirtAddr + OSMapMemory when possible,
- * falls back to flat heap buffers, loads a DOL from the SD card (or a built-in
- * fallback program), runs the interpreter and prints the result.
+ * Gets guest MEM1/MEM2 from the shared VM library (lib/, vm/memory.h: mapped
+ * pages when possible, flat heap buffers otherwise), loads a DOL from the SD
+ * card (or a built-in fallback program), runs the interpreter and prints the
+ * result.
  *
  * Built with gxToGx2 (WII_HAVE_GXTOGX2), it is the full Wii to
  * Wii U graphics path instead: the guest runs in slices between frames, its GX
@@ -24,10 +25,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <malloc.h>
 #include <sys/stat.h>
 
-#include <coreinit/memorymap.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <whb/log.h>
@@ -41,6 +40,7 @@
 #include "wii/ios.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
+#include "vm/memory.h"
 #include "wpad_wiiu.h"
 
 #ifdef WII_HAVE_GXTOGX2
@@ -50,112 +50,6 @@
 #include "gx/gx2_renderer.h"
 #include "wii/gpu.h"
 #endif
-
-#define VM_MEM1_VA 0xA0000000u
-#define VM_MEM2_VA 0xA2000000u
-
-typedef struct vm_memory
-{
-   uint8_t *mem1;
-   uint8_t *mem2;
-   void *backing1;
-   void *backing2;
-   bool mapped;
-} vm_memory;
-
-static bool
-map_region(uint32_t virtual_address, size_t size, uint8_t **out, void **backing_out)
-{
-   uint32_t address = OSAllocVirtAddr(virtual_address, (uint32_t) size, OS_PAGE_SIZE);
-   if (address != virtual_address) {
-      if (address) {
-         OSFreeVirtAddr(address, (uint32_t) size);
-      }
-      return false;
-   }
-
-   void *backing = memalign(OS_PAGE_SIZE, size);
-   if (!backing) {
-      OSFreeVirtAddr(address, (uint32_t) size);
-      return false;
-   }
-   memset(backing, 0, size);
-
-   for (size_t offset = 0; offset < size; offset += OS_PAGE_SIZE) {
-      uint32_t physical = OSEffectiveToPhysical((uint32_t) ((uint8_t *) backing + offset));
-      if (!OSMapMemory(address + (uint32_t) offset, physical, OS_PAGE_SIZE,
-                       OS_MAP_MEMORY_READ_WRITE)) {
-         for (size_t undo = 0; undo < offset; undo += OS_PAGE_SIZE) {
-            OSUnmapMemory(address + (uint32_t) undo, OS_PAGE_SIZE);
-         }
-         OSFreeVirtAddr(address, (uint32_t) size);
-         free(backing);
-         return false;
-      }
-   }
-
-   *out = (uint8_t *) (uintptr_t) address;
-   *backing_out = backing;
-   return true;
-}
-
-static void
-unmap_region(uint32_t virtual_address, size_t size, void *backing)
-{
-   for (size_t offset = 0; offset < size; offset += OS_PAGE_SIZE) {
-      OSUnmapMemory(virtual_address + (uint32_t) offset, OS_PAGE_SIZE);
-   }
-   OSFreeVirtAddr(virtual_address, (uint32_t) size);
-   free(backing);
-}
-
-static bool
-vm_memory_init(vm_memory *memory)
-{
-   memset(memory, 0, sizeof(*memory));
-
-   if (map_region(VM_MEM1_VA, WII_MEM1_SIZE, &memory->mem1, &memory->backing1)) {
-      if (map_region(VM_MEM2_VA, WII_MEM2_SIZE, &memory->mem2, &memory->backing2)) {
-         memory->mapped = true;
-         return true;
-      }
-      unmap_region(VM_MEM1_VA, WII_MEM1_SIZE, memory->backing1);
-      memory->mem1 = NULL;
-      memory->backing1 = NULL;
-   }
-
-   /* Fallback: flat buffers. The interpreter never dereferences guest
-    * addresses directly, so this is functionally identical, just slower. */
-   free(memory->backing1);
-   memory->backing1 = NULL;
-   memory->backing2 = NULL;
-   memory->mem1 = memalign(OS_PAGE_SIZE, WII_MEM1_SIZE);
-   memory->mem2 = memalign(OS_PAGE_SIZE, WII_MEM2_SIZE);
-   if (!memory->mem1 || !memory->mem2) {
-      free(memory->mem1);
-      free(memory->mem2);
-      memory->mem1 = NULL;
-      memory->mem2 = NULL;
-      return false;
-   }
-   memset(memory->mem1, 0, WII_MEM1_SIZE);
-   memset(memory->mem2, 0, WII_MEM2_SIZE);
-   memory->mapped = false;
-   return true;
-}
-
-static void
-vm_memory_destroy(vm_memory *memory)
-{
-   if (memory->mapped) {
-      unmap_region(VM_MEM1_VA, WII_MEM1_SIZE, memory->backing1);
-      unmap_region(VM_MEM2_VA, WII_MEM2_SIZE, memory->backing2);
-   } else {
-      free(memory->mem1);
-      free(memory->mem2);
-   }
-   memset(memory, 0, sizeof(*memory));
-}
 
 static uint8_t *
 read_file(const char *path, size_t *size)

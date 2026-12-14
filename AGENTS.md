@@ -90,6 +90,15 @@ Almost every change touches these, so expect to rebase:
 - `gxToGx2/`: the GX to GX2 library. Claim `gx-decoder` before changing its
   decoder or frame builder.
 
+## Repository layout
+
+`cpu/` is the portable VM, `gxToGx2/` the GX to GX2 library and `lib/` the
+shared Wii U host code (`tucuxi_vm`). `tools/` holds repository scripts and
+the small test programs in `tools/wiiprogs/` and `tools/wiiuprogs/`. Do not
+grow a program's `source/` into a library: code that is not specific to one
+program goes in `lib/` (see `lib/README.md`), moved unchanged first and
+changed in a later commit. Claim `vm-lib` before editing `lib/`.
+
 ## Commands
 
 ```sh

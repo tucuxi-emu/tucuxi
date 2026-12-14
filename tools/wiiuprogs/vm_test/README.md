@@ -4,7 +4,7 @@ Runs the Phase 2 virtual-machine core on hardware. It:
 
 - maps guest MEM1 (24 MiB) at `0xA0000000` and MEM2 (64 MiB) at `0xA2000000`
   with `OSAllocVirtAddr` + `OSMapMemory`, falling back to flat heap buffers if
-  the mapping is refused;
+  the mapping is refused (`vm_memory` from the shared library in `lib/`);
 - loads `sd:/wiiu/vm/test.dol` when present, otherwise runs a built-in
   three-instruction program that writes 42 to `0x80001000`;
 - prints the halt reason, `r3` and the result word on the TV/GamePad console.
@@ -37,7 +37,8 @@ draw-done and frame counts.
 ```
 
 The script mounts the repository root because the app compiles the shared
-`cpu/` sources. Outputs `build/vm_test.rpx` and `build/vm_test.wuhb`.
+`cpu/` sources and links the `tucuxi_vm` library from `lib/` (override the
+paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs `build/vm_test.rpx` and `build/vm_test.wuhb`.
 
 ## Run
 

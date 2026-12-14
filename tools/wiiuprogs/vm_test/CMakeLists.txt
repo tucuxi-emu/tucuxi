@@ -6,6 +6,9 @@ project(vm_test LANGUAGES C)
 if(NOT DEFINED CPU_DIR)
 	set(CPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../cpu")
 endif()
+if(NOT DEFINED LIB_DIR)
+	set(LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../lib")
+endif()
 if(NOT DEFINED GXTOGX2_DIR)
 	set(GXTOGX2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../gxToGx2")
 endif()
@@ -30,6 +33,10 @@ add_executable(${PROJECT_NAME}
 target_include_directories(${PROJECT_NAME} PRIVATE
 	${CPU_DIR}/include
 )
+
+# Shared Wii U VM host code (guest RAM mapping, ...), see lib/README.md.
+add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
+target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 
 wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
