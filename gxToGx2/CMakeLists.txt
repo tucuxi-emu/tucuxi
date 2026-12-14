@@ -1,0 +1,41 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(gxToGx2 C)
+
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
+# Host-testable pieces: CP state and FIFO decoding. The GX2 renderer
+# (src/render) is not listed here; it needs wut and is built separately.
+add_library(gx_to_gx2 STATIC
+	src/decode/bp_state.c
+	src/decode/cp_state.c
+	src/decode/fifo.c
+	src/decode/vertex.c
+	src/decode/texture.c
+	src/decode/xf_state.c
+	src/capture/capture.c
+	src/draw/packet.c
+)
+
+target_include_directories(gx_to_gx2 PUBLIC include)
+target_compile_options(gx_to_gx2 PRIVATE -Wall -Wextra -Werror)
+
+enable_testing()
+
+add_executable(gx_to_gx2_tests
+	tests/test_main.c
+	tests/test_cp_state.c
+	tests/test_fifo.c
+	tests/test_vertex.c
+	tests/test_capture.c
+	tests/test_packet.c
+	tests/test_texture.c
+	tests/test_bp_state.c
+)
+target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
+target_include_directories(gx_to_gx2_tests PRIVATE tests)
+target_compile_options(gx_to_gx2_tests PRIVATE -Wall -Wextra -Werror)
+
+add_test(NAME gx_to_gx2_tests COMMAND gx_to_gx2_tests)
