@@ -1,6 +1,6 @@
 {
   "project": "Tucuxi",
-  "updated": "2026-12-13",
+  "updated": "2026-12-14",
   "areas": [
     {
       "id": "cpu",
@@ -32,7 +32,7 @@
       "items": [
         {"name": "DOL loader", "status": "done", "weight": 3},
         {"name": "ELF loader", "status": "done", "weight": 2},
-        {"name": "REL module loader", "status": "todo", "weight": 4},
+        {"name": "REL module loader", "status": "partial", "weight": 4},
         {"name": "Apploader and disc boot metadata", "status": "todo", "weight": 3}
       ]
     },

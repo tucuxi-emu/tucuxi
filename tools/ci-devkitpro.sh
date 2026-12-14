@@ -73,6 +73,14 @@ done
 	make clean
 	make
 )
+# REL loader: build the freestanding test module, pack it into a REL, then
+# build the probe that links it guest-side.
+(
+	cd tools/wiiprogs/rel_probe
+	bash generate.sh
+	make clean
+	make
+)
 (
 	cd tools/wiiprogs/gx_libogc_textured
 	make clean
@@ -116,6 +124,16 @@ grep -F 'mem[0x80001000] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000001' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000058' <<<"$isfs_output" >/dev/null
+
+# REL module: the guest-side linker loads the packed module and _prolog()
+# returns the value that proves both data relocations took effect.
+rel_output="$(cpu/build-ci/run_guest tools/wiiprogs/rel_probe/rel_probe.dol \
+	200000 0x80001000)"
+printf '%s\n' "$rel_output"
+grep -F 'mem[0x80001000] = 0x00000000' <<<"$rel_output" >/dev/null
+grep -F 'mem[0x80001004] = 0x600D1003' <<<"$rel_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000004' <<<"$rel_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000009' <<<"$rel_output" >/dev/null
 
 # Textured GX through libogc: the frame's draws carry generated texture
 # coordinates and their state (issue #1), and both textures decode, the CI8
@@ -169,5 +187,6 @@ test -s cpu/tests/guest/libogc_probe/libogc_probe.dol
 test -s cpu/tests/guest/wpad_input/wpad_input.dol
 test -s cpu/tests/guest/bte_init/bte_init.dol
 test -s cpu/tests/guest/isfs_probe/isfs_probe.dol
+test -s tools/wiiprogs/rel_probe/rel_probe.dol
 
 echo "devkitPro artifacts built"
