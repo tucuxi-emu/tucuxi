@@ -1,11 +1,25 @@
 /**
  * @file
- * @brief Normalized draw packet produced from a GX FIFO stream.
+ * @brief Normalized GX frames: the draws between two frame boundaries, in
+ *        clip space, ready for a GX2 replay.
  *
- * The first packet format covers the deliberate GX triangle fixture: direct
- * float XYZ positions and direct RGBA8 vertex colours. Keeping the packet
- * small makes the host decoder and the target replay independently testable;
- * wider GX attribute support belongs in later packet versions.
+ * A frame builder sits on a FIFO decoder. It shadows XF state, and for every
+ * primitive it decodes the vertices, takes the positions through the loaded
+ * position matrix, projection and viewport to clip space, and appends them to
+ * one shared vertex pool. The renderer then needs no GX knowledge beyond the
+ * primitive type: one vertex buffer, one draw per GX primitive.
+ *
+ * Covered: direct vertex attributes in any VAT and format that
+ * gx_vertex_decode() handles, per-vertex or default position matrices,
+ * perspective and orthographic projections, and the viewport. Not yet
+ * covered: indexed attributes (they need guest memory), lighting, texturing
+ * and TEV; the colour is vertex colour 0, or opaque white without one.
+ *
+ * The serialized form (packet version 2) is big-endian:
+ *
+ *     header   magic 'GXP1', version 2, draw count, vertex count, flags
+ *     draws    primitive, first vertex, vertex count      (12 bytes each)
+ *     vertices clip x, y, z, w as floats, then RGBA8      (20 bytes each)
  */
 
 #pragma once
@@ -15,101 +29,112 @@
 #include <stdint.h>
 
 #include "gx/fifo.h"
+#include "gx/vertex.h"
+#include "gx/xf_state.h"
 
-/** Maximum vertices in one first-stage packet. */
-#define GX_PACKET_MAX_VERTICES 64u
-/** On-disk packet magic, big-endian. */
+/** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
-/** On-disk packet format version. */
-#define GX_PACKET_VERSION 1u
+/** Serialized format version. */
+#define GX_PACKET_VERSION 2u
 /** Serialized header size in bytes. */
 #define GX_PACKET_HEADER_SIZE 20u
+/** Serialized bytes per draw. */
+#define GX_PACKET_DRAW_SIZE 12u
+/** Serialized bytes per vertex. */
+#define GX_PACKET_VERTEX_SIZE 20u
 
-/** One normalized vertex. */
-typedef struct gx_vertex
-{
-   float position[3]; /**< Object/world position. */
-   uint8_t color[4];  /**< RGBA, unnormalized 0-255. */
-} gx_vertex;
+/** Frame flag: at least one draw had no projection loaded, so its positions
+ *  are untransformed object coordinates. */
+#define GX_FRAME_FLAG_UNTRANSFORMED 0x1u
 
-/** Normalized draw command. */
-typedef struct gx_draw_packet
+/** Draws one frame can hold. */
+#define GX_FRAME_MAX_DRAWS 512u
+/** Vertices one frame can hold across all of its draws. */
+#define GX_FRAME_MAX_VERTICES 16384u
+
+/** One vertex in clip space. */
+typedef struct gx_frame_vertex
 {
-   uint32_t primitive; /**< #gx_primitive value. */
+   float position[4]; /**< Clip-space x, y, z, w (GX2 depth convention). */
+   uint8_t color[4];  /**< RGBA8. */
+} gx_frame_vertex;
+
+/** One GX primitive. */
+typedef struct gx_frame_draw
+{
+   uint32_t primitive; /**< #gx_primitive. */
+   uint32_t first;     /**< First vertex in the frame's pool. */
+   uint32_t count;     /**< Vertices in this draw. */
+} gx_frame_draw;
+
+/** The draws of one frame. */
+typedef struct gx_frame
+{
+   uint32_t draw_count;
    uint32_t vertex_count;
-   uint32_t vertex_stride; /**< Bytes per source vertex. */
-   gx_vertex vertices[GX_PACKET_MAX_VERTICES];
-} gx_draw_packet;
+   uint32_t flags;          /**< GX_FRAME_FLAG_* bits. */
+   uint32_t dropped_draws;  /**< Draws skipped: unsupported or no room. */
+   gx_frame_draw draws[GX_FRAME_MAX_DRAWS];
+   gx_frame_vertex vertices[GX_FRAME_MAX_VERTICES];
+} gx_frame;
 
-/** Builder state passed as the decoder callback user pointer. */
-typedef struct gx_packet_builder
+/** Builder state; pass it as the decoder callbacks' user pointer. */
+typedef struct gx_frame_builder
 {
-   gx_fifo_decoder *decoder; /**< Decoder whose CP state describes the draw. */
-   gx_draw_packet *packet;   /**< Destination packet. */
-   bool failed;              /**< True if the stream used an unsupported shape. */
-} gx_packet_builder;
+   gx_fifo_decoder *decoder; /**< Decoder whose CP state describes the draws. */
+   gx_xf_state xf;           /**< XF shadow, fed by gx_frame_builder_on_xf(). */
+   gx_frame *frame;          /**< Frame being filled. */
+   gx_vertex_status last_error; /**< Why the last dropped draw was dropped. */
+} gx_frame_builder;
+
+/** Empty a frame. */
+void
+gx_frame_clear(gx_frame *frame);
 
 /**
- * Bind a packet builder.
- *
- * @param builder Builder state.
- * @param decoder Decoder that will call ::gx_packet_builder_on_primitive.
- * @param packet  Destination packet, cleared by this call.
+ * Bind a builder to a decoder and a destination frame. The frame is cleared;
+ * the XF shadow is reset.
  *
  * @return true on success, false for NULL arguments.
  */
 bool
-gx_packet_builder_init(gx_packet_builder *builder,
-                       gx_fifo_decoder *decoder,
-                       gx_draw_packet *packet);
+gx_frame_builder_init(gx_frame_builder *builder,
+                      gx_fifo_decoder *decoder,
+                      gx_frame *frame);
+
+/** FIFO XF-load callback: updates the builder's XF shadow. */
+void
+gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsigned count);
 
 /**
- * FIFO primitive callback that appends one supported GX draw to the packet.
+ * FIFO primitive callback: decodes, transforms and appends one draw.
  *
- * Only VAT 0 with direct float XYZ positions and direct RGBA8 colour is
- * accepted. Unsupported primitives set ::gx_packet_builder.failed and leave
- * the packet's vertex_count at zero; they never read outside the supplied
- * vertex bytes.
+ * A draw whose vertices cannot be decoded, or that does not fit, is counted in
+ * gx_frame.dropped_draws and leaves the frame otherwise unchanged.
  */
 void
-gx_packet_builder_on_primitive(void *user,
-                                const gx_primitive_command *command,
-                                const uint8_t *vertices);
+gx_frame_builder_on_primitive(void *user,
+                              const gx_primitive_command *command,
+                              const uint8_t *vertices);
+
+/** Serialized size of a frame in bytes. */
+size_t
+gx_frame_serialized_size(const gx_frame *frame);
 
 /**
- * Convert one raw big-endian float to host float.
+ * Serialize a frame in the big-endian packet format.
  *
- * Exposed for the packet decoder tests and the target packet loader.
- */
-float
-gx_packet_read_float(const uint8_t *bytes);
-
-/**
- * Serialize a packet in the portable big-endian target format.
- *
- * @param packet   Packet to serialize.
- * @param buffer   Destination buffer.
- * @param capacity Destination capacity.
- * @param written  Receives the serialized size on success.
- *
- * @return true on success, false for invalid arguments or insufficient space.
+ * @return true on success, false for invalid arguments or too small a buffer.
  */
 bool
-gx_packet_serialize(const gx_draw_packet *packet,
-                    uint8_t *buffer,
-                    size_t capacity,
-                    size_t *written);
+gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size_t *written);
 
 /**
- * Parse a serialized packet.
+ * Parse a serialized frame, rejecting anything malformed: wrong magic or
+ * version, counts over the limits, draws outside the vertex pool, unknown
+ * primitives or truncated data.
  *
- * @param packet Packet to fill.
- * @param buffer Serialized bytes.
- * @param length Number of bytes available.
- *
- * @return true on success, false on a malformed or unsupported packet.
+ * @return true on success.
  */
 bool
-gx_packet_deserialize(gx_draw_packet *packet,
-                      const uint8_t *buffer,
-                      size_t length);
+gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length);

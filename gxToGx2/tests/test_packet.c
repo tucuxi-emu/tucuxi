@@ -1,135 +1,338 @@
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 #include "gx/draw.h"
 
-static void
-put_be32(uint8_t *bytes, uint32_t value)
+/* A small GX command stream writer. */
+typedef struct stream
 {
-   bytes[0] = (uint8_t) (value >> 24);
-   bytes[1] = (uint8_t) (value >> 16);
-   bytes[2] = (uint8_t) (value >> 8);
-   bytes[3] = (uint8_t) value;
+   uint8_t bytes[1024];
+   uint32_t length;
+} stream;
+
+static void
+put_u8(stream *s, uint8_t value)
+{
+   s->bytes[s->length++] = value;
 }
 
-static uint32_t
-put_float(uint8_t *bytes, float value)
+static void
+put_be32(stream *s, uint32_t value)
+{
+   put_u8(s, (uint8_t) (value >> 24));
+   put_u8(s, (uint8_t) (value >> 16));
+   put_u8(s, (uint8_t) (value >> 8));
+   put_u8(s, (uint8_t) value);
+}
+
+static void
+put_float(stream *s, float value)
 {
    uint32_t bits;
    memcpy(&bits, &value, sizeof(bits));
-   put_be32(bytes, bits);
-   return 4;
+   put_be32(s, bits);
 }
 
-GX_TEST(packet_extracts_triangle)
+static void
+put_cp(stream *s, uint8_t command, uint32_t value)
 {
-   uint8_t stream[64];
-   uint32_t cursor = 0;
+   put_u8(s, 0x08);
+   put_u8(s, command);
+   put_be32(s, value);
+}
 
-   /* CP: VCD_LO = direct position + direct colour 0. */
-   const uint8_t cp_vcd[] = { 0x08, 0x50, 0x00, 0x00, 0x22, 0x00 };
-   const uint8_t cp_vat[] = { 0x08, 0x70, 0x00, 0x01, 0x60, 0x09 };
-   memcpy(stream + cursor, cp_vcd, sizeof(cp_vcd));
-   cursor += sizeof(cp_vcd);
-   memcpy(stream + cursor, cp_vat, sizeof(cp_vat));
-   cursor += sizeof(cp_vat);
+/* XF load: 0x10, (count - 1) << 16 | address, then the words. */
+static void
+put_xf(stream *s, uint16_t address, const float *values, unsigned count)
+{
+   put_u8(s, 0x10);
+   put_be32(s, ((uint32_t) (count - 1u) << 16) | address);
+   for (unsigned i = 0; i < count; i++) {
+      put_float(s, values[i]);
+   }
+}
 
-   /* Primitive: triangles, VAT 0, three vertices. */
-   stream[cursor++] = 0x90;
-   stream[cursor++] = 0x00;
-   stream[cursor++] = 0x03;
+static void
+put_xf_word(stream *s, uint16_t address, uint32_t value)
+{
+   put_u8(s, 0x10);
+   put_be32(s, address);
+   put_be32(s, value);
+}
 
+/* VAT 0 with direct float XYZ position and direct RGBA8 colour 0. */
+static void
+put_pos_color_format(stream *s)
+{
+   put_cp(s, 0x50, 0x00002200u); /* VCD_LO: POS direct, CLR0 direct */
+   put_cp(s, 0x70, 0x00016009u); /* VAT A: POS XYZ F32, CLR0 RGBA8888 */
+}
+
+static void
+put_identity_matrix(stream *s, uint16_t row)
+{
+   const float identity[12] = {
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+   };
+   put_xf(s, (uint16_t) (row * 4u), identity, 12);
+}
+
+/* libogc guOrtho(t, b, l, r, n, f) as GX_SetProjection loads it. */
+static void
+put_ortho(stream *s, float t, float b, float l, float r, float n, float f)
+{
+   const float params[6] = {
+      2.0f / (r - l), -(r + l) / (r - l),
+      2.0f / (t - b), -(t + b) / (t - b),
+      -1.0f / (f - n), -f / (f - n),
+   };
+   put_xf(s, 0x1020, params, 6);
+   put_xf_word(s, 0x1026, 1u);
+}
+
+/* libogc GX_SetViewport(x, y, w, h, near, far). */
+static void
+put_viewport(stream *s, float x, float y, float w, float h)
+{
+   const float params[6] = {
+      w * 0.5f, -h * 0.5f, 16777215.0f,
+      x + w * 0.5f + 342.0f, y + h * 0.5f + 342.0f, 16777215.0f,
+   };
+   put_xf(s, 0x101A, params, 6);
+}
+
+static void
+put_triangle(stream *s, const float positions[3][3])
+{
+   put_u8(s, 0x90); /* triangles, VAT 0 */
+   put_u8(s, 0x00);
+   put_u8(s, 0x03);
+   for (unsigned i = 0; i < 3; i++) {
+      for (unsigned j = 0; j < 3; j++) {
+         put_float(s, positions[i][j]);
+      }
+      put_u8(s, (uint8_t) (i == 0 ? 255 : 0));
+      put_u8(s, (uint8_t) (i == 1 ? 255 : 0));
+      put_u8(s, (uint8_t) (i == 2 ? 255 : 0));
+      put_u8(s, 255);
+   }
+}
+
+static gx_frame s_frame;
+
+static void
+decode(gx_frame_builder *builder, gx_fifo_decoder *decoder, const stream *s)
+{
+   gx_fifo_callbacks callbacks;
+   memset(&callbacks, 0, sizeof(callbacks));
+   callbacks.user = builder;
+   callbacks.on_xf = gx_frame_builder_on_xf;
+   callbacks.on_primitive = gx_frame_builder_on_primitive;
+   GX_CHECK(gx_fifo_decoder_init(decoder, &callbacks));
+   GX_CHECK(gx_frame_builder_init(builder, decoder, &s_frame));
+   GX_CHECK(gx_fifo_decode(decoder, s->bytes, s->length) == GX_FIFO_OK);
+}
+
+static bool
+near(float a, float b)
+{
+   return fabsf(a - b) < 1e-4f;
+}
+
+GX_TEST(frame_transforms_through_ortho_and_viewport)
+{
+   /* The 2D setup most homebrew uses: a 640x480 pixel ortho projection and
+    * a 640x480 viewport in a 640x528 EFB. */
+   stream s = { .length = 0 };
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 0, 480, 0, 640, 0, 300);
+   put_viewport(&s, 0, 0, 640, 480);
+   const float positions[3][3] = {
+      { 320.0f, 0.0f, 0.0f },
+      { 0.0f, 480.0f, 0.0f },
+      { 640.0f, 480.0f, -150.0f },
+   };
+   put_triangle(&s, positions);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.vertex_count == 3u);
+   GX_CHECK(s_frame.flags == 0u);
+   GX_CHECK(s_frame.draws[0].primitive == GX_PRIMITIVE_TRIANGLES);
+   /* Pixel (320, 0) is the top centre of the EFB. */
+   GX_CHECK(near(s_frame.vertices[0].position[0], 0.0f));
+   GX_CHECK(near(s_frame.vertices[0].position[1], 1.0f));
+   GX_CHECK(near(s_frame.vertices[0].position[3], 1.0f));
+   /* Pixel (0, 480) is 480/528 of the way down the EFB. */
+   GX_CHECK(near(s_frame.vertices[1].position[0], -1.0f));
+   GX_CHECK(near(s_frame.vertices[1].position[1], 1.0f - 2.0f * 480.0f / 528.0f));
+   /* Depth: z = 0 is the near plane (-w), z = -150 is half way. */
+   GX_CHECK(near(s_frame.vertices[0].position[2], -1.0f));
+   GX_CHECK(near(s_frame.vertices[2].position[2], 0.0f));
+   GX_CHECK(s_frame.vertices[0].color[0] == 255u);
+   GX_CHECK(s_frame.vertices[1].color[1] == 255u);
+   GX_CHECK(s_frame.vertices[2].color[2] == 255u);
+   GX_CHECK(s_frame.vertices[2].color[3] == 255u);
+}
+
+GX_TEST(frame_transforms_through_perspective_and_matrix)
+{
+   stream s = { .length = 0 };
+   put_pos_color_format(&s);
+   /* Position matrix 1 (row 3): translate by (0, 0, -2). */
+   const float translate[12] = {
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, -2,
+   };
+   put_xf(&s, 3u * 4u, translate, 12);
+   put_cp(&s, 0x30, 3u); /* MATINDEX_A: position matrix row 3 */
+   /* guPerspective(90 degrees, aspect 1, near 1, far 3). */
+   const float persp[6] = { 1.0f, 0.0f, 1.0f, 0.0f, -0.5f, -1.5f };
+   put_xf(&s, 0x1020, persp, 6);
+   put_xf_word(&s, 0x1026, 0u);
+   put_viewport(&s, 0, 0, 640, 528);
+   const float positions[3][3] = {
+      { 1.0f, 1.0f, 0.0f },
+      { 0.0f, 0.0f, 1.0f },
+      { 0.0f, 0.0f, -1.0f },
+   };
+   put_triangle(&s, positions);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+
+   GX_CHECK(s_frame.draw_count == 1u);
+   /* View-space z = -2: w = 2, so (1, 1) lands at NDC (0.5, 0.5). */
+   GX_CHECK(near(s_frame.vertices[0].position[3], 2.0f));
+   GX_CHECK(near(s_frame.vertices[0].position[0] / s_frame.vertices[0].position[3], 0.5f));
+   GX_CHECK(near(s_frame.vertices[0].position[1] / s_frame.vertices[0].position[3], 0.5f));
+   /* View z = -1 is the near plane, z = -3 the far plane. */
+   GX_CHECK(near(s_frame.vertices[1].position[2] / s_frame.vertices[1].position[3], -1.0f));
+   GX_CHECK(near(s_frame.vertices[2].position[2] / s_frame.vertices[2].position[3], 1.0f));
+}
+
+GX_TEST(frame_maps_partial_viewport_into_efb)
+{
+   /* Identity ortho in a viewport covering the EFB's right half. */
+   stream s = { .length = 0 };
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 1, -1, -1, 1, 0, 1);
+   put_viewport(&s, 320, 0, 320, 528);
+   const float positions[3][3] = {
+      { -1.0f, 1.0f, 0.0f },
+      { 1.0f, -1.0f, 0.0f },
+      { 0.0f, 0.0f, 0.0f },
+   };
+   put_triangle(&s, positions);
+
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+
+   GX_CHECK(near(s_frame.vertices[0].position[0], 0.0f));
+   GX_CHECK(near(s_frame.vertices[0].position[1], 1.0f));
+   GX_CHECK(near(s_frame.vertices[1].position[0], 1.0f));
+   GX_CHECK(near(s_frame.vertices[1].position[1], -1.0f));
+   GX_CHECK(near(s_frame.vertices[2].position[0], 0.5f));
+}
+
+GX_TEST(frame_flags_draws_without_projection)
+{
+   stream s = { .length = 0 };
+   put_pos_color_format(&s);
    const float positions[3][3] = {
       { 320.0f, 80.0f, 0.0f },
       { 80.0f, 400.0f, 0.0f },
       { 560.0f, 400.0f, 0.0f },
    };
-   const uint8_t colours[3][4] = {
-      { 255, 0, 0, 255 },
-      { 0, 255, 0, 255 },
-      { 0, 0, 255, 255 },
-   };
-   for (unsigned i = 0; i < 3; i++) {
-      for (unsigned j = 0; j < 3; j++) {
-         cursor += put_float(stream + cursor, positions[i][j]);
-      }
-      memcpy(stream + cursor, colours[i], sizeof(colours[i]));
-      cursor += sizeof(colours[i]);
-   }
-   stream[cursor++] = 0x00; /* pad to an even command boundary */
+   put_triangle(&s, positions);
 
    gx_fifo_decoder decoder;
-   gx_fifo_callbacks callbacks;
-   gx_packet_builder builder;
-   gx_draw_packet packet;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
 
-   memset(&callbacks, 0, sizeof(callbacks));
-   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
-   GX_CHECK(gx_packet_builder_init(&builder, &decoder, &packet));
-   callbacks.user = &builder;
-   callbacks.on_primitive = gx_packet_builder_on_primitive;
-   // Reinitialize with callbacks now that the builder is bound.
-   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
-   GX_CHECK(gx_packet_builder_init(&builder, &decoder, &packet));
-
-   GX_CHECK(gx_fifo_decode(&decoder, stream, cursor) == GX_FIFO_OK);
-   GX_CHECK(!builder.failed);
-   GX_CHECK(packet.primitive == GX_PRIMITIVE_TRIANGLES);
-   GX_CHECK(packet.vertex_count == 3u);
-   GX_CHECK(packet.vertex_stride == 16u);
-   GX_CHECK(packet.vertices[0].position[0] == 320.0f);
-   GX_CHECK(packet.vertices[1].position[1] == 400.0f);
-   GX_CHECK(packet.vertices[2].color[2] == 255u);
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.flags & GX_FRAME_FLAG_UNTRANSFORMED);
+   GX_CHECK(s_frame.vertices[0].position[0] == 320.0f);
+   GX_CHECK(s_frame.vertices[0].position[3] == 1.0f);
 }
 
-GX_TEST(packet_rejects_unsupported_primitive)
+GX_TEST(frame_collects_several_primitives_and_drops_indexed)
 {
-   uint8_t stream[] = {
-      0x08, 0x50, 0x00, 0x00, 0x22, 0x00,
-      0x08, 0x70, 0x00, 0x01, 0x60, 0x09,
-      0x88, 0x00, 0x00,
-   };
+   stream s = { .length = 0 };
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 1, -1, -1, 1, 0, 1);
+   const float positions[3][3] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+   put_triangle(&s, positions);
+   put_triangle(&s, positions);
+   /* Same layout, but position indexed by an 8-bit index: dropped. */
+   put_cp(&s, 0x50, 0x00002400u);
+   put_u8(&s, 0x90);
+   put_u8(&s, 0x00);
+   put_u8(&s, 0x01);
+   put_u8(&s, 0x00); /* position index */
+   put_be32(&s, 0xFFFFFFFFu); /* colour */
+
    gx_fifo_decoder decoder;
-   gx_fifo_callbacks callbacks;
-   gx_packet_builder builder;
-   gx_draw_packet packet;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
 
-   memset(&callbacks, 0, sizeof(callbacks));
-   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
-   GX_CHECK(gx_packet_builder_init(&builder, &decoder, &packet));
-   callbacks.user = &builder;
-   callbacks.on_primitive = gx_packet_builder_on_primitive;
-   GX_CHECK(gx_fifo_decoder_init(&decoder, &callbacks));
-
-   GX_CHECK(gx_fifo_decode(&decoder, stream, sizeof(stream)) == GX_FIFO_OK);
-   GX_CHECK(builder.failed);
-   GX_CHECK(packet.vertex_count == 0u);
+   GX_CHECK(s_frame.draw_count == 2u);
+   GX_CHECK(s_frame.vertex_count == 6u);
+   GX_CHECK(s_frame.draws[1].first == 3u);
+   GX_CHECK(s_frame.draws[1].count == 3u);
+   GX_CHECK(s_frame.dropped_draws == 1u);
+   GX_CHECK(builder.last_error == GX_VERTEX_INDEXED);
 }
 
-GX_TEST(packet_serialization_round_trip)
+GX_TEST(frame_serialization_round_trip)
 {
-   gx_draw_packet source;
-   gx_draw_packet decoded;
-   uint8_t bytes[GX_PACKET_HEADER_SIZE + 3 * 16];
+   static gx_frame decoded;
+   uint8_t bytes[GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE + 4 * GX_PACKET_VERTEX_SIZE];
    size_t written = 0;
 
-   memset(&source, 0, sizeof(source));
-   source.primitive = GX_PRIMITIVE_TRIANGLES;
-   source.vertex_count = 3;
-   source.vertex_stride = 16;
-   source.vertices[0].position[0] = 1.5f;
-   source.vertices[2].position[1] = -2.0f;
-   source.vertices[1].color[3] = 0x7Fu;
+   gx_frame_clear(&s_frame);
+   s_frame.draw_count = 2;
+   s_frame.vertex_count = 4;
+   s_frame.flags = GX_FRAME_FLAG_UNTRANSFORMED;
+   s_frame.draws[0] = (gx_frame_draw) { GX_PRIMITIVE_TRIANGLES, 0, 3 };
+   s_frame.draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1 };
+   for (unsigned i = 0; i < 4; i++) {
+      for (unsigned c = 0; c < 4; c++) {
+         s_frame.vertices[i].position[c] = (float) i - 0.5f * (float) c;
+      }
+      s_frame.vertices[i].color[0] = (uint8_t) (i * 40u);
+      s_frame.vertices[i].color[3] = 0x7Fu;
+   }
 
-   GX_CHECK(gx_packet_serialize(&source, bytes, sizeof(bytes), &written));
+   GX_CHECK(gx_frame_serialized_size(&s_frame) == sizeof(bytes));
+   GX_CHECK(gx_frame_serialize(&s_frame, bytes, sizeof(bytes), &written));
    GX_CHECK(written == sizeof(bytes));
-   GX_CHECK(gx_packet_deserialize(&decoded, bytes, written));
-   GX_CHECK(decoded.primitive == source.primitive);
-   GX_CHECK(decoded.vertex_count == source.vertex_count);
-   GX_CHECK(decoded.vertices[0].position[0] == 1.5f);
-   GX_CHECK(decoded.vertices[2].position[1] == -2.0f);
+   GX_CHECK(gx_frame_deserialize(&decoded, bytes, written));
+   GX_CHECK(decoded.draw_count == 2u);
+   GX_CHECK(decoded.vertex_count == 4u);
+   GX_CHECK(decoded.flags == GX_FRAME_FLAG_UNTRANSFORMED);
+   GX_CHECK(decoded.draws[1].primitive == GX_PRIMITIVE_POINTS);
+   GX_CHECK(decoded.draws[1].first == 3u);
+   GX_CHECK(decoded.vertices[3].position[2] == 2.0f);
+   GX_CHECK(decoded.vertices[2].color[0] == 80u);
    GX_CHECK(decoded.vertices[1].color[3] == 0x7Fu);
-   GX_CHECK(!gx_packet_deserialize(&decoded, bytes, GX_PACKET_HEADER_SIZE - 1));
-   GX_CHECK(!gx_packet_serialize(&source, bytes, sizeof(bytes) - 1, &written));
+
+   GX_CHECK(!gx_frame_serialize(&s_frame, bytes, sizeof(bytes) - 1, &written));
+   GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written - 1));
+   /* A draw reaching past the vertex pool is rejected. */
+   bytes[GX_PACKET_HEADER_SIZE + GX_PACKET_DRAW_SIZE + 11] = 2;
+   GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written));
 }

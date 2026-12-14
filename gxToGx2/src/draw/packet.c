@@ -1,6 +1,6 @@
 /**
  * @file
- * @brief First-stage GX primitive to normalized packet conversion.
+ * @brief GX primitives to normalized clip-space frames, and their wire format.
  */
 
 #include "gx/draw.h"
@@ -23,155 +23,221 @@ read_be32(const uint8_t *bytes)
           ((uint32_t) bytes[2] << 8) | (uint32_t) bytes[3];
 }
 
-float
-gx_packet_read_float(const uint8_t *bytes)
+static void
+write_float(uint8_t *bytes, float value)
 {
-   const uint32_t bits = ((uint32_t) bytes[0] << 24) |
-                         ((uint32_t) bytes[1] << 16) |
-                         ((uint32_t) bytes[2] << 8) |
-                         (uint32_t) bytes[3];
+   uint32_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   write_be32(bytes, bits);
+}
+
+static float
+read_float(const uint8_t *bytes)
+{
+   const uint32_t bits = read_be32(bytes);
    float value;
    memcpy(&value, &bits, sizeof(value));
    return value;
 }
 
-bool
-gx_packet_builder_init(gx_packet_builder *builder,
-                       gx_fifo_decoder *decoder,
-                       gx_draw_packet *packet)
+static uint8_t
+unit_to_u8(float value)
 {
-   if (!builder || !decoder || !packet) {
+   if (!(value > 0.0f)) {
+      return 0;
+   }
+   if (value >= 1.0f) {
+      return 255;
+   }
+   return (uint8_t) (value * 255.0f + 0.5f);
+}
+
+void
+gx_frame_clear(gx_frame *frame)
+{
+   if (frame) {
+      frame->draw_count = 0;
+      frame->vertex_count = 0;
+      frame->flags = 0;
+      frame->dropped_draws = 0;
+   }
+}
+
+bool
+gx_frame_builder_init(gx_frame_builder *builder,
+                      gx_fifo_decoder *decoder,
+                      gx_frame *frame)
+{
+   if (!builder || !decoder || !frame) {
       return false;
    }
-
-   memset(packet, 0, sizeof(*packet));
    builder->decoder = decoder;
-   builder->packet = packet;
-   builder->failed = false;
+   builder->frame = frame;
+   builder->last_error = GX_VERTEX_OK;
+   gx_xf_reset(&builder->xf);
+   gx_frame_clear(frame);
    return true;
 }
 
 void
-gx_packet_builder_on_primitive(void *user,
-                                const gx_primitive_command *command,
-                                const uint8_t *vertices)
+gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsigned count)
 {
-   gx_packet_builder *builder = user;
-   gx_attribute position;
-   gx_attribute color;
-   gx_draw_packet *packet;
-
-   if (!builder || !builder->decoder || !builder->packet || !command ||
-       !vertices) {
-      if (builder) {
-         builder->failed = true;
-      }
-      return;
-   }
-   packet = builder->packet;
-
-   if (command->primitive != GX_PRIMITIVE_TRIANGLES ||
-       command->vat != 0u ||
-       command->count == 0u ||
-       command->count > GX_PACKET_MAX_VERTICES ||
-       command->vertex_size != 16u) {
-      builder->failed = true;
-      return;
-   }
-   if (!gx_cp_attribute(&builder->decoder->cp, command->vat, GX_ATTR_POS,
-                        &position) ||
-       !gx_cp_attribute(&builder->decoder->cp, command->vat, GX_ATTR_CLR0,
-                        &color) ||
-       position.source != GX_ATTR_DIRECT ||
-       position.components != 3u ||
-       position.component_format != GX_COMPONENT_F32 ||
-       color.source != GX_ATTR_DIRECT ||
-       color.components != 4u ||
-       color.color_format != GX_COLOR_RGBA8888) {
-      builder->failed = true;
-      return;
-   }
-
-   packet->primitive = command->primitive;
-   packet->vertex_count = command->count;
-   packet->vertex_stride = command->vertex_size;
-
-   for (uint32_t i = 0; i < command->count; i++) {
-      const uint8_t *source = vertices + i * command->vertex_size;
-      gx_vertex *destination = &packet->vertices[i];
-      destination->position[0] = gx_packet_read_float(source + 0);
-      destination->position[1] = gx_packet_read_float(source + 4);
-      destination->position[2] = gx_packet_read_float(source + 8);
-      memcpy(destination->color, source + 12, sizeof(destination->color));
+   gx_frame_builder *builder = user;
+   if (builder) {
+      gx_xf_load(&builder->xf, address, values, count);
    }
 }
 
-bool
-gx_packet_serialize(const gx_draw_packet *packet,
-                    uint8_t *buffer,
-                    size_t capacity,
-                    size_t *written)
+void
+gx_frame_builder_on_primitive(void *user,
+                              const gx_primitive_command *command,
+                              const uint8_t *vertices)
 {
-   if (!packet || !buffer || !written ||
-       packet->vertex_count > GX_PACKET_MAX_VERTICES ||
-       packet->vertex_stride != 16u) {
+   gx_frame_builder *builder = user;
+   if (!builder || !builder->frame) {
+      return;
+   }
+   gx_frame *frame = builder->frame;
+   if (!builder->decoder || !command || !vertices || command->count == 0 ||
+       command->primitive > GX_PRIMITIVE_POINTS) {
+      frame->dropped_draws++;
+      builder->last_error = GX_VERTEX_INVALID_ARGUMENT;
+      return;
+   }
+   if (frame->draw_count >= GX_FRAME_MAX_DRAWS ||
+       command->count > GX_FRAME_MAX_VERTICES - frame->vertex_count) {
+      frame->dropped_draws++;
+      builder->last_error = GX_VERTEX_SHORT;
+      return;
+   }
+
+   const gx_cp_state *cp = &builder->decoder->cp;
+   const uint32_t first = frame->vertex_count;
+   bool transformed = true;
+   for (uint32_t i = 0; i < command->count; i++) {
+      gx_vertex vertex;
+      const gx_vertex_status status =
+         gx_vertex_decode(cp, command->vat, vertices + i * command->vertex_size,
+                          command->vertex_size, &vertex);
+      if (status != GX_VERTEX_OK) {
+         /* Roll back: the draw is all or nothing. */
+         frame->vertex_count = first;
+         frame->dropped_draws++;
+         builder->last_error = status;
+         return;
+      }
+
+      const uint32_t matrix = vertex.present[GX_ATTR_POSMTXIDX]
+                                 ? vertex.matrix_index[0]
+                                 : (cp->matrix_index_a & 0x3Fu);
+      gx_frame_vertex *out = &frame->vertices[frame->vertex_count++];
+      if (!gx_xf_transform_position(&builder->xf, matrix, vertex.position, out->position)) {
+         transformed = false;
+      }
+      if (vertex.present[GX_ATTR_CLR0]) {
+         for (unsigned c = 0; c < 4; c++) {
+            out->color[c] = unit_to_u8(vertex.colors[0][c]);
+         }
+      } else {
+         memset(out->color, 0xFF, sizeof(out->color));
+      }
+   }
+
+   gx_frame_draw *draw = &frame->draws[frame->draw_count++];
+   draw->primitive = command->primitive;
+   draw->first = first;
+   draw->count = command->count;
+   if (!transformed) {
+      frame->flags |= GX_FRAME_FLAG_UNTRANSFORMED;
+   }
+}
+
+size_t
+gx_frame_serialized_size(const gx_frame *frame)
+{
+   if (!frame) {
+      return 0;
+   }
+   return GX_PACKET_HEADER_SIZE + (size_t) frame->draw_count * GX_PACKET_DRAW_SIZE +
+          (size_t) frame->vertex_count * GX_PACKET_VERTEX_SIZE;
+}
+
+bool
+gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size_t *written)
+{
+   if (!frame || !buffer || !written || frame->draw_count > GX_FRAME_MAX_DRAWS ||
+       frame->vertex_count > GX_FRAME_MAX_VERTICES) {
       return false;
    }
-   const size_t size = GX_PACKET_HEADER_SIZE + packet->vertex_count * 16u;
+   const size_t size = gx_frame_serialized_size(frame);
    if (capacity < size) {
       return false;
    }
 
    write_be32(buffer + 0, GX_PACKET_MAGIC);
    write_be32(buffer + 4, GX_PACKET_VERSION);
-   write_be32(buffer + 8, packet->primitive);
-   write_be32(buffer + 12, packet->vertex_count);
-   write_be32(buffer + 16, packet->vertex_stride);
+   write_be32(buffer + 8, frame->draw_count);
+   write_be32(buffer + 12, frame->vertex_count);
+   write_be32(buffer + 16, frame->flags);
 
-   for (uint32_t i = 0; i < packet->vertex_count; i++) {
-      uint8_t *vertex = buffer + GX_PACKET_HEADER_SIZE + i * 16u;
-      for (unsigned component = 0; component < 3; component++) {
-         uint32_t bits;
-         memcpy(&bits, &packet->vertices[i].position[component],
-                sizeof(bits));
-         write_be32(vertex + component * 4u, bits);
+   uint8_t *cursor = buffer + GX_PACKET_HEADER_SIZE;
+   for (uint32_t i = 0; i < frame->draw_count; i++) {
+      write_be32(cursor + 0, frame->draws[i].primitive);
+      write_be32(cursor + 4, frame->draws[i].first);
+      write_be32(cursor + 8, frame->draws[i].count);
+      cursor += GX_PACKET_DRAW_SIZE;
+   }
+   for (uint32_t i = 0; i < frame->vertex_count; i++) {
+      for (unsigned c = 0; c < 4; c++) {
+         write_float(cursor + c * 4u, frame->vertices[i].position[c]);
       }
-      memcpy(vertex + 12u, packet->vertices[i].color, 4);
+      memcpy(cursor + 16u, frame->vertices[i].color, 4);
+      cursor += GX_PACKET_VERTEX_SIZE;
    }
    *written = size;
    return true;
 }
 
 bool
-gx_packet_deserialize(gx_draw_packet *packet,
-                      const uint8_t *buffer,
-                      size_t length)
+gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
 {
-   if (!packet || !buffer || length < GX_PACKET_HEADER_SIZE ||
+   if (!frame || !buffer || length < GX_PACKET_HEADER_SIZE ||
        read_be32(buffer + 0) != GX_PACKET_MAGIC ||
        read_be32(buffer + 4) != GX_PACKET_VERSION) {
       return false;
    }
-   const uint32_t primitive = read_be32(buffer + 8);
-   const uint32_t count = read_be32(buffer + 12);
-   const uint32_t stride = read_be32(buffer + 16);
-   if (primitive > GX_PRIMITIVE_POINTS || count > GX_PACKET_MAX_VERTICES ||
-       stride != 16u ||
-       length < GX_PACKET_HEADER_SIZE + count * 16u) {
+   const uint32_t draws = read_be32(buffer + 8);
+   const uint32_t vertices = read_be32(buffer + 12);
+   if (draws > GX_FRAME_MAX_DRAWS || vertices > GX_FRAME_MAX_VERTICES ||
+       length < GX_PACKET_HEADER_SIZE + (size_t) draws * GX_PACKET_DRAW_SIZE +
+                   (size_t) vertices * GX_PACKET_VERTEX_SIZE) {
       return false;
    }
 
-   memset(packet, 0, sizeof(*packet));
-   packet->primitive = primitive;
-   packet->vertex_count = count;
-   packet->vertex_stride = stride;
-   for (uint32_t i = 0; i < count; i++) {
-      const uint8_t *vertex = buffer + GX_PACKET_HEADER_SIZE + i * 16u;
-      for (unsigned component = 0; component < 3; component++) {
-         packet->vertices[i].position[component] =
-            gx_packet_read_float(vertex + component * 4u);
+   const uint8_t *cursor = buffer + GX_PACKET_HEADER_SIZE;
+   for (uint32_t i = 0; i < draws; i++) {
+      const uint32_t primitive = read_be32(cursor + 0);
+      const uint32_t first = read_be32(cursor + 4);
+      const uint32_t count = read_be32(cursor + 8);
+      if (primitive > GX_PRIMITIVE_POINTS || count == 0 || first > vertices ||
+          count > vertices - first) {
+         return false;
       }
-      memcpy(packet->vertices[i].color, vertex + 12u, 4);
+      frame->draws[i].primitive = primitive;
+      frame->draws[i].first = first;
+      frame->draws[i].count = count;
+      cursor += GX_PACKET_DRAW_SIZE;
    }
+   for (uint32_t i = 0; i < vertices; i++) {
+      for (unsigned c = 0; c < 4; c++) {
+         frame->vertices[i].position[c] = read_float(cursor + c * 4u);
+      }
+      memcpy(frame->vertices[i].color, cursor + 16u, 4);
+      cursor += GX_PACKET_VERTEX_SIZE;
+   }
+   frame->draw_count = draws;
+   frame->vertex_count = vertices;
+   frame->flags = read_be32(buffer + 16);
+   frame->dropped_draws = 0;
    return true;
 }

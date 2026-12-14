@@ -2,7 +2,10 @@
 
 GX-to-GX2 translation layer for WiiToWiiU.
 
-Status: FIFO capture and host-side decoding started; no GX2 renderer code yet.
+Status: a libogc GX triangle goes all the way from the guest to GX2. Capture,
+decoding, the XF position transform and frame building are host-tested; the
+fixed-shader GX2 renderer builds for the Wii U and is used by the parent's
+`vm_test`. TEV, textures and EFB/XFB copies are still to come.
 
 The canonical design and phased plan lives in the parent repository:
 
@@ -58,6 +61,21 @@ C99 toolchain:
   encodings. Indexed attributes are reported, not resolved; the array entry
   size helper supports resolving them from guest arrays.
 
+- `include/gx/xf_state.h` — shadow of the transform unit: position matrices,
+  viewport and projection. `gx_xf_transform_position` takes an object-space
+  position through the position matrix, the perspective or orthographic
+  projection and the viewport (relative to the 640x528 EFB) to clip space,
+  with GX's [-w, 0] depth range remapped to GX2's [-w, w].
+
+- `include/gx/draw.h` — frames: a builder on the decoder that decodes every
+  primitive with `gx_vertex_decode`, transforms it, and appends it to a shared
+  clip-space vertex pool, one draw per GX primitive. Frames serialize to packet
+  version 2 (`GXP1`, big-endian) for offline replay.
+
+- `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
+  frame with a fixed position/colour shader, the EFB shown 4:3 in each render
+  target.
+
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
 decoder could not account for).
@@ -80,10 +98,13 @@ ctest --test-dir build --output-on-failure
 The parent repository runs the same steps from `tools/check.sh` when the
 submodule is initialized.
 
+The parent's `wii_gpu` device (`cpu/src/gpu.c`) feeds display lists and indexed
+XF loads from guest memory into this decoder.
+
 ## Not implemented yet
 
-- Following display lists into guest memory and the real command processor
-  register behaviour (milestone 4B);
-- XF and BP state decoding (TEV, texture and raster registers);
-- vertex attribute conversion, texture decoding and TEV lowering;
-- the GX2 renderer in `src/render`.
+- Indexed vertex attributes (they need guest arrays; the builder drops such
+  draws and counts them);
+- lighting, TEV lowering, texture decoding and blending;
+- BP raster state beyond frame boundaries (scissor, z mode, cull mode);
+- EFB copies and the real XFB size.

@@ -12,6 +12,7 @@ add_library(gx_to_gx2 STATIC
 	src/decode/cp_state.c
 	src/decode/fifo.c
 	src/decode/vertex.c
+	src/decode/xf_state.c
 	src/capture/capture.c
 	src/draw/packet.c
 )
@@ -29,7 +30,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_capture.c
 	tests/test_packet.c
 )
-target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2)
+target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)
 target_compile_options(gx_to_gx2_tests PRIVATE -Wall -Wextra -Werror)
 
