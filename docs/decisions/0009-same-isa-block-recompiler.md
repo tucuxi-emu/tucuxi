@@ -160,6 +160,17 @@ does not depend on `OSCodegenCopy`.
 Caveat: one console, one Aroma/firmware combination. The PR should record the
 firmware and Aroma versions with the report.
 
+## Codegen core and the guest thread
+
+Codegen is only usable from `OSGetCodegenCore()`, which was core 1 on the
+probe console. ADR 0007 puts the guest on core 2. When the recompiler is
+enabled, `vm_test` therefore starts the guest thread on the codegen core
+instead; the interpreter layout is unchanged. This has a real cost: the guest
+then shares core 1 with GX2 and ProcUI, so a recompiler measurement includes
+that contention. A future layout could compile and execute on the codegen
+core while keeping the guest scheduler elsewhere only if the hardware allows
+it; the probe does not.
+
 ## Alternatives considered
 
 - **Tune the interpreter only.** The measured 3.98 MIPS is already a

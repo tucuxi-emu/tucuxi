@@ -345,6 +345,10 @@ semantic versioning once there is a release to version.
   boundaries and accounts the decrementer by block. `vm_recomp` uses a
   4096-entry hash cache so real guest code does not thrash a 64-block table.
   A `gx_cpu_bench` hardware run is pending.
+- `vm_test` starts the guest thread on `OSGetCodegenCore()` when the
+  recompiler is enabled. The first boot froze because the guest ran on core 2
+  while codegen is restricted to core 1; the interpreter layout still uses
+  core 2.
 
 ### Changed
 
