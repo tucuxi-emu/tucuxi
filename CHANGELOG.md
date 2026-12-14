@@ -136,7 +136,6 @@ semantic versioning once there is a release to version.
   that draws a progress bar each frame and leaves a checksum at 0x80001004.
   First retail Wii U result: 3.98 MIPS, 7.45 guest fps, 98.75% of the time in
   the interpreter, checksum identical to the host.
-
 - gxToGx2 graphics state beyond positions and colours, all host-tested:
   - Indexed vertex attributes. `gx_vertex_decode_indexed` resolves 8- and
     16-bit indices (including index-3 normals) through a guest-memory
@@ -151,6 +150,26 @@ semantic versioning once there is a release to version.
   colour arrays with an RGB5A3 texture and a CI8 texture with a TLUT.
 - ADR 0004 (proposed): generate GLSL per TEV state and compile it on the
   console with CafeGLSL, with precompiled fallback shaders.
+- NAND filesystem on a host directory (ADR 0005). vIOS now serves `/dev/fs`
+  (CreateDir, CreateFile, ReadDir, GetAttr, SetAttr, Delete, Rename,
+  GetStats, GetUsage, GetFileStats; Format is refused) and opens NAND file
+  paths for `IOS_Read`, `IOS_Write` and `IOS_Seek`, with IOS FS error codes.
+  Guest paths follow the IOS rules, and `..`, `.`, `\` and `:` are rejected
+  so nothing outside the root is reachable. `cpu/src/nand.c` holds the model
+  and `cpu/src/nand_host.c` the few POSIX calls.
+- A generated default SYSCONF (`SCv0`, 22 items including `BT.DINF`,
+  `BT.CDIF`, `IPL.LNG`, `IPL.AR`, `IPL.E60`, `IPL.PGS` and `IPL.SADR`) and
+  an encrypted USA NTSC `setting.txt` (`cpu/src/sysconf.c`), installed into
+  the NAND root when missing. libogc's `CONF_Init` now succeeds, and
+  `WPAD_Init` returns 0 and reaches `WPAD_STATE_ENABLED`; it returned
+  `WPAD_ERR_BADCONF` before.
+- `run_guest`: `WII_NAND_ROOT` selects the NAND root. Unset, each run gets a
+  temporary directory that is deleted at exit; `off` disables the NAND.
+  `vm_test` keeps its NAND at `sd:/wiiu/vm/nand`.
+- `cpu/tests/guest/isfs_probe`: a libogc fixture that runs ISFS (create,
+  write, read back, stats, attributes, listing, usage, rename, delete, a
+  traversal attempt) and reads CONF settings; the devkitPro job requires all
+  of it to pass.
 
 ### Changed
 
@@ -161,6 +180,9 @@ semantic versioning once there is a release to version.
   image.
 - Refreshed the README and phase/API documentation to distinguish the working
   host VM and hardware harnesses from the unfinished launcher, IOS and GX work.
+- The host test runner holds 256 tests instead of 128, and a test dropped
+  because the registry is full now fails the run instead of vanishing. The
+  suite had reached exactly 128.
 
 ### Fixed
 

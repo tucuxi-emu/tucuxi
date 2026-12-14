@@ -46,3 +46,8 @@ cpu/tests/guest/wpad_input/*.elf
 cpu/tests/guest/bte_init/build/
 cpu/tests/guest/bte_init/*.dol
 cpu/tests/guest/bte_init/*.elf
+
+# ISFS/SYSCONF probe artifacts
+cpu/tests/guest/isfs_probe/build/
+cpu/tests/guest/isfs_probe/*.dol
+cpu/tests/guest/isfs_probe/*.elf

@@ -12,6 +12,10 @@
  * drawn with GX2 on the TV and the GamePad. The console is replaced by the
  * picture, so progress is logged over UDP and to sd:/vm_test.txt, and the
  * clear colour shows the VM state (see vm_status_colour()).
+ *
+ * The guest NAND (/dev/fs and NAND file paths) is the SD card directory
+ * sd:/wiiu/vm/nand, created on first run with a default SYSCONF and
+ * setting.txt. The SD card stays mounted while the guest runs.
  */
 
 #include <stdbool.h>
@@ -20,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <malloc.h>
+#include <sys/stat.h>
 
 #include <coreinit/memorymap.h>
 #include <coreinit/thread.h>
@@ -34,6 +39,7 @@
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
+#include "wii/nand.h"
 #include "wpad_wiiu.h"
 
 #ifdef WII_HAVE_GXTOGX2
@@ -197,6 +203,32 @@ fallback_program(wii_memory *memory)
    }
 }
 
+/* Put the guest NAND at sd:/wiiu/vm/nand, creating it and the default
+ * system files on first use. The SD card must be mounted. */
+static bool
+attach_nand(wii_ios *ios, wii_nand *nand)
+{
+   static const char *const dirs[] = { "/wiiu", "/wiiu/vm", "/wiiu/vm/nand" };
+   char path[WII_NAND_ROOT_MAX];
+
+   for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+      snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), dirs[i]);
+      /* Existing directories fail with EEXIST, which is fine. */
+      mkdir(path, 0777);
+   }
+   if (!wii_nand_init(nand, path)) {
+      WHBLogPrint("vm_test: no NAND (sd:/wiiu/vm/nand unusable)");
+      return false;
+   }
+   const int32_t installed = wii_nand_install_defaults(nand, NULL);
+   if (installed != WII_FS_OK) {
+      WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int) installed);
+   }
+   wii_ios_attach_nand(ios, nand);
+   WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
+   return true;
+}
+
 typedef struct ios_tick_ctx
 {
    wii_ios *ios;
@@ -250,7 +282,7 @@ write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
       }
       fclose(file);
    }
-   WHBUnmountSdCard();
+   /* main() unmounts the card: the guest NAND may still be on it. */
 }
 
 /* Interpreter throughput. Guest time is spent inside wii_cpu_run (the
@@ -513,8 +545,12 @@ main(int argc, char **argv)
 
          uint32_t entry = 0x80003100u;
          bool loaded = false;
+         /* Static: the NAND holds its open-file and attribute tables. */
+         static wii_nand nand;
+         bool have_nand = false;
 
          if (WHBMountSdCard()) {
+            have_nand = attach_nand(&ios, &nand);
             char path[256];
             snprintf(path, sizeof(path), "%s/wiiu/vm/test.dol",
                      WHBGetSdCardMountPath());
@@ -532,7 +568,6 @@ main(int argc, char **argv)
                }
                free(data);
             }
-            WHBUnmountSdCard();
          }
 
          if (!loaded) {
@@ -562,6 +597,10 @@ main(int argc, char **argv)
          report(&cpu, &guest, memory.mapped, loaded, reason, extra);
 #endif
          wpad_wiiu_shutdown();
+         if (have_nand) {
+            wii_nand_close_all(&nand);
+         }
+         WHBUnmountSdCard();
       }
    }
 

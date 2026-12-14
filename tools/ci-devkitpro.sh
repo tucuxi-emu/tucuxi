@@ -67,6 +67,11 @@ done
 	make clean
 	make
 )
+(
+	cd cpu/tests/guest/isfs_probe
+	make clean
+	make
+)
 cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
@@ -96,6 +101,16 @@ grep -F 'mem[0x80001004] = 0x00000000' <<<"$bte_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000000' <<<"$bte_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000000' <<<"$bte_output" >/dev/null
 
+# ISFS through /dev/fs on a temporary host NAND: every step must pass ([0] and
+# [1] zero), and CONF must read the generated SYSCONF (English, speaker 0x58).
+isfs_output="$(cpu/build-ci/run_guest cpu/tests/guest/isfs_probe/isfs_probe.dol \
+	1000000 0x80001000)"
+printf '%s\n' "$isfs_output"
+grep -F 'mem[0x80001000] = 0x00000000' <<<"$isfs_output" >/dev/null
+grep -F 'mem[0x80001004] = 0x00000000' <<<"$isfs_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000001' <<<"$isfs_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000058' <<<"$isfs_output" >/dev/null
+
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol
 test -s tools/wiiprogs/gx_raw_triangle/gx_raw_triangle.dol
@@ -110,5 +125,6 @@ test -s cpu/tests/guest/irq.dol
 test -s cpu/tests/guest/libogc_probe/libogc_probe.dol
 test -s cpu/tests/guest/wpad_input/wpad_input.dol
 test -s cpu/tests/guest/bte_init/bte_init.dol
+test -s cpu/tests/guest/isfs_probe/isfs_probe.dol
 
 echo "devkitPro artifacts built"

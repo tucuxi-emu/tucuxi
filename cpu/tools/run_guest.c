@@ -1,13 +1,19 @@
+/* mkdtemp, mkdir and rmdir are POSIX; the tool builds with -std=c99. */
+#define _POSIX_C_SOURCE 200809L
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "wii/cpu.h"
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
+#include "wii/nand.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include "wii/gpu.h"
@@ -135,6 +141,71 @@ ios_tick(void *ctx)
    wii_ios_tick(state->ios);
 }
 
+/* The guest NAND. WII_NAND_ROOT selects it:
+ *   unset    a fresh temporary directory, deleted when the run ends;
+ *   "off"    no NAND: /dev/fs opens but its ioctls fail, as before FS existed;
+ *   a path   a persistent directory, created if missing.
+ * Missing SYSCONF and setting.txt are generated into the root either way. */
+typedef struct nand_setup
+{
+   wii_nand nand;
+   bool enabled;
+   bool temporary;
+} nand_setup;
+
+static bool
+nand_setup_open(nand_setup *setup)
+{
+   const char *root = getenv("WII_NAND_ROOT");
+   char temporary[WII_NAND_ROOT_MAX];
+
+   memset(setup, 0, sizeof(*setup));
+   if (root && strcmp(root, "off") == 0) {
+      printf("nand: off\n");
+      return true;
+   }
+   if (!root || root[0] == '\0') {
+      const char *base = getenv("TMPDIR");
+      snprintf(temporary, sizeof(temporary), "%s/wii-nand-XXXXXX",
+               base && base[0] ? base : "/tmp");
+      if (!mkdtemp(temporary)) {
+         perror("mkdtemp");
+         return false;
+      }
+      root = temporary;
+      setup->temporary = true;
+   } else if (mkdir(root, 0777) != 0 && errno != EEXIST) {
+      perror(root);
+      return false;
+   }
+
+   if (!wii_nand_init(&setup->nand, root)) {
+      fprintf(stderr, "nand: %s is not a usable directory\n", root);
+      return false;
+   }
+   setup->enabled = true;
+   const int32_t installed = wii_nand_install_defaults(&setup->nand, NULL);
+   if (installed != WII_FS_OK) {
+      fprintf(stderr, "nand: could not install SYSCONF (%d)\n", (int) installed);
+   }
+   printf("nand: %s (%s)\n", setup->nand.root, setup->temporary ? "temporary" : "persistent");
+   return true;
+}
+
+static void
+nand_setup_close(nand_setup *setup)
+{
+   if (!setup->enabled) {
+      return;
+   }
+   wii_nand_close_all(&setup->nand);
+   if (setup->temporary) {
+      if (wii_nand_wipe(&setup->nand) != WII_FS_OK || rmdir(setup->nand.root) != 0) {
+         fprintf(stderr, "nand: could not remove %s\n", setup->nand.root);
+      }
+   }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -194,6 +265,17 @@ main(int argc, char **argv)
    wii_bt bt;
    wii_bt_init(&bt);
    wii_ios_attach_bt(&ios, &bt);
+   /* Static: wii_nand holds open-file and attribute tables. */
+   static nand_setup nand;
+   if (!nand_setup_open(&nand)) {
+      free(file_data);
+      free(mem1);
+      free(mem2);
+      return 2;
+   }
+   if (nand.enabled) {
+      wii_ios_attach_nand(&ios, &nand.nand);
+   }
    const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
    if (wpad_buttons) {
       const unsigned long buttons = strtoul(wpad_buttons, NULL, 16);
@@ -473,6 +555,7 @@ main(int argc, char **argv)
       }
    }
 
+   nand_setup_close(&nand);
    const int result = reason == WII_HALT_SC ? 0 : 1;
    free(file_data);
    free(mem1);

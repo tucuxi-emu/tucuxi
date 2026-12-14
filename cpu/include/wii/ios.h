@@ -6,8 +6,9 @@
  * @{
  *
  * The guest sees the Wii IPC registers at 0xCD000000 (libogc) and the alternate
- * 0xCD800000 alias. Phase 3A implements the mailbox and enough of `/dev/es` to
- * open and close it; other commands return -4 for now.
+ * 0xCD800000 alias. It serves basic `/dev/es` ioctlvs, the Bluetooth dongle,
+ * an internal `/dev/wpad` probe and, with a NAND attached (::wii_ios_attach_nand),
+ * `/dev/fs` and NAND files. Unsupported commands return -4.
  *
  * The X1 write decodes and acknowledges a request. Most requests complete
  * immediately; device reads that wait for data (the Bluetooth dongle's event
@@ -22,6 +23,7 @@
 #include "wii/dsp.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
+#include "wii/nand.h"
 #include "wii/wpad.h"
 
 #ifdef __cplusplus
@@ -49,6 +51,30 @@ extern "C" {
 
 /** @brief Reads one Bluetooth endpoint can hold open at a time. */
 #define WII_IOS_BT_READS 4u
+
+/** @brief Descriptors of `/dev/fs` and NAND files that can be open at once:
+ *  every NAND file slot plus room for several `/dev/fs` opens. */
+#define WII_IOS_FS_HANDLES (WII_NAND_MAX_FILES + 16u)
+
+/** @brief What an FS descriptor refers to. */
+typedef enum wii_ios_fs_kind
+{
+   WII_IOS_FS_FREE = 0,
+   /** `/dev/fs`, which takes the filesystem ioctls. */
+   WII_IOS_FS_DEVICE,
+   /** A NAND file, which takes read, write, seek and GetFileStats. */
+   WII_IOS_FS_FILE
+} wii_ios_fs_kind;
+
+/** @brief An open `/dev/fs` or NAND file descriptor. */
+typedef struct wii_ios_fs_handle
+{
+   wii_ios_fs_kind kind;
+   /** Descriptor the guest holds. */
+   uint32_t fd;
+   /** NAND file slot, for ::WII_IOS_FS_FILE. */
+   int file;
+} wii_ios_fs_handle;
 
 /** @brief A USB read waiting for data from the Bluetooth controller. */
 typedef struct wii_ios_usb_read
@@ -107,6 +133,10 @@ typedef struct wii_ios
    wii_ios_usb_endpoint bt_event_reads;
    /** Bulk-endpoint (0x82, ACL in) reads waiting for data. */
    wii_ios_usb_endpoint bt_acl_reads;
+   /** Optional NAND behind `/dev/fs` and file paths; not owned. */
+   wii_nand *nand;
+   /** Open `/dev/fs` and NAND file descriptors (used when @ref nand is set). */
+   wii_ios_fs_handle fs_handles[WII_IOS_FS_HANDLES];
    /** Physical request addresses whose replies are waiting to be published. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
    /** Index of the oldest queued reply. */
@@ -175,6 +205,22 @@ wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
  */
 void
 wii_ios_attach_bt(wii_ios *ios, wii_bt *bt);
+
+/**
+ * @brief Attach the NAND filesystem.
+ *
+ * With a NAND, `/dev/fs` takes the ISFS ioctls (CreateDir, ReadDir,
+ * GetAttr, SetAttr, Delete, Rename, CreateFile, GetStats, GetUsage,
+ * GetFileStats), and IOS_Open of any path outside `/dev/` opens a NAND file
+ * for IOS_Read, IOS_Write and IOS_Seek. Results are IOS FS codes
+ * (`WII_FS_E*`). Without one, `/dev/fs` opens but its ioctls fail with -4
+ * and other paths return -6, as before.
+ *
+ * @param ios  Mailbox state.
+ * @param nand Initialised NAND, or NULL to detach; must outlive @p ios.
+ */
+void
+wii_ios_attach_nand(wii_ios *ios, wii_nand *nand);
 
 /**
  * @brief Publish a completed reply.

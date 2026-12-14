@@ -79,15 +79,74 @@ path.
 Order of work, driven by what a boot needs:
 
 Implemented: `IOS_Ioctlv` parsing plus ES `GetTitleId` (0x20) and
-`GetDeviceId` (0x07).
+`GetDeviceId` (0x07), and `/dev/fs` with NAND files (below).
 
 Next:
 
 1. More ES ioctlvs: TMD, ticket and content reads; signature checks are
    intentionally absent.
-2. `/dev/fs` + NAND mount: a small read-only tree backed by host files.
-3. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
-4. `/dev/sdio` and `/dev/usb` storage.
+2. `/dev/di`: read sectors from an ISO/WBFS image; AES/ticket decryption later.
+3. `/dev/sdio` and `/dev/usb` storage.
+
+### `/dev/fs` and the NAND
+
+The NAND is a host directory ([ADR 0005](decisions/0005-host-backed-nand.md)):
+NAND path `/shared2/sys/SYSCONF` is `<root>/shared2/sys/SYSCONF`.
+`cpu/src/nand.c` (`wii_nand`) implements the FS operations and returns IOS FS
+codes; `cpu/src/ios.c` routes requests to it once `wii_ios_attach_nand` has
+been called. Without a NAND, `/dev/fs` opens but its ioctls return -4 and
+other paths -6, as before.
+
+| Request | Layout (libogc `isfs.c`) | Result |
+|---|---|---|
+| `IOS_Open(path, mode)` outside `/dev/` | mode 0–3 | fd, -106, -101, -109 |
+| `IOS_Read` / `IOS_Write` | buffer, length | bytes moved, -102 wrong mode |
+| `IOS_Seek` | offset, whence 0/1/2 | new position; -101 outside the file |
+| ioctl 2 GetStats | out 0x1C: 7 words | 0 |
+| ioctl 3/9 CreateDir/CreateFile | in 0x4C attribute block | 0, -105, -106 |
+| ioctlv 4 ReadDir | 1+1 (count) or 2+2 (names) | 0, -101 for a file |
+| ioctl 5/6 SetAttr/GetAttr | attribute block / path → block | 0, -106 |
+| ioctl 7 Delete | path (64) | 0, -106; directories recursively |
+| ioctl 8 Rename | old + new path (128) | 0; replaces a target of the same kind |
+| ioctl 11 GetFileStats (file fd) | out: size, position | 0 |
+| ioctlv 12 GetUsage | 1 in, 2 out: clusters, inodes | 0 |
+| ioctl 1 Format | — | -102 (refused) |
+
+The attribute block is u32 owner, u16 group, path[64], owner/group/other
+permission bytes, attribute byte. Paths must be absolute, shorter than 64
+bytes, with 1–12-byte components and at most 8 of them (-110 beyond).
+`.`/`..` components, `\`, `:` and control characters are rejected so a path
+cannot leave the root. ReadDir lists names in byte order, packed with NUL
+separators, and hides host entries IOS could not name.
+
+Missing system files are generated into the root (`cpu/src/sysconf.c`):
+
+- `/shared2/sys/SYSCONF`, 0x4000 bytes: `SCv0`, item count, offset table plus
+  an end offset, items (type in bits 5–7 and name length − 1 in bits 0–4 of
+  the first byte, then name and data), `SCed` at 0x3FFC. Items: `BT.DINF`
+  (0x461, no registered remote), `BT.CDIF` (0x205), `BT.SENS`, `BT.BAR`,
+  `BT.SPKV`, `BT.MOT`, `IPL.CB`, `IPL.AR` (4:3), `IPL.SSV`, `IPL.LNG`
+  (English), `IPL.SADR` (0x1007, USA), `IPL.CD`, `IPL.CD2`, `IPL.EULA`,
+  `IPL.PGS` (interlaced), `IPL.E60`, `IPL.DH`, `IPL.SND`, `IPL.IDL`,
+  `IPL.NIK`, `IPL.PC`, `NET.WCFG`. Sources: WiiBrew, libogc `conf.c`,
+  Dolphin `SysConf.cpp`.
+- `/title/00000001/00000002/data/setting.txt`: `AREA=USA`, `VIDEO=NTSC`,
+  `GAME=US`, ... XOR-encrypted with the rotating key `0x73B5DBFA`.
+- The directories `/shared2/sys`, `/title/00000001/00000002/data` and `/tmp`.
+
+Roots: `run_guest` makes a temporary directory per run and deletes it at
+exit; `WII_NAND_ROOT=<dir>` keeps a persistent one and `WII_NAND_ROOT=off`
+disables the NAND. `vm_test` uses `sd:/wiiu/vm/nand`.
+
+Verified by `cpu/tests/test_nand.c`, `cpu/tests/test_ios_fs.c` and the
+libogc fixture `cpu/tests/guest/isfs_probe`, which runs every ISFS call above
+and reads CONF settings (`mem[0x80001000..0C] = 0, 0, 1, 0x58`).
+
+Not modelled: owner and permission checks (every caller has full access),
+attributes across runs (they are kept in memory), FST order in listings, and
+capacity limits. libogc's setting.txt getters work: `CONF_GetRegion`,
+`CONF_GetArea` and `CONF_GetVideo` return US, USA and NTSC (they needed
+`eqv`, which newlib's `strchr` uses).
 
 ## IRQ and scheduling (3C start)
 
@@ -177,8 +236,10 @@ What works today, verified by `cpu/tests/guest/bte_init`:
   at +0, as hardware IOS does.
 
 Not yet modelled: Inquiry, Create Connection, incoming connection requests,
-L2CAP, and Wii Remote HID reports. `WPAD_Init` also needs SYSCONF (`BT.DINF`)
-through `/dev/fs` before it starts BTE.
+L2CAP, and Wii Remote HID reports. With the NAND in place, libogc's
+`WPAD_Init` reads `BT.DINF` and `BT.CDIF`, saves SYSCONF back, brings up BTE
+and returns 0 with `WPAD_STATE_ENABLED` and page scan on; `WPAD_Probe(0)`
+reports no controller, because no remote is registered or connects.
 
 `tools/wiiuprogs/vm_test` now has a `padscore` backend: it calls `WPADInit`,
 `WPADProbe` and `WPADRead`, then maps buttons, accelerometer, IR and extension
@@ -190,7 +251,8 @@ gap above.
 ## Tests
 
 - Host: `wii_cpu_tests`, including IOS open/close, ES `GetTitleId`, async
-  completion/IRQ, external IRQ delivery and the priority queue.
+  completion/IRQ, external IRQ delivery, the priority queue, and the NAND,
+  SYSCONF and `/dev/fs` tests.
 - Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the
   async completion IRQ, clears the PPC flag and reports fd/open result/success.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test` and
