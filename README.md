@@ -13,6 +13,14 @@ for PCs; this project tries to do something similar on the console itself.
 > libogc homebrew test programs on a retail Wii U. If you want to play Wii
 > games today, use vWii or Dolphin.
 
+![A Wii program running on a Wii U GamePad through Tucuxi](docs/images/wiiu-gx-cpu-bench.gif)
+
+*`gx_cpu_bench`, a Wii program, running inside Tucuxi on a retail Wii U
+GamePad: its GX graphics are drawn through GX2. The overlay shows the
+current state of things: 7.5 fps, with the interpreter keeping one CPU core
+at 99%. Speeding up the CPU emulation with a recompiler (milestone M2)
+is next.*
+
 Tucuxi is not affiliated with or endorsed by Nintendo. It contains no
 Nintendo code, firmware, keys or games, and you need none to build or test it.
 
