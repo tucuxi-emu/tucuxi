@@ -161,6 +161,9 @@ semantic versioning once there is a release to version.
   image.
 - Refreshed the README and phase/API documentation to distinguish the working
   host VM and hardware harnesses from the unfinished launcher, IOS and GX work.
+- The host test runner holds 256 tests instead of 128, and a test dropped
+  because the registry is full now fails the run instead of vanishing. The
+  suite had reached exactly 128.
 
 ### Fixed
 

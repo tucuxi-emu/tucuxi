@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MAX_TESTS 128
+#define MAX_TESTS 256
 
 typedef struct test_entry
 {
@@ -19,7 +19,9 @@ void
 wii_test_register(const char *name, wii_test_fn fn)
 {
    if (s_test_count >= MAX_TESTS) {
+      /* A dropped test must fail the run, not vanish. */
       fprintf(stderr, "test registry full, dropping %s\n", name);
+      s_failure_count++;
       return;
    }
    s_tests[s_test_count].name = name;
