@@ -516,6 +516,10 @@ main(int argc, char **argv)
       sExpectedErrors++;
    }
 
+   if (!load_program(sProgramD, WII_ARRAY_SIZE(sProgramD))) {
+      sStatus = 17;
+      goto done;
+   }
    PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
    wii_cpu recomp_d;
    vm_recomp dispatcher;
@@ -546,6 +550,10 @@ main(int argc, char **argv)
       sExpectedErrors++;
    }
 
+   if (!load_program(sProgramE, WII_ARRAY_SIZE(sProgramE))) {
+      sStatus = 18;
+      goto done;
+   }
    PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
    wii_cpu recomp_e;
    vm_recomp dispatcher_e;
