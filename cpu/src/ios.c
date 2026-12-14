@@ -10,6 +10,9 @@
 
 #define IPC_CMD_OPEN  1u
 #define IPC_CMD_CLOSE 2u
+#define IPC_CMD_READ  3u
+#define IPC_CMD_WRITE 4u
+#define IPC_CMD_SEEK  5u
 #define IPC_CMD_IOCTL 6u
 #define IPC_CMD_IOCTLV 7u
 #define IPC_CMD_REPLY  8u
@@ -223,6 +226,531 @@ cancel_endpoint(wii_ios *ios, wii_ios_usb_endpoint *endpoint)
    endpoint->count = 0;
 }
 
+static bool
+read_vector(wii_memory *memory, uint32_t address, uint32_t *data, uint32_t *length)
+{
+   return wii_mem_read(memory, address, 4, data) &&
+          wii_mem_read(memory, address + 4u, 4, length);
+}
+
+/* Resolve ioctlv vector `index` to a mapped guest buffer. */
+static bool
+read_mapped_vector(wii_memory *memory, uint32_t vectors, uint32_t index,
+                   uint32_t *guest, uint32_t *length)
+{
+   uint32_t data = 0;
+   if (!read_vector(memory, vectors + index * 8u, &data, length)) {
+      return false;
+   }
+   *guest = physical_to_guest(data);
+   return *guest != 0 && wii_mem_is_mapped(memory, *guest, *length);
+}
+
+/* ---- /dev/fs and NAND files ------------------------------------------- *
+ *
+ * Layouts follow libogc isfs.c (the caller) and Dolphin's Core/IOS/FS
+ * (FileSystemProxy.cpp). An IOS FS result is returned as the request result,
+ * so the handlers return int32_t and the caller writes it.
+ */
+
+/* /dev/fs ioctl numbers (libogc isfs.c ISFS_IOCTL_*). */
+#define FS_IOCTL_FORMAT          1u
+#define FS_IOCTL_GETSTATS        2u
+#define FS_IOCTL_CREATEDIR       3u
+#define FS_IOCTLV_READDIR        4u
+#define FS_IOCTL_SETATTR         5u
+#define FS_IOCTL_GETATTR         6u
+#define FS_IOCTL_DELETE          7u
+#define FS_IOCTL_RENAME          8u
+#define FS_IOCTL_CREATEFILE      9u
+#define FS_IOCTL_SETFILEVERCTRL 10u
+#define FS_IOCTL_GETFILESTATS   11u
+#define FS_IOCTLV_GETUSAGE      12u
+#define FS_IOCTL_SHUTDOWN       13u
+
+/* ISFS attribute block (libogc struct isfs_cb fsattr, Dolphin ISFSParams):
+ * u32 owner, u16 group, char path[64], owner/group/other permission bytes,
+ * attribute byte. libogc pads it to 0x4C; IOS uses the first 0x4A bytes. */
+#define FS_ATTR_OWNER       0u
+#define FS_ATTR_GROUP       4u
+#define FS_ATTR_PATH        6u
+#define FS_ATTR_OWNER_PERM 70u
+#define FS_ATTR_GROUP_PERM 71u
+#define FS_ATTR_OTHER_PERM 72u
+#define FS_ATTR_ATTRIBUTES 73u
+#define FS_ATTR_SIZE     0x4Au
+
+/* GetStats returns seven words; GetFileStats returns size and position. */
+#define FS_STATS_SIZE     0x1Cu
+#define FS_FILESTATS_SIZE 8u
+/* Rename takes two 64-byte paths back to back. */
+#define FS_RENAME_SIZE    (2u * WII_NAND_PATH_MAX)
+
+/* Bytes moved between guest memory and the host file per step. */
+#define FS_TRANSFER_CHUNK 2048u
+
+static wii_ios_fs_handle *
+find_fs_handle(wii_ios *ios, uint32_t fd)
+{
+   if (!ios->nand) {
+      return NULL;
+   }
+   for (unsigned i = 0; i < WII_IOS_FS_HANDLES; i++) {
+      if (ios->fs_handles[i].kind != WII_IOS_FS_FREE && ios->fs_handles[i].fd == fd) {
+         return &ios->fs_handles[i];
+      }
+   }
+   return NULL;
+}
+
+static wii_ios_fs_handle *
+free_fs_handle(wii_ios *ios)
+{
+   for (unsigned i = 0; i < WII_IOS_FS_HANDLES; i++) {
+      if (ios->fs_handles[i].kind == WII_IOS_FS_FREE) {
+         return &ios->fs_handles[i];
+      }
+   }
+   return NULL;
+}
+
+/* Copy a NUL-terminated path from a guest buffer of @p length bytes. IOS
+ * paths are at most 63 characters; an unterminated path is invalid. */
+static int32_t
+read_guest_path(wii_ios *ios, uint32_t guest, uint32_t length, char *path)
+{
+   const uint32_t limit = length < WII_NAND_PATH_MAX ? length : WII_NAND_PATH_MAX;
+   uint8_t bytes[WII_NAND_PATH_MAX];
+
+   if (!guest || limit == 0 || !wii_mem_read_bytes(ios->memory, guest, bytes, limit)) {
+      return WII_FS_EINVAL;
+   }
+   const uint8_t *end = memchr(bytes, 0, limit);
+   if (!end) {
+      return WII_FS_EINVAL;
+   }
+   memcpy(path, bytes, (size_t) (end - bytes) + 1u);
+   return WII_FS_OK;
+}
+
+/* Translate an ioctl buffer and check that @p need bytes of it are mapped. */
+static uint32_t
+fs_buffer(wii_ios *ios, uint32_t physical, uint32_t length, uint32_t need)
+{
+   const uint32_t guest = physical_to_guest(physical);
+   if (!guest || length < need || !wii_mem_is_mapped(ios->memory, guest, need)) {
+      return 0;
+   }
+   return guest;
+}
+
+/* Parse an attribute block: path and attributes. */
+static int32_t
+read_fs_attr(wii_ios *ios, uint32_t guest, char *path, wii_nand_attr *attr)
+{
+   uint32_t owner = 0;
+   uint32_t group = 0;
+   uint32_t owner_perm = 0;
+   uint32_t group_perm = 0;
+   uint32_t other_perm = 0;
+   uint32_t attributes = 0;
+
+   if (!wii_mem_read(ios->memory, guest + FS_ATTR_OWNER, 4, &owner) ||
+       !wii_mem_read(ios->memory, guest + FS_ATTR_GROUP, 2, &group) ||
+       !wii_mem_read(ios->memory, guest + FS_ATTR_OWNER_PERM, 1, &owner_perm) ||
+       !wii_mem_read(ios->memory, guest + FS_ATTR_GROUP_PERM, 1, &group_perm) ||
+       !wii_mem_read(ios->memory, guest + FS_ATTR_OTHER_PERM, 1, &other_perm) ||
+       !wii_mem_read(ios->memory, guest + FS_ATTR_ATTRIBUTES, 1, &attributes)) {
+      return WII_FS_EINVAL;
+   }
+   attr->owner_id = owner;
+   attr->group_id = (uint16_t) group;
+   attr->owner_perm = (uint8_t) owner_perm;
+   attr->group_perm = (uint8_t) group_perm;
+   attr->other_perm = (uint8_t) other_perm;
+   attr->attributes = (uint8_t) attributes;
+   return read_guest_path(ios, guest + FS_ATTR_PATH, WII_NAND_PATH_MAX, path);
+}
+
+static int32_t
+write_fs_attr(wii_ios *ios, uint32_t guest, const char *path, const wii_nand_attr *attr)
+{
+   uint8_t path_bytes[WII_NAND_PATH_MAX];
+
+   memset(path_bytes, 0, sizeof(path_bytes));
+   memcpy(path_bytes, path, strlen(path) + 1u);
+   const bool written =
+      wii_mem_write(ios->memory, guest + FS_ATTR_OWNER, 4, attr->owner_id) &&
+      wii_mem_write(ios->memory, guest + FS_ATTR_GROUP, 2, attr->group_id) &&
+      wii_mem_write_bytes(ios->memory, guest + FS_ATTR_PATH, path_bytes,
+                          sizeof(path_bytes)) &&
+      wii_mem_write(ios->memory, guest + FS_ATTR_OWNER_PERM, 1, attr->owner_perm) &&
+      wii_mem_write(ios->memory, guest + FS_ATTR_GROUP_PERM, 1, attr->group_perm) &&
+      wii_mem_write(ios->memory, guest + FS_ATTR_OTHER_PERM, 1, attr->other_perm) &&
+      wii_mem_write(ios->memory, guest + FS_ATTR_ATTRIBUTES, 1, attr->attributes);
+   return written ? WII_FS_OK : WII_FS_EINVAL;
+}
+
+static int32_t
+fs_get_stats(wii_ios *ios, uint32_t output)
+{
+   wii_nand_stats stats;
+   const int32_t result = wii_nand_get_stats(ios->nand, &stats);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   const uint32_t words[7] = {
+      stats.cluster_size, stats.free_clusters, stats.used_clusters, stats.bad_clusters,
+      stats.reserved_clusters, stats.free_inodes, stats.used_inodes,
+   };
+   for (unsigned i = 0; i < 7; i++) {
+      if (!wii_mem_write(ios->memory, output + i * 4u, 4, words[i])) {
+         return WII_FS_EINVAL;
+      }
+   }
+   return WII_FS_OK;
+}
+
+/* An ioctl on /dev/fs. Buffers are physical addresses. */
+static int32_t
+fs_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
+                uint32_t output, uint32_t output_length)
+{
+   char path[WII_NAND_PATH_MAX];
+   char path_new[WII_NAND_PATH_MAX];
+   wii_nand_attr attr;
+   uint32_t guest = 0;
+   int32_t result = WII_FS_OK;
+
+   switch (ioctl) {
+   case FS_IOCTL_FORMAT:
+      /* Only the system menu (uid 0) may format; refuse everyone. */
+      return WII_FS_EACCESS;
+   case FS_IOCTL_GETSTATS:
+      guest = fs_buffer(ios, output, output_length, FS_STATS_SIZE);
+      return guest ? fs_get_stats(ios, guest) : WII_FS_EINVAL;
+   case FS_IOCTL_CREATEDIR:
+   case FS_IOCTL_CREATEFILE:
+   case FS_IOCTL_SETATTR:
+      guest = fs_buffer(ios, input, input_length, FS_ATTR_SIZE);
+      if (!guest) {
+         return WII_FS_EINVAL;
+      }
+      result = read_fs_attr(ios, guest, path, &attr);
+      if (result != WII_FS_OK) {
+         return result;
+      }
+      if (ioctl == FS_IOCTL_CREATEDIR) {
+         return wii_nand_create_dir(ios->nand, path, &attr);
+      }
+      if (ioctl == FS_IOCTL_CREATEFILE) {
+         return wii_nand_create_file(ios->nand, path, &attr);
+      }
+      return wii_nand_set_attr(ios->nand, path, &attr);
+   case FS_IOCTL_GETATTR: {
+      const uint32_t in = fs_buffer(ios, input, input_length, 1);
+      guest = fs_buffer(ios, output, output_length, FS_ATTR_SIZE);
+      if (!in || !guest) {
+         return WII_FS_EINVAL;
+      }
+      result = read_guest_path(ios, in, input_length, path);
+      if (result == WII_FS_OK) {
+         result = wii_nand_get_attr(ios->nand, path, &attr);
+      }
+      return result == WII_FS_OK ? write_fs_attr(ios, guest, path, &attr) : result;
+   }
+   case FS_IOCTL_DELETE:
+      guest = fs_buffer(ios, input, input_length, 1);
+      if (!guest) {
+         return WII_FS_EINVAL;
+      }
+      result = read_guest_path(ios, guest, input_length, path);
+      return result == WII_FS_OK ? wii_nand_delete(ios->nand, path) : result;
+   case FS_IOCTL_RENAME:
+      guest = fs_buffer(ios, input, input_length, FS_RENAME_SIZE);
+      if (!guest) {
+         return WII_FS_EINVAL;
+      }
+      result = read_guest_path(ios, guest, WII_NAND_PATH_MAX, path);
+      if (result == WII_FS_OK) {
+         result = read_guest_path(ios, guest + WII_NAND_PATH_MAX, WII_NAND_PATH_MAX,
+                                  path_new);
+      }
+      return result == WII_FS_OK ? wii_nand_rename(ios->nand, path, path_new) : result;
+   case FS_IOCTL_SETFILEVERCTRL:
+      /* Obsolete in retail IOS; accepted and ignored. */
+      return WII_FS_OK;
+   case FS_IOCTL_SHUTDOWN:
+      /* Nothing is cached: every write is already on the host. */
+      return WII_FS_OK;
+   default:
+      return WII_FS_EINVAL;
+   }
+}
+
+/* GetFileStats on a file descriptor. */
+static int32_t
+fs_file_ioctl(wii_ios *ios, const wii_ios_fs_handle *handle, uint32_t ioctl,
+              uint32_t output, uint32_t output_length)
+{
+   uint32_t size = 0;
+   uint32_t position = 0;
+
+   if (ioctl != FS_IOCTL_GETFILESTATS) {
+      return WII_FS_EINVAL;
+   }
+   const uint32_t guest = fs_buffer(ios, output, output_length, FS_FILESTATS_SIZE);
+   if (!guest) {
+      return WII_FS_EINVAL;
+   }
+   const int32_t result = wii_nand_file_stats(ios->nand, handle->file, &size, &position);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   if (!wii_mem_write(ios->memory, guest, 4, size) ||
+       !wii_mem_write(ios->memory, guest + 4u, 4, position)) {
+      return WII_FS_EINVAL;
+   }
+   return WII_FS_OK;
+}
+
+/* Writes ReadDir names into guest memory, packed and NUL-terminated. */
+typedef struct guest_names
+{
+   wii_memory *memory;
+   uint32_t address;
+   uint32_t capacity;
+   uint32_t used;
+} guest_names;
+
+static bool
+write_guest_name(void *ctx, const char *name)
+{
+   guest_names *names = ctx;
+   const uint32_t length = (uint32_t) strlen(name) + 1u;
+   if (names->used + length > names->capacity ||
+       !wii_mem_write_bytes(names->memory, names->address + names->used, name, length)) {
+      return false;
+   }
+   names->used += length;
+   return true;
+}
+
+/* ReadDir: 1 in (path) + 1 out (count), or 2 in (path, max count) + 2 out
+ * (names, count). */
+static int32_t
+fs_read_dir(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   char path[WII_NAND_PATH_MAX];
+   uint32_t path_guest = 0;
+   uint32_t path_length = 0;
+   uint32_t count_guest = 0;
+   uint32_t count_length = 0;
+   uint32_t count = 0;
+   int32_t result = WII_FS_OK;
+
+   if (!((count_in == 1 && count_io == 1) || (count_in == 2 && count_io == 2)) ||
+       !read_mapped_vector(ios->memory, vectors, 0, &path_guest, &path_length) ||
+       !read_mapped_vector(ios->memory, vectors, count_in + count_io - 1u, &count_guest,
+                           &count_length) ||
+       count_length < 4) {
+      return WII_FS_EINVAL;
+   }
+   result = read_guest_path(ios, path_guest, path_length, path);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+
+   if (count_in == 1) {
+      result = wii_nand_list_dir(ios->nand, path, 0, NULL, NULL, &count);
+   } else {
+      uint32_t max_guest = 0;
+      uint32_t max_length = 0;
+      uint32_t max_count = 0;
+      guest_names names = { ios->memory, 0, 0, 0 };
+      if (!read_mapped_vector(ios->memory, vectors, 1, &max_guest, &max_length) ||
+          max_length < 4 || !wii_mem_read(ios->memory, max_guest, 4, &max_count) ||
+          !read_mapped_vector(ios->memory, vectors, 2, &names.address, &names.capacity)) {
+         return WII_FS_EINVAL;
+      }
+      result = wii_nand_list_dir(ios->nand, path, max_count, write_guest_name, &names,
+                                 &count);
+   }
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   return wii_mem_write(ios->memory, count_guest, 4, count) ? WII_FS_OK : WII_FS_EINVAL;
+}
+
+/* GetUsage: 1 in (path) + 2 out (clusters, inodes). */
+static int32_t
+fs_get_usage(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   char path[WII_NAND_PATH_MAX];
+   uint32_t path_guest = 0;
+   uint32_t path_length = 0;
+   uint32_t clusters_guest = 0;
+   uint32_t clusters_length = 0;
+   uint32_t inodes_guest = 0;
+   uint32_t inodes_length = 0;
+   uint32_t clusters = 0;
+   uint32_t inodes = 0;
+
+   if (count_in != 1 || count_io != 2 ||
+       !read_mapped_vector(ios->memory, vectors, 0, &path_guest, &path_length) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &clusters_guest, &clusters_length) ||
+       !read_mapped_vector(ios->memory, vectors, 2, &inodes_guest, &inodes_length) ||
+       clusters_length < 4 || inodes_length < 4) {
+      return WII_FS_EINVAL;
+   }
+   int32_t result = read_guest_path(ios, path_guest, path_length, path);
+   if (result == WII_FS_OK) {
+      result = wii_nand_get_usage(ios->nand, path, &clusters, &inodes);
+   }
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   if (!wii_mem_write(ios->memory, clusters_guest, 4, clusters) ||
+       !wii_mem_write(ios->memory, inodes_guest, 4, inodes)) {
+      return WII_FS_EINVAL;
+   }
+   return WII_FS_OK;
+}
+
+static int32_t
+fs_device_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
+                 uint32_t vectors)
+{
+   switch (ioctl) {
+   case FS_IOCTLV_READDIR:
+      return fs_read_dir(ios, count_in, count_io, vectors);
+   case FS_IOCTLV_GETUSAGE:
+      return fs_get_usage(ios, count_in, count_io, vectors);
+   default:
+      return WII_FS_EINVAL;
+   }
+}
+
+/* IOS_Open of /dev/fs or a NAND path, once a NAND is attached. */
+static int32_t
+fs_open(wii_ios *ios, const char *path, uint32_t mode)
+{
+   wii_ios_fs_handle *handle = free_fs_handle(ios);
+   if (!handle) {
+      return WII_FS_EFDEXHAUSTED;
+   }
+   if (strcmp(path, "/dev/fs") == 0) {
+      handle->kind = WII_IOS_FS_DEVICE;
+      handle->file = -1;
+   } else {
+      int file = -1;
+      const int32_t result = wii_nand_open(ios->nand, path, mode, &file);
+      if (result != WII_FS_OK) {
+         return result;
+      }
+      handle->kind = WII_IOS_FS_FILE;
+      handle->file = file;
+   }
+   handle->fd = (uint32_t) ios->next_fd++;
+   return (int32_t) handle->fd;
+}
+
+static void
+fs_close(wii_ios *ios, wii_ios_fs_handle *handle)
+{
+   if (handle->kind == WII_IOS_FS_FILE) {
+      wii_nand_close(ios->nand, handle->file);
+   }
+   memset(handle, 0, sizeof(*handle));
+}
+
+/* IOS_Read / IOS_Write on a NAND file: +12 buffer (physical), +16 length.
+ * Data moves in chunks so no host buffer of the guest's size is needed. */
+static int32_t
+fs_transfer(wii_ios *ios, const wii_ios_fs_handle *handle, uint32_t request, bool write)
+{
+   uint32_t buffer = 0;
+   uint32_t length = 0;
+   uint8_t chunk[FS_TRANSFER_CHUNK];
+
+   if (!wii_mem_read(ios->memory, request + 12u, 4, &buffer) ||
+       !wii_mem_read(ios->memory, request + 16u, 4, &length) || length > INT32_MAX) {
+      return WII_FS_EINVAL;
+   }
+   const uint32_t guest = physical_to_guest(buffer);
+   if (length > 0 && (!guest || !wii_mem_is_mapped(ios->memory, guest, length))) {
+      return WII_FS_EINVAL;
+   }
+
+   uint32_t done = 0;
+   while (done < length) {
+      const uint32_t step = length - done < sizeof(chunk) ? length - done
+                                                          : (uint32_t) sizeof(chunk);
+      int32_t moved = 0;
+      if (write) {
+         if (!wii_mem_read_bytes(ios->memory, guest + done, chunk, step)) {
+            return WII_FS_EINVAL;
+         }
+         moved = wii_nand_write(ios->nand, handle->file, chunk, step);
+      } else {
+         moved = wii_nand_read(ios->nand, handle->file, chunk, step);
+         if (moved > 0 &&
+             !wii_mem_write_bytes(ios->memory, guest + done, chunk, (size_t) moved)) {
+            return WII_FS_EINVAL;
+         }
+      }
+      if (moved < 0) {
+         /* An error after some data was moved reports the partial count. */
+         return done > 0 ? (int32_t) done : moved;
+      }
+      done += (uint32_t) moved;
+      if ((uint32_t) moved < step) {
+         break;
+      }
+   }
+   return (int32_t) done;
+}
+
+/* IOS_Seek on a NAND file: +12 offset, +16 whence. */
+static int32_t
+fs_seek(wii_ios *ios, const wii_ios_fs_handle *handle, uint32_t request)
+{
+   uint32_t offset = 0;
+   uint32_t whence = 0;
+
+   if (!wii_mem_read(ios->memory, request + 12u, 4, &offset) ||
+       !wii_mem_read(ios->memory, request + 16u, 4, &whence)) {
+      return WII_FS_EINVAL;
+   }
+   return wii_nand_seek(ios->nand, handle->file, (int32_t) offset, whence);
+}
+
+/* IOS_Read, IOS_Write and IOS_Seek. Only NAND files support them here. */
+static void
+handle_file_command(wii_ios *ios, uint32_t request, uint32_t command)
+{
+   uint32_t fd = 0;
+   const wii_ios_fs_handle *handle = NULL;
+
+   if (wii_mem_read(ios->memory, request + 8u, 4, &fd)) {
+      handle = find_fs_handle(ios, fd);
+   }
+   if (!handle || handle->kind != WII_IOS_FS_FILE) {
+      write_request_result(ios, request, IPC_RESULT_INVALID);
+      return;
+   }
+
+   int32_t result = WII_FS_EINVAL;
+   if (command == IPC_CMD_READ) {
+      result = fs_transfer(ios, handle, request, false);
+   } else if (command == IPC_CMD_WRITE) {
+      result = fs_transfer(ios, handle, request, true);
+   } else {
+      result = fs_seek(ios, handle, request);
+   }
+   write_request_result(ios, request, (uint32_t) result);
+}
+
 static void
 handle_ioctl(wii_ios *ios, uint32_t request)
 {
@@ -242,8 +770,18 @@ handle_ioctl(wii_ios *ios, uint32_t request)
       write_request_result(ios, request, IPC_RESULT_INVALID);
       return;
    }
-   (void) input;
-   (void) input_length;
+   const wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
+   if (fs && fs->kind == WII_IOS_FS_DEVICE) {
+      write_request_result(ios, request, (uint32_t) fs_device_ioctl(
+                                            ios, ioctl, input, input_length, output,
+                                            output_length));
+      return;
+   }
+   if (fs) {
+      write_request_result(ios, request,
+                           (uint32_t) fs_file_ioctl(ios, fs, ioctl, output, output_length));
+      return;
+   }
 
    if (ios->wpad && ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd &&
        (ioctl & 0xFFu) == WII_WPAD_IOCTL_READ) {
@@ -263,26 +801,6 @@ handle_ioctl(wii_ios *ios, uint32_t request)
    }
 
    write_request_result(ios, request, IPC_RESULT_INVALID);
-}
-
-static bool
-read_vector(wii_memory *memory, uint32_t address, uint32_t *data, uint32_t *length)
-{
-   return wii_mem_read(memory, address, 4, data) &&
-          wii_mem_read(memory, address + 4u, 4, length);
-}
-
-/* Resolve ioctlv vector `index` to a mapped guest buffer. */
-static bool
-read_mapped_vector(wii_memory *memory, uint32_t vectors, uint32_t index,
-                   uint32_t *guest, uint32_t *length)
-{
-   uint32_t data = 0;
-   if (!read_vector(memory, vectors + index * 8u, &data, length)) {
-      return false;
-   }
-   *guest = physical_to_guest(data);
-   return *guest != 0 && wii_mem_is_mapped(memory, *guest, *length);
 }
 
 /* USB control message (6 in, 1 io): bmRequestType, bRequest, wValue, wIndex,
@@ -414,6 +932,15 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       return handle_bt_ioctlv(ios, request, ioctl, count_in, count_io, vectors);
    }
 
+   const wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
+   if (fs) {
+      const int32_t result = fs->kind == WII_IOS_FS_DEVICE
+                                ? fs_device_ioctlv(ios, ioctl, count_in, count_io, vectors)
+                                : WII_FS_EINVAL;
+      write_request_result(ios, request, (uint32_t) result);
+      return true;
+   }
+
    const uint64_t output_address = (uint64_t) vectors + (uint64_t) count_in * 8u;
    if (output_address > UINT32_MAX) {
       write_request_result(ios, request, IPC_RESULT_ES_INVALID);
@@ -490,7 +1017,6 @@ handle_request(wii_ios *ios)
          write_request_result(ios, request, IPC_RESULT_INVALID);
          break;
       }
-      (void) mode;
 
       if (!path_address || !read_string(ios->memory, path_address, path, sizeof(path))) {
          write_request_result(ios, request, IPC_RESULT_INVALID);
@@ -499,7 +1025,11 @@ handle_request(wii_ios *ios)
       snprintf(ios->last_path, sizeof(ios->last_path), "%s", path);
 
       const bool is_bt = strcmp(path, WII_IOS_BT_PATH) == 0 && ios->bt != NULL;
-      if (is_bt && ios->bt_fd >= 0) {
+      const bool is_device = strncmp(path, "/dev/", 5) == 0;
+      if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
+         /* /dev/fs and every path outside /dev/ belong to the FS module. */
+         write_request_result(ios, request, (uint32_t) fs_open(ios, path, mode));
+      } else if (is_bt && ios->bt_fd >= 0) {
          /* One host stack owns the dongle at a time, as on hardware. */
          write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (strcmp(path, "/dev/es") == 0 ||
@@ -528,6 +1058,10 @@ handle_request(wii_ios *ios)
           ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd) {
          ios->wpad_fd = -1;
       }
+      wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
+      if (fs) {
+         fs_close(ios, fs);
+      }
       write_request_result(ios, request, 0);
       if (ios->bt_fd >= 0 && fd == (uint32_t) ios->bt_fd) {
          /* Reads still waiting on the closed device fail; their replies
@@ -540,6 +1074,11 @@ handle_request(wii_ios *ios)
       }
       break;
    }
+   case IPC_CMD_READ:
+   case IPC_CMD_WRITE:
+   case IPC_CMD_SEEK:
+      handle_file_command(ios, request, command);
+      break;
    case IPC_CMD_IOCTL:
       handle_ioctl(ios, request);
       break;
@@ -613,6 +1152,17 @@ wii_ios_attach_bt(wii_ios *ios, wii_bt *bt)
    if (ios) {
       ios->bt = bt;
    }
+}
+
+void
+wii_ios_attach_nand(wii_ios *ios, wii_nand *nand)
+{
+   if (!ios) {
+      return;
+   }
+   /* Descriptors from a previous NAND mean nothing to the new one. */
+   memset(ios->fs_handles, 0, sizeof(ios->fs_handles));
+   ios->nand = nand;
 }
 
 void

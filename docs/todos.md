@@ -174,7 +174,10 @@ without interpreter faults or scheduler stalls.
 
 ## P1 — IOS services needed by games
 
-- [ ] FS and NAND filesystem reads.
+- [x] `/dev/fs` and NAND files on a host directory (ADR 0005): ISFS ioctls,
+      descriptors with read/write/seek, path rules, and a generated SYSCONF
+      and setting.txt (`cpu/tests/guest/isfs_probe`). Not yet: owner and
+      permission checks, attributes that persist across runs, a hardware run.
 - [ ] DI and disc image access.
 - [ ] SDIO and USB storage.
 - [ ] Network sockets.
@@ -188,9 +191,11 @@ without interpreter faults or scheduler stalls.
 - [x] Emulated Bluetooth dongle at `/dev/usb/oh1/57e/305` with an HCI
       controller (ADR 0003). libbte's InitCore, ApplyPatch, InitSub and
       ReadStoredLinkKey complete (`cpu/tests/guest/bte_init`).
-- [ ] Real guest WPAD path: SYSCONF `BT.DINF` through `/dev/fs`, a virtual Wii
-      Remote that connects to the controller, L2CAP control and interrupt
-      channels, and HID reports fed from the `wii_wpad` model.
+- [ ] Real guest WPAD path: a virtual Wii Remote that connects to the
+      controller, L2CAP control and interrupt channels, and HID reports fed
+      from the `wii_wpad` model. SYSCONF `BT.DINF` through `/dev/fs` is done:
+      libogc's `WPAD_Init` now returns 0 and reaches `WPAD_STATE_ENABLED`
+      with page scan on, but no remote is registered or connects yet.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc
