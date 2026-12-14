@@ -8,11 +8,12 @@ semantic versioning once there is a release to version.
 
 ### Added
 
-- Virtual Wii Remote discovery. `cpu/src/bt_remote.c` gives the emulated
-  Bluetooth controller a remote with a Wii Remote address, class and name;
-  it answers HCI Inquiry and Remote Name Request, so libogc's `WPAD_StartPairing`
-  can find it. Host tests cover enabled and disabled remotes and address
-  matching.
+- Virtual Wii Remote discovery and connection. `cpu/src/bt_remote.c` gives the
+  emulated Bluetooth controller a remote with a Wii Remote address, class and
+  name. It answers HCI Inquiry and Remote Name Request, so libogc's
+  `WPAD_StartPairing` can find it, and completes Create/Accept Connection,
+  authentication and encryption. Host tests cover enabled and disabled
+  remotes, address matching, connection timeouts and disconnection.
 
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on

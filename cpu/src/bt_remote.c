@@ -111,3 +111,109 @@ wii_bt_remote_name_request(wii_bt *bt, const wii_bt_remote *remote, const uint8_
    wii_bt_post_event(bt, WII_BT_EVT_REMOTE_NAME_COMPLETE, params, sizeof(params));
    return matches;
 }
+
+/* Queue Connection Complete: status, handle, address, link type, encryption. */
+static void
+connection_complete(wii_bt *bt, uint16_t handle, const uint8_t bdaddr[6], uint8_t status)
+{
+   uint8_t params[11];
+   params[0] = status;
+   put_le16(params + 1, handle);
+   memcpy(params + 3, bdaddr, 6);
+   params[9] = WII_BT_LINK_ACL;
+   params[10] = 0x00; /* encryption disabled */
+   wii_bt_post_event(bt, WII_BT_EVT_CONNECTION_COMPLETE, params, sizeof(params));
+}
+
+bool
+wii_bt_remote_connect(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6])
+{
+   if (!bt || !bdaddr) {
+      return false;
+   }
+
+   const bool matches = remote && remote->enabled && !remote->connected &&
+                        wii_bt_remote_matches(remote, bdaddr);
+   if (matches) {
+      remote->connected = true;
+      remote->handle = 1;
+   }
+   connection_complete(bt, matches ? remote->handle : 0, bdaddr,
+                       matches ? WII_BT_STATUS_SUCCESS : WII_BT_STATUS_CONNECTION_TIMEOUT);
+   return matches;
+}
+
+bool
+wii_bt_remote_accept(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6], uint8_t role)
+{
+   if (!bt || !bdaddr) {
+      return false;
+   }
+
+   const bool matches = remote && remote->enabled && !remote->connected &&
+                        wii_bt_remote_matches(remote, bdaddr);
+   if (!matches) {
+      connection_complete(bt, 0, bdaddr, WII_BT_STATUS_CONNECTION_TIMEOUT);
+      return false;
+   }
+
+   remote->connected = true;
+   remote->handle = 1;
+   if (role == 0x00) {
+      /* The host asked to be slave: the controller switches roles first. */
+      uint8_t change[8];
+      change[0] = WII_BT_STATUS_SUCCESS;
+      memcpy(change + 1, bdaddr, 6);
+      change[7] = 0x01; /* new role: slave */
+      wii_bt_post_event(bt, WII_BT_EVT_ROLE_CHANGE, change, sizeof(change));
+   }
+   connection_complete(bt, remote->handle, bdaddr, WII_BT_STATUS_SUCCESS);
+   return true;
+}
+
+void
+wii_bt_remote_authenticated(wii_bt *bt, uint16_t handle)
+{
+   if (!bt) {
+      return;
+   }
+   uint8_t params[3];
+   params[0] = WII_BT_STATUS_SUCCESS;
+   put_le16(params + 1, handle);
+   wii_bt_post_event(bt, WII_BT_EVT_AUTHENTICATION_COMPLETE, params, sizeof(params));
+}
+
+void
+wii_bt_remote_encryption_changed(wii_bt *bt, uint16_t handle, bool enabled)
+{
+   if (!bt) {
+      return;
+   }
+   uint8_t params[4];
+   params[0] = WII_BT_STATUS_SUCCESS;
+   put_le16(params + 1, handle);
+   params[3] = enabled ? 0x01u : 0x00u;
+   wii_bt_post_event(bt, WII_BT_EVT_ENCRYPTION_CHANGE, params, sizeof(params));
+}
+
+bool
+wii_bt_remote_disconnect(wii_bt *bt, wii_bt_remote *remote, uint16_t handle, uint8_t reason)
+{
+   if (!bt) {
+      return false;
+   }
+
+   bool was_connected = false;
+   if (remote && remote->connected && remote->handle == handle) {
+      remote->connected = false;
+      remote->handle = 0;
+      was_connected = true;
+   }
+
+   uint8_t params[4];
+   params[0] = WII_BT_STATUS_SUCCESS;
+   put_le16(params + 1, handle);
+   params[3] = reason;
+   wii_bt_post_event(bt, WII_BT_EVT_DISCONNECT_COMPLETE, params, sizeof(params));
+   return was_connected;
+}

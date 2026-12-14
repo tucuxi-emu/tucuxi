@@ -110,6 +110,55 @@ wii_bt_remote_inquiry(wii_bt *bt, const wii_bt_remote *remote);
 bool
 wii_bt_remote_name_request(wii_bt *bt, const wii_bt_remote *remote, const uint8_t bdaddr[6]);
 
+/**
+ * @brief Complete an HCI Create Connection for this remote.
+ *
+ * Marks the link up and queues Connection Complete with status 0x00 when the
+ * remote is enabled and the address matches; otherwise the event carries
+ * status 0x08 (connection timeout), as when a page goes unanswered.
+ *
+ * @return true if the connection completed.
+ */
+bool
+wii_bt_remote_connect(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6]);
+
+/**
+ * @brief Complete an HCI Accept Connection Request for this remote.
+ *
+ * Like wii_bt_remote_connect(), but for a remote that asked to connect. When
+ * the host wants to be slave (@p role 0), a Role Change event precedes the
+ * Connection Complete, as on hardware.
+ *
+ * @return true if the connection completed.
+ */
+bool
+wii_bt_remote_accept(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6], uint8_t role);
+
+/**
+ * @brief Report a completed authentication for the link.
+ *
+ * Queues Authentication Complete with status 0x00.
+ */
+void
+wii_bt_remote_authenticated(wii_bt *bt, uint16_t handle);
+
+/**
+ * @brief Report an encryption change for the link.
+ */
+void
+wii_bt_remote_encryption_changed(wii_bt *bt, uint16_t handle, bool enabled);
+
+/**
+ * @brief Tear the link down and queue Disconnection Complete.
+ *
+ * A handle that does not belong to this remote leaves it untouched; the
+ * event is still queued, as the controller would.
+ *
+ * @return true if this remote was connected and is now disconnected.
+ */
+bool
+wii_bt_remote_disconnect(wii_bt *bt, wii_bt_remote *remote, uint16_t handle, uint8_t reason);
+
 /** @} */
 
 #ifdef __cplusplus

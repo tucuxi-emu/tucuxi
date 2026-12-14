@@ -468,6 +468,58 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
       wii_bt_remote_name_request(bt, bt->remote, params);
       return true;
 
+   case WII_BT_OP_CREATE_CONNECTION:
+      if (params_length < 13) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_connect(bt, bt->remote, params);
+      return true;
+
+   case WII_BT_OP_ACCEPT_CONNECTION:
+      if (params_length < 7) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_accept(bt, bt->remote, params, params[6]);
+      return true;
+
+   case WII_BT_OP_AUTHENTICATION_REQUESTED:
+      if (params_length < 2) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_authenticated(bt, get_le16(params));
+      return true;
+
+   case WII_BT_OP_SET_CONNECTION_ENCRYPTION:
+      if (params_length < 3) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_encryption_changed(bt, get_le16(params), params[2] != 0);
+      return true;
+
+   case WII_BT_OP_DISCONNECT:
+      if (params_length < 3) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_disconnect(bt, bt->remote, get_le16(params), params[2]);
+      return true;
+
+   case WII_BT_OP_LINK_KEY_REPLY:
+   case WII_BT_OP_LINK_KEY_NEGATIVE_REPLY:
+      /* The emulated controller completes authentication itself, so a host
+       * reply to a link key request (which is never sent) is accepted. */
+      complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+      return true;
+
    default:
       bt->unknown_commands++;
       bt->last_unknown_opcode = opcode;

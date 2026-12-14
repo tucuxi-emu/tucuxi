@@ -70,6 +70,13 @@ extern "C" {
 #define WII_BT_OP_READ_BD_ADDR            0x1009u
 #define WII_BT_OP_INQUIRY                 0x0401u
 #define WII_BT_OP_INQUIRY_CANCEL          0x0402u
+#define WII_BT_OP_CREATE_CONNECTION       0x0405u
+#define WII_BT_OP_DISCONNECT              0x0406u
+#define WII_BT_OP_ACCEPT_CONNECTION       0x0409u
+#define WII_BT_OP_LINK_KEY_REPLY          0x040Bu
+#define WII_BT_OP_LINK_KEY_NEGATIVE_REPLY 0x040Cu
+#define WII_BT_OP_AUTHENTICATION_REQUESTED 0x0411u
+#define WII_BT_OP_SET_CONNECTION_ENCRYPTION 0x0413u
 #define WII_BT_OP_REMOTE_NAME_REQUEST     0x0419u
 /** @brief OGF of vendor-specific commands (Broadcom patch upload, ...). */
 #define WII_BT_OGF_VENDOR                 0x3Fu
@@ -79,7 +86,18 @@ extern "C" {
 #define WII_BT_EVT_COMMAND_STATUS   0x0Fu
 #define WII_BT_EVT_INQUIRY_COMPLETE 0x01u
 #define WII_BT_EVT_INQUIRY_RESULT   0x02u
+#define WII_BT_EVT_CONNECTION_COMPLETE 0x03u
+#define WII_BT_EVT_CONNECTION_REQUEST  0x04u
+#define WII_BT_EVT_DISCONNECT_COMPLETE 0x05u
+#define WII_BT_EVT_AUTHENTICATION_COMPLETE 0x06u
 #define WII_BT_EVT_REMOTE_NAME_COMPLETE 0x07u
+#define WII_BT_EVT_ENCRYPTION_CHANGE 0x08u
+#define WII_BT_EVT_ROLE_CHANGE      0x12u
+
+/** @brief Link type ACL in Connection Complete. */
+#define WII_BT_LINK_ACL 0x01u
+/** @brief Status "connection timeout" for a page that nobody answered. */
+#define WII_BT_STATUS_CONNECTION_TIMEOUT 0x08u
 #define WII_BT_EVT_RETURN_LINK_KEYS 0x15u
 
 /** @brief HCI status codes used by the controller. */

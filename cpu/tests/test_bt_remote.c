@@ -185,3 +185,130 @@ WII_TEST(bt_remote_inquiry_cancel_completes)
    WII_CHECK_U32(event[0], WII_BT_EVT_COMMAND_COMPLETE);
    WII_CHECK_U32(event[5], WII_BT_STATUS_SUCCESS);
 }
+
+/* Create Connection parameters: address, packet type, page scan modes,
+ * clock offset, allow role switch. */
+static void
+create_connection_params(uint8_t params[13], const uint8_t bdaddr[6])
+{
+   memcpy(params, bdaddr, 6);
+   params[6] = 0x18;
+   params[7] = 0xCC;
+   params[8] = 0x01;
+   params[9] = 0x00;
+   params[10] = 0x00;
+   params[11] = 0x00;
+   params[12] = 0x01;
+}
+
+WII_TEST(bt_remote_connects_and_authenticates)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   uint8_t event[WII_BT_EVENT_MAX];
+   uint8_t params[13];
+
+   wii_bt_init(&bt);
+   wii_bt_remote_init(&remote, 0);
+   wii_bt_attach_remote(&bt, &remote);
+   WII_CHECK(wii_bt_remote_set_enabled(&remote, true));
+
+   create_connection_params(params, remote.bdaddr);
+   WII_CHECK(send_command(&bt, WII_BT_OP_CREATE_CONNECTION, params, sizeof(params)));
+   expect_command_status(&bt, WII_BT_OP_CREATE_CONNECTION);
+
+   size_t length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 13u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_CONNECTION_COMPLETE);
+   WII_CHECK_U32(event[1], 11u);
+   WII_CHECK_U32(event[2], WII_BT_STATUS_SUCCESS);
+   WII_CHECK_U32(event[3] | (event[4] << 8), 1u); /* connection handle */
+   WII_CHECK(memcmp(event + 5, remote.bdaddr, 6) == 0);
+   WII_CHECK_U32(event[11], WII_BT_LINK_ACL);
+   WII_CHECK_U32(event[12], 0u);
+   WII_CHECK(remote.connected);
+   WII_CHECK_U32(remote.handle, 1u);
+
+   const uint8_t handle[2] = {0x01, 0x00};
+   WII_CHECK(send_command(&bt, WII_BT_OP_AUTHENTICATION_REQUESTED, handle, sizeof(handle)));
+   expect_command_status(&bt, WII_BT_OP_AUTHENTICATION_REQUESTED);
+   length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 5u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_AUTHENTICATION_COMPLETE);
+   WII_CHECK_U32(event[2], WII_BT_STATUS_SUCCESS);
+   WII_CHECK_U32(event[3] | (event[4] << 8), 1u);
+
+   const uint8_t encrypt[3] = {0x01, 0x00, 0x01};
+   WII_CHECK(send_command(&bt, WII_BT_OP_SET_CONNECTION_ENCRYPTION, encrypt, sizeof(encrypt)));
+   expect_command_status(&bt, WII_BT_OP_SET_CONNECTION_ENCRYPTION);
+   length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 6u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_ENCRYPTION_CHANGE);
+   WII_CHECK_U32(event[5], 1u);
+
+   const uint8_t disconnect[3] = {0x01, 0x00, 0x13};
+   WII_CHECK(send_command(&bt, WII_BT_OP_DISCONNECT, disconnect, sizeof(disconnect)));
+   expect_command_status(&bt, WII_BT_OP_DISCONNECT);
+   length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 6u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_DISCONNECT_COMPLETE);
+   WII_CHECK_U32(event[2], WII_BT_STATUS_SUCCESS);
+   WII_CHECK_U32(event[5], 0x13u);
+   WII_CHECK(!remote.connected);
+   WII_CHECK_U32(remote.handle, 0u);
+}
+
+WII_TEST(bt_remote_page_times_out_for_strangers)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   uint8_t event[WII_BT_EVENT_MAX];
+   uint8_t params[13];
+
+   wii_bt_init(&bt);
+   wii_bt_remote_init(&remote, 0);
+   wii_bt_attach_remote(&bt, &remote);
+   WII_CHECK(wii_bt_remote_set_enabled(&remote, true));
+
+   const uint8_t stranger[6] = {0x06, 0x05, 0x04, 0x03, 0x02, 0x01};
+   create_connection_params(params, stranger);
+   WII_CHECK(send_command(&bt, WII_BT_OP_CREATE_CONNECTION, params, sizeof(params)));
+   expect_command_status(&bt, WII_BT_OP_CREATE_CONNECTION);
+
+   const size_t length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 13u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_CONNECTION_COMPLETE);
+   WII_CHECK_U32(event[2], WII_BT_STATUS_CONNECTION_TIMEOUT);
+   WII_CHECK(memcmp(event + 5, stranger, 6) == 0);
+   WII_CHECK(!remote.connected);
+}
+
+WII_TEST(bt_remote_accepts_remote_initiated_connection)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   uint8_t event[WII_BT_EVENT_MAX];
+
+   wii_bt_init(&bt);
+   wii_bt_remote_init(&remote, 0);
+   wii_bt_attach_remote(&bt, &remote);
+   WII_CHECK(wii_bt_remote_set_enabled(&remote, true));
+
+   uint8_t accept[7];
+   memcpy(accept, remote.bdaddr, 6);
+   accept[6] = 0x00; /* host wants to be slave */
+   WII_CHECK(send_command(&bt, WII_BT_OP_ACCEPT_CONNECTION, accept, sizeof(accept)));
+   expect_command_status(&bt, WII_BT_OP_ACCEPT_CONNECTION);
+
+   size_t length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 10u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_ROLE_CHANGE);
+   WII_CHECK_U32(event[1], 8u);
+   WII_CHECK_U32(event[9], 0x01u); /* new role: slave */
+
+   length = pop_event(&bt, event);
+   WII_CHECK_U32(length, 13u);
+   WII_CHECK_U32(event[0], WII_BT_EVT_CONNECTION_COMPLETE);
+   WII_CHECK_U32(event[2], WII_BT_STATUS_SUCCESS);
+   WII_CHECK(remote.connected);
+}
