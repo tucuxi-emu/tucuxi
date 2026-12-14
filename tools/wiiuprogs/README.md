@@ -12,6 +12,9 @@ or Cemu.
   mapping behaviour the CPU-side VM design depends on.
 - `priv_probe` — risky: tests whether app threads can trap-and-resume, execute
   privileged instructions, and recover from a DSI.
+- `codegen_probe` — reports the codegen area, its core and whether generated
+  PowerPC code can be copied and executed; answers the M2 recompiler's
+  hardware question (ADR 0008).
 - `vm_test` — Phase 2 VM host: maps guest RAM, loads a DOL from SD and runs the
   interpreter on hardware.
 - `launcher` — picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it on the
