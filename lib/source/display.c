@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <coreinit/thread.h>
 #include <whb/gfx.h>
 
 #include "vm/file.h"
@@ -30,6 +31,13 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
    display->machine = machine;
    wii_cpu_set_tick(&machine->cpu, display_tick, display);
 
+   OSInitMessageQueue(&display->free_slots, display->free_messages, VM_DISPLAY_SLOTS);
+   OSInitMessageQueue(&display->ready_slots, display->ready_messages, VM_DISPLAY_SLOTS);
+   for (uint32_t i = 0; i < VM_DISPLAY_SLOTS; i++) {
+      OSMessage message = { .message = &display->slots[i] };
+      OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE);
+   }
+
    size_t gsh_size = 0;
    uint8_t *gsh = vm_read_file(shader_path, &gsh_size);
    display->have_renderer = gsh != NULL && gx2_renderer_init(&display->renderer, gsh);
@@ -52,17 +60,41 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
    } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
             display->gpu.frames_completed == frames_before);
    perf->guest += OSGetSystemTime() - slice_start;
-   perf->refreshes++;
    display->executed += slice;
    return reason;
+}
+
+bool
+vm_display_publish(vm_display *display, const uint32_t *stop)
+{
+   const gx_frame *frame = wii_gpu_take_frame(&display->gpu);
+   if (!frame) {
+      return false;
+   }
+   OSMessage message;
+   while (!OSReceiveMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
+      if (__atomic_load_n(stop, __ATOMIC_ACQUIRE)) {
+         return false;
+      }
+      OSSleepTicks(OSMillisecondsToTicks(1));
+   }
+   gx_frame *slot = message.message;
+   gx_frame_copy(slot, frame);
+   OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
+   display->published++;
+   return true;
 }
 
 void
 vm_display_present(vm_display *display, const float rgb[3])
 {
-   const gx_frame *frame = wii_gpu_take_frame(&display->gpu);
-   if (frame && display->have_renderer) {
-      gx2_renderer_upload(&display->renderer, frame);
+   OSMessage message;
+   if (OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
+      if (display->have_renderer) {
+         gx2_renderer_upload(&display->renderer, message.message);
+      }
+      /* The renderer copied what it needs: the slot can be refilled. */
+      OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    }
 
    WHBGfxBeginRender();
@@ -79,6 +111,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    }
    WHBGfxFinishRenderDRC();
    WHBGfxFinishRender();
+   __atomic_add_fetch(&display->presented, 1u, __ATOMIC_RELEASE);
 }
 
 int

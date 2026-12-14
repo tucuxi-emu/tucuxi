@@ -239,6 +239,13 @@ semantic versioning once there is a release to version.
   `tucuxi_vm` links, so Wii U programs no longer list `cpu/src` files;
   `vm_test`'s CMake is down to its own `main.c`. It also picks up
   `pqueue.c`, which the host build already had.
+- `vm_test` runs the guest on its own thread on core 2 (`vm_runner`,
+  `vm/runner.h`), and the main thread keeps ProcUI and GX2 and presents.
+  Completed frames reach it through two handoff slots and
+  `OSMessageQueue`s (`vm_display_publish`, `gx_frame_copy`), which also pace
+  the guest to at most one frame per refresh. This prototypes ADR 0002 with
+  the cores swapped. The result file's `refreshes` now counts refreshes
+  drawn, and an early exit still writes it.
 
 ### Fixed
 

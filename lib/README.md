@@ -14,7 +14,8 @@ first user.
 | Path | What |
 |---|---|
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
-| `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer, one guest frame per refresh, and the `gx ...` summary line |
+| `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer, the handoff of completed frames from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
+| `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
@@ -70,16 +71,33 @@ With graphics, the loop is:
 
 ```c
 static vm_display display;  // large, and the machine's tick points into it
+static vm_runner runner;    // holds the guest thread's stack
 vm_display_init(&display, &machine, "/vol/content/pos_col_shader.gsh");
+vm_runner_start(&runner, &machine, &display, 2, max_steps, on_interval, on_done, ctx);
 while (WHBProcIsRunning()) {
-   vm_display_run_frame(&display, &machine, &perf);  // until one guest frame
-   vm_display_present(&display, clear_rgb);          // TV + GamePad, vsync
+   vm_display_present(&display, clear_rgb);  // next frame, TV + GamePad, vsync
 }
+vm_runner_join(&runner);    // stops the guest if it still runs
 vm_display_free(&display);
 ```
 
 What stays in a program: what it loads and why, when to stop, and its own
 reporting (`vm_test`'s fallback program, result file and status colours).
+
+### Threads
+
+The prototype follows ADR 0002's split of guest and GX2 onto separate cores,
+with the roles swapped: the main thread keeps ProcUI and GX2 on core 1, as in
+every Wii U app, and the guest runs on core 2. Moving GX2 off the main core
+would mean coordinating ProcUI's foreground release (HOME) across cores,
+which wut documents as uncertain. The cost is that core 2 has less L2 cache
+than core 1 for the interpreter; hardware runs measure it before ADR 0002 is
+revised either way.
+
+The threads meet only at frame boundaries: completed frames go through two
+`OSMessageQueue`s of handoff slots, and the run's status through atomics.
+Code a `vm_runner` callback runs is on the guest thread; GX2 calls belong on
+the presenting thread only.
 
 ## Conventions
 

@@ -21,8 +21,11 @@ scheduling are not implemented yet.
 `vm_test` is also the **full Wii to Wii U graphics path** (built from
 `gxToGx2/`):
 
-- the guest is paced like a Wii game waiting for vsync: each display refresh
-  runs it until it completes one frame (at most 2,000,000 instructions);
+- the guest runs on its own thread on core 2 (`vm_runner`), while the main
+  thread keeps ProcUI and GX2 and presents; completed frames are handed over
+  at frame boundaries, and the guest waits when two are already waiting, so
+  it is paced like a Wii game waiting for vsync (at most one frame per
+  display refresh);
 - its GX commands go through the `wii_gpu` device: capture, decode (following
   display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
   waits for, and frame building in clip space;
@@ -34,7 +37,10 @@ The console is replaced by the picture. Messages go to UDP logging
 while the guest runs, green after it exits through `sc`, red if it stopped any
 other way, grey when no DOL was found and the fallback program ran. In this
 mode the result file gains a `gx` line with primitive, vertex, display-list,
-draw-done and frame counts.
+draw-done and frame counts. Its `perf` line's `refreshes` counts the
+refreshes the main thread drew while the guest ran (previously one per guest
+frame or slice), and leaving with HOME before the guest stops still writes
+the file, with `halt=step-limit`.
 
 ## Build
 
