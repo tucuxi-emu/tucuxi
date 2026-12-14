@@ -1,0 +1,117 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file bt_remote.h
+ * @brief Virtual Wii Remote beyond the emulated Bluetooth controller.
+ *
+ * @defgroup wii_bt_remote Virtual Wii Remote
+ * @{
+ *
+ * The controller in `bt.h` is the dongle. This module is the remote on the
+ * other side of the radio link: it answers discovery, accepts connections and
+ * (in later steps) carries L2CAP and the Wii Remote HID protocol. The
+ * controller routes the HCI commands and ACL packets that concern a remote
+ * here, and queues the events and ACL packets this module produces.
+ *
+ * A remote has the identity a real Wii Remote presents: a Bluetooth address,
+ * a class of device and the name "Nintendo RVL-CNT-01". It is enabled while
+ * its slot is connected in the host input model, so a guest only finds and
+ * connects the remotes the user has switched on.
+ *
+ * Addresses and multi-byte fields are in wire order (little-endian), like the
+ * rest of the Bluetooth code.
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "wii/bt.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief Longest remote name, including the terminating zero (HCI limit). */
+#define WII_BT_REMOTE_NAME_MAX 248u
+
+/** @brief One virtual Wii Remote. */
+typedef struct wii_bt_remote
+{
+   /** True while the remote is reachable: it answers inquiry and page scan. */
+   bool enabled;
+   /** True while an ACL link is up (set by the connection handling). */
+   bool connected;
+   /** Connection handle of the ACL link, or 0 when disconnected. */
+   uint16_t handle;
+   /** Bluetooth address, wire order. */
+   uint8_t bdaddr[6];
+   /** Class of device: peripheral, gamepad. */
+   uint8_t class_of_device[3];
+   /** Zero-terminated local name. */
+   char name[WII_BT_REMOTE_NAME_MAX];
+   /** Link key used when the host authenticates the link. */
+   uint8_t link_key[16];
+} wii_bt_remote;
+
+/**
+ * @brief Give a remote the identity of a Wii Remote and disable it.
+ *
+ * The address is derived from Nintendo's OUI and the slot number, so several
+ * remotes are distinguishable on the air and in logs.
+ *
+ * @param remote Remote to initialise.
+ * @param slot   Input slot 0-3, or 0 when @p remote is NULL.
+ */
+void
+wii_bt_remote_init(wii_bt_remote *remote, unsigned slot);
+
+/**
+ * @brief Enable or disable the remote.
+ *
+ * A disabled remote is invisible to inquiry and refuses page requests.
+ *
+ * @return false for NULL.
+ */
+bool
+wii_bt_remote_set_enabled(wii_bt_remote *remote, bool enabled);
+
+/**
+ * @brief Compare a remote's address with one from an HCI command or event.
+ *
+ * @return true when @p remote is non-NULL and the six bytes match.
+ */
+bool
+wii_bt_remote_matches(const wii_bt_remote *remote, const uint8_t bdaddr[6]);
+
+/**
+ * @brief Answer an HCI Inquiry with this remote.
+ *
+ * Queues an Inquiry Result event when the remote is enabled, then an Inquiry
+ * Complete event. A disabled remote produces only the complete event, which
+ * is also what a real controller sends when nothing answers.
+ *
+ * @return true if an Inquiry Result was queued.
+ */
+bool
+wii_bt_remote_inquiry(wii_bt *bt, const wii_bt_remote *remote);
+
+/**
+ * @brief Answer an HCI Remote Name Request for this remote.
+ *
+ * Queues a Remote Name Request Complete event with the remote's name, padded
+ * to the 248-byte HCI field, or status 0x01 (unknown address) when the
+ * address does not match.
+ *
+ * @param bdaddr Address from the command, wire order.
+ *
+ * @return true if the event describes this remote.
+ */
+bool
+wii_bt_remote_name_request(wii_bt *bt, const wii_bt_remote *remote, const uint8_t bdaddr[6]);
+
+/** @} */
+
+#ifdef __cplusplus
+}
+#endif

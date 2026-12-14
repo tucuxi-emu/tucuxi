@@ -13,6 +13,8 @@
 
 #include <string.h>
 
+#include "wii/bt_remote.h"
+
 /* Controller address: Nintendo's OUI with a fixed, recognisable device part.
  * Stored in wire order, so the printed address is 00:1F:32:57:49:49. */
 static const uint8_t s_default_bdaddr[6] = {0x49, 0x49, 0x57, 0x32, 0x1F, 0x00};
@@ -99,6 +101,17 @@ command_complete(wii_bt *bt, uint16_t opcode, const uint8_t *ret, size_t ret_len
    put_le16(params + 1, opcode);
    memcpy(params + 3, ret, ret_length);
    queue_event(bt, WII_BT_EVT_COMMAND_COMPLETE, params, ret_length + 3u);
+}
+
+/* HCI Command Status: accepted, execution continues asynchronously. */
+static void
+command_status(wii_bt *bt, uint16_t opcode)
+{
+   uint8_t ret[4];
+   ret[0] = WII_BT_STATUS_SUCCESS;
+   ret[1] = 0x01; /* one command credit */
+   put_le16(ret + 2, opcode);
+   queue_event(bt, WII_BT_EVT_COMMAND_STATUS, ret, sizeof(ret));
 }
 
 static void
@@ -294,6 +307,44 @@ wii_bt_init(wii_bt *bt)
    reset_controller(bt);
 }
 
+void
+wii_bt_attach_remote(wii_bt *bt, wii_bt_remote *remote)
+{
+   if (bt) {
+      bt->remote = remote;
+   }
+}
+
+bool
+wii_bt_post_event(wii_bt *bt, uint8_t code, const uint8_t *params, size_t length)
+{
+   if (!bt || length > 255u || (length && !params)) {
+      return false;
+   }
+   const unsigned before = bt->events.dropped;
+   queue_event(bt, code, params, length);
+   return bt->events.dropped == before;
+}
+
+bool
+wii_bt_post_acl(wii_bt *bt, uint16_t handle, const uint8_t *payload, size_t length)
+{
+   if (!bt || (length && !payload) || length > WII_BT_ACL_MAX - 4u) {
+      return false;
+   }
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   /* Packet-boundary flag: first fragment of a higher-layer message (0x2). */
+   put_le16(packet, (uint16_t) ((handle & 0x0FFFu) | 0x2000u));
+   put_le16(packet + 2, (uint16_t) length);
+   if (length) {
+      memcpy(packet + 4, payload, length);
+   }
+   const unsigned before = bt->acl_in.dropped;
+   queue_push(&bt->acl_in, packet, length + 4u);
+   return bt->acl_in.dropped == before;
+}
+
 bool
 wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
 {
@@ -393,6 +444,28 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
          return false;
       }
       write_stored_link_key(bt, params, params_length);
+      return true;
+
+   case WII_BT_OP_INQUIRY:
+      if (params_length < 5) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_inquiry(bt, bt->remote);
+      return true;
+
+   case WII_BT_OP_INQUIRY_CANCEL:
+      complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
+      return true;
+
+   case WII_BT_OP_REMOTE_NAME_REQUEST:
+      if (params_length < 10) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_name_request(bt, bt->remote, params);
       return true;
 
    default:
