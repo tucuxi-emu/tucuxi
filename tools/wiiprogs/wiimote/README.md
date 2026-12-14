@@ -26,7 +26,8 @@ Clean with `./build.sh clean`.
 
 ### Reproducibility
 
-The build runs in `devkitpro/devkitppc`, pinned by digest in `build.sh`:
+The build runs in `devkitpro/devkitppc`, pinned by digest in
+`tools/container/env.sh`:
 
 ```
 docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868

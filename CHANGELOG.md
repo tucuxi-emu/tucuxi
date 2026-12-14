@@ -197,6 +197,12 @@ semantic versioning once there is a release to version.
   cache stay on the main core 1, with shader compiles on a lower-priority
   thread there. It supersedes ADR 0002's core assignment, based on the
   threading prototype's hardware measurements.
+- A build image with CafeGLSL, the GLSL-to-GX2 shader compiler (ADR 0004):
+  `tools/container/Dockerfile` adds its Wii U static library release
+  (1.0.0-rc1, checked by SHA-256) to the pinned devkitPPC image, and the
+  `devkitPPC image` workflow publishes it to the GitHub Container Registry
+  as `ghcr.io/tucuxi-emu/devkitppc-cafeglsl`. A minimal program linking it
+  grows by about 12.6 MB of code and data.
 
 ### Changed
 
@@ -250,6 +256,9 @@ semantic versioning once there is a release to version.
   the guest to at most one frame per refresh. This prototypes ADR 0002 with
   the cores swapped. The result file's `refreshes` now counts refreshes
   drawn, and an early exit still writes it.
+- The build image is pinned in one place, `tools/container/env.sh`, which
+  every build script sources (it also picks the container engine); a test
+  checks that the CI workflows and docs repeat the same digest.
 
 ### Fixed
 
