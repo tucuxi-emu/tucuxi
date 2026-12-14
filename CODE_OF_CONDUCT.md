@@ -25,9 +25,12 @@ discussions and any other space run for the project.
 
 ## Reporting
 
-Report a problem to the maintainer privately at @@CONTACT_EMAIL@@.
-Reports are kept confidential. You will get a reply, and the reporter's
-identity is never shared without consent.
+Report a problem to the maintainers privately through the repository's
+[private reporting form](https://github.com/tucuxi-emu/tucuxi/security/advisories/new)
+(only maintainers can see it; start the title with "Conduct:"). For abusive
+content you can also use GitHub's "Report content" option, which goes to
+GitHub. Reports are kept confidential. You will get a reply, and the
+reporter's identity is never shared without consent.
 
 ## Enforcement
 
