@@ -180,6 +180,43 @@ void
 wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
 
 /**
+ * @brief Read guest memory with the CPU's fault rules.
+ *
+ * Unlike @ref wii_mem_read, a fault is delivered as a guest exception in guest
+ * mode (using the current ::wii_cpu.pc as SRR0) or as
+ * ::WII_HALT_MEMORY_FAULT in harness mode. Generated code stores the guest PC
+ * before calling a helper, so the fault is precise.
+ *
+ * @param cpu     CPU whose memory and fault state are used.
+ * @param address Guest address.
+ * @param size    Access size in bytes (1, 2 or 4).
+ * @param[out] value Receives the value in host order.
+ *
+ * @return true on success, false after a guest fault.
+ */
+bool
+wii_cpu_read_memory(wii_cpu *cpu,
+                    uint32_t address,
+                    unsigned size,
+                    uint32_t *value);
+
+/**
+ * @brief Write guest memory with the CPU's fault rules.
+ *
+ * @param cpu     CPU whose memory and fault state are used.
+ * @param address Guest address.
+ * @param size    Access size in bytes (1, 2 or 4).
+ * @param value   Value in host order.
+ *
+ * @return true on success, false after a guest fault.
+ */
+bool
+wii_cpu_write_memory(wii_cpu *cpu,
+                     uint32_t address,
+                     unsigned size,
+                     uint32_t value);
+
+/**
  * @brief Execute exactly one instruction.
  *
  * @param cpu CPU to step.

@@ -28,7 +28,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "vm/codegen.h"
 #include "vm/memory.h"
+#include "vm/recomp.h"
 #include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/ios.h"
@@ -59,6 +61,9 @@ typedef struct vm_machine
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
    wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
    unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
+   vm_codegen codegen;    /**< Codegen area, valid once the recompiler is enabled. */
+   vm_recomp recomp;      /**< Block cache and dispatcher. */
+   bool recompiler;       /**< true once vm_machine_enable_recompiler() succeeded. */
    bool ready;            /**< true between init and destroy. */
 } vm_machine;
 
@@ -135,6 +140,34 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
  */
 void
 vm_machine_start(vm_machine *machine, uint32_t entry);
+
+/**
+ * @brief Enable the block recompiler for this machine.
+ *
+ * Obtains the codegen area and initialises the block cache. If it returns
+ * false, the machine keeps using the interpreter.
+ *
+ * @param machine    Machine after vm_machine_start().
+ * @param code_limit Maximum codegen bytes (at most the area size).
+ *
+ * @return true if the codegen area and dispatcher are ready.
+ */
+bool
+vm_machine_enable_recompiler(vm_machine *machine, uint32_t code_limit);
+
+/**
+ * @brief Run the guest for up to @p max_instructions.
+ *
+ * Uses the interpreter, or the recompiler when enabled, and returns
+ * ::WII_HALT_STEP_LIMIT when the budget is consumed without halting.
+ *
+ * @param machine          Started machine.
+ * @param max_instructions Instruction budget.
+ *
+ * @return The halt reason, or ::WII_HALT_STEP_LIMIT for a consumed budget.
+ */
+wii_halt_reason
+vm_machine_run(vm_machine *machine, uint32_t max_instructions);
 
 /**
  * @brief Stop the WPAD backend, close NAND files and release guest RAM.

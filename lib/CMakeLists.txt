@@ -40,15 +40,20 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/fpu_estimate.c
 	${CPU_DIR}/src/cpu.c
+	${CPU_DIR}/src/recomp.c
+	${CPU_DIR}/src/recomp_emit.c
+	${CPU_DIR}/src/recomp_mem.c
 )
 target_include_directories(tucuxi_wii PUBLIC ${CPU_DIR}/include)
 target_compile_options(tucuxi_wii PRIVATE -Wall)
 
 add_library(tucuxi_vm STATIC
+	source/codegen.c
 	source/file.c
 	source/machine.c
 	source/memory.c
 	source/perf.c
+	source/recomp.c
 	source/wpad.c
 )
 

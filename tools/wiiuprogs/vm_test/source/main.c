@@ -27,6 +27,7 @@
 #include <string.h>
 
 #include <coreinit/thread.h>
+#include <coreinit/codegen.h>
 #include <coreinit/time.h>
 #include <whb/log.h>
 #include <whb/log_console.h>
@@ -468,9 +469,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
    run.display = &display;
    run.runner = &runner;
    run.loaded = loaded;
-   if (!vm_runner_start(&runner, machine, &display, VM_GUEST_CORE, VM_MAX_STEPS,
+   /* Codegen is only usable from OSGetCodegenCore(). Keep the guest there
+    * when the recompiler is enabled; otherwise it runs on its own core. */
+   unsigned guest_core = VM_GUEST_CORE;
+   if (machine->recompiler) {
+      guest_core = OSGetCodegenCore();
+   }
+   WHBLogPrintf("vm_test: guest core %u%s", guest_core,
+                machine->recompiler ? " (codegen)" : "");
+   if (!vm_runner_start(&runner, machine, &display, guest_core, VM_MAX_STEPS,
                         log_interval, report_run, &run)) {
-      WHBLogPrint("vm_test: could not start the guest thread");
+      WHBLogPrintf("vm_test: could not start the guest thread on core %u",
+                   guest_core);
    }
 
 #ifdef VM_HAVE_CAFEGLSL
@@ -564,12 +574,19 @@ main(int argc, char **argv)
       }
 
       vm_machine_start(&machine, entry);
+#ifdef TUCUXI_RECOMPILER
+      if (vm_machine_enable_recompiler(&machine, 4u * 1024u * 1024u)) {
+         WHBLogPrint("vm_test: recompiler enabled");
+      } else {
+         WHBLogPrint("vm_test: recompiler unavailable; using interpreter");
+      }
+#endif
 #ifdef WII_HAVE_GXTOGX2
       run_with_graphics(&machine, loaded);
 #else
       vm_perf perf;
       vm_perf_start(&perf, &machine.cpu);
-      const wii_halt_reason reason = wii_cpu_run(&machine.cpu, 1000000);
+      const wii_halt_reason reason = vm_machine_run(&machine, 1000000);
       perf.guest = OSGetSystemTime() - perf.start;
       char extra[256];
       vm_perf_summary(&perf, &machine.cpu, 0, extra, sizeof(extra));

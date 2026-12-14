@@ -11,7 +11,7 @@
         {"name": "Floating point and paired-single", "status": "partial", "weight": 3},
         {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "done", "weight": 5},
         {"name": "Guest threading and scheduling", "status": "todo", "weight": 4},
-        {"name": "Dynamic binary translator", "status": "todo", "weight": 5}
+        {"name": "Dynamic binary translator", "status": "partial", "weight": 5}
       ]
     },
     {

@@ -119,6 +119,52 @@ vm_machine_start(vm_machine *machine, uint32_t entry)
    wii_cpu_set_tick(&machine->cpu, machine_tick, machine);
 }
 
+bool
+vm_machine_enable_recompiler(vm_machine *machine, uint32_t code_limit)
+{
+   if (!machine || !machine->ready) {
+      return false;
+   }
+   if (machine->recompiler) {
+      return true;
+   }
+   if (!vm_codegen_init(&machine->codegen, code_limit)) {
+      return false;
+   }
+   if (!vm_recomp_init(&machine->recomp, &machine->cpu, &machine->codegen)) {
+      return false;
+   }
+   machine->recompiler = true;
+   return true;
+}
+
+wii_halt_reason
+vm_machine_run(vm_machine *machine, uint32_t max_instructions)
+{
+   uint64_t start;
+
+   if (!machine) {
+      return WII_HALT_INVALID_INSTRUCTION;
+   }
+   if (!machine->recompiler) {
+      return wii_cpu_run(&machine->cpu, max_instructions);
+   }
+
+   start = machine->cpu.instructions;
+   while (machine->cpu.halt == WII_HALT_NONE &&
+          machine->cpu.instructions - start < max_instructions) {
+      if (!vm_recomp_step(&machine->recomp)) {
+         return machine->cpu.halt != WII_HALT_NONE
+                   ? machine->cpu.halt
+                   : WII_HALT_UNIMPLEMENTED;
+      }
+   }
+   if (machine->cpu.halt != WII_HALT_NONE) {
+      return machine->cpu.halt;
+   }
+   return WII_HALT_STEP_LIMIT;
+}
+
 void
 vm_machine_destroy(vm_machine *machine)
 {

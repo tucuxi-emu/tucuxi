@@ -292,7 +292,63 @@ semantic versioning once there is a release to version.
   stops, appends one line per run to `sd:/launcher.txt`, and frees the OSScreen
   menu before `WHBGfxInit()`. It starts the TEV compile thread and shares the
   shader store with `vm_test`, so programs draw with their TEV shaders once
-  compiled. First version: one folder, DOL only (issue #26, ADR 0008).
+  compiled. First version: one folder, DOL only (issue #26, ADR 0009).
+- ADR 0009 (proposed): a same-ISA block recompiler for guest code, covering
+  block discovery, the code cache, staged register mapping, memory helpers,
+  self-modifying code and a per-block differential test plan against the
+  interpreter.
+- Recompiler front end: `cpu/src/recomp.c` discovers integer basic blocks and
+  classifies every instruction as integer, compare, memory, branch, system or
+  floating point, with 16 host tests. Untranslatable instructions end the
+  block and stay with the interpreter.
+- `tools/wiiuprogs/codegen_probe`: a hardware probe that reports the Wii U
+  codegen area, its core and whether generated PowerPC code can be copied and
+  executed (ADR 0009's open question). On a retail Wii U (2026-12-14) it
+  found a 32 MiB area at `0x01800000` on core 1; the RW/copy/RX path executed
+  generated code correctly (42 from an add-one function), while
+  `OSCodegenCopy` itself returned false. M2's codegen prerequisite is met.
+- Recompiler emitter (ADR 0009 stage c): `wii_recomp_emit_block` turns
+  non-record integer ALU blocks plus `b`, `bl` and `blr` into a callable
+  PowerPC function over the `wii_cpu` context. Host tests execute the
+  emitted words through the interpreter and compare the guest state.
+- `vm_codegen`: a wrapper for the Wii U codegen area that allocates aligned
+  code, flushes it and switches it to executable through the hardware-proven
+  RW/RX path.
+- `tools/wiiuprogs/recomp_probe`: emits one integer block, runs it from the
+  codegen area and compares all GPRs and the guest PC with the interpreter.
+  On a retail Wii U (2026-12-14) the emitted block matched all 32 GPRs, the
+  expected values and the guest PC (status 0).
+- Recompiler compares and conditional branches: `cmp`, `cmpl`, `cmpi` and
+  `cmpli` update the guest CR from the host comparison (with the guest XER's
+  SO bit), `mfcr`/`mtcrf` move CR fields, and `bc`, `bdnz` and `bdz` evaluate
+  CR or CTR conditions and leave by the taken or fallthrough path. Five new
+  host tests execute the emitted code through the interpreter; `recomp_probe`
+  now also checks a taken/not-taken conditional block on hardware.
+- Recompiler memory accesses: `lwz`, `lwzu`, `lbz`, `lbzu`, `lhz`, `lhzu`,
+  `lha`, `lhau`, `stw`, `stwu`, `stb`, `stbu`, `sth` and `sthu`, plus the
+  indexed `lwzx`, `lbzx`, `lhzx`, `lhax`, `stwx`, `stwux`, `stbx` and `sthx`,
+  call `wii_recomp_load`/`wii_recomp_store`. Those use the new
+  `wii_cpu_read_memory`/`wii_cpu_write_memory`, so a fault raises a precise
+  guest DSI (or halts in harness mode) and the block exits before applying an
+  update form. `recomp_probe` gains a memory block that checks loads, stores,
+  byte/halfword forms and guest memory against the interpreter.
+- Recompiler block cache and dispatcher: `vm_recomp` compiles a guest block on
+  first use, caches it by guest PC and calls it; `vm_codegen` can reopen the
+  area between blocks. `recomp_probe` gains a loop block that sums 1..10 over
+  three blocks and compares the result and memory with the interpreter.
+- Recompiler throughput probe: block E runs a 1,000,000-iteration integer loop
+  through `vm_recomp` and reports interpreted and recompiled MIPS from the
+  same guest program on hardware.
+- `vm_test` can run its guest through the recompiler when built with
+  `TUCUXI_RECOMPILER=1`. `vm_machine_run` dispatches blocks, falls back to one
+  interpreter instruction for unsupported blocks, ticks devices at block
+  boundaries and accounts the decrementer by block. `vm_recomp` uses a
+  4096-entry hash cache so real guest code does not thrash a 64-block table.
+  A `gx_cpu_bench` hardware run is pending.
+- `vm_test` starts the guest thread on `OSGetCodegenCore()` when the
+  recompiler is enabled. The first boot froze because the guest ran on core 2
+  while codegen is restricted to core 1; the interpreter layout still uses
+  core 2.
 
 ### Changed
 
