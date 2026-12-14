@@ -144,6 +144,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_TRACE_CALLS=<addr>` | Print the caller's LR each time addr is entered. |
 | `WII_WATCH=<addr>[,<value>]` | Report the first time a memory word differs from value. |
 | `WII_BT_TRACE=1` | Print HCI commands and ACL/L2CAP traffic while the guest runs. |
+| `WII_RECOMP_STATS=1` | Estimate how the recompiler would run each executed instruction (native, helper, interpreted) and list the top helper operations. |
 
 Map addresses to source with the fixture's `.elf`:
 `llvm-addr2line -f -i -e <file>.elf 0x...`, `llvm-nm -n <file>.elf` and

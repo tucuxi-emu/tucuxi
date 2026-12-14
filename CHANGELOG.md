@@ -366,7 +366,9 @@ semantic versioning once there is a release to version.
   by the interpreter helper and by dispatcher steps (with the reason), and the
   operations most often run outside native code (`wii_recomp_op_key`,
   `wii_recomp_name`); `vm_test` writes them to `sd:/vm_test.txt` as `recomp`,
-  `recomp_helper` and `recomp_interp` lines.
+  `recomp_helper` and `recomp_interp` lines. `WII_RECOMP_STATS=1 run_guest`
+  estimates the same split on the host: `gx_cpu_bench` is 85.0% native and
+  15.0% helper, almost all floating point.
 
 ### Changed
 
