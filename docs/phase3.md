@@ -251,11 +251,18 @@ What works today, verified by `cpu/tests/guest/bte_init`:
   because the reply moves the original command to +8 and writes `IPC_CMD_REPLY`
   at +0, as hardware IOS does.
 
-Not yet modelled: Inquiry, Create Connection, incoming connection requests,
-L2CAP, and Wii Remote HID reports. With the NAND in place, libogc's
-`WPAD_Init` reads `BT.DINF` and `BT.CDIF`, saves SYSCONF back, brings up BTE
-and returns 0 with `WPAD_STATE_ENABLED` and page scan on; `WPAD_Probe(0)`
-reports no controller, because no remote is registered or connects.
+Beyond the controller, `cpu/src/bt_remote.c` is one virtual Wii Remote. It
+answers HCI Inquiry and Remote Name Request, completes Create and Accept
+Connection, and carries L2CAP signalling: it accepts the SDP and HID control
+channels, sends its own configuration requests, accepts the HID interrupt
+channel libbte opens, and speaks HIDP. It acknowledges output reports,
+answers status requests and the accelerometer calibration read at EEPROM
+0x16, and streams report 0x30/0x31/0x35 when the host input model changes.
+The `wpad_pair` fixture drives the whole path with libogc's own stack:
+`WPAD_Init` reaches `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the
+remote, `WPAD_Probe(0)` returns `WPAD_ERR_NONE`, and the first data report
+carries the buttons injected with `WII_WPAD_BUTTONS`. This is host-verified;
+the same path has not been run on a retail Wii U.
 
 `tools/wiiuprogs/vm_test` now has a `padscore` backend: it calls `WPADInit`,
 `WPADProbe` and `WPADRead`, then maps buttons, accelerometer, IR and extension

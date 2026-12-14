@@ -20,6 +20,9 @@ cpu/tests/guest/ipc.elf
 cpu/tests/guest/ipc.dol
 cpu/tests/guest/irq.elf
 cpu/tests/guest/irq.dol
+cpu/tests/guest/*/build/
+cpu/tests/guest/*/*.dol
+cpu/tests/guest/*/*.elf
 
 # macOS
 .DS_Store

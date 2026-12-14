@@ -151,11 +151,11 @@ WII_TEST(bt_answers_unknown_vendor_and_malformed_commands)
    wii_bt_init(&bt);
 
    /* Every command gets Command Complete so host flow control never stalls. */
-   WII_CHECK(send_command(&bt, 0x0401u, NULL, 0)); /* Inquiry: not yet modelled */
-   expect_command_complete(&bt, 0x0401u, event);
+   WII_CHECK(send_command(&bt, 0x0450u, NULL, 0)); /* unknown HCI command */
+   expect_command_complete(&bt, 0x0450u, event);
    WII_CHECK_U32(event[5], WII_BT_STATUS_UNKNOWN_COMMAND);
    WII_CHECK_U32(bt.unknown_commands, 1u);
-   WII_CHECK_U32(bt.last_unknown_opcode, 0x0401u);
+   WII_CHECK_U32(bt.last_unknown_opcode, 0x0450u);
 
    const uint8_t patch[4] = {1, 2, 3, 4};
    WII_CHECK(send_command(&bt, 0xFC4Cu, patch, 4)); /* Broadcom patch upload */

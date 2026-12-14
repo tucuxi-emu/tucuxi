@@ -224,9 +224,10 @@ without interpreter faults or scheduler stalls.
       ReadStoredLinkKey complete (`cpu/tests/guest/bte_init`).
 - [ ] Real guest WPAD path: a virtual Wii Remote that connects to the
       controller, L2CAP control and interrupt channels, and HID reports fed
-      from the `wii_wpad` model. SYSCONF `BT.DINF` through `/dev/fs` is done:
-      libogc's `WPAD_Init` now returns 0 and reaches `WPAD_STATE_ENABLED`
-      with page scan on, but no remote is registered or connects yet.
+      from the `wii_wpad` model. The host path works: `wpad_pair` reaches
+      `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the remote,
+      `WPAD_Probe(0)` returns `WPAD_ERR_NONE` and reports carry the injected
+      buttons. Still open: the same run on a retail Wii U.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc

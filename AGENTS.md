@@ -143,6 +143,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_TRACE_IGNORE=<lo>,<hi>` | Leave an address range (e.g. an idle loop) out of the trace. |
 | `WII_TRACE_CALLS=<addr>` | Print the caller's LR each time addr is entered. |
 | `WII_WATCH=<addr>[,<value>]` | Report the first time a memory word differs from value. |
+| `WII_BT_TRACE=1` | Print HCI commands and ACL/L2CAP traffic while the guest runs. |
 
 Map addresses to source with the fixture's `.elf`:
 `llvm-addr2line -f -i -e <file>.elf 0x...`, `llvm-nm -n <file>.elf` and

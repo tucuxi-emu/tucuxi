@@ -8,6 +8,23 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- Virtual Wii Remote discovery and connection. `cpu/src/bt_remote.c` gives the
+  emulated Bluetooth controller a remote with a Wii Remote address, class and
+  name. It answers HCI Inquiry and Remote Name Request, so libogc's
+  `WPAD_StartPairing` can find it, and completes Create/Accept Connection,
+  authentication and encryption. L2CAP signalling opens SDP and the HID
+  control and interrupt channels, negotiates the host's MTU and closes
+  channels on request. Host tests cover enabled and disabled remotes, address
+  matching, connection timeouts, disconnection, channel setup and refusal of
+  a second channel for the same PSM. The remote speaks HIDP: it acknowledges
+  output reports, answers status requests and EEPROM reads (accelerometer
+  calibration at 0x16), accepts report modes 0x30/0x31/0x35 and streams
+  button and accelerometer reports from the host input model when the state
+  changes. The `wpad_pair` guest fixture drives libogc's own WPAD, wiiuse and
+  libbte stack: `WPAD_StartPairing` finds the remote, `WPAD_Probe(0)` returns
+  `WPAD_ERR_NONE`, and the guest reads the A button injected with
+  `WII_WPAD_BUTTONS`. Verification is on the host; a retail Wii U run is next.
+
 - Interpreter: Broadway's table-based `fres`, `frsqrte`, `ps_res` and
   `ps_rsqrte` estimates, bit for bit. The tables and interpolation match
   Dolphin's hardware-verified implementation; the previous exact reciprocals
