@@ -535,5 +535,13 @@ wii_bt_acl_out(wii_bt *bt, const uint8_t *data, size_t length)
       return false;
    }
    bt->acl_out_count++;
+   const uint16_t handle = get_le16(data) & 0x0FFFu;
+   const uint16_t payload_length = get_le16(data + 2);
+   if (payload_length > length - 4u) {
+      return false;
+   }
+   if (bt->remote && bt->remote->connected && bt->remote->handle == handle) {
+      return wii_bt_remote_acl(bt, bt->remote, data + 4, payload_length);
+   }
    return true;
 }

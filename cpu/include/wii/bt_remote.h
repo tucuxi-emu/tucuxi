@@ -35,6 +35,26 @@ extern "C" {
 /** @brief Longest remote name, including the terminating zero (HCI limit). */
 #define WII_BT_REMOTE_NAME_MAX 248u
 
+/** @brief L2CAP channels one remote can have open (SDP and two HIDP). */
+#define WII_BT_REMOTE_CHANNELS 3u
+
+/** @brief L2CAP channel to one host protocol. */
+typedef struct wii_bt_remote_channel
+{
+   /** True when the channel is in use. */
+   bool used;
+   /** Protocol/Service Multiplexor. */
+   uint16_t psm;
+   /** Our channel identifier. */
+   uint16_t local_cid;
+   /** The host's channel identifier. */
+   uint16_t remote_cid;
+   /** MTU the host asked for. */
+   uint16_t remote_mtu;
+   /** 0 fresh, 1 accepted, 2 configured. */
+   uint8_t state;
+} wii_bt_remote_channel;
+
 /** @brief One virtual Wii Remote. */
 typedef struct wii_bt_remote
 {
@@ -52,6 +72,10 @@ typedef struct wii_bt_remote
    char name[WII_BT_REMOTE_NAME_MAX];
    /** Link key used when the host authenticates the link. */
    uint8_t link_key[16];
+   /** Open L2CAP channels. */
+   wii_bt_remote_channel channels[WII_BT_REMOTE_CHANNELS];
+   /** Next local channel identifier to hand out. */
+   uint16_t next_cid;
 } wii_bt_remote;
 
 /**
@@ -158,6 +182,19 @@ wii_bt_remote_encryption_changed(wii_bt *bt, uint16_t handle, bool enabled);
  */
 bool
 wii_bt_remote_disconnect(wii_bt *bt, wii_bt_remote *remote, uint16_t handle, uint8_t reason);
+
+/**
+ * @brief Accept one ACL packet the host sent.
+ *
+ * Parses the L2CAP header and dispatches to the signalling channel or to the
+ * addressed channel. Packets for a closed link are ignored.
+ *
+ * @param packet ACL payload after the 4-byte HCI ACL header.
+ *
+ * @return true if a channel or the signalling layer recognised the packet.
+ */
+bool
+wii_bt_remote_acl(wii_bt *bt, wii_bt_remote *remote, const uint8_t *packet, size_t length);
 
 /** @} */
 

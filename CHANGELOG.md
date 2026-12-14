@@ -12,8 +12,11 @@ semantic versioning once there is a release to version.
   emulated Bluetooth controller a remote with a Wii Remote address, class and
   name. It answers HCI Inquiry and Remote Name Request, so libogc's
   `WPAD_StartPairing` can find it, and completes Create/Accept Connection,
-  authentication and encryption. Host tests cover enabled and disabled
-  remotes, address matching, connection timeouts and disconnection.
+  authentication and encryption. L2CAP signalling opens SDP and the HID
+  control and interrupt channels, negotiates the host's MTU and closes
+  channels on request. Host tests cover enabled and disabled remotes, address
+  matching, connection timeouts, disconnection, channel setup and refusal of
+  a second channel for the same PSM.
 
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
