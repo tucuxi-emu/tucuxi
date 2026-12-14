@@ -109,8 +109,11 @@ without a hand-written per-application renderer.
 - [ ] VCD/VAT decoding for position, normal, colors and texture coordinates.
       Direct attributes decode to floats (`gx_vertex_decode`, 50 GX tests).
 - [ ] Direct and indexed attributes, 8/16-bit indices, array stride/base.
-      Indexed attributes are detected and sized (`gx_vertex_array_entry_size`)
-      but not resolved from guest arrays.
+      Indexed attributes resolve from guest arrays through a memory callback
+      (`gx_vertex_decode_indexed`, `gx_frame_builder_set_memory`), including
+      index-3 normals; `wii_gpu` supplies guest RAM and the
+      `gx_libogc_textured` fixture draws indexed geometry with 0 dropped draws.
+      Not done: Dolphin's skip of position index 0xFF/0xFFFF (unverified).
 - [ ] Fixed-point conversion and normalized attribute formats.
       Done for direct components and all six color encodings; byte-dequantize
       and reserved float encodings 5-7 are handled, not hardware-verified.
@@ -125,14 +128,20 @@ for every supported GX vertex format.
 
 - [ ] TEV state normalization: stage count, color/alpha selectors, operations,
       constants, bias/scale/clamp and compare modes.
-- [ ] Pixel-shader IR and Latte assembly generation for the first one/two-stage
-      cases.
-- [ ] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
-      CMPR.
-- [ ] GX tiling/palette decode and GX2 surface upload.
+      BP shadow done (`gx/bp_state.h`: gen mode, 16 stages, orders, konst
+      selects, swap tables, TEV/konst registers, BP mask); not yet hashed or
+      lowered.
+- [ ] Pixel-shader generation for the first one/two-stage cases. Approach
+      proposed in ADR 0004: GLSL generated per TEV state, compiled on the
+      console with CafeGLSL, with precompiled fallbacks.
+- [x] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
+      CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
+- [ ] GX tiling/palette decode and GX2 surface upload. Decode done; TMEM TLUT
+      copy (BP 0x64/0x65 parameters are shadowed) and GX2 upload are not.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
-      scissor.
+      scissor. Depth, cull (gen mode), blend and alpha test are shadowed and
+      decoded; nothing reaches GX2 yet.
 - [ ] EFB color/depth buffers, EFB copy to texture and EFB copy to scanout.
 - [ ] XFB/VI presentation path and GamePad output.
 

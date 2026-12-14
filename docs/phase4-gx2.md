@@ -33,8 +33,32 @@ Verified on a retail Wii U (2026-12-13): `vm_test` ran
 frames on the TV and GamePad, then exited through `sc`. Its result file
 matched the host run exactly: halt pc `0x800043A8`, 7,200 primitives,
 25,200 vertices, 3,600 draw-done interrupts and frames, no lost GX bytes. Not
-yet run on Cemu, and not yet covered: indexed vertex attributes, lighting, TEV, textures, blending,
+yet run on Cemu, and not yet covered: lighting, TEV, textures, blending,
 z mode, culling and the real EFB/XFB sizes.
+
+### Indexed attributes, textures and BP state (host side)
+
+- **Indexed vertex attributes** are resolved from CP arrays in guest memory.
+  gxToGx2 stays VM-free: `gx_vertex_decode_indexed` takes a
+  `gx_memory_read` callback, the frame builder holds one
+  (`gx_frame_builder_set_memory`), and `wii_gpu` supplies guest RAM. 8- and
+  16-bit indices, all attribute kinds and index-3 normals are covered; an
+  entry outside RAM drops the draw as `GX_VERTEX_UNMAPPED`.
+- **Texture decoding** (`gx/texture.h`): I4, I8, IA4, IA8, RGB565, RGB5A3,
+  RGBA8, C4, C8, C14X2 (with an IA8/RGB565/RGB5A3 TLUT) and CMPR, from tiled
+  big-endian layouts to linear RGBA8, following Dolphin's decoder (GX CMPR
+  blend weights, transparent average colour). Nothing uploads to GX2 yet.
+- **BP shadow** (`gx/bp_state.h`), fed by the frame builder: gen mode, TEV
+  combiners/orders/konst selects/swap tables, TEV and konst registers, the
+  eight texture maps (address, size, format, sampler, TLUT), TLUT loads,
+  blend, depth and alpha test, with the BP write mask applied.
+- **Guest check:** `tools/wiiprogs/gx_libogc_textured` draws two triangles
+  from `GX_INDEX8` position and colour arrays with an RGB5A3 texture and a
+  CI8 texture plus TLUT. On the host it draws 2 draws / 6 vertices with no
+  drops, and the BP shadow matches libogc's calls (texture addresses, sizes,
+  formats, TLUT load, `GX_MODULATE` inputs, blend and z mode).
+- **Shader strategy** for TEV is proposed in ADR 0004
+  (`docs/decisions/0004-tev-on-latte.md`).
 
 ### Earlier spike notes
 

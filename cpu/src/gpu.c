@@ -38,6 +38,15 @@ guest_span(const wii_memory *memory, uint32_t address, uint32_t size)
    return NULL;
 }
 
+/* gx_memory_read adapter: lets the frame builder resolve indexed vertex
+ * attributes from CP arrays in guest RAM. */
+static const uint8_t *
+read_guest(void *user, uint32_t address, uint32_t size)
+{
+   const wii_gpu *gpu = user;
+   return guest_span(gpu->memory, address, size);
+}
+
 static void
 count(uint32_t *counter)
 {
@@ -112,6 +121,7 @@ on_bp(void *user, uint8_t command, uint32_t value)
 {
    wii_gpu *gpu = user;
    count(&gpu->counts.bp);
+   gx_frame_builder_on_bp(&gpu->builder, command, value);
    switch (command) {
    case BP_DRAW_DONE:
       if (value & BP_DRAW_DONE_BIT) {
@@ -204,8 +214,12 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
    callbacks.on_display_list = on_display_list;
    callbacks.on_misc = on_misc;
    callbacks.on_unknown = on_unknown;
-   return gx_fifo_decoder_init(&gpu->decoder, &callbacks) &&
-          gx_frame_builder_init(&gpu->builder, &gpu->decoder, building_frame(gpu));
+   if (!gx_fifo_decoder_init(&gpu->decoder, &callbacks) ||
+       !gx_frame_builder_init(&gpu->builder, &gpu->decoder, building_frame(gpu))) {
+      return false;
+   }
+   gx_frame_builder_set_memory(&gpu->builder, read_guest, gpu);
+   return true;
 }
 
 bool

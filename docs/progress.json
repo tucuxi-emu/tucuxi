@@ -58,7 +58,7 @@
         {"name": "GX FIFO capture", "status": "partial", "weight": 5},
         {"name": "GX state decoding", "status": "partial", "weight": 5},
         {"name": "GX2 command emission", "status": "partial", "weight": 5},
-        {"name": "Texture, EFB and XFB translation", "status": "todo", "weight": 5}
+        {"name": "Texture, EFB and XFB translation", "status": "partial", "weight": 5}
       ]
     },
     {
