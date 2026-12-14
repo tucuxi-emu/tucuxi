@@ -151,6 +151,12 @@ the same visible state as the GX reference.
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter
       correctness.
+      Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
+      42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
+      cycles per guest instruction, with 98.75% of the time in the
+      interpreter. A real Broadway is a 729 MHz core, so the Wii U build needs
+      a recompiler; Espresso shares Broadway's ISA (paired singles included),
+      so most guest instructions could be copied through unchanged.
 - [ ] Relocatable (REL) module loading.
 - [ ] Apploader and disc boot metadata.
 
