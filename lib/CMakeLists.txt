@@ -84,7 +84,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	# (tools/container). It is C++ inside, so programs linking it enable CXX.
 	find_package(cafeglsl QUIET)
 	if(cafeglsl_FOUND)
-		target_sources(tucuxi_vm_gx PRIVATE source/shader_compiler.c)
+		target_sources(tucuxi_vm_gx PRIVATE source/shader_blob.c source/shader_compiler.c)
 		target_link_libraries(tucuxi_vm_gx PUBLIC cafeglsl::cafeglsl)
 		target_compile_definitions(tucuxi_vm_gx PUBLIC VM_HAVE_CAFEGLSL=1)
 	endif()

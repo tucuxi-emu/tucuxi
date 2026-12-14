@@ -68,6 +68,12 @@ Measured on a retail Wii U (2026-12-14): all 58 compile; 1, 2, 4 and 8
 stages take about 9.4, 15.2, 31.6 and 65.3 ms (roughly 1.4 ms plus 8 ms per
 stage), 3.5 s for the set, with no late refresh while compiling.
 
+The compiled shaders are kept in `sd:/wiiu/vm/shader_store.bin`, so the next
+run loads them (about 60 ms warm, 550 ms cold) instead of compiling them
+(3.5 s); `vm_shaders.txt` gets a `store` line, and each run's is also
+appended to `sd:/vm_store_log.txt`. Delete the store file to measure
+compiling again.
+
 ## Build
 
 ```sh

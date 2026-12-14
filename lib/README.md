@@ -16,6 +16,7 @@ first user.
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
 | `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer (TEV shaders once `vm_display_set_shaders()` is called), the handoff of completed frames and their decoded textures from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
 | `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread on the main core below the main thread's priority (ADR 0007), fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
+| `include/vm/shader_blob.h` | A compiled pixel shader as bytes and back (registers, program, uniform, sampler and loop tables with names), for the shader store; every shader in the table is blob-built |
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
@@ -112,6 +113,23 @@ Rules measured on hardware:
   it arrives.
 - The renderer allocates at init only, so drawing never waits on the
   allocator's lock, which the compile thread holds much of the time.
+- The compile thread makes no GX2 call. Some GX2 calls (`GX2Invalidate`'s
+  GPU half, GX2R frees) write into the command stream the main thread is
+  filling; two of them on the compile thread froze the app. It flushes its
+  CPU cache with `DCFlushRange` and hands shaders to the main thread, which
+  invalidates them for the GPU and frees CafeGLSL's copies.
+
+### Shader store
+
+`vm_shader_compiler_start()` takes a store path (`vm_test` uses
+`sd:/wiiu/vm/shader_store.bin`). Before reporting ready, the compile thread
+reads it and rebuilds its shaders, which the main thread inserts into the
+table before handing out any request; shaders compiled afterwards are
+appended. The header holds the TEV generator, blob and CafeGLSL versions:
+another version replaces the file and recompiles its shader IDs, and a
+cut-short tail is cut off. Measured on a Wii U: 58 shaders load in 55-59 ms
+when the card is warm and about 550 ms on a cold start, against about
+3.5 s to compile them.
 
 ## Conventions
 

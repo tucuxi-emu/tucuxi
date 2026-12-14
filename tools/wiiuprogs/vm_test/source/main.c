@@ -308,8 +308,12 @@ bench_start(gx_shader_cache *cache)
    }
    s_bench.main_priority = OSGetThreadPriority(OSGetCurrentThread());
    s_bench.compile_priority = priority;
+   /* The shader store, next to the guest NAND (sd:/wiiu/vm exists by now). */
+   static char store_path[256];
+   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store.bin",
+            WHBGetSdCardMountPath());
    if (!vm_shader_compiler_start(&s_compiler, cache, shader_bench_source, bench_result,
-                                 &s_bench, 1, priority)) {
+                                 &s_bench, 1, priority, store_path)) {
       WHBLogPrint("vm_test: could not start the shader compile thread");
    }
 }
@@ -419,6 +423,25 @@ bench_report(void)
            (int) (((int64_t) s_bench.malloc_after - (int64_t) s_bench.malloc_before) / 1024));
    fprintf(file, "priority main=%d compile=%d\n", s_bench.main_priority,
            s_bench.compile_priority);
+   static const char *const store_states[5] = { "none", "new", "loaded", "repaired",
+                                                "replaced" };
+   char store_line[256];
+   snprintf(store_line, sizeof(store_line),
+            "store status=%s file_kb=%u load_ms=%u loaded=%u ready=%u compiled=%u "
+            "appended=%u append_failed=%u append_ms=%u\n",
+            store_states[s_compiler.store_status % 5u], s_compiler.store_kb,
+            s_compiler.load_us / 1000u, s_compiler.loaded_count, s_compiler.loaded_ready,
+            s_compiler.compiled, s_compiler.appended, s_compiler.append_failed,
+            s_compiler.append_us / 1000u);
+   fputs(store_line, file);
+   /* One line per run, so consecutive runs can be compared. */
+   char log_path[256];
+   snprintf(log_path, sizeof(log_path), "%s/vm_store_log.txt", WHBGetSdCardMountPath());
+   FILE *log = fopen(log_path, "a");
+   if (log) {
+      fputs(store_line, log);
+      fclose(log);
+   }
    if (s_bench.failure[0]) {
       fprintf(file, "first_failure %s\n", s_bench.failure);
    }
@@ -472,8 +495,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
       if (pump_us > s_bench.max_pump_us) {
          s_bench.max_pump_us = pump_us;
       }
-      if (!s_bench.reported && s_compiler.initialized &&
-          s_compiler.compiled + s_compiler.failed == s_bench.queued) {
+      /* Done when the store is loaded and nothing is left to compile (a run
+       * with a full store compiles nothing). */
+      if (!s_bench.reported && s_compiler.initialized && vm_shader_compiler_idle(&s_compiler)) {
          /* Note the numbers now; the file is written at exit, since SD
           * writes on this thread stall presenting (500 ms measured). */
          s_bench.reported = true;

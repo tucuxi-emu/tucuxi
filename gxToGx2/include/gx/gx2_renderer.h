@@ -106,7 +106,8 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh);
  * Enable TEV shaders: the shader table to look draws up in, and the
  * pass-through vertex shaders for 0-8 texture coordinates
  * (gx_tev_vertex_glsl(), compiled in uniform block mode). Builds the fetch
- * shaders. The shaders stay owned by the caller.
+ * shaders, and looks up the shaders of the frame already uploaded, if any.
+ * The shaders stay owned by the caller.
  *
  * @return false if a vertex shader is missing or lacks an expected input.
  */

@@ -143,7 +143,9 @@ for every supported GX vertex format.
       thread with CafeGLSL, measured in ADR 0004. The generator
       (`gx/tev_glsl.h`) writes integer GLSL for any shader ID, and `vm_test`
       draws with it on a Wii U (textures, depth, blending; culling and logic
-      op not yet).
+      op not yet) Compiled shaders are kept on the SD card
+      and loaded at boot (the shader store); loading could start before the
+      compiler's own start-up to hide a cold card.
 - [x] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
       CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
 - [ ] GX tiling/palette decode and GX2 surface upload. Decode done, and TLUT

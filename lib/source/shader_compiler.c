@@ -1,19 +1,154 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vm/shader_compiler.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <cafeglsl/CafeGLSLCompiler.h>
 #include <coreinit/time.h>
 #include <gx2/mem.h>
 
-/* Result messages: `message` is the entry (NULL for the init report),
- * args[0] the compiled shader or 0, args[1] the time in microseconds. */
+#include "gx/shader_store.h"
+#include "vm/file.h"
+#include "vm/shader_blob.h"
+
+/* Result messages: `message` is the entry, args[0] the blob-built shader or
+ * 0, args[1] the time in microseconds, args[2] CafeGLSL's copy for the main
+ * thread to free (or 0). The ready report has a NULL entry and carries the
+ * init, vertex and store load times.
+ *
+ * The compile thread makes no GX2 call: GX2 belongs to the main thread
+ * (ADR 0007), and some GX2 calls write into the command stream it fills. */
 
 static uint32_t
 elapsed_us(OSTime start)
 {
    return (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+}
+
+/* What compiled the stored binaries: the TEV generator and blob layout
+ * versions, and CafeGLSL's version. */
+static void
+store_info(gx_shader_store_info *info)
+{
+   memset(info, 0, sizeof(*info));
+   info->generator_version = (GX_TEV_GLSL_VERSION << 16) | VM_SHADER_BLOB_VERSION;
+   snprintf(info->compiler, sizeof(info->compiler), "cafeglsl %s", GetGLSLCompilerVersion());
+}
+
+typedef struct load_ctx
+{
+   vm_shader_compiler *compiler;
+   uint32_t capacity;
+} load_ctx;
+
+static bool
+collect(void *user, const gx_shader_store_record *record)
+{
+   load_ctx *ctx = user;
+   vm_shader_compiler *c = ctx->compiler;
+   if (c->loaded_count == ctx->capacity) {
+      return false;
+   }
+   vm_shader_loaded *out = &c->loaded[c->loaded_count++];
+   out->id = record->id;
+   out->source = record->source;
+   out->shader = record->binary_usable
+                    ? vm_shader_blob_read(record->binary, record->binary_size)
+                    : NULL;
+   if (out->shader) {
+      c->loaded_ready++;
+   }
+   return true;
+}
+
+/* Open the store for this run: read and rebuild what it holds, then keep it
+ * open for appending (cut short to its valid part, or started afresh). */
+static void
+load_store(vm_shader_compiler *c)
+{
+   gx_shader_store_info info;
+   store_info(&info);
+   size_t length = 0;
+   uint8_t *data = vm_read_file(c->store_path, &length);
+   gx_shader_store_stats stats;
+   memset(&stats, 0, sizeof(stats));
+   gx_shader_store_status status = GX_SHADER_STORE_BAD_HEADER;
+   if (data) {
+      c->store_kb = (uint32_t) (length / 1024u);
+      status = gx_shader_store_read(data, length, &info, NULL, NULL, &stats);
+   }
+   const bool readable = data && (status == GX_SHADER_STORE_OK ||
+                                  status == GX_SHADER_STORE_TRUNCATED ||
+                                  status == GX_SHADER_STORE_CORRUPT);
+   if (readable && stats.entries > 0) {
+      c->loaded = malloc(stats.entries * sizeof(c->loaded[0]));
+      if (c->loaded) {
+         load_ctx ctx = { c, stats.entries };
+         gx_shader_store_read(data, length, &info, collect, &ctx, NULL);
+      }
+   }
+
+   /* Binaries from another version: keep the IDs (queued to recompile), and
+    * start a fresh file for the new binaries. */
+   const bool current = readable && stats.usable == stats.entries;
+   if (current && status == GX_SHADER_STORE_OK) {
+      c->store = fopen(c->store_path, "ab");
+      c->store_status = VM_STORE_LOADED;
+   } else if (current) {
+      c->store = fopen(c->store_path, "wb");
+      if (c->store) {
+         fwrite(data, 1, stats.valid_bytes, c->store);
+      }
+      c->store_status = VM_STORE_REPAIRED;
+   } else {
+      c->store = fopen(c->store_path, "wb");
+      uint8_t header[GX_SHADER_STORE_HEADER_SIZE];
+      gx_shader_store_header(header, &info);
+      if (c->store) {
+         fwrite(header, 1, sizeof(header), c->store);
+      }
+      c->store_status = readable ? VM_STORE_REPLACED : VM_STORE_NEW;
+   }
+   if (c->store) {
+      fflush(c->store);
+   }
+   free(data);
+}
+
+/* Append a compiled shader's blob to the store. */
+static void
+append_store(vm_shader_compiler *c, const gx_shader_entry *entry, size_t blob_size)
+{
+   if (!c->store) {
+      return;
+   }
+   const OSTime start = OSGetSystemTime();
+   size_t written = 0;
+   if (gx_shader_store_entry(c->entry_buffer, sizeof(c->entry_buffer), &entry->id,
+                             (gx_shader_source) entry->source, c->blob, (uint32_t) blob_size,
+                             &written) &&
+       fwrite(c->entry_buffer, 1, written, c->store) == written) {
+      c->appended++;
+   } else {
+      c->append_failed++;
+   }
+   c->append_us += elapsed_us(start);
+}
+
+/* CafeGLSL's shader to a blob-built one, so every shader in the table has
+ * one owner; the blob is what the store keeps. CafeGLSL's copy is freed by
+ * the main thread (FreePixelShader may release GX2R memory, and only the
+ * thread that draws makes GX2 calls). */
+static GX2PixelShader *
+convert(vm_shader_compiler *c, GX2PixelShader *compiled, size_t *blob_size)
+{
+   GX2PixelShader *shader = NULL;
+   if (vm_shader_blob_write(compiled, c->blob, sizeof(c->blob), blob_size)) {
+      shader = vm_shader_blob_read(c->blob, *blob_size);
+   }
+   return shader;
 }
 
 static int
@@ -39,8 +174,14 @@ compile_main(int argc, void *argv)
          }
       }
    }
+   const uint32_t vertex_us = elapsed_us(vertex_start);
+
+   const OSTime load_start = OSGetSystemTime();
+   if (compiler->store_path) {
+      load_store(compiler);
+   }
    OSMessage report = {
-      .message = NULL, .args = { 0, init_us, elapsed_us(vertex_start) },
+      .message = NULL, .args = { init_us, vertex_us, elapsed_us(load_start) },
    };
    OSSendMessage(&compiler->results, &report, OS_MESSAGE_FLAGS_BLOCKING);
 
@@ -66,13 +207,33 @@ compile_main(int argc, void *argv)
             memcpy(compiler->log, log, sizeof(log));
          }
       }
+      GX2PixelShader *compiled = shader;
+      if (compiled) {
+         size_t blob_size = 0;
+         shader = convert(compiler, compiled, &blob_size);
+         if (shader) {
+            append_store(compiler, entry, blob_size);
+         } else {
+            snprintf(compiler->log, sizeof(compiler->log), "shader blob conversion failed");
+         }
+      }
+      /* Flush the store when nothing else is waiting: fewer, larger writes
+       * leave the SD card to the guest's NAND files more often. */
+      if (compiler->store && compiler->requests.used == 0) {
+         fflush(compiler->store);
+      }
       OSMessage result = {
          .message = entry,
-         .args = { (uint32_t) (uintptr_t) shader, elapsed_us(start), 0 },
+         .args = { (uint32_t) (uintptr_t) shader, elapsed_us(start),
+                   (uint32_t) (uintptr_t) compiled },
       };
       OSSendMessage(&compiler->results, &result, OS_MESSAGE_FLAGS_BLOCKING);
    }
 
+   if (compiler->store) {
+      fclose(compiler->store);
+      compiler->store = NULL;
+   }
    DestroyGLSLCompiler();
    return 0;
 }
@@ -80,7 +241,7 @@ compile_main(int argc, void *argv)
 bool
 vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
                          vm_shader_source_fn source, vm_shader_result_fn result, void *ctx,
-                         unsigned core, int priority)
+                         unsigned core, int priority, const char *store_path)
 {
    if (!compiler || !cache || !source || core > 2u || priority < 0 || priority > 31) {
       return false;
@@ -99,6 +260,17 @@ vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
    compiler->vertex_us = 0;
    memset(compiler->vertex, 0, sizeof(compiler->vertex));
    compiler->initialized = false;
+   compiler->store_path = store_path;
+   compiler->store = NULL;
+   compiler->store_status = VM_STORE_NONE;
+   compiler->store_kb = 0;
+   compiler->load_us = 0;
+   compiler->loaded = NULL;
+   compiler->loaded_count = 0;
+   compiler->loaded_ready = 0;
+   compiler->appended = 0;
+   compiler->append_failed = 0;
+   compiler->append_us = 0;
    compiler->log[0] = '\0';
    compiler->started = false;
 
@@ -121,8 +293,26 @@ take_results(vm_shader_compiler *compiler)
    while (OSReceiveMessage(&compiler->results, &result, OS_MESSAGE_FLAGS_NONE)) {
       gx_shader_entry *entry = result.message;
       if (!entry) {
-         compiler->init_us = result.args[1];
-         compiler->vertex_us = result.args[2];
+         compiler->init_us = result.args[0];
+         compiler->vertex_us = result.args[1];
+         compiler->load_us = result.args[2];
+         /* Stored shaders go into the table before any request is handed
+          * over, so none is compiled again. IDs whose binaries were stale
+          * are queued instead. */
+         for (uint32_t i = 0; i < compiler->loaded_count; i++) {
+            vm_shader_loaded *loaded = &compiler->loaded[i];
+            if (loaded->shader) {
+               GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, loaded->shader->program,
+                             loaded->shader->size);
+               if (!gx_shader_cache_add(compiler->cache, &loaded->id,
+                                        (gx_shader_source) loaded->source, loaded->shader)) {
+                  vm_shader_blob_free(loaded->shader);
+               }
+            } else {
+               gx_shader_cache_request(compiler->cache, &loaded->id,
+                                       (gx_shader_source) loaded->source);
+            }
+         }
          /* Make the programs visible to the GPU: written by the CPU on the
           * compile thread, they may still be in the data cache. */
          for (unsigned n = 0; n < 9u; n++) {
@@ -135,6 +325,9 @@ take_results(vm_shader_compiler *compiler)
          continue;
       }
       void *shader = (void *) (uintptr_t) result.args[0];
+      /* CafeGLSL's own copy, converted to a blob-built shader: free it here,
+       * on the thread that makes GX2 calls. */
+      FreePixelShader((GX2PixelShader *) (uintptr_t) result.args[2]);
       if (shader) {
          GX2PixelShader *pixel = shader;
          if (pixel->program) {
@@ -161,7 +354,7 @@ vm_shader_compiler_pump(vm_shader_compiler *compiler)
       return;
    }
    take_results(compiler);
-   while (compiler->in_flight < VM_SHADER_QUEUE) {
+   while (compiler->initialized && compiler->in_flight < VM_SHADER_QUEUE) {
       gx_shader_entry *entry = gx_shader_cache_next(compiler->cache);
       if (!entry) {
          break;
@@ -196,6 +389,8 @@ vm_shader_compiler_stop(vm_shader_compiler *compiler)
    int status = 0;
    OSJoinThread(&compiler->thread, &status);
    take_results(compiler);
+   free(compiler->loaded);
+   compiler->loaded = NULL;
    compiler->started = false;
 }
 
@@ -205,7 +400,7 @@ vm_shader_compiler_free_all(gx_shader_cache *cache)
    for (uint32_t i = 0; i < cache->capacity; i++) {
       gx_shader_entry *entry = &cache->entries[i];
       if (entry->status == GX_SHADER_READY && entry->shader) {
-         FreePixelShader(entry->shader);
+         vm_shader_blob_free(entry->shader);
          entry->shader = NULL;
          entry->status = GX_SHADER_MISSING;
       }

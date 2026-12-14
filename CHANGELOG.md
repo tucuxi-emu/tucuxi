@@ -230,6 +230,13 @@ semantic versioning once there is a release to version.
   compiled. `gx_libogc_textured` draws correctly on a retail Wii U, with no
   late refresh. Compiled shaders are flushed for the GPU before use; without
   that the first draw hung the GPU for a second.
+- The shader store on the SD card (`sd:/wiiu/vm/shader_store.bin`): the
+  compile thread loads stored shaders at boot and appends new ones
+  (`vm/shader_blob.h` flattens a `GX2PixelShader`), replacing the file when
+  the generator, blob or compiler version changes and cutting off a
+  damaged tail. On a Wii U, 58 shaders load in 55-59 ms (about 550 ms
+  cold) instead of compiling for 3.5 s. The compile thread makes no GX2
+  call; two such calls had frozen the app.
 
 ### Changed
 
