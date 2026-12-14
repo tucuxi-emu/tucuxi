@@ -32,6 +32,7 @@
 #include <whb/sdcard.h>
 
 #include "vm/codegen.h"
+#include "vm/recomp.h"
 #include "wii/cpu.h"
 #include "wii/memory.h"
 #include "wii/recomp.h"
@@ -56,19 +57,26 @@ static uint32_t sAreaSize;
 static uint32_t sWordsA;
 static uint32_t sWordsB;
 static uint32_t sWordsC;
+static uint32_t sBlocksD;
+static uint32_t sInstructionsD;
 static uint32_t sMismatchesA;
 static uint32_t sMismatchesB;
 static uint32_t sMismatchesC;
+static uint32_t sMismatchMaskC;
 static uint32_t sMemoryMismatchesC;
+static uint32_t sMismatchesD;
+static uint32_t sMemoryMismatchesD;
 static uint32_t sExpectedErrors;
 static uint32_t sPcA;
 static uint32_t sPcB4;
 static uint32_t sPcB5;
 static uint32_t sPcC;
+static uint32_t sPcD;
 static uint32_t sHaltA;
 static uint32_t sHaltB4;
 static uint32_t sHaltB5;
 static uint32_t sHaltC;
+static uint32_t sHaltD;
 static uint32_t sStatus;
 
 static const uint32_t sProgramA[] = {
@@ -96,6 +104,19 @@ static const uint32_t sProgramC[] = {
    0x88C40001u, /* lbz r6, 1(r4) */
    0xA0E40002u, /* lhz r7, 2(r4) */
    0xB1040004u, /* sth r8, 4(r4) */
+   0x4E800020u, /* blr */
+};
+
+static const uint32_t sProgramD[] = {
+   0x38600000u, /* li r3, 0 */
+   0x3880000Au, /* li r4, 10 */
+   0x3CA08000u, /* lis r5, 0x8000 */
+   0x60A51000u, /* ori r5, r5, 0x1000 */
+   0x7C632214u, /* add r3, r3, r4 */
+   0x3884FFFFu, /* addi r4, r4, -1 */
+   0x2C040000u, /* cmpwi r4, 0 */
+   0x4082FFF4u, /* bne 0x80003110 */
+   0x90650000u, /* stw r3, 0(r5) */
    0x4E800020u, /* blr */
 };
 
@@ -133,9 +154,13 @@ save_report(const char *stage)
    fprintf(file, "B: words=%u halt=%u pc4=%08X pc5=%08X mismatches=%u\n",
            (unsigned) sWordsB, (unsigned) sHaltB4, (unsigned) sPcB4,
            (unsigned) sPcB5, (unsigned) sMismatchesB);
-   fprintf(file, "C: words=%u halt=%u pc=%08X mismatches=%u memory=%u\n",
+   fprintf(file, "C: words=%u halt=%u pc=%08X mismatches=%u mask=%08X memory=%u\n",
            (unsigned) sWordsC, (unsigned) sHaltC, (unsigned) sPcC,
-           (unsigned) sMismatchesC, (unsigned) sMemoryMismatchesC);
+           (unsigned) sMismatchesC, (unsigned) sMismatchMaskC,
+           (unsigned) sMemoryMismatchesC);
+   fprintf(file, "D: blocks=%u instructions=%u halt=%u pc=%08X mismatches=%u\n",
+           (unsigned) sBlocksD, (unsigned) sInstructionsD, (unsigned) sHaltD,
+           (unsigned) sPcD, (unsigned) sMismatchesD);
    fprintf(file, "expected errors: %u\n", (unsigned) sExpectedErrors);
    fprintf(file, "status: %u\n", (unsigned) sStatus);
    fclose(file);
@@ -217,6 +242,19 @@ compare_gprs(const wii_cpu *expected, const wii_cpu *actual)
    return mismatches;
 }
 
+static uint32_t
+gpr_mismatch_mask(const wii_cpu *expected, const wii_cpu *actual)
+{
+   uint32_t mask = 0;
+
+   for (unsigned i = 0; i < 32; i++) {
+      if (expected->gpr[i] != actual->gpr[i]) {
+         mask |= 1u << i;
+      }
+   }
+   return mask;
+}
+
 static unsigned
 compare_cr(const wii_cpu *expected, const wii_cpu *actual)
 {
@@ -266,7 +304,9 @@ main(int argc, char **argv)
    wii_cpu interp_b4;
    wii_cpu interp_b5;
    wii_cpu interp_c;
+   wii_cpu interp_d;
    uint32_t interp_memory_c[2] = { 0, 0 };
+   uint32_t interp_memory_d = 0;
    const wii_recomp_ops ops = {
       (uint32_t) (uintptr_t) &wii_recomp_load,
       (uint32_t) (uintptr_t) &wii_recomp_store,
@@ -324,6 +364,15 @@ main(int argc, char **argv)
    sHaltC = (uint32_t) interp_c.halt;
    PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &interp_memory_c[0]));
    PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001004u, 4, &interp_memory_c[1]));
+
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   if (!run_interp(sProgramD, WII_ARRAY_SIZE(sProgramD), 0, 0, &interp_d)) {
+      sHaltD = (uint32_t) interp_d.halt;
+      sStatus = 13;
+      goto done;
+   }
+   sHaltD = (uint32_t) interp_d.halt;
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &interp_memory_d));
 
    if (!vm_codegen_init(&sCodegen, 256u * 1024u)) {
       sStatus = 8;
@@ -400,6 +449,7 @@ main(int argc, char **argv)
 
    sPcC = recomp_c.pc;
    sMismatchesC = compare_gprs(&interp_c, &recomp_c);
+   sMismatchMaskC = gpr_mismatch_mask(&interp_c, &recomp_c);
    uint32_t memory_c[2] = { 0, 0 };
    PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &memory_c[0]));
    PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001004u, 4, &memory_c[1]));
@@ -418,8 +468,39 @@ main(int argc, char **argv)
       sExpectedErrors++;
    }
 
+   PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
+   wii_cpu recomp_d;
+   vm_recomp dispatcher;
+   wii_cpu_init(&recomp_d, &sMemory, PROGRAM_ADDR);
+   recomp_d.lr = EXIT_ADDR;
+   if (!vm_recomp_init(&dispatcher, &recomp_d, &sCodegen)) {
+      sStatus = 14;
+      goto done;
+   }
+   save_report("running block D");
+   for (unsigned i = 0; i < 200 && recomp_d.halt == WII_HALT_NONE &&
+                        recomp_d.pc != EXIT_ADDR; i++) {
+      if (!vm_recomp_step(&dispatcher)) {
+         break;
+      }
+   }
+   sBlocksD = dispatcher.count;
+   sInstructionsD = (uint32_t) dispatcher.instructions;
+   sPcD = recomp_d.pc;
+   sMismatchesD = compare_gprs(&interp_d, &recomp_d);
+   uint32_t memory_d = 0;
+   PROBE_UNUSED(wii_mem_read(&sMemory, 0x80001000u, 4, &memory_d));
+   if (memory_d != interp_memory_d) {
+      sMemoryMismatchesD++;
+   }
+   if (recomp_d.gpr[3] != 55u || recomp_d.gpr[4] != 0u ||
+       memory_d != 55u || sPcD != EXIT_ADDR) {
+      sExpectedErrors++;
+   }
+
    sStatus = (sMismatchesA == 0 && sMismatchesB == 0 &&
               sMismatchesC == 0 && sMemoryMismatchesC == 0 &&
+              sMismatchesD == 0 && sMemoryMismatchesD == 0 &&
               sExpectedErrors == 0) ? 0u : 12u;
 
 done:
@@ -432,9 +513,12 @@ done:
    print_line("B halt=%u pc4=%08X pc5=%08X mismatches=%u",
               (unsigned) sHaltB4, (unsigned) sPcB4, (unsigned) sPcB5,
               (unsigned) sMismatchesB);
-   print_line("C halt=%u pc=%08X mismatches=%u memory=%u",
+   print_line("C halt=%u pc=%08X mismatches=%u mask=%08X memory=%u",
               (unsigned) sHaltC, (unsigned) sPcC, (unsigned) sMismatchesC,
-              (unsigned) sMemoryMismatchesC);
+              (unsigned) sMismatchMaskC, (unsigned) sMemoryMismatchesC);
+   print_line("D blocks=%u instructions=%u pc=%08X mismatches=%u memory=%u",
+              (unsigned) sBlocksD, (unsigned) sInstructionsD, (unsigned) sPcD,
+              (unsigned) sMismatchesD, (unsigned) sMemoryMismatchesD);
    print_line("expected_errors=%u status=%u", (unsigned) sExpectedErrors,
               (unsigned) sStatus);
 

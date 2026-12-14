@@ -54,12 +54,27 @@ vm_codegen_alloc(vm_codegen *codegen, size_t bytes, size_t alignment)
 }
 
 bool
-vm_codegen_seal(vm_codegen *codegen)
+vm_codegen_open(vm_codegen *codegen)
+{
+   if (!codegen || !codegen->base) {
+      return false;
+   }
+   if (codegen->writable) {
+      return true;
+   }
+   if (!OSSwitchSecCodeGenMode(CODEGEN_RW_)) {
+      return false;
+   }
+   codegen->writable = true;
+   return true;
+}
+
+bool
+vm_codegen_close(vm_codegen *codegen)
 {
    if (!codegen || !codegen->writable || !codegen->base || codegen->used == 0) {
       return false;
    }
-
    DCFlushRange(codegen->base, codegen->used);
    if (!OSSwitchSecCodeGenMode(CODEGEN_R_X)) {
       return false;
@@ -67,4 +82,10 @@ vm_codegen_seal(vm_codegen *codegen)
    ICInvalidateRange(codegen->base, codegen->used);
    codegen->writable = false;
    return true;
+}
+
+bool
+vm_codegen_seal(vm_codegen *codegen)
+{
+   return vm_codegen_close(codegen);
 }

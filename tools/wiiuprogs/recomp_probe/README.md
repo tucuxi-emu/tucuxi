@@ -9,6 +9,8 @@ The program runs three blocks:
    taken.
 3. Block C: `stw`, `lwz`, `lbz`, `lhz` and `sth` through guest memory, with
    the GPRs and the touched memory compared with the interpreter.
+4. Block D: a 10-iteration sum loop split across three blocks, run through
+   `vm_recomp`'s block cache and dispatcher.
 
 Each is discovered with `wii_recomp_discover` and emitted with
 `wii_recomp_emit_block`; the words go into the Wii U codegen area
@@ -36,6 +38,8 @@ after it, so a crash still says how far it got.
 | 10 | could not switch the area to executable |
 | 11 | calling generated code (report written before the call) |
 | 12 | GPR/CR/memory mismatch, wrong expected value, or wrong guest PC |
+| 13 | the interpreter failed on block D |
+| 14 | `vm_recomp_init` failed |
 
 ## Build and run
 

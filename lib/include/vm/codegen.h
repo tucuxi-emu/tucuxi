@@ -66,10 +66,33 @@ void *
 vm_codegen_alloc(vm_codegen *codegen, size_t bytes, size_t alignment);
 
 /**
+ * @brief Switch the area back to writable so another block can be added.
+ *
+ * The caller must not be executing code from the area at this point; the
+ * dispatcher only switches between block calls.
+ *
+ * @param codegen Initialised codegen object.
+ *
+ * @return true if the area is writable.
+ */
+bool
+vm_codegen_open(vm_codegen *codegen);
+
+/**
  * @brief Flush the written code and switch the area to executable.
  *
- * The area stays executable until the next successful @ref vm_codegen_init;
- * there is no way to reopen it in this interface yet.
+ * @param codegen Initialised codegen object.
+ *
+ * @return true if the mode switch succeeded.
+ */
+bool
+vm_codegen_close(vm_codegen *codegen);
+
+/**
+ * @brief Flush the written code and switch the area to executable.
+ *
+ * This is @ref vm_codegen_close; it is kept as the one-shot name the probes
+ * use.
  *
  * @param codegen Initialised codegen object.
  *

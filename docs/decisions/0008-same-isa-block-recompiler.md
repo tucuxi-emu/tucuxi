@@ -123,7 +123,10 @@ into Espresso machine code at run time:
   the guest PC and exits to the epilogue. `recomp_probe` gains a memory block.
   Compare/CR and conditional branches are also implemented and host-tested in
   the stage-c emitter.
-- (e)–(f): not started.
+- (e) Block cache and dispatcher: started. `vm_recomp` compiles on first use,
+  caches by guest PC and calls blocks; there is no chaining, invalidation or
+  block-boundary interrupt delivery yet.
+- (f): not started.
 
 ## Codegen probe result (2026-12-14)
 

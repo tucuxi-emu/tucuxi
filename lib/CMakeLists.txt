@@ -53,6 +53,7 @@ add_library(tucuxi_vm STATIC
 	source/machine.c
 	source/memory.c
 	source/perf.c
+	source/recomp.c
 	source/wpad.c
 )
 

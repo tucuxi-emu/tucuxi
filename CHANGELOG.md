@@ -332,6 +332,10 @@ semantic versioning once there is a release to version.
   guest DSI (or halts in harness mode) and the block exits before applying an
   update form. `recomp_probe` gains a memory block that checks loads, stores,
   byte/halfword forms and guest memory against the interpreter.
+- Recompiler block cache and dispatcher: `vm_recomp` compiles a guest block on
+  first use, caches it by guest PC and calls it; `vm_codegen` can reopen the
+  area between blocks. `recomp_probe` gains a loop block that sums 1..10 over
+  three blocks and compares the result and memory with the interpreter.
 
 ### Changed
 
