@@ -277,3 +277,6 @@ semantic versioning once there is a release to version.
   `lfdu`, `stfsu`, `stfdu`, `lfsx`, `lfsux`, `lfdx`, `lfdux`, `stfsx`,
   `stfsux`, `stfdx`, `stfdux`) were missing; only the plain D-forms and
   `stfiwx` existed. All twelve now share one access helper.
+- The host build failed on macOS 27: its SDK only declares `mkdtemp` when
+  `__DARWIN_C_LEVEL` is full, so `run_guest.c` and the NAND tests, which ask for
+  strict POSIX 2008, no longer saw it. They now also define `_DARWIN_C_SOURCE`.
