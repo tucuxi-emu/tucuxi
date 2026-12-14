@@ -101,7 +101,11 @@ bool
 vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
                        GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
 {
-   return display->have_renderer && gx2_renderer_set_tev(&display->renderer, cache, vertex);
+   const OSTime start = OSGetSystemTime();
+   const bool ok = display->have_renderer &&
+                   gx2_renderer_set_tev(&display->renderer, cache, vertex);
+   display->set_shaders_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+   return ok;
 }
 
 void
@@ -112,7 +116,12 @@ vm_display_present(vm_display *display, const float rgb[3])
       if (display->have_renderer) {
          const gx_frame *slot = message.message;
          const uint32_t index = (uint32_t) (slot - display->slots);
+         const OSTime start = OSGetSystemTime();
          gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index]);
+         const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+         if (us > display->max_upload_us) {
+            display->max_upload_us = us;
+         }
       }
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);

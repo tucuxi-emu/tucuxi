@@ -15,6 +15,10 @@
  * position/colour shader instead and is counted in `fallback_draws`; the
  * request goes to the table, so the shader is compiled for later frames.
  *
+ * Everything the frame loop uses is allocated by gx2_renderer_init(): the
+ * thread that draws must not allocate afterwards, since a compile thread
+ * holding the allocator's lock stalled presenting for a second.
+ *
  * Every draw applies its state's depth test and blending. Culling stays off:
  * GX's front face through this clip space is not verified yet. Logic op
  * blending is not translated (drawn unblended).
@@ -52,13 +56,8 @@
 
 /** Vertex shaders, one per texture coordinate count (0-8). */
 #define GX2_RENDERER_VERTEX_SHADERS 9u
-
-/** One uploaded texture. */
-typedef struct gx2_renderer_texture
-{
-   GX2Texture texture;
-   uint32_t capacity;   /**< Bytes allocated at texture.surface.image. */
-} gx2_renderer_texture;
+/** Bytes for a frame's uploaded textures (pitch padding included). */
+#define GX2_RENDERER_TEXTURE_ARENA (6u * 1024u * 1024u)
 
 typedef struct gx2_renderer
 {
@@ -75,6 +74,7 @@ typedef struct gx2_renderer
    GX2VertexShader *vertex[GX2_RENDERER_VERTEX_SHADERS];
    GX2FetchShader fetch[GX2_RENDERER_VERTEX_SHADERS];
    uint8_t *fetch_programs[GX2_RENDERER_VERTEX_SHADERS];
+   uint32_t fetch_sizes[GX2_RENDERER_VERTEX_SHADERS];
    bool tev;
    /** Per state of the uploaded frame: its state, table entry and textures. */
    uint32_t state_count;
@@ -82,8 +82,9 @@ typedef struct gx2_renderer
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
    uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS];
    uint8_t *uniforms;       /**< One 256-byte block per state. */
-   gx2_renderer_texture textures[GX_FRAME_MAX_TEXTURES];
+   GX2Texture textures[GX_FRAME_MAX_TEXTURES]; /**< Images in `texture_arena`. */
    uint32_t texture_count;
+   uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes, reused each frame. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
 
    /* Counters since init. */

@@ -65,13 +65,10 @@ create_buffer(GX2RBuffer *buffer, uint32_t element_size)
    return GX2RCreateBuffer(buffer);
 }
 
-/* A `width` x `height` RGBA8 linear texture, reusing its image allocation
- * when it is big enough. */
-static bool
-init_texture(GX2Texture *texture, uint32_t width, uint32_t height, uint32_t *capacity)
+/* Describe a `width` x `height` RGBA8 linear texture (no image yet). */
+static void
+describe_texture(GX2Texture *texture, uint32_t width, uint32_t height)
 {
-   void *old_image = texture->surface.image;
-   const uint32_t old_capacity = *capacity;
    memset(texture, 0, sizeof(*texture));
    texture->surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
    texture->surface.width = width;
@@ -87,19 +84,6 @@ init_texture(GX2Texture *texture, uint32_t width, uint32_t height, uint32_t *cap
    texture->compMap = 0x00010203u; /* R, G, B, A */
    GX2CalcSurfaceSizeAndAlignment(&texture->surface);
    GX2InitTextureRegs(texture);
-
-   if (old_image && old_capacity >= texture->surface.imageSize) {
-      texture->surface.image = old_image;
-      return true;
-   }
-   free(old_image);
-   *capacity = 0;
-   texture->surface.image = memalign(texture->surface.alignment, texture->surface.imageSize);
-   if (!texture->surface.image) {
-      return false;
-   }
-   *capacity = texture->surface.imageSize;
-   return true;
 }
 
 /* Copy linear RGBA8 rows into the texture's pitched image. */
@@ -125,8 +109,10 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    if (!WHBGfxLoadGFDShaderGroup(&renderer->group, 0, gsh)) {
       return false;
    }
-   uint32_t white_capacity = 0;
    static const uint8_t white_texel[4] = { 255, 255, 255, 255 };
+   describe_texture(&renderer->white, 1, 1);
+   renderer->white.surface.image =
+      memalign(renderer->white.surface.alignment, renderer->white.surface.imageSize);
    if (!WHBGfxInitShaderAttribute(&renderer->group, "aPosition", 0, 0,
                                   GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
        !WHBGfxInitShaderAttribute(&renderer->group, "aColour", 1, 0,
@@ -134,15 +120,26 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
        !WHBGfxInitFetchShader(&renderer->group) ||
        !create_buffer(&renderer->positions, 4 * sizeof(float)) ||
        !create_buffer(&renderer->colours, 4 * sizeof(float)) ||
-       !create_buffer(&renderer->coords, COORD_STRIDE) ||
-       !init_texture(&renderer->white, 1, 1, &white_capacity)) {
+       !create_buffer(&renderer->coords, COORD_STRIDE) || !renderer->white.surface.image) {
       gx2_renderer_free(renderer);
       return false;
    }
    fill_texture(&renderer->white, white_texel);
+   /* Everything the frame loop needs is allocated now: the thread that
+    * draws must not allocate later, since the compile thread holds the
+    * allocator's lock much of the time (a 1 s stall was measured). */
    renderer->uniforms = memalign(GX2_UNIFORM_BLOCK_ALIGNMENT,
                                  GX_FRAME_MAX_STATES * UNIFORM_STRIDE);
-   if (!renderer->uniforms) {
+   renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);
+   bool fetch_ok = true;
+   for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
+      renderer->fetch_sizes[n] = GX2CalcFetchShaderSizeEx(
+         2u + n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+      renderer->fetch_programs[n] =
+         memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
+      fetch_ok = fetch_ok && renderer->fetch_programs[n];
+   }
+   if (!renderer->uniforms || !renderer->texture_arena || !fetch_ok) {
       gx2_renderer_free(renderer);
       return false;
    }
@@ -208,13 +205,7 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
             stream->mask = 0x00010205u; /* x, y, z, 1 */
          }
       }
-      const uint32_t size = GX2CalcFetchShaderSizeEx(2u + n, GX2_FETCH_SHADER_TESSELLATION_NONE,
-                                                     GX2_TESSELLATION_MODE_DISCRETE);
-      free(renderer->fetch_programs[n]);
-      renderer->fetch_programs[n] = memalign(GX2_SHADER_PROGRAM_ALIGNMENT, size);
-      if (!renderer->fetch_programs[n]) {
-         return false;
-      }
+      const uint32_t size = renderer->fetch_sizes[n];
       GX2InitFetchShaderEx(&renderer->fetch[n], renderer->fetch_programs[n], 2u + n, streams,
                            GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
       GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, renderer->fetch_programs[n], size);
@@ -225,8 +216,9 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
    return true;
 }
 
-/* Upload the frame's decoded textures. A texture that did not decode keeps
- * width 0, which binds the white fallback. */
+/* Upload the frame's decoded textures into the texture arena (no
+ * allocation). A texture that did not decode, or does not fit, keeps width
+ * 0, which binds the white fallback. */
 static void
 upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
 {
@@ -234,15 +226,21 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
    if (!textures) {
       return;
    }
+   uint32_t used = 0;
    for (uint32_t i = 0; i < textures->count; i++) {
       const gx_frame_texture *source = &textures->textures[i];
-      gx2_renderer_texture *target = &renderer->textures[i];
+      GX2Texture *target = &renderer->textures[i];
       const uint8_t *texels = gx_frame_texture_texels(textures, source);
-      if (texels && init_texture(&target->texture, source->map.width, source->map.height,
-                                 &target->capacity)) {
-         fill_texture(&target->texture, texels);
+      describe_texture(target, source->map.width, source->map.height);
+      const uint32_t align = target->surface.alignment ? target->surface.alignment : 1u;
+      const uint32_t offset = (used + align - 1u) / align * align;
+      if (texels && offset <= GX2_RENDERER_TEXTURE_ARENA &&
+          target->surface.imageSize <= GX2_RENDERER_TEXTURE_ARENA - offset) {
+         target->surface.image = renderer->texture_arena + offset;
+         used = offset + target->surface.imageSize;
+         fill_texture(target, texels);
       } else {
-         target->texture.surface.width = 0;
+         target->surface.width = 0;
       }
    }
    renderer->texture_count = textures->count;
@@ -391,9 +389,8 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       }
       const uint8_t index = renderer->texture_of[state_index][map];
       const GX2Texture *texture = &renderer->white;
-      if (index < renderer->texture_count &&
-          renderer->textures[index].texture.surface.width != 0) {
-         texture = &renderer->textures[index].texture;
+      if (index < renderer->texture_count && renderer->textures[index].surface.width != 0) {
+         texture = &renderer->textures[index];
       } else {
          renderer->missing_textures++;
       }
@@ -500,9 +497,7 @@ gx2_renderer_free(gx2_renderer *renderer)
    for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
       free(renderer->fetch_programs[n]);
    }
-   for (unsigned i = 0; i < GX_FRAME_MAX_TEXTURES; i++) {
-      free(renderer->textures[i].texture.surface.image);
-   }
+   free(renderer->texture_arena);
    free(renderer->white.surface.image);
    free(renderer->uniforms);
    WHBGfxFreeShaderGroup(&renderer->group);

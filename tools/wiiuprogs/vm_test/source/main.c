@@ -374,10 +374,12 @@ bench_append_drawing(vm_display *display)
       vertex_ok += s_compiler.vertex[n] != NULL;
    }
    fprintf(file, "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
-                 "missing_textures=%u texture_failures=%u textures_ms=%llu\n",
+                 "missing_textures=%u texture_failures=%u textures_ms=%llu "
+                 "set_shaders_us=%u max_upload_us=%u\n",
            s_bench.tev_ok ? "on" : "off", vertex_ok, s_compiler.vertex_us / 1000u, r->tev_draws,
            r->fallback_draws, r->missing_textures, display->texture_failures,
-           (unsigned long long) OSTicksToMilliseconds(display->publish_textures));
+           (unsigned long long) OSTicksToMilliseconds(display->publish_textures),
+           display->set_shaders_us, display->max_upload_us);
    fclose(file);
 }
 
