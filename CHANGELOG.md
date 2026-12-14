@@ -175,6 +175,10 @@ semantic versioning once there is a release to version.
   `CODE_OF_CONDUCT.md`, `SECURITY.md`, `docs/roadmap.md` (milestones M0–M6
   with exit criteria) and `docs/hardware-testing.md` (running `vm_test`,
   reference results, what to report).
+- GitHub project setup: Actions CI (`.github/workflows/ci.yml`, the same jobs
+  as Forgejo), issue forms (bug, hardware test report, feature or task), a
+  pull request template, and `tools/github/project.json` with labels,
+  milestones and 26 starter issues, applied by `tools/github/bootstrap.py`.
 
 ### Changed
 

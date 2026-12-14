@@ -1,0 +1,44 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Host VM, tests and docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake doxygen python3
+
+      - name: Run repository checks
+        run: tools/check.sh
+
+  devkitpro:
+    name: Wii and Wii U builds
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      # Run the pinned devkitPro image directly rather than as a job
+      # container, so the checkout does not depend on what the image ships.
+      - name: Build Wii and Wii U artifacts
+        run: |
+          docker run --rm \
+            --volume "$PWD":/work --workdir /work \
+            docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868 \
+            tools/ci-devkitpro.sh

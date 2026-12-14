@@ -1,0 +1,27 @@
+name: Feature or task
+description: Propose missing functionality or a piece of work.
+labels: ["type: feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a large change (a new subsystem, a dependency, a data structure other code relies on), describe the plan here before writing it. The maintainer makes design decisions; see [CONTRIBUTING.md](https://github.com/@@GITHUB_REPO@@/blob/main/CONTRIBUTING.md).
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What is missing or what problem this solves. Which guest program or milestone needs it?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should be done, and the parts of the code it touches.
+  - type: textarea
+    id: done
+    attributes:
+      label: Done when
+      description: How we will know it works (a test, a run_guest result, a hardware result).
+    validations:
+      required: true
