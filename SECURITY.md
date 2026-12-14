@@ -9,7 +9,7 @@ let a guest program misbehave are ordinary bugs, but some matter more:
   host process.
 
 Please report these privately, not in a public issue: use GitHub's
-[private vulnerability reporting](https://github.com/@@GITHUB_REPO@@/security/advisories/new), or email
+[private vulnerability reporting](https://github.com/tucuxi-emu/tucuxi/security/advisories/new), or email
 @@CONTACT_EMAIL@@. Include what you ran and how to reproduce it. You will
 get a reply, and the fix will credit you unless you ask otherwise.
 

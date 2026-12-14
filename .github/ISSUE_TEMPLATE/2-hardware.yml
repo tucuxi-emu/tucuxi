@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for testing on hardware. [docs/hardware-testing.md](https://github.com/@@GITHUB_REPO@@/blob/main/docs/hardware-testing.md) lists the programs and their expected results.
+        Thank you for testing on hardware. [docs/hardware-testing.md](https://github.com/tucuxi-emu/tucuxi/blob/main/docs/hardware-testing.md) lists the programs and their expected results.
   - type: input
     id: program
     attributes:

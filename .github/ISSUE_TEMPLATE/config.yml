@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: Security problem
-    url: https://github.com/@@GITHUB_REPO@@/security/advisories/new
+    url: https://github.com/tucuxi-emu/tucuxi/security/advisories/new
     about: Report vulnerabilities privately, not in a public issue.
   - name: Roadmap and milestones
-    url: https://github.com/@@GITHUB_REPO@@/blob/main/docs/roadmap.md
+    url: https://github.com/tucuxi-emu/tucuxi/blob/main/docs/roadmap.md
     about: What is planned, in which order, and how milestones are defined.

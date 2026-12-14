@@ -93,7 +93,7 @@ contributions.
 
 Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), the
 [roadmap](docs/roadmap.md) and the issues labelled
-[`good first issue`](https://github.com/@@GITHUB_REPO@@/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
+[`good first issue`](https://github.com/tucuxi-emu/tucuxi/issues?q=is%3Aopen+label%3A%22good+first+issue%22).
 Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## AI disclosure

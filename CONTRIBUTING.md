@@ -30,7 +30,7 @@ from rewriting work.
 You need CMake, a C11 compiler and Python 3. Then:
 
 ```sh
-git clone <your fork>
+git clone https://github.com/tucuxi-emu/tucuxi.git   # or your fork
 cd tucuxi
 tools/check.sh
 ```
