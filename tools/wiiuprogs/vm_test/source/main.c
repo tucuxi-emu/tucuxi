@@ -248,6 +248,8 @@ typedef struct shader_bench_stats
    uint32_t refreshes_during;
    uint32_t refreshes_after;
    uint32_t max_pump_us;
+   bool tev_set;              /* vm_display_set_shaders() was called */
+   bool tev_ok;               /* ... and succeeded */
 } shader_bench_stats;
 
 static shader_bench_stats s_bench;
@@ -355,6 +357,30 @@ bench_append_presenting(void)
    fclose(file);
 }
 
+/* Main thread, at exit: how frames were drawn (TEV shaders or the fallback)
+ * and how their textures fared. */
+static void
+bench_append_drawing(vm_display *display)
+{
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, s_bench.reported ? "a" : "w");
+   if (!file) {
+      return;
+   }
+   const gx2_renderer *r = &display->renderer;
+   unsigned vertex_ok = 0;
+   for (unsigned n = 0; n < 9u; n++) {
+      vertex_ok += s_compiler.vertex[n] != NULL;
+   }
+   fprintf(file, "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
+                 "missing_textures=%u texture_failures=%u textures_ms=%llu\n",
+           s_bench.tev_ok ? "on" : "off", vertex_ok, s_compiler.vertex_us / 1000u, r->tev_draws,
+           r->fallback_draws, r->missing_textures, display->texture_failures,
+           (unsigned long long) OSTicksToMilliseconds(display->publish_textures));
+   fclose(file);
+}
+
 /* Main thread, at exit: sd:/vm_shaders.txt, from the numbers noted when the
  * last shader came back. */
 static void
@@ -429,6 +455,12 @@ run_with_graphics(vm_machine *machine, bool loaded)
       /* After the frame's work: finished shaders in, queued requests out. */
       const OSTime pump_start = OSGetSystemTime();
       vm_shader_compiler_pump(&s_compiler);
+      if (!s_bench.tev_set && s_compiler.initialized) {
+         /* The vertex shaders are compiled: draw with TEV shaders. */
+         s_bench.tev_set = true;
+         s_bench.tev_ok = vm_display_set_shaders(&display, &shaders, s_compiler.vertex);
+         WHBLogPrintf("vm_test: TEV shaders %s", s_bench.tev_ok ? "on" : "unavailable");
+      }
       const uint32_t pump_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - pump_start);
       if (pump_us > s_bench.max_pump_us) {
          s_bench.max_pump_us = pump_us;
@@ -451,13 +483,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
    vm_runner_join(&runner);
 #ifdef VM_HAVE_CAFEGLSL
    vm_shader_compiler_stop(&s_compiler);
-   vm_shader_compiler_free_all(&shaders);
    if (s_bench.reported) {
       bench_report();
       bench_append_presenting();
    }
+   bench_append_drawing(&display);
 #endif
+   /* The display first: it waits for the GPU, which may still use shaders. */
    vm_display_free(&display);
+#ifdef VM_HAVE_CAFEGLSL
+   vm_shader_compiler_free_all(&shaders);
+   vm_shader_compiler_free_vertex(&s_compiler);
+#endif
 }
 #endif
 

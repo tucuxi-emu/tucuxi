@@ -12,9 +12,11 @@
  * (vm/runner.h) and the presenting thread, which owns GX2 and ProcUI, is the
  * program's main thread. The guest side calls vm_display_run_frame() and
  * vm_display_publish(); the presenting side calls vm_display_present(). A
- * completed frame is copied into one of VM_DISPLAY_SLOTS handoff slots and
- * passed through an OSMessageQueue, so the two sides share nothing else
- * while running. With both slots waiting, the guest waits too, which keeps
+ * completed frame is copied into one of VM_DISPLAY_SLOTS handoff slots, with
+ * the textures its draws sample decoded alongside it (gx/frame_textures.h,
+ * since the presenting thread must not read guest memory), and passed
+ * through an OSMessageQueue, so the two sides share nothing else while
+ * running. With both slots waiting, the guest waits too, which keeps
  * it at most one frame per display refresh, as a Wii game waiting for vsync.
  *
  * vm_display_run_frame() runs the guest in chunks of VM_CHUNK_STEPS until it
@@ -33,6 +35,7 @@
 
 #include <coreinit/messagequeue.h>
 
+#include "gx/frame_textures.h"
 #include "gx/gx2_renderer.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
@@ -46,6 +49,8 @@
 #define VM_CAPTURE_SIZE (256u * 1024u)
 /** @brief Completed frames in flight between the guest and presenting threads. */
 #define VM_DISPLAY_SLOTS 2u
+/** @brief Bytes of decoded RGBA8 texels each handoff slot can carry. */
+#define VM_TEXTURE_POOL_SIZE (4u * 1024u * 1024u)
 
 /**
  * @brief GX device, renderer and pacing state.
@@ -66,6 +71,8 @@ typedef struct vm_display
    vm_machine *machine;              /**< The machine whose tick this display drives. */
    uint64_t executed;                /**< Instructions run by vm_display_run_frame(). */
    gx_frame slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
+   gx_frame_textures slot_textures[VM_DISPLAY_SLOTS]; /**< Their decoded textures. */
+   uint8_t slot_pools[VM_DISPLAY_SLOTS][VM_TEXTURE_POOL_SIZE]; /**< Their texels. */
    OSMessageQueue free_slots;        /**< Slots the guest may fill. */
    OSMessageQueue ready_slots;       /**< Filled slots, oldest first. */
    OSMessage free_messages[VM_DISPLAY_SLOTS];
@@ -73,6 +80,8 @@ typedef struct vm_display
    uint32_t published;               /**< Frames handed over (guest thread). */
    OSTime publish_wait;              /**< Time waiting for a free slot (guest thread). */
    OSTime publish_copy;              /**< Time copying frames into slots (guest thread). */
+   OSTime publish_textures;          /**< Time decoding their textures (guest thread). */
+   uint32_t texture_failures;        /**< Images not decoded (guest thread). */
    uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
 } vm_display;
 
@@ -98,6 +107,17 @@ typedef struct vm_display
  */
 bool
 vm_display_init(vm_display *display, vm_machine *machine, const char *shader_path);
+
+/**
+ * @brief Draw with TEV shaders from now on (gx2_renderer_set_tev()).
+ *
+ * Presenting thread, once the compile thread has the vertex shaders.
+ *
+ * @return false if the renderer is unavailable or a vertex shader is missing.
+ */
+bool
+vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
+                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS]);
 
 /**
  * @brief Run the guest for one display refresh.

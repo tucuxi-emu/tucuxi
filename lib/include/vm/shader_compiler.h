@@ -18,7 +18,10 @@
  * the entry exists.
  *
  * The GLSL source is written on the compile thread by a callback, from the
- * shader ID, so generating it costs the main thread nothing. Every shader is
+ * shader ID, so generating it costs the main thread nothing. Before its first
+ * request, the thread also compiles the pass-through vertex shaders for 0-8
+ * texture coordinates (gx_tev_vertex_glsl()); they are in `vertex` once
+ * `initialized` is set. Every shader is
  * compiled in uniform block mode, so all of them can be drawn with
  * GX2_SHADER_MODE_UNIFORM_BLOCK.
  *
@@ -35,6 +38,7 @@
 #include <gx2/shaders.h>
 
 #include "gx/shader_cache.h"
+#include "gx/tev_glsl.h"
 
 /** @brief Compile requests and results in flight at once. */
 #define VM_SHADER_QUEUE 16u
@@ -91,6 +95,11 @@ typedef struct vm_shader_compiler
    uint32_t compiled;                   /**< Shaders built (main). */
    uint32_t failed;                     /**< Shaders rejected (main). */
    uint32_t init_us;                    /**< InitGLSLCompiler time, once known (main). */
+   uint32_t vertex_us;                  /**< Time to compile the vertex shaders (main). */
+   /** Pass-through vertex shaders by coordinate count; NULL if one failed.
+    *  Written by the compile thread before the init report, read by the main
+    *  thread after it. */
+   GX2VertexShader *vertex[9];
    bool initialized;                    /**< The init report arrived (main). */
    bool started;                        /**< The thread was created. */
    char glsl[VM_SHADER_SOURCE_SIZE];    /**< Source being compiled (compile). */
@@ -145,3 +154,9 @@ vm_shader_compiler_stop(vm_shader_compiler *compiler);
  */
 void
 vm_shader_compiler_free_all(gx_shader_cache *cache);
+
+/**
+ * @brief Free the vertex shaders. Main thread, after vm_shader_compiler_stop().
+ */
+void
+vm_shader_compiler_free_vertex(vm_shader_compiler *compiler);

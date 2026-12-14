@@ -83,11 +83,25 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    const OSTime copy_start = OSGetSystemTime();
    display->publish_wait += copy_start - wait_start;
    gx_frame *slot = message.message;
+   const uint32_t index = (uint32_t) (slot - display->slots);
    gx_frame_copy(slot, frame);
+   const OSTime textures_start = OSGetSystemTime();
+   display->publish_copy += textures_start - copy_start;
+   /* The texels: the presenting thread must not read guest memory. */
+   gx_frame_textures_build(&display->slot_textures[index], slot, &display->gpu.builder,
+                           display->slot_pools[index], VM_TEXTURE_POOL_SIZE);
+   display->texture_failures += display->slot_textures[index].failed;
+   display->publish_textures += OSGetSystemTime() - textures_start;
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
-   display->publish_copy += OSGetSystemTime() - copy_start;
    display->published++;
    return true;
+}
+
+bool
+vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
+                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
+{
+   return display->have_renderer && gx2_renderer_set_tev(&display->renderer, cache, vertex);
 }
 
 void
@@ -96,7 +110,9 @@ vm_display_present(vm_display *display, const float rgb[3])
    OSMessage message;
    if (OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (display->have_renderer) {
-         gx2_renderer_upload(&display->renderer, message.message);
+         const gx_frame *slot = message.message;
+         const uint32_t index = (uint32_t) (slot - display->slots);
+         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index]);
       }
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
