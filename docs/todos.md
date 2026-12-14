@@ -132,8 +132,9 @@ for every supported GX vertex format.
 - [ ] TEV state normalization: stage count, color/alpha selectors, operations,
       constants, bias/scale/clamp and compare modes.
       BP shadow done (`gx/bp_state.h`: gen mode, 16 stages, orders, konst
-      selects, swap tables, TEV/konst registers, BP mask); not yet hashed or
-      lowered.
+      selects, swap tables, TEV/konst registers, BP mask). Each frame draw now
+      carries this as a `gx_draw_state`, with texgen-generated texture
+      coordinates per vertex (packet version 3, issue #1); not yet lowered.
 - [ ] Pixel-shader generation for the first one/two-stage cases. Approach
       proposed in ADR 0004: GLSL generated per TEV state, compiled on the
       console with CafeGLSL, with precompiled fallbacks.

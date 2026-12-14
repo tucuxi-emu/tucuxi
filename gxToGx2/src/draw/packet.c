@@ -41,6 +41,19 @@ read_float(const uint8_t *bytes)
    return value;
 }
 
+static void
+write_be16(uint8_t *bytes, uint16_t value)
+{
+   bytes[0] = (uint8_t) (value >> 8);
+   bytes[1] = (uint8_t) value;
+}
+
+static uint16_t
+read_be16(const uint8_t *bytes)
+{
+   return (uint16_t) (((uint32_t) bytes[0] << 8) | bytes[1]);
+}
+
 static uint8_t
 unit_to_u8(float value)
 {
@@ -59,6 +72,7 @@ gx_frame_clear(gx_frame *frame)
    if (frame) {
       frame->draw_count = 0;
       frame->vertex_count = 0;
+      frame->state_count = 0;
       frame->flags = 0;
       frame->dropped_draws = 0;
    }
@@ -110,6 +124,252 @@ gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsi
    }
 }
 
+bool
+gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out)
+{
+   if (!builder || !out) {
+      return false;
+   }
+   memset(out, 0, sizeof(*out));
+   gx_bp_gen_mode(&builder->bp, &out->gen);
+   out->texcoords = (uint8_t) gx_xf_texgen_count(&builder->xf);
+   const unsigned stages =
+      out->gen.tev_stages > GX_TEV_STAGES ? GX_TEV_STAGES : out->gen.tev_stages;
+   for (unsigned i = 0; i < stages; i++) {
+      gx_bp_tev_stage(&builder->bp, i, &out->stages[i]);
+      if (out->stages[i].texture_enabled) {
+         out->texmaps |= (uint8_t) (1u << out->stages[i].texmap);
+      }
+   }
+   for (unsigned map = 0; map < GX_TEXMAPS; map++) {
+      if (out->texmaps & (1u << map)) {
+         gx_bp_texture_map(&builder->bp, map, &out->maps[map]);
+      }
+   }
+   memcpy(out->tev_registers, builder->bp.tev_registers, sizeof(out->tev_registers));
+   memcpy(out->tev_konst, builder->bp.tev_konst, sizeof(out->tev_konst));
+   for (unsigned table = 0; table < GX_TEV_SWAP_TABLES; table++) {
+      gx_bp_swap_table(&builder->bp, table, out->swap_tables[table]);
+   }
+   gx_bp_blend_mode(&builder->bp, &out->blend);
+   gx_bp_z_mode(&builder->bp, &out->depth);
+   gx_bp_alpha_compare(&builder->bp, &out->alpha);
+   return true;
+}
+
+/* State records: see gx_frame_serialize() for the layout. */
+
+static uint8_t *
+put_combiner(uint8_t *p, const gx_tev_combiner *c)
+{
+   p[0] = c->a;
+   p[1] = c->b;
+   p[2] = c->c;
+   p[3] = c->d;
+   p[4] = c->bias;
+   p[5] = c->subtract;
+   p[6] = c->clamp;
+   p[7] = c->scale;
+   p[8] = c->dest;
+   return p + 9;
+}
+
+static const uint8_t *
+get_combiner(const uint8_t *p, gx_tev_combiner *c)
+{
+   c->a = p[0];
+   c->b = p[1];
+   c->c = p[2];
+   c->d = p[3];
+   c->bias = p[4];
+   c->subtract = p[5] != 0;
+   c->clamp = p[6] != 0;
+   c->scale = p[7];
+   c->dest = p[8];
+   return p + 9;
+}
+
+static void
+encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
+{
+   memset(record, 0, GX_PACKET_STATE_SIZE);
+   uint8_t *p = record;
+   p[0] = state->gen.texgens;
+   p[1] = state->gen.color_channels;
+   p[2] = state->gen.tev_stages;
+   p[3] = state->gen.cull_mode;
+   p[4] = state->gen.indirect_stages;
+   p[5] = state->texcoords;
+   p[6] = state->texmaps;
+   p += 8;
+   for (unsigned i = 0; i < GX_TEV_STAGES; i++) {
+      const gx_tev_stage *stage = &state->stages[i];
+      p = put_combiner(p, &stage->color);
+      p = put_combiner(p, &stage->alpha);
+      p[0] = stage->ras_swap;
+      p[1] = stage->tex_swap;
+      p[2] = stage->texmap;
+      p[3] = stage->texcoord;
+      p[4] = stage->texture_enabled;
+      p[5] = stage->channel;
+      p[6] = stage->konst_color;
+      p[7] = stage->konst_alpha;
+      p += 8;
+   }
+   for (unsigned i = 0; i < GX_TEXMAPS; i++) {
+      const gx_texture_map *map = &state->maps[i];
+      write_be32(p, map->address);
+      write_be16(p + 4, map->width);
+      write_be16(p + 6, map->height);
+      p[8] = map->format;
+      p[9] = map->wrap_s;
+      p[10] = map->wrap_t;
+      p[11] = map->mag_filter;
+      p[12] = map->min_filter;
+      p[13] = map->min_lod;
+      p[14] = map->max_lod;
+      p[15] = map->tlut_format;
+      write_be32(p + 16, map->tlut_offset);
+      p += 20;
+   }
+   for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
+      for (unsigned c = 0; c < 4; c++) {
+         write_be16(p, (uint16_t) state->tev_registers[r][c]);
+         write_be16(p + 2u * GX_TEV_REGISTERS * 4u, (uint16_t) state->tev_konst[r][c]);
+         p += 2;
+      }
+   }
+   p += 2u * GX_TEV_REGISTERS * 4u;
+   memcpy(p, state->swap_tables, sizeof(state->swap_tables));
+   p += sizeof(state->swap_tables);
+   p[0] = state->blend.blend;
+   p[1] = state->blend.logic_op;
+   p[2] = state->blend.color_update;
+   p[3] = state->blend.alpha_update;
+   p[4] = state->blend.subtract;
+   p[5] = state->blend.source;
+   p[6] = state->blend.destination;
+   p[7] = state->blend.logic;
+   p += 8;
+   p[0] = state->depth.test;
+   p[1] = state->depth.func;
+   p[2] = state->depth.update;
+   p += 4;
+   p[0] = state->alpha.ref0;
+   p[1] = state->alpha.ref1;
+   p[2] = state->alpha.comp0;
+   p[3] = state->alpha.comp1;
+   p[4] = state->alpha.logic;
+}
+
+/* Decode a record, rejecting values no builder produces. */
+static bool
+decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
+{
+   memset(state, 0, sizeof(*state));
+   const uint8_t *p = record;
+   state->gen.texgens = p[0];
+   state->gen.color_channels = p[1];
+   state->gen.tev_stages = p[2];
+   state->gen.cull_mode = p[3];
+   state->gen.indirect_stages = p[4];
+   state->texcoords = p[5];
+   state->texmaps = p[6];
+   if (state->gen.tev_stages > GX_TEV_STAGES || state->texcoords > GX_FRAME_TEXCOORDS ||
+       state->gen.cull_mode > 3u) {
+      return false;
+   }
+   p += 8;
+   for (unsigned i = 0; i < GX_TEV_STAGES; i++) {
+      gx_tev_stage *stage = &state->stages[i];
+      p = get_combiner(p, &stage->color);
+      p = get_combiner(p, &stage->alpha);
+      stage->ras_swap = p[0];
+      stage->tex_swap = p[1];
+      stage->texmap = p[2];
+      stage->texcoord = p[3];
+      stage->texture_enabled = p[4] != 0;
+      stage->channel = p[5];
+      stage->konst_color = p[6];
+      stage->konst_alpha = p[7];
+      if (stage->texmap >= GX_TEXMAPS || stage->texcoord >= GX_FRAME_TEXCOORDS ||
+          stage->ras_swap >= GX_TEV_SWAP_TABLES || stage->tex_swap >= GX_TEV_SWAP_TABLES) {
+         return false;
+      }
+      p += 8;
+   }
+   for (unsigned i = 0; i < GX_TEXMAPS; i++) {
+      gx_texture_map *map = &state->maps[i];
+      map->address = read_be32(p);
+      map->width = read_be16(p + 4);
+      map->height = read_be16(p + 6);
+      map->format = p[8];
+      map->wrap_s = p[9];
+      map->wrap_t = p[10];
+      map->mag_filter = p[11];
+      map->min_filter = p[12];
+      map->min_lod = p[13];
+      map->max_lod = p[14];
+      map->tlut_format = p[15];
+      map->tlut_offset = read_be32(p + 16);
+      p += 20;
+   }
+   for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
+      for (unsigned c = 0; c < 4; c++) {
+         state->tev_registers[r][c] = (int16_t) read_be16(p);
+         state->tev_konst[r][c] = (int16_t) read_be16(p + 2u * GX_TEV_REGISTERS * 4u);
+         p += 2;
+      }
+   }
+   p += 2u * GX_TEV_REGISTERS * 4u;
+   memcpy(state->swap_tables, p, sizeof(state->swap_tables));
+   for (unsigned t = 0; t < GX_TEV_SWAP_TABLES; t++) {
+      for (unsigned c = 0; c < 4; c++) {
+         if (state->swap_tables[t][c] > 3u) {
+            return false;
+         }
+      }
+   }
+   p += sizeof(state->swap_tables);
+   state->blend.blend = p[0] != 0;
+   state->blend.logic_op = p[1] != 0;
+   state->blend.color_update = p[2] != 0;
+   state->blend.alpha_update = p[3] != 0;
+   state->blend.subtract = p[4] != 0;
+   state->blend.source = p[5];
+   state->blend.destination = p[6];
+   state->blend.logic = p[7];
+   p += 8;
+   state->depth.test = p[0] != 0;
+   state->depth.func = p[1];
+   state->depth.update = p[2] != 0;
+   p += 4;
+   state->alpha.ref0 = p[0];
+   state->alpha.ref1 = p[1];
+   state->alpha.comp0 = p[2];
+   state->alpha.comp1 = p[3];
+   state->alpha.logic = p[4];
+   return true;
+}
+
+/* The state index for a draw made now: the previous draw's when equal,
+ * otherwise a new entry. There is always room: at most one per draw. */
+static uint32_t
+draw_state_index(const gx_frame_builder *builder, gx_frame *frame)
+{
+   gx_draw_state state;
+   uint8_t record[GX_PACKET_STATE_SIZE];
+   gx_frame_builder_state(builder, &state);
+   encode_state(&state, record);
+   if (frame->state_count > 0 &&
+       memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0) {
+      return frame->state_count - 1u;
+   }
+   frame->states[frame->state_count] = state;
+   memcpy(frame->state_records[frame->state_count], record, sizeof(record));
+   return frame->state_count++;
+}
+
 void
 gx_frame_builder_on_primitive(void *user,
                               const gx_primitive_command *command,
@@ -135,7 +395,9 @@ gx_frame_builder_on_primitive(void *user,
 
    const gx_cp_state *cp = &builder->decoder->cp;
    const uint32_t first = frame->vertex_count;
+   const unsigned texgens = gx_xf_texgen_count(&builder->xf);
    bool transformed = true;
+   bool texgen_unsupported = false;
    for (uint32_t i = 0; i < command->count; i++) {
       gx_vertex vertex;
       const gx_vertex_status status =
@@ -164,15 +426,46 @@ gx_frame_builder_on_primitive(void *user,
       } else {
          memset(out->color, 0xFF, sizeof(out->color));
       }
+      memset(out->texcoords, 0, sizeof(out->texcoords));
+      for (unsigned t = 0; t < texgens; t++) {
+         if (gx_xf_texgen(&builder->xf, t, &vertex, out->texcoords[t]) != GX_TEXGEN_OK) {
+            texgen_unsupported = true;
+         }
+      }
    }
 
    gx_frame_draw *draw = &frame->draws[frame->draw_count++];
    draw->primitive = command->primitive;
    draw->first = first;
    draw->count = command->count;
+   draw->state = draw_state_index(builder, frame);
    if (!transformed) {
       frame->flags |= GX_FRAME_FLAG_UNTRANSFORMED;
    }
+   if (texgen_unsupported) {
+      frame->flags |= GX_FRAME_FLAG_TEXGEN_UNSUPPORTED;
+   }
+}
+
+/* Texture coordinates serialized per vertex: the most any state uses. */
+static uint32_t
+frame_texcoords(const gx_frame *frame)
+{
+   uint32_t texcoords = 0;
+   for (uint32_t i = 0; i < frame->state_count; i++) {
+      if (frame->states[i].texcoords > texcoords) {
+         texcoords = frame->states[i].texcoords;
+      }
+   }
+   return texcoords;
+}
+
+static size_t
+packet_size(uint32_t draws, uint32_t states, uint32_t vertices, uint32_t texcoords)
+{
+   return GX_PACKET_HEADER_SIZE + (size_t) draws * GX_PACKET_DRAW_SIZE +
+          (size_t) states * GX_PACKET_STATE_SIZE +
+          (size_t) vertices * (GX_PACKET_VERTEX_SIZE + texcoords * GX_PACKET_TEXCOORD_SIZE);
 }
 
 size_t
@@ -181,17 +474,19 @@ gx_frame_serialized_size(const gx_frame *frame)
    if (!frame) {
       return 0;
    }
-   return GX_PACKET_HEADER_SIZE + (size_t) frame->draw_count * GX_PACKET_DRAW_SIZE +
-          (size_t) frame->vertex_count * GX_PACKET_VERTEX_SIZE;
+   return packet_size(frame->draw_count, frame->state_count, frame->vertex_count,
+                      frame_texcoords(frame));
 }
 
 bool
 gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size_t *written)
 {
    if (!frame || !buffer || !written || frame->draw_count > GX_FRAME_MAX_DRAWS ||
-       frame->vertex_count > GX_FRAME_MAX_VERTICES) {
+       frame->vertex_count > GX_FRAME_MAX_VERTICES ||
+       frame->state_count > GX_FRAME_MAX_STATES) {
       return false;
    }
+   const uint32_t texcoords = frame_texcoords(frame);
    const size_t size = gx_frame_serialized_size(frame);
    if (capacity < size) {
       return false;
@@ -202,20 +497,34 @@ gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size
    write_be32(buffer + 8, frame->draw_count);
    write_be32(buffer + 12, frame->vertex_count);
    write_be32(buffer + 16, frame->flags);
+   write_be32(buffer + 20, frame->state_count);
+   write_be32(buffer + 24, texcoords);
 
    uint8_t *cursor = buffer + GX_PACKET_HEADER_SIZE;
    for (uint32_t i = 0; i < frame->draw_count; i++) {
       write_be32(cursor + 0, frame->draws[i].primitive);
       write_be32(cursor + 4, frame->draws[i].first);
       write_be32(cursor + 8, frame->draws[i].count);
+      write_be32(cursor + 12, frame->draws[i].state);
       cursor += GX_PACKET_DRAW_SIZE;
    }
+   for (uint32_t i = 0; i < frame->state_count; i++) {
+      encode_state(&frame->states[i], cursor);
+      cursor += GX_PACKET_STATE_SIZE;
+   }
    for (uint32_t i = 0; i < frame->vertex_count; i++) {
+      const gx_frame_vertex *v = &frame->vertices[i];
       for (unsigned c = 0; c < 4; c++) {
-         write_float(cursor + c * 4u, frame->vertices[i].position[c]);
+         write_float(cursor + c * 4u, v->position[c]);
       }
-      memcpy(cursor + 16u, frame->vertices[i].color, 4);
+      memcpy(cursor + 16u, v->color, 4);
       cursor += GX_PACKET_VERTEX_SIZE;
+      for (uint32_t t = 0; t < texcoords; t++) {
+         for (unsigned c = 0; c < 3; c++) {
+            write_float(cursor + c * 4u, v->texcoords[t][c]);
+         }
+         cursor += GX_PACKET_TEXCOORD_SIZE;
+      }
    }
    *written = size;
    return true;
@@ -231,9 +540,11 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
    }
    const uint32_t draws = read_be32(buffer + 8);
    const uint32_t vertices = read_be32(buffer + 12);
+   const uint32_t states = read_be32(buffer + 20);
+   const uint32_t texcoords = read_be32(buffer + 24);
    if (draws > GX_FRAME_MAX_DRAWS || vertices > GX_FRAME_MAX_VERTICES ||
-       length < GX_PACKET_HEADER_SIZE + (size_t) draws * GX_PACKET_DRAW_SIZE +
-                   (size_t) vertices * GX_PACKET_VERTEX_SIZE) {
+       states > GX_FRAME_MAX_STATES || texcoords > GX_FRAME_TEXCOORDS ||
+       length < packet_size(draws, states, vertices, texcoords)) {
       return false;
    }
 
@@ -242,24 +553,43 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
       const uint32_t primitive = read_be32(cursor + 0);
       const uint32_t first = read_be32(cursor + 4);
       const uint32_t count = read_be32(cursor + 8);
+      const uint32_t state = read_be32(cursor + 12);
       if (primitive > GX_PRIMITIVE_POINTS || count == 0 || first > vertices ||
-          count > vertices - first) {
+          count > vertices - first || state >= states) {
          return false;
       }
       frame->draws[i].primitive = primitive;
       frame->draws[i].first = first;
       frame->draws[i].count = count;
+      frame->draws[i].state = state;
       cursor += GX_PACKET_DRAW_SIZE;
    }
-   for (uint32_t i = 0; i < vertices; i++) {
-      for (unsigned c = 0; c < 4; c++) {
-         frame->vertices[i].position[c] = read_float(cursor + c * 4u);
+   for (uint32_t i = 0; i < states; i++) {
+      if (!decode_state(cursor, &frame->states[i]) ||
+          frame->states[i].texcoords > texcoords) {
+         return false;
       }
-      memcpy(frame->vertices[i].color, cursor + 16u, 4);
+      memcpy(frame->state_records[i], cursor, GX_PACKET_STATE_SIZE);
+      cursor += GX_PACKET_STATE_SIZE;
+   }
+   for (uint32_t i = 0; i < vertices; i++) {
+      gx_frame_vertex *v = &frame->vertices[i];
+      for (unsigned c = 0; c < 4; c++) {
+         v->position[c] = read_float(cursor + c * 4u);
+      }
+      memcpy(v->color, cursor + 16u, 4);
       cursor += GX_PACKET_VERTEX_SIZE;
+      memset(v->texcoords, 0, sizeof(v->texcoords));
+      for (uint32_t t = 0; t < texcoords; t++) {
+         for (unsigned c = 0; c < 3; c++) {
+            v->texcoords[t][c] = read_float(cursor + c * 4u);
+         }
+         cursor += GX_PACKET_TEXCOORD_SIZE;
+      }
    }
    frame->draw_count = draws;
    frame->vertex_count = vertices;
+   frame->state_count = states;
    frame->flags = read_be32(buffer + 16);
    frame->dropped_draws = 0;
    return true;

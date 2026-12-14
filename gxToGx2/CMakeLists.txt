@@ -21,6 +21,8 @@ add_library(gx_to_gx2 STATIC
 )
 
 target_include_directories(gx_to_gx2 PUBLIC include)
+# sqrtf in the texgen normalize.
+target_link_libraries(gx_to_gx2 PUBLIC m)
 target_compile_options(gx_to_gx2 PRIVATE -Wall -Wextra -Werror)
 
 enable_testing()
@@ -34,6 +36,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_packet.c
 	tests/test_texture.c
 	tests/test_bp_state.c
+	tests/test_xf_state.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

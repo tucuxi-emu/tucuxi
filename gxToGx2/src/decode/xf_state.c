@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
- * @brief XF state shadow and position transform.
+ * @brief XF state shadow, position transform and texture coordinate generation.
  */
 
 #include "gx/xf_state.h"
 
+#include <math.h>
 #include <string.h>
 
 static uint32_t
@@ -42,6 +43,9 @@ gx_xf_load(gx_xf_state *state, uint16_t address, const uint8_t *values, unsigned
       const uint32_t word = read_be32(values + i * 4u);
       if (target < GX_XF_MATRIX_WORDS) {
          state->matrices[target] = word;
+      } else if (target >= GX_XF_POST_MATRIX_BASE &&
+                 target < GX_XF_POST_MATRIX_BASE + GX_XF_POST_MATRIX_WORDS) {
+         state->post_matrices[target - GX_XF_POST_MATRIX_BASE] = word;
       } else if (target >= GX_XF_REGISTER_BASE &&
                  target < GX_XF_REGISTER_BASE + GX_XF_REGISTER_COUNT) {
          state->registers[target - GX_XF_REGISTER_BASE] = word;
@@ -62,6 +66,10 @@ gx_xf_float(const gx_xf_state *state, uint32_t address)
    }
    if (address < GX_XF_MATRIX_WORDS) {
       return bits_to_float(state->matrices[address]);
+   }
+   if (address >= GX_XF_POST_MATRIX_BASE &&
+       address < GX_XF_POST_MATRIX_BASE + GX_XF_POST_MATRIX_WORDS) {
+      return bits_to_float(state->post_matrices[address - GX_XF_POST_MATRIX_BASE]);
    }
    if (address >= GX_XF_REGISTER_BASE &&
        address < GX_XF_REGISTER_BASE + GX_XF_REGISTER_COUNT) {
@@ -138,4 +146,125 @@ gx_xf_transform_position(const gx_xf_state *state,
    clip[2] = 2.0f * z + w; /* GX [-w, 0] -> GX2 [-w, w] */
    clip[3] = w;
    return true;
+}
+
+static uint32_t
+xf_register(const gx_xf_state *state, uint32_t address)
+{
+   return state->registers[address - GX_XF_REGISTER_BASE];
+}
+
+unsigned
+gx_xf_texgen_count(const gx_xf_state *state)
+{
+   if (!state) {
+      return 0;
+   }
+   const unsigned count = xf_register(state, GX_XF_NUM_TEXGENS) & 0xFu;
+   return count > GX_XF_TEXGENS ? GX_XF_TEXGENS : count;
+}
+
+/* TexMtxInfo (XF 0x1040 + n) fields. */
+#define TEXGEN_PROJECTION_STQ(info) (((info) >> 1) & 1u)
+#define TEXGEN_INPUT_ABC1(info) (((info) >> 2) & 1u)
+#define TEXGEN_TYPE(info) (((info) >> 4) & 7u)
+#define TEXGEN_SOURCE_ROW(info) (((info) >> 7) & 0x1Fu)
+/* PostMtxInfo (XF 0x1050 + n) fields. */
+#define POST_INDEX(info) ((info) & 0x3Fu)
+#define POST_NORMALIZE(info) (((info) >> 8) & 1u)
+
+enum {
+   TEXGEN_REGULAR = 0,
+   SOURCE_GEOMETRY = 0,
+   SOURCE_NORMAL = 1,
+   SOURCE_BINORMAL_T = 3,
+   SOURCE_BINORMAL_B = 4,
+   SOURCE_TEX0 = 5,
+   SOURCE_TEX7 = 12
+};
+
+/* The texture matrix row index for coordinate `texgen`: the vertex's own
+ * index when it carries one, otherwise MATINDEX A (texture 0-3, 6-bit fields
+ * from bit 6) or MATINDEX B (texture 4-7, from bit 0). */
+static uint32_t
+texture_matrix_index(const gx_xf_state *state, unsigned texgen, const gx_vertex *vertex)
+{
+   if (vertex->present[GX_ATTR_TEX0MTXIDX + texgen]) {
+      return vertex->matrix_index[1u + texgen] & 0x3Fu;
+   }
+   if (texgen < 4u) {
+      return (xf_register(state, GX_XF_MATINDEX_A) >> (6u + 6u * texgen)) & 0x3Fu;
+   }
+   return (xf_register(state, GX_XF_MATINDEX_B) >> (6u * (texgen - 4u))) & 0x3Fu;
+}
+
+/* Rows `rows` of the 3x4 matrix at XF word `base` times (x, y, z, 1). */
+static void
+multiply_rows(const gx_xf_state *state, uint32_t base, unsigned rows, const float in[3],
+              float out[3])
+{
+   for (unsigned row = 0; row < rows; row++) {
+      const uint32_t r = base + row * 4u;
+      out[row] = gx_xf_float(state, r + 0) * in[0] + gx_xf_float(state, r + 1) * in[1] +
+                 gx_xf_float(state, r + 2) * in[2] + gx_xf_float(state, r + 3);
+   }
+}
+
+gx_texgen_status
+gx_xf_texgen(const gx_xf_state *state, unsigned texgen, const gx_vertex *vertex, float out[3])
+{
+   if (!state || !vertex || !out || texgen >= GX_XF_TEXGENS) {
+      return GX_TEXGEN_INVALID;
+   }
+   out[0] = 0.0f;
+   out[1] = 0.0f;
+   out[2] = 1.0f;
+
+   const uint32_t info = xf_register(state, GX_XF_TEXGEN0 + texgen);
+   const uint32_t row = TEXGEN_SOURCE_ROW(info);
+   if (TEXGEN_TYPE(info) != TEXGEN_REGULAR) {
+      return GX_TEXGEN_UNSUPPORTED;
+   }
+
+   float source[3];
+   if (row == SOURCE_GEOMETRY) {
+      memcpy(source, vertex->position, sizeof(source));
+   } else if (row == SOURCE_NORMAL) {
+      memcpy(source, vertex->normals[0], sizeof(source));
+   } else if (row == SOURCE_BINORMAL_T) {
+      memcpy(source, vertex->normals[1], sizeof(source));
+   } else if (row == SOURCE_BINORMAL_B) {
+      memcpy(source, vertex->normals[2], sizeof(source));
+   } else if (row >= SOURCE_TEX0 && row <= SOURCE_TEX7) {
+      source[0] = vertex->texcoords[row - SOURCE_TEX0][0];
+      source[1] = vertex->texcoords[row - SOURCE_TEX0][1];
+      source[2] = 1.0f;
+   } else {
+      return GX_TEXGEN_UNSUPPORTED; /* colours feed colour texgens only */
+   }
+   if (!TEXGEN_INPUT_ABC1(info)) {
+      source[2] = 1.0f;
+   }
+
+   const uint32_t matrix = texture_matrix_index(state, texgen, vertex) * 4u;
+   float coord[3] = { 0.0f, 0.0f, 1.0f };
+   multiply_rows(state, matrix, TEXGEN_PROJECTION_STQ(info) ? 3u : 2u, source, coord);
+
+   if (xf_register(state, GX_XF_DUALTEX) & 1u) {
+      const uint32_t post = xf_register(state, GX_XF_POST_TEXGEN0 + texgen);
+      if (POST_NORMALIZE(post)) {
+         const float length =
+            sqrtf(coord[0] * coord[0] + coord[1] * coord[1] + coord[2] * coord[2]);
+         if (length > 0.0f) {
+            for (unsigned i = 0; i < 3; i++) {
+               coord[i] /= length;
+            }
+         }
+      }
+      const float in[3] = { coord[0], coord[1], coord[2] };
+      multiply_rows(state, GX_XF_POST_MATRIX_BASE + POST_INDEX(post) * 4u, 3u, in, coord);
+   }
+
+   memcpy(out, coord, sizeof(coord));
+   return GX_TEXGEN_OK;
 }

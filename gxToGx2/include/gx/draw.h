@@ -13,16 +13,25 @@
  * Covered: direct vertex attributes in any VAT and format that
  * gx_vertex_decode() handles, indexed attributes once a memory accessor is
  * set with gx_frame_builder_set_memory(), per-vertex or default position
- * matrices, perspective and orthographic projections, and the viewport. Not
- * yet covered: lighting, texturing and TEV; the colour is vertex colour 0, or
- * opaque white without one. The builder does shadow BP state (textures, TEV,
- * blending) in gx_frame_builder.bp so a renderer can ask what a draw needs.
+ * matrices, perspective and orthographic projections, and the viewport.
+ * Texture coordinates go through XF's texgen (gx_xf_texgen()), so each vertex
+ * carries the s, t, q the TEV samples with. Each draw names a gx_draw_state:
+ * the TEV stages, the texture maps they sample and the blend, depth, alpha
+ * test and cull state, decoded from the BP shadow when the draw was made.
+ * Not yet covered: lighting (the colour is vertex colour 0, or opaque white
+ * without one), colour 1, and emboss or colour texgens
+ * (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
  *
- * The serialized form (packet version 2) is big-endian:
+ * The serialized form (packet version 3) is big-endian:
  *
- *     header   magic 'GXP1', version 2, draw count, vertex count, flags
- *     draws    primitive, first vertex, vertex count      (12 bytes each)
- *     vertices clip x, y, z, w as floats, then RGBA8      (20 bytes each)
+ *     header   magic 'GXP1', version 3, draw count, vertex count, flags,
+ *              state count, texture coordinates per vertex  (28 bytes)
+ *     draws    primitive, first vertex, vertex count, state   (16 bytes each)
+ *     states   one gx_draw_state record each        (GX_PACKET_STATE_SIZE)
+ *     vertices clip x, y, z, w as floats, RGBA8, then s, t, q floats for
+ *              each texture coordinate         (20 + 12 * coordinates each)
+ *
+ * The state record layout is documented at gx_frame_serialize().
  */
 
 #pragma once
@@ -39,29 +48,64 @@
 /** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
 /** Serialized format version. */
-#define GX_PACKET_VERSION 2u
+#define GX_PACKET_VERSION 3u
 /** Serialized header size in bytes. */
-#define GX_PACKET_HEADER_SIZE 20u
+#define GX_PACKET_HEADER_SIZE 28u
 /** Serialized bytes per draw. */
-#define GX_PACKET_DRAW_SIZE 12u
-/** Serialized bytes per vertex. */
+#define GX_PACKET_DRAW_SIZE 16u
+/** Serialized bytes per draw state. */
+#define GX_PACKET_STATE_SIZE 684u
+/** Serialized bytes per vertex before its texture coordinates. */
 #define GX_PACKET_VERTEX_SIZE 20u
+/** Serialized bytes per texture coordinate of a vertex (s, t, q). */
+#define GX_PACKET_TEXCOORD_SIZE 12u
 
 /** Frame flag: at least one draw had no projection loaded, so its positions
  *  are untransformed object coordinates. */
 #define GX_FRAME_FLAG_UNTRANSFORMED 0x1u
+/** Frame flag: at least one draw used an emboss or colour texgen, whose
+ *  coordinates are left at (0, 0, 1). */
+#define GX_FRAME_FLAG_TEXGEN_UNSUPPORTED 0x2u
 
 /** Draws one frame can hold. */
 #define GX_FRAME_MAX_DRAWS 512u
 /** Vertices one frame can hold across all of its draws. */
 #define GX_FRAME_MAX_VERTICES 16384u
+/** Distinct draw states one frame can hold: one per draw at most. */
+#define GX_FRAME_MAX_STATES GX_FRAME_MAX_DRAWS
+/** Texture coordinates per vertex (GX generates up to eight). */
+#define GX_FRAME_TEXCOORDS 8u
 
 /** One vertex in clip space. */
 typedef struct gx_frame_vertex
 {
    float position[4]; /**< Clip-space x, y, z, w (GX2 depth convention). */
    uint8_t color[4];  /**< RGBA8. */
+   /** Generated texture coordinates s, t, q; the first
+    *  gx_draw_state.texcoords of them are meaningful, the rest are zero. */
+   float texcoords[GX_FRAME_TEXCOORDS][3];
 } gx_frame_vertex;
+
+/**
+ * Everything about how a draw is shaded, decoded from the BP and XF shadows
+ * when it was made. Entries a draw does not use are zero: TEV stages from
+ * gen.tev_stages on, and texture maps outside `texmaps`, so two draws that
+ * shade the same way have equal states.
+ */
+typedef struct gx_draw_state
+{
+   gx_gen_mode gen;        /**< Active texgens, colour channels, stages, cull. */
+   uint8_t texcoords;      /**< Texture coordinates XF generated per vertex. */
+   uint8_t texmaps;        /**< Bit n: an active stage samples texture map n. */
+   gx_tev_stage stages[GX_TEV_STAGES];      /**< The first gen.tev_stages. */
+   gx_texture_map maps[GX_TEXMAPS];         /**< Those in `texmaps`. */
+   int16_t tev_registers[GX_TEV_REGISTERS][4]; /**< PREV, REG0-REG2, RGBA. */
+   int16_t tev_konst[GX_TEV_REGISTERS][4];     /**< K0-K3, RGBA. */
+   uint8_t swap_tables[GX_TEV_SWAP_TABLES][4]; /**< Channel sources, 0 R .. 3 A. */
+   gx_blend_mode blend;
+   gx_z_mode depth;
+   gx_alpha_compare alpha;
+} gx_draw_state;
 
 /** One GX primitive. */
 typedef struct gx_frame_draw
@@ -69,6 +113,7 @@ typedef struct gx_frame_draw
    uint32_t primitive; /**< #gx_primitive. */
    uint32_t first;     /**< First vertex in the frame's pool. */
    uint32_t count;     /**< Vertices in this draw. */
+   uint32_t state;     /**< Index into gx_frame.states. */
 } gx_frame_draw;
 
 /** The draws of one frame. */
@@ -76,9 +121,14 @@ typedef struct gx_frame
 {
    uint32_t draw_count;
    uint32_t vertex_count;
+   uint32_t state_count;
    uint32_t flags;          /**< GX_FRAME_FLAG_* bits. */
    uint32_t dropped_draws;  /**< Draws skipped: unsupported or no room. */
    gx_frame_draw draws[GX_FRAME_MAX_DRAWS];
+   gx_draw_state states[GX_FRAME_MAX_STATES];
+   /** Each state in its serialized form: how the builder tells states apart
+    *  without comparing struct padding, and what gx_frame_serialize() writes. */
+   uint8_t state_records[GX_FRAME_MAX_STATES][GX_PACKET_STATE_SIZE];
    gx_frame_vertex vertices[GX_FRAME_MAX_VERTICES];
 } gx_frame;
 
@@ -130,7 +180,9 @@ void
 gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsigned count);
 
 /**
- * FIFO primitive callback: decodes, transforms and appends one draw.
+ * FIFO primitive callback: decodes, transforms and appends one draw, with
+ * its texture coordinates and its state. A draw whose state equals the
+ * previous draw's shares that state entry.
  *
  * A draw whose vertices cannot be decoded, or that does not fit, is counted in
  * gx_frame.dropped_draws and leaves the frame otherwise unchanged.
@@ -145,7 +197,31 @@ size_t
 gx_frame_serialized_size(const gx_frame *frame);
 
 /**
+ * Decode the BP and XF shadows into the state a draw made now would have.
+ *
+ * @param builder  Builder whose shadows to read.
+ * @param[out] out Receives the state; unused stages and maps are zero.
+ *
+ * @return false for NULL arguments.
+ */
+bool
+gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out);
+
+/**
  * Serialize a frame in the big-endian packet format.
+ *
+ * Each state record (#GX_PACKET_STATE_SIZE bytes) holds, in order: gen mode
+ * (texgens, colour channels, TEV stages, cull mode, indirect stages),
+ * texcoords, texmaps and a zero byte; 16 TEV stages of 26 bytes (colour
+ * combiner a, b, c, d, bias, subtract, clamp, scale, dest; the alpha
+ * combiner likewise; ras swap, tex swap, texmap, texcoord, texture enabled,
+ * channel, konst colour, konst alpha); 8 texture maps of 20 bytes (address
+ * u32, width u16, height u16, format, wrap s, wrap t, mag filter, min filter,
+ * min LOD, max LOD, TLUT format, TLUT offset u32); TEV registers and konst
+ * colours as 32 s16 values; 16 swap table bytes; blend (blend, logic op,
+ * colour update, alpha update, subtract, source, destination, logic); depth
+ * (test, func, update, zero); alpha test (ref0, ref1, comp0, comp1, logic,
+ * three zeros).
  *
  * @return true on success, false for invalid arguments or too small a buffer.
  */
@@ -154,8 +230,9 @@ gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size
 
 /**
  * Parse a serialized frame, rejecting anything malformed: wrong magic or
- * version, counts over the limits, draws outside the vertex pool, unknown
- * primitives or truncated data.
+ * version, counts over the limits, draws outside the vertex pool or naming a
+ * missing state, unknown primitives, out-of-range state fields or truncated
+ * data.
  *
  * @return true on success.
  */

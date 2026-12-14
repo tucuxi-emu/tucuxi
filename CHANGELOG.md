@@ -179,6 +179,15 @@ semantic versioning once there is a release to version.
   as Forgejo), issue forms (bug, hardware test report, feature or task), a
   pull request template, and `tools/github/project.json` with labels,
   milestones and 26 starter issues, applied by `tools/github/bootstrap.py`.
+- gxToGx2 frames carry texture coordinates and per-draw state (issue #1).
+  `gx_xf_texgen` generates each coordinate as XF does (source row, input
+  form, 2x4/3x4 texture matrix, dual-tex post matrix), and every draw names
+  a `gx_draw_state`: its TEV stages, the texture maps they sample, TEV and
+  konst colours, swap tables, blend, depth, alpha test and cull. Packet
+  version 3 serializes both; `gx2_replay` reads it and its `triangle.gxp`
+  is regenerated. `run_guest` prints each draw's state, and CI builds
+  `gx_libogc_textured` and checks its texture coordinates, TEV stage,
+  texture maps (against the `.elf`'s symbols), blend and depth state.
 
 ### Changed
 

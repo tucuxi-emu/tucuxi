@@ -23,16 +23,17 @@ Outputs `gx_libogc_textured.dol` and `.elf` in this directory.
 ../../../cpu/build/run_guest gx_libogc_textured.dol 20000000
 ```
 
-Expected: `halt: sc` (about 235,000 instructions) and
+Expected: `halt: sc` (about 254,000 instructions) and
 `gx frame completed=1 last draws=2 vertices=6 dropped=0`. The first vertex
 has clip position (0, 0.5) and colour 255,0,0,255: array index 2 for the
-position and index 0 for the colour.
+position and index 0 for the colour. Its texture coordinate after texgen
+(`GX_TG_MTX2x4` from `GX_TG_TEX0` through `GX_IDENTITY`) is `tex0=(0.500,0.000,1.000)`.
 
-The texture and TEV state is in `wii_gpu`'s BP shadow (`gpu.builder.bp`).
-`run_guest` does not print it yet. When checked with a local build that
-printed it, the shadow matched the guest's `s_rgb5a3`, `s_c8` and
-`s_palette` addresses (`llvm-nm` on the `.elf`): map 0 is 8x8 format 5, map 1
-is 8x4 format 9 with a TLUT at TMEM 0x40000 in RGB5A3, and the TLUT load
-moves 512 bytes (libogc's default `GX_TLUT_256` region). Stage 0 has the
-`GX_MODULATE` inputs, the blend is SRCALPHA/INVSRCALPHA and the depth test
-is LEQUAL.
+`run_guest` prints each draw's state. Draw 0 uses state 0 and draw 1 state 1;
+both have one stage with the `GX_MODULATE` inputs (`color=15,8,10,15
+alpha=7,4,5,7`), SRCALPHA/INVSRCALPHA blending (`src=4 dst=5`) and a LEQUAL
+depth test (`zfunc=3`). State 0 samples map 0, 8x8 format 5 (RGB5A3) at the
+guest's `s_rgb5a3`; state 1 samples map 1, 8x4 format 9 (CI8) at `s_c8`,
+repeating, with its TLUT at TMEM 0x40000 in RGB5A3 (`llvm-nm` on the `.elf`
+gives the addresses). CI checks these lines. The TLUT load itself moves 512
+bytes (libogc's default `GX_TLUT_256` region).

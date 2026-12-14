@@ -73,6 +73,11 @@ done
 	make clean
 	make
 )
+(
+	cd tools/wiiprogs/gx_libogc_textured
+	make clean
+	make
+)
 cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
@@ -111,6 +116,38 @@ grep -F 'mem[0x80001000] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000001' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000058' <<<"$isfs_output" >/dev/null
+
+# Textured GX through libogc: the frame's draws carry generated texture
+# coordinates and their state (issue #1). Texture addresses are checked
+# against the fixture's own symbols, as physical addresses.
+textured_dir=tools/wiiprogs/gx_libogc_textured
+textured_output="$(cpu/build-ci/run_guest "$textured_dir/gx_libogc_textured.dol" 20000000)"
+printf '%s\n' "$textured_output"
+NM="${NM:-$DEVKITPRO/devkitPPC/bin/powerpc-eabi-nm}"
+physical() {
+	local address
+	address="$("$NM" "$textured_dir/gx_libogc_textured.elf" | awk -v s="$1" '$3 == s { print $1 }')"
+	printf '0x%08X' $((0x$address & 0x3FFFFFFF))
+}
+rgb5a3="$(physical s_rgb5a3)"
+c8="$(physical s_c8)"
+for line in \
+	'halt: sc' \
+	'gx frame completed=1 last draws=2 vertices=6 dropped=0 flags=0x0' \
+	'gx frame v0 clip=(0.000,0.500,-1.000,1.000) rgba=255,0,0,255 tex0=(0.500,0.000,1.000)' \
+	'gx frame v1 clip=(-0.500,-0.500,-1.000,1.000) rgba=0,255,0,255 tex0=(0.000,1.000,1.000)' \
+	'gx frame v2 clip=(0.500,-0.500,-1.000,1.000) rgba=0,0,255,255 tex0=(1.000,1.000,1.000)' \
+	'gx draw 0 primitive=2 first=0 count=3 state=0' \
+	'gx draw 1 primitive=2 first=3 count=3 state=1' \
+	'gx state 0 stages=1 texgens=1 texcoords=1 channels=1 texmaps=0x01 cull=0 blend=1 src=4 dst=5 ztest=1 zfunc=3 zupdate=1' \
+	'gx state 0 stage 0 texture=1 texmap=0 texcoord=0 channel=0 color=15,8,10,15 alpha=7,4,5,7' \
+	"gx state 0 map 0 address=$rgb5a3 size=8x8 format=5 wrap=0,0 tlut=0x0/0" \
+	'gx state 1 stages=1 texgens=1 texcoords=1 channels=1 texmaps=0x02 cull=0 blend=1 src=4 dst=5 ztest=1 zfunc=3 zupdate=1' \
+	'gx state 1 stage 0 texture=1 texmap=1 texcoord=0 channel=0 color=15,8,10,15 alpha=7,4,5,7' \
+	"gx state 1 map 1 address=$c8 size=8x4 format=9 wrap=1,1 tlut=0x40000/2"; do
+	grep -F -- "$line" <<<"$textured_output" >/dev/null ||
+		{ echo "gx_libogc_textured: missing: $line" >&2; exit 1; }
+done
 
 # Fail loudly if a build silently produced nothing.
 test -s tools/wiiprogs/wiimote/wiimote.dol

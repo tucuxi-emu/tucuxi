@@ -210,6 +210,58 @@ nand_setup_close(nand_setup *setup)
    }
 }
 
+/* Texture coordinates the state of the draw holding vertex `index` uses. */
+static unsigned
+vertex_texcoords(const gx_frame *frame, uint32_t index)
+{
+   for (uint32_t d = 0; d < frame->draw_count; d++) {
+      const gx_frame_draw *draw = &frame->draws[d];
+      if (index >= draw->first && index - draw->first < draw->count) {
+         return frame->states[draw->state].texcoords;
+      }
+   }
+   return 0;
+}
+
+/* The frame's draws and the state each one names: active TEV stages, the
+ * texture maps they sample, blending, depth and cull. At most 8 of each. */
+static void
+print_gx_draws(const gx_frame *frame)
+{
+   for (uint32_t d = 0; d < frame->draw_count && d < 8u; d++) {
+      const gx_frame_draw *draw = &frame->draws[d];
+      printf("gx draw %u primitive=%u first=%u count=%u state=%u\n", d, draw->primitive,
+             draw->first, draw->count, draw->state);
+   }
+   for (uint32_t i = 0; i < frame->state_count && i < 8u; i++) {
+      const gx_draw_state *state = &frame->states[i];
+      printf("gx state %u stages=%u texgens=%u texcoords=%u channels=%u texmaps=0x%02X "
+             "cull=%u blend=%u src=%u dst=%u ztest=%u zfunc=%u zupdate=%u\n",
+             i, state->gen.tev_stages, state->gen.texgens, state->texcoords,
+             state->gen.color_channels, state->texmaps, state->gen.cull_mode,
+             state->blend.blend, state->blend.source, state->blend.destination,
+             state->depth.test, state->depth.func, state->depth.update);
+      for (unsigned n = 0; n < state->gen.tev_stages && n < GX_TEV_STAGES; n++) {
+         const gx_tev_stage *stage = &state->stages[n];
+         printf("gx state %u stage %u texture=%u texmap=%u texcoord=%u channel=%u "
+                "color=%u,%u,%u,%u alpha=%u,%u,%u,%u\n",
+                i, n, stage->texture_enabled, stage->texmap, stage->texcoord,
+                stage->channel, stage->color.a, stage->color.b, stage->color.c,
+                stage->color.d, stage->alpha.a, stage->alpha.b, stage->alpha.c,
+                stage->alpha.d);
+      }
+      for (unsigned m = 0; m < GX_TEXMAPS; m++) {
+         if (state->texmaps & (1u << m)) {
+            const gx_texture_map *map = &state->maps[m];
+            printf("gx state %u map %u address=0x%08X size=%ux%u format=%u wrap=%u,%u "
+                   "tlut=0x%X/%u\n",
+                   i, m, map->address, map->width, map->height, map->format, map->wrap_s,
+                   map->wrap_t, map->tlut_offset, map->tlut_format);
+         }
+      }
+   }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -502,15 +554,24 @@ main(int argc, char **argv)
           gpu.lists_missing);
    for (uint32_t i = 0; i < frame->vertex_count && i < 3; i++) {
       const gx_frame_vertex *v = &frame->vertices[i];
-      printf("gx frame v%u clip=(%.3f,%.3f,%.3f,%.3f) rgba=%u,%u,%u,%u\n", i,
+      printf("gx frame v%u clip=(%.3f,%.3f,%.3f,%.3f) rgba=%u,%u,%u,%u", i,
              v->position[0], v->position[1], v->position[2], v->position[3],
              v->color[0], v->color[1], v->color[2], v->color[3]);
+      for (unsigned t = 0; t < vertex_texcoords(frame, i); t++) {
+         printf(" tex%u=(%.3f,%.3f,%.3f)", t, v->texcoords[t][0], v->texcoords[t][1],
+                v->texcoords[t][2]);
+      }
+      printf("\n");
    }
+   print_gx_draws(frame);
    const char *packet_path = getenv("WII_GX_PACKET");
    if (packet_path) {
       static uint8_t packet_bytes[GX_PACKET_HEADER_SIZE +
                                   GX_FRAME_MAX_DRAWS * GX_PACKET_DRAW_SIZE +
-                                  GX_FRAME_MAX_VERTICES * GX_PACKET_VERTEX_SIZE];
+                                  GX_FRAME_MAX_STATES * GX_PACKET_STATE_SIZE +
+                                  GX_FRAME_MAX_VERTICES *
+                                     (GX_PACKET_VERTEX_SIZE +
+                                      GX_FRAME_TEXCOORDS * GX_PACKET_TEXCOORD_SIZE)];
       size_t packet_size = 0;
       FILE *packet_file = NULL;
       if (!gx_frame_serialize(frame, packet_bytes, sizeof(packet_bytes), &packet_size)) {
