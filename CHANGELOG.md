@@ -19,9 +19,12 @@ semantic versioning once there is a release to version.
   (`VE`, `OE`, `UE`, `ZE` or `XE`) occurs and MSR[FE0] or MSR[FE1] is set, the
   interpreter takes the floating-point enabled-exception program interrupt;
   `FEX` is now the summary of enabled exceptions, not of all status bits.
-- Interpreter: FPSCR overflow, underflow and inexact status for scalar
-  single-precision results, and overflow status for double arithmetic.
-  Paired-single status and double underflow/inexact remain open.
+- Interpreter: FPSCR overflow, underflow and inexact status for scalar and
+  paired-single single-precision results (per lane for paired-single), and
+  overflow status for double arithmetic. Paired-single arithmetic now runs
+  from double intermediates and records the invalid-operation and
+  zero-divide exceptions each lane can raise. Double underflow/inexact
+  remains open.
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
   the TV and the GamePad. The pieces:

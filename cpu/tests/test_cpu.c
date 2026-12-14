@@ -912,6 +912,125 @@ WII_TEST(cpu_fpu_rounding_status)
    }
 }
 
+WII_TEST(cpu_ps_rounding_status)
+{
+   /* Lane 0 overflows and lane 1 is exact: the instruction reports OX|XX
+    * once and both lanes are written. */
+   {
+      const uint32_t code[] = {0x1061102Au, 0x44000002u}; /* ps_add f3, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 3e38f;
+      fixture.cpu.ps1[1] = 1.0f;
+      fixture.cpu.fpr[2] = 3e38f;
+      fixture.cpu.ps1[2] = 2.0f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isinf(fixture.cpu.fpr[3]));
+      WII_CHECK(fixture.cpu.ps1[3] == 3.0f);
+      WII_CHECK((fixture.cpu.fpscr & 0x10000000u) != 0); /* OX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* A paired-single multiply underflows in both lanes. */
+   {
+      const uint32_t code[] = {0x10A100B2u, 0x44000002u}; /* ps_mul f5, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1e-30f;
+      fixture.cpu.ps1[1] = 1e-30f;
+      fixture.cpu.fpr[2] = 1e-30f;
+      fixture.cpu.ps1[2] = 1e-30f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[5] == 0.0f && fixture.cpu.ps1[5] == 0.0f);
+      WII_CHECK((fixture.cpu.fpscr & 0x08000000u) != 0); /* UX */
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      fixture_free(&fixture);
+   }
+
+   /* A paired-single divide that rounds sets XX but not OX or UX. */
+   {
+      const uint32_t code[] = {0x10C11024u, 0x44000002u}; /* ps_div f6, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 1.0f;
+      fixture.cpu.ps1[1] = 2.0f;
+      fixture.cpu.fpr[2] = 3.0f;
+      fixture.cpu.ps1[2] = 3.0f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[6] == (float) (1.0 / 3.0));
+      WII_CHECK((fixture.cpu.fpscr & 0x02000000u) != 0); /* XX */
+      WII_CHECK((fixture.cpu.fpscr & (0x10000000u | 0x08000000u)) == 0);
+      fixture_free(&fixture);
+   }
+
+   /* An exactly representable paired-single result sets no status. */
+   {
+      const uint32_t code[] = {0x10A100B2u, 0x44000002u}; /* ps_mul f5, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 2.0f;
+      fixture.cpu.ps1[1] = 3.0f;
+      fixture.cpu.fpr[2] = 4.0f;
+      fixture.cpu.ps1[2] = 5.0f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(fixture.cpu.fpr[5] == 8.0f && fixture.cpu.ps1[5] == 15.0f);
+      WII_CHECK((fixture.cpu.fpscr & (0x10000000u | 0x08000000u |
+                                      0x02000000u)) == 0);
+      fixture_free(&fixture);
+   }
+}
+
+WII_TEST(cpu_ps_invalid_operation_flags)
+{
+   /* 0 / 0 in a lane raises VXZDZ. */
+   {
+      const uint32_t code[] = {0x10C11024u, 0x44000002u}; /* ps_div f6, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = 0.0f;
+      fixture.cpu.fpr[2] = 0.0f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[6]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00200000u) != 0); /* VXZDZ */
+      WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
+      fixture_free(&fixture);
+   }
+
+   /* infinity * 0 in a lane raises VXIMZ. */
+   {
+      const uint32_t code[] = {0x10A100B2u, 0x44000002u}; /* ps_mul f5, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = INFINITY;
+      fixture.cpu.fpr[2] = 0.0f;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[5]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00100000u) != 0); /* VXIMZ */
+      fixture_free(&fixture);
+   }
+
+   /* infinity + -infinity in a lane raises VXISI. */
+   {
+      const uint32_t code[] = {0x1061102Au, 0x44000002u}; /* ps_add f3, f1, f2 */
+      cpu_fixture fixture;
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.fpr[1] = INFINITY;
+      fixture.cpu.fpr[2] = -INFINITY;
+
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK(isnan(fixture.cpu.fpr[3]));
+      WII_CHECK((fixture.cpu.fpscr & 0x00800000u) != 0); /* VXISI */
+      fixture_free(&fixture);
+   }
+}
+
 WII_TEST(cpu_fpu_enabled_exception_vector)
 {
    const uint32_t code[] = {0xFC611024u, 0x44000002u}; /* fdiv f3, f1, f2 */
