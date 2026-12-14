@@ -93,6 +93,17 @@ C99 toolchain:
   Frames serialize to packet version 3 (`GXP1`, big-endian) for offline
   replay.
 
+- `include/gx/shader_id.h`, `shader_cache.h`, `shader_store.h` — the shader
+  cache's host-testable parts (ADR 0004, ADR 0007). A shader ID is the
+  canonical part of a draw state that decides its pixel shader's code, with
+  equivalent setups normalized together (unread selections dropped, swap
+  tables by contents, texture maps as sampler slots in order of first use).
+  `gx_shader_cache` is a lock-free table and compile FIFO for the thread
+  that owns GX2: a new shader is queued once, a failed one is not retried.
+  The shader store is the append-only file of compiled shaders, versioned by
+  shader ID layout, generator and compiler, with each entry's source and a
+  CRC-32; its reader stops cleanly at a cut-short or corrupt tail.
+
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with a fixed position/colour shader, the EFB shown 4:3 in each render
   target.
