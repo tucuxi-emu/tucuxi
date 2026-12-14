@@ -259,6 +259,10 @@ semantic versioning once there is a release to version.
 - The build image is pinned in one place, `tools/container/env.sh`, which
   every build script sources (it also picks the container engine); a test
   checks that the CI workflows and docs repeat the same digest.
+- Builds and CI use the published build image with CafeGLSL,
+  `ghcr.io/tucuxi-emu/devkitppc-cafeglsl` (pinned by digest in
+  `tools/container/env.sh`), instead of the plain devkitPPC image it is
+  built from.
 
 ### Fixed
 

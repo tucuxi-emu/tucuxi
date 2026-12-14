@@ -40,7 +40,7 @@ script sources; `tools/tests/test_build_image.py` checks the workflows and
 docs repeat the same digest):
 
 ```
-docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868
+ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd6d2709b94bdfa7118092600a2b9f9
 ```
 
 It builds:
@@ -90,7 +90,7 @@ tools/check.sh                         # host job
 
 # All Wii/Wii U artifacts, inside the pinned image:
 container run --rm -v "$PWD":/work -w /work \
-  docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868 \
+  ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd6d2709b94bdfa7118092600a2b9f9 \
   tools/ci-devkitpro.sh
 
 tools/wiiprogs/wiimote/build.sh        # individual programs, via Apple container

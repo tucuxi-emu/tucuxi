@@ -8,7 +8,7 @@
 
 # The image every build uses, by digest. Change it here; the workflows repeat
 # it (static YAML), and tools/tests checks that every copy matches.
-TUCUXI_DEVKITPPC_IMAGE="docker.io/devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868"
+TUCUXI_DEVKITPPC_IMAGE="ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd6d2709b94bdfa7118092600a2b9f9"
 
 IMAGE="${DEVKITPPC_IMAGE:-$TUCUXI_DEVKITPPC_IMAGE}"
 
