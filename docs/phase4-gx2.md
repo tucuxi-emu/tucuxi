@@ -23,7 +23,7 @@ A libogc program's GX output now reaches GX2 without hand-made data:
    positions go through the position matrix, the projection and the viewport
    to clip space, and it is appended to the frame's vertex pool. A frame ends
    at a copy to the XFB or at draw done.
-4. **Wii U:** `vm_test`, built with the submodule, runs the guest between
+4. **Wii U:** `vm_test`, built with gxToGx2, runs the guest between
    frames and draws each completed frame with `gxToGx2/src/render` on the TV
    and the GamePad. `gx2_replay` draws a frame captured on the host
    (packet version 2) without running the guest.

@@ -10,10 +10,7 @@ callback, GX textures decode to RGBA8 and the BP texture/TEV/blend state is
 shadowed, all host-tested; none of that reaches GX2 yet. TEV lowering and
 EFB/XFB copies are still to come.
 
-The canonical design and phased plan lives in the parent repository:
-
-- `docs/phase4-gx2.md` (project documentation)
-- <https://github.com/tucuxi-emu/tucuxi/src/branch/main/docs/phase4-gx2.md>
+The design and phased plan are in [`docs/phase4-gx2.md`](../docs/phase4-gx2.md).
 
 ## Responsibility
 
@@ -110,8 +107,7 @@ cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-The parent repository runs the same steps from `tools/check.sh` when the
-submodule is initialized.
+`tools/check.sh` at the repository root runs the same steps.
 
 The parent's `wii_gpu` device (`cpu/src/gpu.c`) feeds display lists and indexed
 XF loads from guest memory into this decoder.

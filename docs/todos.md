@@ -207,7 +207,8 @@ metadata and receive input without falling back to stubs.
 - [ ] Aroma and MCP bridge.
 - [ ] Launcher UI.
 - [ ] Hardware test-kit batching so one trip covers several milestones.
-- [ ] CI coverage for the initialized GX submodule.
+- [x] CI coverage for GX: gxToGx2 is part of the repository, so CI builds and
+      tests it and builds the graphics `vm_test`.
 - [ ] Keep the progress manifest and phase documents current with each
       capability commit.
 

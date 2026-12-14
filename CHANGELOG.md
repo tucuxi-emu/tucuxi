@@ -183,6 +183,10 @@ semantic versioning once there is a release to version.
 - The host test runner holds 256 tests instead of 128, and a test dropped
   because the registry is full now fails the run instead of vanishing. The
   suite had reached exactly 128.
+- gxToGx2 is part of this repository instead of a submodule (its history is
+  kept under `gxToGx2/`), so CI now builds and tests it along with the
+  graphics `vm_test`. The empty `vIOS` submodule is gone; IOS services live
+  in `cpu/src/ios.c`.
 
 ### Fixed
 

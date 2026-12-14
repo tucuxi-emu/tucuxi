@@ -22,7 +22,7 @@
  * copy-to-XFB bit) or at draw done, whichever comes first; boundaries with no
  * draws do not produce empty frames.
  *
- * Only built when the gxToGx2 submodule is present (WII_HAVE_GXTOGX2).
+ * Only built together with gxToGx2 (WII_HAVE_GXTOGX2).
  */
 
 #pragma once

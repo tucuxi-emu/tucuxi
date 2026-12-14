@@ -31,8 +31,8 @@ add_executable(run_guest tools/run_guest.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
 
-# When the gxToGx2 submodule is initialized, run_guest links its capture layer
-# so guest GX command streams can be recorded on the host.
+# run_guest links gxToGx2's capture and decode layers so guest GX command
+# streams are decoded on the host. The check keeps cpu/ buildable on its own.
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2/CMakeLists.txt)
    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2 ${CMAKE_CURRENT_BINARY_DIR}/gxToGx2)
    # The guest GX device lives with the VM but depends on gxToGx2.

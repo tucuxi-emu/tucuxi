@@ -21,8 +21,7 @@ Implemented foundations include:
 
 Major pieces still missing include complete floating-point and paired-single
 support, most IOS services and devices, a dynamic binary translator, the GX to
-GX2 layer, and a retail-game boot path. The `vIOS` submodule is not required
-for the host tests.
+GX2 layer, and a retail-game boot path.
 
 The `gxToGx2` submodule holds the start of the GX to GX2 layer: a host-tested
 decoder for GX command streams. Capture, rendering and the rest of the

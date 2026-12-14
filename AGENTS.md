@@ -21,11 +21,11 @@ priorities) and `docs/code-standards.md` (rules every change must follow).
    cd ../WiiToWiiU-worktrees/<agent>-<topic>
    ```
 
-   This creates the branch `<agent>/<topic>` from `main`, places the worktree
-   beside the main checkout, and initializes the `gxToGx2` and `vIOS`
-   submodules. Build directories (`cpu/build`, ...) are per worktree, so builds
-   do not collide. Pass a third argument to branch from somewhere other than
-   `main`, for example to stack on another agent's unmerged branch.
+   This creates the branch `<agent>/<topic>` from `main` and places the
+   worktree beside the main checkout. Build directories (`cpu/build`, ...)
+   are per worktree, so builds do not collide. Pass a third argument to
+   branch from somewhere other than `main`, for example to stack on another
+   agent's unmerged branch.
 
 2. **Claim the area before editing it.**
 
@@ -81,10 +81,8 @@ Almost every change touches these, so expect to rebase:
   `python3 tools/progress.py --markdown > docs/progress.md`.
 - `cpu/src/cpu.c`: one large interpreter file. Claim the narrowest area
   (`cpu-int`, `cpu-fpu` or `cpu-ps`) and keep unrelated edits out.
-- `gxToGx2` / `vIOS`: these are submodules. Commit inside the submodule on a
-  branch, push it, then commit the updated submodule pointer in the parent.
-  Two agents moving the same pointer will conflict, so claim `gx-decoder`
-  first.
+- `gxToGx2/`: the GX to GX2 library. Claim `gx-decoder` before changing its
+  decoder or frame builder.
 
 ## Commands
 

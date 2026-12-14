@@ -36,5 +36,5 @@ WII_GX_PACKET=tools/wiiuprogs/gx2_replay/content/triangle.gxp \
 - no textures, TEV translation or EFB copy.
 
 `vm_test` uses the same path live, with the renderer from
-`gxToGx2/src/render`; this app stays standalone so CI can build it without
-the submodule.
+`gxToGx2/src/render`; this app keeps its own small packet reader and does not
+link the library.
