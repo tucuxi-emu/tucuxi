@@ -125,6 +125,7 @@ log_line(const char *format, ...)
 static bool
 screen_setup(void)
 {
+   log_line("screen: setup enter");
    OSScreenInit();
    s_screen_up = true;
    const uint32_t tv_size = OSScreenGetBufferSizeEx(SCREEN_TV);
@@ -326,7 +327,9 @@ run_with_graphics(vm_machine *machine, const char *name)
    bool drawing_tev = false;
 #endif
 
-   const float rgb[3] = { 0.0f, 0.02f, 0.08f };
+   /* A visible blue while the guest runs: programs that draw nothing (CPU
+    * benchmarks) must not look like a dead app. */
+   const float rgb[3] = { 0.0f, 0.10f, 0.40f };
    while (WHBProcIsRunning() && vm_runner_running(&runner)) {
       vm_display_present(&display, rgb);
 #ifdef VM_HAVE_CAFEGLSL
@@ -342,10 +345,12 @@ run_with_graphics(vm_machine *machine, const char *name)
    /* Leaving early stops the guest at its next frame boundary; it reports as
     * step-limit. */
    vm_runner_join(&runner);
+   log_line("run: guest joined");
 
 #ifdef VM_HAVE_CAFEGLSL
    if (compiling) {
       vm_shader_compiler_stop(&compiler);
+      log_line("run: shader compiler stopped");
    }
 #endif
 
@@ -359,17 +364,25 @@ run_with_graphics(vm_machine *machine, const char *name)
    snprintf(s_last, sizeof(s_last), "%s: halt=%s pc=%08X r3=%08X frames=%u tev=%s", name,
             wii_halt_reason_name(reason), machine->cpu.pc, machine->cpu.gpr[3], frames, tev);
    append_result(s_last);
+   log_line("run: result written (%s)", s_last);
 
+   /* Finish the last frame's GX2 commands before tearing the renderer down;
+    * leaving the loop mid-frame can leave the GPU busy for GX2Shutdown. */
+   vm_display_present(&display, rgb);
+   log_line("run: final present done");
    if (have_display) {
       vm_display_free(&display);
+      log_line("run: display freed");
    }
 #ifdef VM_HAVE_CAFEGLSL
    if (compiling) {
       vm_shader_compiler_free_all(&cache);
       vm_shader_compiler_free_vertex(&compiler);
+      log_line("run: shader cache freed");
    }
 #endif
    WHBGfxShutdown();
+   log_line("run: gfx shutdown done");
 }
 #else
 /* Console-only fallback: run the interpreter with a step budget. */
@@ -423,11 +436,13 @@ run_program(const char *name)
 
 #ifdef WII_HAVE_GXTOGX2
    run_with_graphics(&machine, name);
+   log_line("run: graphics returned");
 #else
    run_without_graphics(&machine, name);
 #endif
 
    vm_machine_destroy(&machine);
+   log_line("run: machine destroyed");
 }
 
 /* Draw the menu on one screen and show it. */
