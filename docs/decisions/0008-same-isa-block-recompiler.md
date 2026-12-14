@@ -2,7 +2,8 @@
 
 Date: 2026-12-14
 Status: proposed. Depends on the Wii U codegen probe (`tools/wiiuprogs/codegen_probe`)
-and maintainer review.
+and maintainer review. The codegen question was answered on hardware on
+2026-12-14 (see below).
 
 ## Context
 
@@ -106,6 +107,35 @@ into Espresso machine code at run time:
     (f) floating point and paired-single. The recompiler stays behind a
     switch until (e) passes on hardware.
 
+## Codegen probe result (2026-12-14)
+
+`tools/wiiuprogs/codegen_probe` ran on a retail Wii U under Aroma. The
+report (`sd:/codegen_probe.txt`) was:
+
+| Fact | Value |
+|---|---|
+| Codegen area | `0x01800000`, 32 MiB |
+| Codegen core / current core | 1 / 1 |
+| `OSCodegenCopy` | returned FALSE |
+| RW write, then RX switch | both succeeded |
+| Generated `addi r3,r3,1; blr` called with 41 | returned 42 |
+| Probe status | 0 |
+
+The prerequisite is met: a homebrew app gets a 32 MiB codegen area on the
+core that runs the app, can switch it between writable and executable, and
+can execute generated PowerPC code. The path that works is explicit:
+`OSSwitchSecCodeGenMode(CODEGEN_RW_)`, copy the instructions,
+`DCFlushRange`, `OSSwitchSecCodeGenMode(CODEGEN_R_X)`, `ICInvalidateRange`,
+then call.
+
+`OSCodegenCopy` failing is unexpected and should be investigated separately:
+its header mentions a cos.xml permission bit, and wut's wrapper may need one
+that the RW/RX functions do not. The recompiler will use the working path and
+does not depend on `OSCodegenCopy`.
+
+Caveat: one console, one Aroma/firmware combination. The PR should record the
+firmware and Aroma versions with the report.
+
 ## Alternatives considered
 
 - **Tune the interpreter only.** The measured 3.98 MIPS is already a
@@ -133,9 +163,10 @@ into Espresso machine code at run time:
 - Debugging gets harder: a bad block can execute arbitrary native code. The
   in-app debug server (`docs/cpu-side.md` §8.5) and a "recompile off" switch
   are prerequisites for hardware bring-up.
-- The codegen area's availability, size, permissions and Aroma requirements
-  are unproven. If an app cannot obtain executable memory, this ADR cannot be
-  implemented as written and M2 needs a new decision.
+- The codegen area is available on the one console tested (32 MiB at
+  `0x01800000`, core 1) through the RW/RX path. Other consoles, firmware
+  versions and Aroma configurations may behave differently; the probe must be
+  rerun on any new target before relying on it.
 - The portable front end is useful even before codegen works: it validates
   block boundaries and classification against the interpreter, and it is the
   input to any future emitter.

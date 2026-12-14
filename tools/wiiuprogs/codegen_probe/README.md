@@ -39,3 +39,21 @@ Status meanings:
 
 Paste the report into `docs/decisions/0008-same-isa-block-recompiler.md` (or
 the pull request) along with the firmware and Aroma versions.
+
+## Hardware result (2026-12-14)
+
+On a retail Wii U under Aroma the probe reported:
+
+```
+current core: 1
+codegen core: 1
+area: 01800000+02000000
+copy: ok=0 direct=1 rx=1
+call: made=1 result=42
+status: 0
+```
+
+The area is 32 MiB at `0x01800000` and belongs to core 1, the core the app
+runs on. `OSCodegenCopy` returned false, but the explicit RW write and RX
+switch worked, and the generated function returned 42. The recompiler should
+use that path; the `OSCodegenCopy` failure is a separate question.

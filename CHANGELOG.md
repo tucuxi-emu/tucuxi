@@ -303,7 +303,10 @@ semantic versioning once there is a release to version.
   block and stay with the interpreter.
 - `tools/wiiuprogs/codegen_probe`: a hardware probe that reports the Wii U
   codegen area, its core and whether generated PowerPC code can be copied and
-  executed (ADR 0008's open question).
+  executed (ADR 0008's open question). On a retail Wii U (2026-12-14) it
+  found a 32 MiB area at `0x01800000` on core 1; the RW/copy/RX path executed
+  generated code correctly (42 from an add-one function), while
+  `OSCodegenCopy` itself returned false. M2's codegen prerequisite is met.
 
 ### Changed
 
