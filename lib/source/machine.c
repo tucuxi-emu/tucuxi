@@ -99,26 +99,13 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
    return VM_LOAD_OK;
 }
 
-void
-vm_machine_set_service(vm_machine *machine, vm_service_fn service, void *ctx)
-{
-   machine->service = service;
-   machine->service_ctx = ctx;
-}
-
-/* The CPU's device tick: input, the host's extra device, then vIOS. */
+/* The CPU's device tick: input, then vIOS. */
 static void
 machine_tick(void *ctx)
 {
    vm_machine *machine = ctx;
-   if ((machine->poll_counter++ & 0xFFu) == 0) {
-      vm_wpad_poll(&machine->wpad);
-   }
-   if (machine->service) {
-      machine->service(machine->service_ctx);
-   }
-   wii_ios_set_irq_active(&machine->ios, (machine->cpu.msr & WII_MSR_RI) == 0);
-   wii_ios_tick(&machine->ios);
+   vm_machine_tick_input(machine);
+   vm_machine_tick_ios(machine);
 }
 
 void

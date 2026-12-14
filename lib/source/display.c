@@ -9,10 +9,15 @@
 
 #include "vm/file.h"
 
+/* The machine's tick with the GPU serviced between input and vIOS, as a
+ * direct call: this runs before every guest instruction. */
 static void
-service_gpu(void *ctx)
+display_tick(void *ctx)
 {
-   wii_gpu_service(ctx);
+   vm_display *display = ctx;
+   vm_machine_tick_input(display->machine);
+   wii_gpu_service(&display->gpu);
+   vm_machine_tick_ios(display->machine);
 }
 
 bool
@@ -22,7 +27,8 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
    wii_gpu_init(&display->gpu, &machine->guest, &machine->irq, display->capture,
                 sizeof(display->capture), display->frames);
    wii_ios_attach_broadway(&machine->ios, wii_gpu_mmio, &display->gpu);
-   vm_machine_set_service(machine, service_gpu, &display->gpu);
+   display->machine = machine;
+   wii_cpu_set_tick(&machine->cpu, display_tick, display);
 
    size_t gsh_size = 0;
    uint8_t *gsh = vm_read_file(shader_path, &gsh_size);

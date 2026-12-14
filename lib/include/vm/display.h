@@ -48,6 +48,7 @@ typedef struct vm_display
    wii_gpu gpu;                      /**< The guest GX device. */
    gx2_renderer renderer;            /**< Draws frames, if `have_renderer`. */
    bool have_renderer;               /**< false: run the guest, show no picture. */
+   vm_machine *machine;              /**< The machine whose tick this display drives. */
    uint64_t executed;                /**< Instructions run by vm_display_run_frame(). */
 } vm_display;
 
@@ -55,10 +56,13 @@ typedef struct vm_display
  * @brief Attach the GX device to the machine and set up the renderer.
  *
  * The device is always attached (MMIO and tick), so the guest's GX calls and
- * PE interrupts work even without a picture.
+ * PE interrupts work even without a picture. The display replaces the CPU's
+ * tick with one that services the GPU between the machine's input and vIOS
+ * steps, calling it directly: the tick runs before every guest instruction.
  *
  * @param[out] display Display to set up. Cleared first.
- * @param machine      Machine from vm_machine_init(); its service hook is used.
+ * @param machine      Machine after vm_machine_start(), which would otherwise
+ *                     reinstall its own tick.
  * @param shader_path  The position/colour GFD shader (.gsh), e.g.
  *                     "/vol/content/pos_col_shader.gsh".
  *

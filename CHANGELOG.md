@@ -299,3 +299,8 @@ semantic versioning once there is a release to version.
 - The host build failed on macOS 27: its SDK only declares `mkdtemp` when
   `__DARWIN_C_LEVEL` is full, so `run_guest.c` and the NAND tests, which ask for
   strict POSIX 2008, no longer saw it. They now also define `_DARWIN_C_SOURCE`.
+- `vm_test` lost about 1% interpreter throughput when it moved onto `lib/`:
+  the GPU was serviced through a function pointer and a wrapper, two extra
+  calls before every guest instruction. `vm_display` now installs its own
+  CPU tick that calls the GPU directly, and the machine's tick steps are
+  inline helpers (`vm_machine_tick_input`, `vm_machine_tick_ios`).
