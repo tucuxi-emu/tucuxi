@@ -309,7 +309,7 @@ semantic versioning once there is a release to version.
   `OSCodegenCopy` itself returned false. M2's codegen prerequisite is met.
 - Recompiler emitter (ADR 0008 stage c): `wii_recomp_emit_block` turns
   non-record integer ALU blocks plus `b`, `bl` and `blr` into a callable
-  PowerPC function over the `wii_cpu` context. Nine host tests execute the
+  PowerPC function over the `wii_cpu` context. Host tests execute the
   emitted words through the interpreter and compare the guest state.
 - `vm_codegen`: a wrapper for the Wii U codegen area that allocates aligned
   code, flushes it and switches it to executable through the hardware-proven
@@ -318,6 +318,12 @@ semantic versioning once there is a release to version.
   codegen area and compares all GPRs and the guest PC with the interpreter.
   On a retail Wii U (2026-12-14) the emitted block matched all 32 GPRs, the
   expected values and the guest PC (status 0).
+- Recompiler compares and conditional branches: `cmp`, `cmpl`, `cmpi` and
+  `cmpli` update the guest CR from the host comparison (with the guest XER's
+  SO bit), `mfcr`/`mtcrf` move CR fields, and `bc`, `bdnz` and `bdz` evaluate
+  CR or CTR conditions and leave by the taken or fallthrough path. Five new
+  host tests execute the emitted code through the interpreter; `recomp_probe`
+  now also checks a taken/not-taken conditional block on hardware.
 
 ### Changed
 

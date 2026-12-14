@@ -118,7 +118,10 @@ into Espresso machine code at run time:
   `tools/wiiuprogs/recomp_probe` ran on a retail Wii U (2026-12-14): 32
   emitted words, zero GPR mismatches against the interpreter, correct guest
   PC and status 0.
-- (d)–(f): not started.
+- (d) Memory, helpers and exceptions: not started. Compare/CR and conditional
+  branches, which the benchmark also needs, are implemented and host-tested in
+  the stage-c emitter; `recomp_probe` checks them on hardware too.
+- (e)–(f): not started.
 
 ## Codegen probe result (2026-12-14)
 

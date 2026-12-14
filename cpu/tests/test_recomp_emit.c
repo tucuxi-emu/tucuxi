@@ -305,14 +305,177 @@ WII_TEST(recomp_emit_fallthrough_sets_next_pc)
    fixture_free(&fixture);
 }
 
-WII_TEST(recomp_emit_rejects_memory_and_conditional_blocks)
+WII_TEST(recomp_emit_compare_and_conditional_paths)
+{
+   const uint32_t bne_program[] = {
+      0x2C030005u, /* cmpwi r3, 5 */
+      0x40822EFCu, /* bne EXIT_ADDR */
+   };
+   const uint32_t beq_program[] = {
+      0x2C030005u, /* cmpwi r3, 5 */
+      0x41822EFCu, /* beq EXIT_ADDR */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+
+   load_guest(&fixture, bne_program, WII_ARRAY_SIZE(bne_program));
+   wii_recomp_block block = discover_guest(&fixture);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_CONDITIONAL);
+   WII_CHECK_U32(block.target, EXIT_ADDR);
+
+   for (uint32_t value = 4; value <= 5; value++) {
+      mirror_reset(&fixture);
+      mirror_set_gpr(&fixture, 3, value);
+      emit_and_run(&fixture, &block);
+      const uint32_t expected_pc = (value == 5) ? GUEST_ADDR + 8u : EXIT_ADDR;
+      const uint32_t expected_cr = (value == 5) ? 0x20000000u : 0x80000000u;
+      WII_CHECK_U32(mirror_read32(&fixture,
+                                  (uint32_t) offsetof(wii_cpu, pc)),
+                    expected_pc);
+      WII_CHECK_U32(mirror_read32(&fixture,
+                                  (uint32_t) offsetof(wii_cpu, cr)),
+                    expected_cr);
+   }
+
+   load_guest(&fixture, beq_program, WII_ARRAY_SIZE(beq_program));
+   block = discover_guest(&fixture);
+   for (uint32_t value = 4; value <= 5; value++) {
+      mirror_reset(&fixture);
+      mirror_set_gpr(&fixture, 3, value);
+      emit_and_run(&fixture, &block);
+      const uint32_t expected_pc = (value == 5) ? EXIT_ADDR : GUEST_ADDR + 8u;
+      WII_CHECK_U32(mirror_read32(&fixture,
+                                  (uint32_t) offsetof(wii_cpu, pc)),
+                    expected_pc);
+   }
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(recomp_emit_unsigned_compare)
+{
+   const uint32_t program[] = {
+      0x28030000u, /* cmplwi r3, 0 */
+      0x4E800020u, /* blr */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+   load_guest(&fixture, program, WII_ARRAY_SIZE(program));
+   mirror_reset(&fixture);
+   mirror_set_gpr(&fixture, 3, 0xFFFFFFFFu);
+
+   wii_recomp_block block = discover_guest(&fixture);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, cr)),
+                 0x40000000u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(recomp_emit_compare_cr_fields_and_so)
+{
+   const uint32_t field0_program[] = {
+      0x2C030000u, /* cmpwi r3, 0 */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t field2_program[] = {
+      0x2D030000u, /* cmpwi cr2, r3, 0 */
+      0x4E800020u, /* blr */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+
+   load_guest(&fixture, field0_program, WII_ARRAY_SIZE(field0_program));
+   mirror_reset(&fixture);
+   mirror_set_gpr(&fixture, 3, 0xFFFFFFFFu);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, xer), 0x80000000u);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, cr), 0x12345678u);
+   wii_recomp_block block = discover_guest(&fixture);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, cr)),
+                 0x92345678u);
+
+   load_guest(&fixture, field2_program, WII_ARRAY_SIZE(field2_program));
+   mirror_reset(&fixture);
+   mirror_set_gpr(&fixture, 3, 0xFFFFFFFFu);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, xer), 0x80000000u);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, cr), 0x12345678u);
+   block = discover_guest(&fixture);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, cr)),
+                 0x12945678u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(recomp_emit_mfcr_and_mtcrf)
+{
+   const uint32_t round_trip[] = {
+      0x7C600026u, /* mfcr r3 */
+      0x7C6FF120u, /* mtcrf 0xff, r3 */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t partial[] = {
+      0x7C680120u, /* mtcrf 0x80, r3 */
+      0x4E800020u, /* blr */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+
+   load_guest(&fixture, round_trip, WII_ARRAY_SIZE(round_trip));
+   mirror_reset(&fixture);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, cr), 0x89ABCDEFu);
+   wii_recomp_block block = discover_guest(&fixture);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_get_gpr(&fixture, 3), 0x89ABCDEFu);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, cr)),
+                 0x89ABCDEFu);
+
+   load_guest(&fixture, partial, WII_ARRAY_SIZE(partial));
+   mirror_reset(&fixture);
+   mirror_set_gpr(&fixture, 3, 0xF0000000u);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, cr), 0x12345678u);
+   block = discover_guest(&fixture);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, cr)),
+                 0xF2345678u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(recomp_emit_bdnz_paths)
+{
+   const uint32_t program[] = {
+      0x42002F00u, /* bdnz EXIT_ADDR */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+   load_guest(&fixture, program, WII_ARRAY_SIZE(program));
+   wii_recomp_block block = discover_guest(&fixture);
+
+   mirror_reset(&fixture);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, ctr), 2u);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, ctr)),
+                 1u);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, pc)),
+                 EXIT_ADDR);
+
+   mirror_reset(&fixture);
+   mirror_write32(&fixture, (uint32_t) offsetof(wii_cpu, ctr), 1u);
+   emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, ctr)),
+                 0u);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, pc)),
+                 GUEST_ADDR + 4u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(recomp_emit_rejects_memory_block)
 {
    const uint32_t memory_program[] = {
       0x80640000u, /* lwz r3, 0(r4) */
-      0x4E800020u, /* blr */
-   };
-   const uint32_t branch_program[] = {
-      0x40820008u, /* bne +8 */
       0x4E800020u, /* blr */
    };
    emit_fixture fixture;
@@ -320,7 +483,6 @@ WII_TEST(recomp_emit_rejects_memory_and_conditional_blocks)
    wii_recomp_emitter emitter;
 
    fixture_init(&fixture);
-
    load_guest(&fixture, memory_program, WII_ARRAY_SIZE(memory_program));
    {
       wii_recomp_block block = discover_guest(&fixture);
@@ -328,16 +490,6 @@ WII_TEST(recomp_emit_rejects_memory_and_conditional_blocks)
       WII_CHECK(!wii_recomp_emit_block(&emitter, &block));
       WII_CHECK_U32((uint32_t) emitter.count, 0);
       WII_CHECK(!emitter.overflow);
-   }
-
-   load_guest(&fixture, branch_program, WII_ARRAY_SIZE(branch_program));
-   {
-      wii_recomp_block block = discover_guest(&fixture);
-      WII_CHECK_U32((uint32_t) block.end,
-                    (uint32_t) WII_RECOMP_END_CONDITIONAL);
-      wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
-      WII_CHECK(!wii_recomp_emit_block(&emitter, &block));
-      WII_CHECK_U32((uint32_t) emitter.count, 0);
    }
 
    fixture_free(&fixture);

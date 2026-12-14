@@ -2,16 +2,17 @@
 
 The first executable check of the M2 recompiler emitter (ADR 0008 stage c).
 
-The program:
+The program runs two blocks:
 
-1. builds a hand-encoded guest block (`addi`, `lis`, `ori`, `mulli`,
-   `rlwinm`, `add`, `blr`) in guest memory;
-2. discovers it with `wii_recomp_discover` and emits it with
-   `wii_recomp_emit_block`;
-3. puts the emitted words in the Wii U codegen area (`vm_codegen`), switches
-   the area to executable, and calls it with a real `wii_cpu`;
-4. runs the same block through the interpreter from the same initial state and
-   compares all 32 GPRs, plus the expected values and the guest PC.
+1. Block A: `addi`, `lis`, `ori`, `mulli`, `rlwinm`, `add`, `blr`.
+2. Block B: `cmpwi` followed by `bne`, run with the branch taken and not
+   taken.
+
+Each is discovered with `wii_recomp_discover` and emitted with
+`wii_recomp_emit_block`; the words go into the Wii U codegen area
+(`vm_codegen`), which is switched to executable once for both blocks. The same
+programs run through the interpreter from the same initial state, and all 32
+GPRs plus the CR and the expected guest PC are compared.
 
 A report is written to `sd:/recomp_probe.txt` before the generated call and
 after it, so a crash still says how far it got.
@@ -20,16 +21,17 @@ after it, so a crash still says how far it got.
 
 | Status | Meaning |
 |---|---|
-| 0 | emitted block matched the interpreter and all expected values |
+| 0 | both blocks matched the interpreter and all expected values |
 | 1 | guest memory setup failed |
-| 2 | block discovery did not end at `blr` |
-| 3 | the emitter rejected the block |
-| 4 | no codegen area available |
-| 5 | no space in the codegen area |
-| 6 | could not switch the area to executable |
-| 7 | the interpreter did not halt with `sc` |
-| 8 | calling the generated block (report written before the call) |
-| 9 | GPR mismatch, wrong expected value, or wrong guest PC |
+| 2 | block A discovery/emission failed |
+| 3 | the interpreter did not halt with `sc` for block A |
+| 4 | block B discovery/emission failed |
+| 5 | the interpreter did not halt with `sc` for block B |
+| 6 | no codegen area available |
+| 7 | no space in the codegen area |
+| 8 | could not switch the area to executable |
+| 9 | calling generated code (report written before the call) |
+| 10 | GPR/CR mismatch, wrong expected value, or wrong guest PC |
 
 ## Build and run
 
@@ -40,11 +42,12 @@ tools/wiiuprogs/recomp_probe/build.sh
 Copy `build/recomp_probe.wuhb` to `sd:/wiiu/apps/` and launch it with Aroma.
 Read `sd:/recomp_probe.txt`.
 
-This probe and the emitter are deliberately small: only the non-record
-integer ALU set, `b`, `bl` and `blr` are supported. Memory, compares, CR
-updates and floating point still go to the interpreter (ADR 0008 stages d–f).
+This probe and the emitter are deliberately small: the non-record integer ALU
+set, compares, `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz` and `blr` are
+supported. Memory, other conditional branches and floating point still go to
+the interpreter (ADR 0008 stages d–f).
 
-## Hardware result (2026-12-14)
+## Previous hardware result (2026-12-14, block A only)
 
 On a retail Wii U under Aroma:
 

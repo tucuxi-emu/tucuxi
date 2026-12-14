@@ -63,6 +63,39 @@ srawi_form(unsigned rs, unsigned ra, unsigned sh, bool record)
           (824u << 1) | (record ? 1u : 0u);
 }
 
+/** @brief Encode `cmpw`/`cmplw` (`xo` 0 or 32) against host CR0. */
+static uint32_t
+cmp_form(unsigned xo, unsigned ra, unsigned rb)
+{
+   return (31u << 26) | (ra << 16) | (rb << 11) | (xo << 1);
+}
+
+/** @brief Encode `cmpwi`/`cmplwi` (`opcode` 11 or 10) against host CR0. */
+static uint32_t
+cmpi_form(unsigned opcode, unsigned ra, int32_t simm)
+{
+   return (opcode << 26) | (ra << 16) | ((uint32_t) simm & 0xFFFFu);
+}
+
+/** @brief Encode `rlwimi`. */
+static uint32_t
+rlwimi_form(unsigned rs,
+            unsigned ra,
+            unsigned sh,
+            unsigned mb,
+            unsigned me)
+{
+   return (20u << 26) | (rs << 21) | (ra << 16) | (sh << 11) |
+          (mb << 6) | (me << 1);
+}
+
+/** @brief Encode `mfcr rD`. */
+static uint32_t
+mfcr_form(unsigned rt)
+{
+   return (31u << 26) | (rt << 21) | (19u << 1);
+}
+
 /** @brief Byte offset of guest GPR @p reg in ::wii_cpu. */
 static int
 gpr_offset(unsigned reg)
@@ -83,6 +116,27 @@ static int
 lr_offset(void)
 {
    return (int) offsetof(wii_cpu, lr);
+}
+
+/** @brief Byte offset of the guest CR in ::wii_cpu. */
+static int
+cr_offset(void)
+{
+   return (int) offsetof(wii_cpu, cr);
+}
+
+/** @brief Byte offset of the guest XER in ::wii_cpu. */
+static int
+xer_offset(void)
+{
+   return (int) offsetof(wii_cpu, xer);
+}
+
+/** @brief Byte offset of the guest CTR in ::wii_cpu. */
+static int
+ctr_offset(void)
+{
+   return (int) offsetof(wii_cpu, ctr);
 }
 
 static bool
@@ -150,6 +204,201 @@ emit_store_lr(wii_recomp_emitter *emitter, uint32_t lr)
 {
    return emit_load_constant(emitter, 0, lr) &&
           emit_stw(emitter, 0, lr_offset(), 31);
+}
+
+/**
+ * @brief Insert host CR0 into one guest CR field.
+ *
+ * Host `cmpw`/`cmplw`/`cmpwi` leave their result in CR0. The guest CR lives in
+ * the context, so the field is merged in place; the guest XER supplies the SO
+ * bit because the host XER belongs to the C runtime.
+ */
+static bool
+emit_cr_field_from_cr0(wii_recomp_emitter *emitter, unsigned field)
+{
+   const unsigned shift = (32u - field * 4u) & 31u;
+   const unsigned mb = field * 4u;
+   const unsigned me = field * 4u + 3u;
+
+   return emit_word(emitter, mfcr_form(0)) &&
+          emit_word(emitter, rlwinm_form(0, 0, 0, 0, 2, false)) &&
+          emit_lwz(emitter, 4, xer_offset(), 31) &&
+          emit_word(emitter, rlwinm_form(4, 4, 29, 3, 3, false)) &&
+          emit_word(emitter, x_form(31, 0, 0, 4, 444, false)) &&
+          emit_word(emitter, rlwinm_form(0, 0, shift, mb, me, false)) &&
+          emit_lwz(emitter, 3, cr_offset(), 31) &&
+          emit_word(emitter, rlwimi_form(0, 3, 0, mb, me)) &&
+          emit_stw(emitter, 3, cr_offset(), 31);
+}
+
+/** @brief Emit a cmp/cmpl/cmpi/cmpli instruction against host CR0. */
+static bool
+emit_compare(wii_recomp_emitter *emitter,
+             uint32_t word,
+             bool immediate,
+             bool is_unsigned)
+{
+   const unsigned field = (word >> 23) & 7u;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   if ((word & (1u << 21)) != 0) {
+      /* L=1 selects a 64-bit compare, which Broadway does not have. */
+      return false;
+   }
+
+   if (immediate) {
+      if (!emit_load_gpr(emitter, 3, ra) ||
+          !emit_word(emitter, cmpi_form(is_unsigned ? 10u : 11u, 3,
+                                        (int16_t) (word & 0xFFFFu)))) {
+         return false;
+      }
+   } else {
+      const unsigned rb = (word >> 11) & 0x1Fu;
+
+      if (!emit_load_gpr(emitter, 3, ra) ||
+          !emit_load_gpr(emitter, 4, rb) ||
+          !emit_word(emitter, cmp_form(is_unsigned ? 32u : 0u, 3, 4))) {
+         return false;
+      }
+   }
+
+   return emit_cr_field_from_cr0(emitter, field);
+}
+
+/** @brief Emit guest `mfcr`. */
+static bool
+emit_mfcr(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+
+   return emit_lwz(emitter, 0, cr_offset(), 31) &&
+          emit_store_gpr(emitter, rt, 0);
+}
+
+/** @brief Emit guest `mtcrf` for the fields selected by CRM. */
+static bool
+emit_mtcrf(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned crm = (word >> 12) & 0xFFu;
+   const unsigned rs = (word >> 21) & 0x1Fu;
+
+   if (!emit_load_gpr(emitter, 3, rs) ||
+       !emit_lwz(emitter, 4, cr_offset(), 31)) {
+      return false;
+   }
+
+   for (unsigned field = 0; field < 8; field++) {
+      if ((crm & (0x80u >> field)) != 0) {
+         const unsigned mb = field * 4u;
+         const unsigned me = field * 4u + 3u;
+
+         if (!emit_word(emitter, rlwimi_form(3, 4, 0, mb, me))) {
+            return false;
+         }
+      }
+   }
+
+   return emit_stw(emitter, 4, cr_offset(), 31);
+}
+
+/**
+ * @brief Evaluate a branch condition into host CR0.
+ *
+ * CR tests are reduced to zero/nonzero in host CR0; CTR conditions decrement
+ * the guest CTR first, as the interpreter does.
+ */
+static bool
+emit_condition(wii_recomp_emitter *emitter, unsigned bo, unsigned bi)
+{
+   bo &= ~1u;
+
+   if (bo == 12u || bo == 4u) {
+      return emit_lwz(emitter, 0, cr_offset(), 31) &&
+             emit_word(emitter, rlwinm_form(0, 0, 0, bi, bi, false)) &&
+             emit_word(emitter, cmpi_form(11u, 0, 0));
+   }
+   if (bo == 16u || bo == 18u) {
+      return emit_lwz(emitter, 3, ctr_offset(), 31) &&
+             emit_d(emitter, 14, 3, 3, -1) &&
+             emit_stw(emitter, 3, ctr_offset(), 31) &&
+             emit_word(emitter, cmpi_form(11u, 3, 0));
+   }
+   return false;
+}
+
+/** @brief Emit a `bc` with a zero displacement, for later patching. */
+static bool
+emit_bc_placeholder(wii_recomp_emitter *emitter,
+                    unsigned bo,
+                    unsigned bi,
+                    size_t *index)
+{
+   *index = emitter->count;
+   return emit_word(emitter, (16u << 26) | (bo << 21) | (bi << 16));
+}
+
+/** @brief Point a placeholder `bc` at another word in the same block. */
+static bool
+patch_bc(wii_recomp_emitter *emitter, size_t index, size_t target)
+{
+   const int32_t displacement = (int32_t) (target - index) * 4;
+
+   if (displacement < -32768 || displacement > 32767) {
+      return false;
+   }
+   emitter->code[index] = (emitter->code[index] & 0xFFFF0003u) |
+                          ((uint32_t) displacement & 0xFFFCu);
+   return true;
+}
+
+/** @brief Emit the exit paths of a conditional branch block. */
+static bool
+emit_conditional_end(wii_recomp_emitter *emitter,
+                     const wii_recomp_block *block,
+                     uint32_t last)
+{
+   const unsigned bo = (last >> 21) & 0x1Fu;
+   const unsigned bi = (last >> 16) & 0x1Fu;
+   const unsigned condition = bo & ~1u;
+   size_t taken_branch;
+   size_t skip_branch;
+   size_t taken_index;
+   size_t done_index;
+   bool taken_when_nonzero;
+
+   if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
+      return false;
+   }
+
+   if (condition == 20u) {
+      return emit_store_pc(emitter, block->target);
+   }
+   if (!emit_condition(emitter, bo, bi)) {
+      return false;
+   }
+
+   taken_when_nonzero = condition == 12u || condition == 16u;
+   /* bne is BO=4; beq is BO=12. BI=2 selects CR0[EQ]. */
+   if (!emit_bc_placeholder(emitter, taken_when_nonzero ? 4u : 12u, 2u,
+                            &taken_branch)) {
+      return false;
+   }
+   if (!emit_store_pc(emitter, block->next_pc)) {
+      return false;
+   }
+   if (!emit_bc_placeholder(emitter, 20u, 0u, &skip_branch)) {
+      return false;
+   }
+
+   taken_index = emitter->count;
+   if (!patch_bc(emitter, taken_branch, taken_index)) {
+      return false;
+   }
+   if (!emit_store_pc(emitter, block->target)) {
+      return false;
+   }
+   done_index = emitter->count;
+   return patch_bc(emitter, skip_branch, done_index);
 }
 
 static bool
@@ -266,6 +515,14 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
    }
 
    switch (xo) {
+   case 0:     /* cmp */
+      return emit_compare(emitter, word, false, false);
+   case 19:    /* mfcr */
+      return emit_mfcr(emitter, word);
+   case 32:    /* cmpl */
+      return emit_compare(emitter, word, false, true);
+   case 144:   /* mtcrf */
+      return emit_mtcrf(emitter, word);
    case 40:    /* subf */
    case 235:   /* mullw */
    case 266:   /* add */
@@ -301,6 +558,9 @@ emit_instruction(wii_recomp_emitter *emitter, uint32_t word)
    switch (opcode) {
    case 7:     /* mulli */
       return emit_mulli(emitter, word);
+   case 10:    /* cmpli */
+   case 11:    /* cmpi */
+      return emit_compare(emitter, word, true, opcode == 10u);
    case 14:    /* addi */
       return emit_add_immediate(emitter, word, 14);
    case 15:    /* addis */
@@ -317,6 +577,7 @@ emit_instruction(wii_recomp_emitter *emitter, uint32_t word)
          return emit_srawi(emitter, word);
       }
       return emit_opcode31(emitter, word);
+   case 16:    /* bc; the block end emits the transfer */
    case 18:    /* b / bl; the block end emits the transfer */
    case 19:    /* blr; the block end emits the transfer */
       return true;
@@ -348,6 +609,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    if (block->end != WII_RECOMP_END_LIMIT &&
        block->end != WII_RECOMP_END_EXTERNAL &&
        block->end != WII_RECOMP_END_BRANCH &&
+       block->end != WII_RECOMP_END_CONDITIONAL &&
        block->end != WII_RECOMP_END_RETURN) {
       return false;
    }
@@ -372,6 +634,13 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
          goto fail;
       }
       if (!emit_store_pc(emitter, block->target)) {
+         goto fail;
+      }
+   } else if (block->end == WII_RECOMP_END_CONDITIONAL) {
+      const uint32_t last = block->words[block->count - 1];
+
+      if ((last >> 26) != 16 || !block->target_known ||
+          !emit_conditional_end(emitter, block, last)) {
          goto fail;
       }
    } else if (block->end == WII_RECOMP_END_RETURN) {

@@ -13,8 +13,9 @@
  * context pointer in host `r31`. That is slower than pinning guest registers,
  * but it is easy to verify and it removes fetch, decode and dispatch.
  *
- * Supported instructions are the non-record integer ALU set, `b`, `bl` and
- * `blr`. Memory, compare, system and floating-point instructions return false;
+ * Supported instructions are the non-record integer ALU set, compares,
+ * `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz` and `blr`. Memory, other
+ * conditional branches, system and floating-point instructions return false;
  * the caller must fall back to the interpreter for those blocks. The emitter
  * is portable C: the instruction words it writes are host-order PowerPC, and
  * the context offsets come from `offsetof(wii_cpu, ...)` for the ABI it is
@@ -35,7 +36,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 8u + 32u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 16u + 64u)
 
 /** @brief Destination for emitted instruction words. */
 typedef struct wii_recomp_emitter
