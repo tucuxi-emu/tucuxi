@@ -8,6 +8,24 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
+  gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on
+  the TV and the GamePad. The pieces:
+  - `wii_gpu` (`cpu/src/gpu.c`): the guest GX device. It handles pipe capture
+    and live decoding, and follows display lists and indexed XF loads into
+    guest memory. It models the PE finish and token interrupts with their
+    acknowledgement, and builds frames that end at an XFB copy or at draw
+    done. `run_guest` now uses it.
+  - gxToGx2: an XF state shadow with the position transform (position
+    matrix, projection, viewport, to clip space), clip-space frame building
+    for any direct vertex format, and a GX2 frame renderer in `src/render`.
+  - Packet version 2: whole frames in clip space. `run_guest` writes it with
+    `WII_GX_PACKET`, and `gx2_replay` reads it. `gx2_replay`'s content is now a
+    frame captured from `gx_libogc_triangle`, and `make_packet.py` is removed.
+- `gx_libogc_spin`: a live GX test that draws 3,600 frames of a rotating
+  triangle over a quad, then exits. `vm_test` paces the guest to one completed
+  frame per display refresh. It ran on a retail Wii U (2026-12-13) with
+  mapped guest memory, and its result file matched the host run exactly.
 - Emulated Bluetooth dongle (ADR 0003). vIOS serves `/dev/usb/oh1/57e/305`
   with USB V0 control, interrupt and bulk transfers. `cpu/src/bt.c` answers
   libbte's HCI commands. The new `cpu/tests/guest/bte_init` fixture brings up
@@ -122,6 +140,11 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- `vm_test` did not link after the Bluetooth device landed (`bt.c` was missing
+  from its sources). It also now attaches the Bluetooth controller.
+- `gx_libogc_triangle` drew without loading a projection, relying on whatever
+  the projection registers held. It now loads an orthographic projection with
+  `GX_LoadProjectionMtx`, so it is correct on hardware.
 - `run_guest`: the pixel engine finish interrupt was raised on PI cause bit
   30 instead of bit 10, so libogc never ran its handler and `GX_DrawDone`
   slept forever. The PE interrupt status write (`0xCC00100A`) now

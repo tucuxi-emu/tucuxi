@@ -9,8 +9,26 @@ Runs the Phase 2 virtual-machine core on hardware. It:
   three-instruction program that writes 42 to `0x80001000`;
 - prints the halt reason, `r3` and the result word on the TV/GamePad console.
 
-It is the Phase 2B hardware harness, not a launcher: full IOS services, GX and
-guest thread scheduling are not implemented yet.
+It is the hardware harness, not a launcher: full IOS services and guest thread
+scheduling are not implemented yet.
+
+With the `gxToGx2` submodule checked out (the normal developer setup; the CI
+checkout has none), `vm_test` is also the **full Wii to Wii U graphics path**:
+
+- the guest is paced like a Wii game waiting for vsync: each display refresh
+  runs it until it completes one frame (at most 2,000,000 instructions);
+- its GX commands go through the `wii_gpu` device: capture, decode (following
+  display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
+  waits for, and frame building in clip space;
+- each completed guest frame is drawn with GX2 on the TV and the GamePad, the
+  640x528 EFB shown 4:3.
+
+The console is replaced by the picture. Messages go to UDP logging
+(`WHBLogUdp`) and the result file; the background shows the VM state: blue
+while the guest runs, green after it exits through `sc`, red if it stopped any
+other way, grey when no DOL was found and the fallback program ran. In this
+mode the result file gains a `gx` line with primitive, vertex, display-list,
+draw-done and frame counts.
 
 ## Build
 
@@ -43,6 +61,21 @@ fd=1, open result=0, ES title id `00000001:00000002`.
 
 With the Phase 2 fixture instead, the result is `r3=0000002A` and
 `mem[80001000]=0000002A`.
+
+To see the graphics path, build the libogc triangle and copy it in:
+
+```sh
+tools/wiiprogs/gx_libogc_triangle/build.sh
+cp tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol /path/to/sd/wiiu/vm/test.dol
+```
+
+Expected: a red/green/blue triangle on a green background (the guest exited
+through `sc`), on both screens. For a live test use `gx_libogc_spin`
+instead: the triangle turns for 3,600 frames (a minute at 60 Hz if the
+interpreter keeps up), then the background turns green and the last frame
+stays. The host equivalent is
+`cpu/build/run_guest gx_libogc_triangle.dol 50000000`, whose `gx frame` lines
+show the same three clip-space vertices.
 
 If the mapping fails, the first line says `flat`; the interpreter result should
 be identical. If the DOL is missing or malformed, the fallback program runs.

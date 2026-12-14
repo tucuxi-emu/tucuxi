@@ -32,7 +32,11 @@ target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
 # so guest GX command streams can be recorded on the host.
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2/CMakeLists.txt)
    add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../gxToGx2 ${CMAKE_CURRENT_BINARY_DIR}/gxToGx2)
-   target_link_libraries(run_guest PRIVATE gx_to_gx2)
+   # The guest GX device lives with the VM but depends on gxToGx2.
+   add_library(wii_gpu STATIC src/gpu.c)
+   target_link_libraries(wii_gpu PUBLIC wii_cpu gx_to_gx2)
+   target_compile_options(wii_gpu PRIVATE -Wall -Wextra -Werror)
+   target_link_libraries(run_guest PRIVATE wii_gpu)
    target_compile_definitions(run_guest PRIVATE WII_HAVE_GXTOGX2=1)
 endif()
 
@@ -55,5 +59,11 @@ add_executable(wii_cpu_tests
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)
 target_include_directories(wii_cpu_tests PRIVATE tests)
 target_compile_options(wii_cpu_tests PRIVATE -Wall -Wextra -Werror)
+
+# The GX device tests need gxToGx2, like the device itself.
+if(TARGET wii_gpu)
+   target_sources(wii_cpu_tests PRIVATE tests/test_gpu.c)
+   target_link_libraries(wii_cpu_tests PRIVATE wii_gpu)
+endif()
 
 add_test(NAME wii_cpu_tests COMMAND wii_cpu_tests)

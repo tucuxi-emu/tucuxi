@@ -17,33 +17,49 @@
 
 /* Keep the target's packet reader standalone: the devkitPro CI job can build
  * this app without cloning the host-only gxToGx2 submodule. The wire format
- * is kept in sync with gxToGx2/include/gx/draw.h. */
+ * (packet version 2) is kept in sync with gxToGx2/include/gx/draw.h:
+ *
+ *   header   magic 'GXP1', version 2, draw count, vertex count, flags
+ *   draws    primitive, first vertex, vertex count      (12 bytes each)
+ *   vertices clip x, y, z, w as floats, then RGBA8      (20 bytes each)
+ */
 #define GX_PACKET_MAGIC 0x47585031u
-#define GX_PACKET_VERSION 1u
+#define GX_PACKET_VERSION 2u
 #define GX_PACKET_HEADER_SIZE 20u
-#define GX_PACKET_MAX_VERTICES 64u
+#define GX_PACKET_DRAW_SIZE 12u
+#define GX_PACKET_VERTEX_SIZE 20u
+#define REPLAY_MAX_DRAWS 64u
+#define REPLAY_MAX_VERTICES 1024u
 
-typedef struct replay_vertex
-{
-   float position[3];
-   uint8_t color[4];
-} replay_vertex;
+/* GX primitive codes (bits 6-3 of the GX draw command). */
+enum {
+   GX_PRIM_QUADS = 0,
+   GX_PRIM_QUADS_2,
+   GX_PRIM_TRIANGLES,
+   GX_PRIM_TRIANGLE_STRIP,
+   GX_PRIM_TRIANGLE_FAN,
+   GX_PRIM_LINES,
+   GX_PRIM_LINE_STRIP,
+   GX_PRIM_POINTS
+};
 
-typedef struct replay_packet
+typedef struct replay_draw
 {
    uint32_t primitive;
+   uint32_t first;
+   uint32_t count;
+} replay_draw;
+
+typedef struct replay_frame
+{
+   uint32_t draw_count;
    uint32_t vertex_count;
-   uint32_t vertex_stride;
-   replay_vertex vertices[GX_PACKET_MAX_VERTICES];
-} replay_packet;
+   replay_draw draws[REPLAY_MAX_DRAWS];
+   float positions[REPLAY_MAX_VERTICES][4];
+   uint8_t colours[REPLAY_MAX_VERTICES][4];
+} replay_frame;
 
-static replay_packet s_packet;
-
-/* The first packet keeps GX viewport coordinates. The fixed shader outputs
- * clip-space position directly, so apply the 640x480 GX orthographic viewport
- * here until the renderer owns the full transform pipeline. */
-#define REPLAY_VIEWPORT_WIDTH 640.0f
-#define REPLAY_VIEWPORT_HEIGHT 480.0f
+static replay_frame s_frame;
 
 static uint32_t
 read_be32(const uint8_t *bytes)
@@ -52,22 +68,46 @@ read_be32(const uint8_t *bytes)
           ((uint32_t) bytes[2] << 8) | (uint32_t) bytes[3];
 }
 
-static bool
-read_float(const uint8_t *bytes, float *value)
+static float
+read_float(const uint8_t *bytes)
 {
    const uint32_t bits = read_be32(bytes);
-   memcpy(value, &bits, sizeof(*value));
-   return true;
+   float value;
+   memcpy(&value, &bits, sizeof(value));
+   return value;
+}
+
+static GX2PrimitiveMode
+primitive_mode(uint32_t primitive)
+{
+   switch (primitive) {
+   case GX_PRIM_QUADS:
+   case GX_PRIM_QUADS_2:
+      return GX2_PRIMITIVE_MODE_QUADS;
+   case GX_PRIM_TRIANGLE_STRIP:
+      return GX2_PRIMITIVE_MODE_TRIANGLE_STRIP;
+   case GX_PRIM_TRIANGLE_FAN:
+      return GX2_PRIMITIVE_MODE_TRIANGLE_FAN;
+   case GX_PRIM_LINES:
+      return GX2_PRIMITIVE_MODE_LINES;
+   case GX_PRIM_LINE_STRIP:
+      return GX2_PRIMITIVE_MODE_LINE_STRIP;
+   case GX_PRIM_POINTS:
+      return GX2_PRIMITIVE_MODE_POINTS;
+   default:
+      return GX2_PRIMITIVE_MODE_TRIANGLES;
+   }
 }
 
 static bool
 load_packet(void)
 {
+   static uint8_t bytes[GX_PACKET_HEADER_SIZE + REPLAY_MAX_DRAWS * GX_PACKET_DRAW_SIZE +
+                        REPLAY_MAX_VERTICES * GX_PACKET_VERTEX_SIZE];
    FILE *file = fopen("/vol/content/triangle.gxp", "rb");
    if (!file) {
       return false;
    }
-   uint8_t bytes[GX_PACKET_HEADER_SIZE + GX_PACKET_MAX_VERTICES * 16u];
    const size_t length = fread(bytes, 1, sizeof(bytes), file);
    fclose(file);
    if (length < GX_PACKET_HEADER_SIZE ||
@@ -75,22 +115,34 @@ load_packet(void)
        read_be32(bytes + 4) != GX_PACKET_VERSION) {
       return false;
    }
-   s_packet.primitive = read_be32(bytes + 8);
-   s_packet.vertex_count = read_be32(bytes + 12);
-   s_packet.vertex_stride = read_be32(bytes + 16);
-   if (s_packet.primitive > 7u || s_packet.vertex_count > GX_PACKET_MAX_VERTICES ||
-       s_packet.vertex_stride != 16u ||
-       length < GX_PACKET_HEADER_SIZE + s_packet.vertex_count * 16u) {
+   const uint32_t draws = read_be32(bytes + 8);
+   const uint32_t vertices = read_be32(bytes + 12);
+   if (draws == 0 || draws > REPLAY_MAX_DRAWS || vertices > REPLAY_MAX_VERTICES ||
+       length < GX_PACKET_HEADER_SIZE + draws * GX_PACKET_DRAW_SIZE +
+                   vertices * GX_PACKET_VERTEX_SIZE) {
       return false;
    }
-   for (uint32_t i = 0; i < s_packet.vertex_count; i++) {
-      const uint8_t *vertex = bytes + GX_PACKET_HEADER_SIZE + i * 16u;
-      for (unsigned component = 0; component < 3; component++) {
-         read_float(vertex + component * 4u,
-                    &s_packet.vertices[i].position[component]);
+   const uint8_t *cursor = bytes + GX_PACKET_HEADER_SIZE;
+   for (uint32_t i = 0; i < draws; i++) {
+      replay_draw *draw = &s_frame.draws[i];
+      draw->primitive = read_be32(cursor + 0);
+      draw->first = read_be32(cursor + 4);
+      draw->count = read_be32(cursor + 8);
+      if (draw->primitive > GX_PRIM_POINTS || draw->count == 0 ||
+          draw->first > vertices || draw->count > vertices - draw->first) {
+         return false;
       }
-      memcpy(s_packet.vertices[i].color, vertex + 12u, 4);
+      cursor += GX_PACKET_DRAW_SIZE;
    }
+   for (uint32_t i = 0; i < vertices; i++) {
+      for (unsigned c = 0; c < 4; c++) {
+         s_frame.positions[i][c] = read_float(cursor + c * 4u);
+      }
+      memcpy(s_frame.colours[i], cursor + 16u, 4);
+      cursor += GX_PACKET_VERTEX_SIZE;
+   }
+   s_frame.draw_count = draws;
+   s_frame.vertex_count = vertices;
    return true;
 }
 
@@ -155,19 +207,11 @@ fill_buffers(GX2RBuffer *positions, GX2RBuffer *colours)
       return;
    }
 
-   for (unsigned i = 0; i < s_packet.vertex_count; i++) {
-      position_data[i * 4 + 0] =
-         (s_packet.vertices[i].position[0] / REPLAY_VIEWPORT_WIDTH) * 2.0f -
-         1.0f;
-      position_data[i * 4 + 1] =
-         1.0f -
-         (s_packet.vertices[i].position[1] / REPLAY_VIEWPORT_HEIGHT) * 2.0f;
-      position_data[i * 4 + 2] = s_packet.vertices[i].position[2];
-      position_data[i * 4 + 3] = 1.0f;
-      colour_data[i * 4 + 0] = s_packet.vertices[i].color[0] / 255.0f;
-      colour_data[i * 4 + 1] = s_packet.vertices[i].color[1] / 255.0f;
-      colour_data[i * 4 + 2] = s_packet.vertices[i].color[2] / 255.0f;
-      colour_data[i * 4 + 3] = s_packet.vertices[i].color[3] / 255.0f;
+   for (unsigned i = 0; i < s_frame.vertex_count; i++) {
+      memcpy(position_data + i * 4, s_frame.positions[i], sizeof(s_frame.positions[i]));
+      for (unsigned c = 0; c < 4; c++) {
+         colour_data[i * 4 + c] = s_frame.colours[i][c] / 255.0f;
+      }
    }
 
    GX2RUnlockBufferEx(positions, 0);
@@ -186,6 +230,35 @@ create_buffer(GX2RBuffer *buffer, uint32_t count)
    buffer->elemCount = count;
    GX2RCreateBuffer(buffer);
    return true;
+}
+
+/* Draw the frame into the current target: the 640x528 EFB shown 4:3,
+ * centred, with GX's clip-space depth range [-w, w]. */
+static void
+draw_frame(GX2RBuffer *positions, GX2RBuffer *colours, const GX2ColorBuffer *target)
+{
+   const float width = (float) target->surface.width;
+   const float height = (float) target->surface.height;
+   float view_w = height * 4.0f / 3.0f;
+   float view_h = height;
+   if (view_w > width) {
+      view_w = width;
+      view_h = width * 3.0f / 4.0f;
+   }
+   const float view_x = (width - view_w) * 0.5f;
+   const float view_y = (height - view_h) * 0.5f;
+   GX2SetViewport(view_x, view_y, view_w, view_h, 0.0f, 1.0f);
+   GX2SetScissor((uint32_t) view_x, (uint32_t) view_y, (uint32_t) view_w,
+                 (uint32_t) view_h);
+   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
+   GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   GX2RSetAttributeBuffer(positions, 0, positions->elemSize, 0);
+   GX2RSetAttributeBuffer(colours, 1, colours->elemSize, 0);
+   for (uint32_t i = 0; i < s_frame.draw_count; i++) {
+      const replay_draw *draw = &s_frame.draws[i];
+      GX2DrawEx(primitive_mode(draw->primitive), draw->count, draw->first, 1);
+   }
 }
 
 int
@@ -209,8 +282,8 @@ main(int argc, char **argv)
 
    GX2RBuffer positions;
    GX2RBuffer colours;
-   if (!create_buffer(&positions, s_packet.vertex_count) ||
-       !create_buffer(&colours, s_packet.vertex_count)) {
+   if (!create_buffer(&positions, s_frame.vertex_count) ||
+       !create_buffer(&colours, s_frame.vertex_count)) {
       OSFatal("gx2_replay: failed to create vertex buffers");
    }
    fill_buffers(&positions, &colours);
@@ -223,9 +296,7 @@ main(int argc, char **argv)
       GX2SetFetchShader(&group.fetchShader);
       GX2SetVertexShader(group.vertexShader);
       GX2SetPixelShader(group.pixelShader);
-      GX2RSetAttributeBuffer(&positions, 0, positions.elemSize, 0);
-      GX2RSetAttributeBuffer(&colours, 1, colours.elemSize, 0);
-      GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, s_packet.vertex_count, 0, 1);
+      draw_frame(&positions, &colours, WHBGfxGetTVColourBuffer());
       WHBGfxFinishRenderTV();
 
       WHBGfxBeginRenderDRC();
@@ -233,9 +304,7 @@ main(int argc, char **argv)
       GX2SetFetchShader(&group.fetchShader);
       GX2SetVertexShader(group.vertexShader);
       GX2SetPixelShader(group.pixelShader);
-      GX2RSetAttributeBuffer(&positions, 0, positions.elemSize, 0);
-      GX2RSetAttributeBuffer(&colours, 1, colours.elemSize, 0);
-      GX2DrawEx(GX2_PRIMITIVE_MODE_TRIANGLES, s_packet.vertex_count, 0, 1);
+      draw_frame(&positions, &colours, WHBGfxGetDRCColourBuffer());
       WHBGfxFinishRenderDRC();
 
       WHBGfxFinishRender();

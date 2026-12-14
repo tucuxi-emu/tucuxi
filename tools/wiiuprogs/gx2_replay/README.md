@@ -1,8 +1,8 @@
 # gx2_replay — first GX2 replay target
 
-A minimal GX2 renderer that consumes the first normalized GX draw packet from
-`content/triangle.gxp`. The packet contains one vertex-coloured triangle from
-the GX capture shape; the target code is deliberately separate from
+A minimal GX2 renderer that replays a normalized GX frame from
+`content/triangle.gxp`: one vertex-coloured triangle drawn by the libogc GX
+fixture and captured by the VM. The target code is deliberately separate from
 `gx2_triangle` so the renderer and the toolchain smoke test do not diverge.
 
 ## Build
@@ -14,14 +14,27 @@ the GX capture shape; the target code is deliberately separate from
 Outputs `build/gx2_replay.rpx` and `build/gx2_replay.wuhb` under the pinned
 devkitPro image.
 
+## Content
+
+`content/triangle.gxp` is a frame captured from the libogc guest, in packet
+version 2 (clip-space vertices; see `gxToGx2/include/gx/draw.h`). Regenerate it
+with:
+
+```sh
+WII_GX_PACKET=tools/wiiuprogs/gx2_replay/content/triangle.gxp \
+  cpu/build/run_guest tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol 50000000
+```
+
 ## Scope
 
 - fixed vertex/pixel shader;
-- serialized packet loading and validation;
-- 640×480 GX viewport-to-clip-space conversion in the replay path;
-- separate position and colour vertex buffers;
+- packet version 2 loading and validation (draw ranges checked against the
+  vertex pool);
+- every draw of the frame, with the GX primitive mapped to GX2;
+- clip-space positions straight from the capture, the EFB shown 4:3;
 - TV and GamePad draws;
-- no textures, TEV translation, EFB copy or guest packet loading yet.
+- no textures, TEV translation or EFB copy.
 
-The next revision connects the packet generator to the guest capture path and
-adds packet version/state coverage for more GX formats.
+`vm_test` uses the same path live, with the renderer from
+`gxToGx2/src/render`; this app stays standalone so CI can build it without
+the submodule.

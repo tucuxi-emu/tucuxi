@@ -1,12 +1,44 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: research and first capture/replay spike, 2026-12-11
+Status: first end-to-end path (libogc triangle, guest to GX2), 2026-12-13
 Scope: translating the Wii GX command stream and fixed-function pipeline to
 Wii U GX2/Latte, starting with homebrew and a single triangle.
 
-## 0. Current spike status
+## 0. Current status
 
-The host side now has a real capture path:
+### The end-to-end path (2026-12-13)
+
+A libogc program's GX output now reaches GX2 without hand-made data:
+
+1. **Guest:** `tools/wiiprogs/gx_libogc_triangle` calls `GX_Init`, loads a
+   position matrix and an orthographic projection, sets the viewport and draws
+   one vertex-coloured triangle, then waits in `GX_DrawDone`.
+2. **Device:** `cpu/src/gpu.c` (`wii_gpu`) takes the write-gather pipe writes,
+   decodes them as they arrive, follows display lists and indexed XF loads
+   into guest memory, and models the pixel engine: draw done raises PE finish
+   (PI bit 10), `GX_SetDrawSync` raises PE token (bit 9), and writes to the PE
+   interrupt status register acknowledge them.
+3. **Translation:** gxToGx2 shadows XF state (`xf_state.h`) and builds frames
+   (`draw.h`). Each primitive is decoded with `gx_vertex_decode`, its
+   positions go through the position matrix, the projection and the viewport
+   to clip space, and it is appended to the frame's vertex pool. A frame ends
+   at a copy to the XFB or at draw done.
+4. **Wii U:** `vm_test`, built with the submodule, runs the guest between
+   frames and draws each completed frame with `gxToGx2/src/render` on the TV
+   and the GamePad. `gx2_replay` draws a frame captured on the host
+   (packet version 2) without running the guest.
+
+Verified on a retail Wii U (2026-12-13): `vm_test` ran
+`tools/wiiprogs/gx_libogc_spin` with mapped guest memory and drew all 3,600
+frames on the TV and GamePad, then exited through `sc`. Its result file
+matched the host run exactly: halt pc `0x800043A8`, 7,200 primitives,
+25,200 vertices, 3,600 draw-done interrupts and frames, no lost GX bytes. Not
+yet run on Cemu, and not yet covered: indexed vertex attributes, lighting, TEV, textures, blending,
+z mode, culling and the real EFB/XFB sizes.
+
+### Earlier spike notes
+
+The host side first got a capture path from a raw fixture:
 
 - `tools/wiiprogs/gx_raw_triangle` writes a minimal CP/VAT/triangle stream to
   `0xCC008000` and reaches `sc` in the VM.
@@ -29,8 +61,8 @@ instead of frC, hung `GX_SetFog`. The paired-single ALU now covers the
 `gu_psasm` matrix helpers; the fixture reaches its draw and emits a primitive.
 `GX_DrawDone` then slept forever, because `run_guest` raised the PE finish
 interrupt on PI cause bit 30 instead of bit 10 and never modelled its
-acknowledgement. With both fixed, the fixture exits cleanly.
-The replay target still needs the captured packet serialized from this path.
+acknowledgement. With both fixed, the fixture exits cleanly, and its frame is
+now the replay target's content (see the end-to-end path above).
 
 ## 1. Why this phase exists
 
