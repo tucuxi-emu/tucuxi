@@ -40,6 +40,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/fpu_estimate.c
 	${CPU_DIR}/src/cpu.c
+	${CPU_DIR}/src/recomp.c
 )
 target_include_directories(tucuxi_wii PUBLIC ${CPU_DIR}/include)
 target_compile_options(tucuxi_wii PRIVATE -Wall)

@@ -190,7 +190,10 @@ the same visible state as the GX reference.
 - [ ] Guest threading and scheduler hardening beyond the current libogc
       `main` probe.
 - [ ] Dynamic binary translation and performance work after interpreter
-      correctness.
+      correctness. ADR 0008 (proposed) and the portable front end
+      (`cpu/src/recomp.c`: block discovery and classification, 16 host tests)
+      are in place; `tools/wiiuprogs/codegen_probe` must run on hardware
+      before code emission starts.
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the

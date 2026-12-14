@@ -24,6 +24,7 @@ add_library(wii_cpu STATIC
 	src/boot.c
 	src/fpu_estimate.c
 	src/cpu.c
+	src/recomp.c
 )
 
 target_include_directories(wii_cpu PUBLIC include)
@@ -66,6 +67,7 @@ add_executable(wii_cpu_tests
 	tests/test_boot.c
 	tests/test_cpu.c
 	tests/test_supervisor.c
+	tests/test_recomp.c
 )
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)
 target_include_directories(wii_cpu_tests PRIVATE tests)
