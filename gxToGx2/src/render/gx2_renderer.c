@@ -213,6 +213,13 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
    }
    renderer->cache = cache;
    renderer->tev = true;
+   /* A frame uploaded before now has no shader lookups; resolve them, or a
+    * program that draws one frame and stops would never leave the fallback. */
+   for (uint32_t s = 0; s < renderer->state_count; s++) {
+      gx_shader_id id;
+      gx_shader_id_from_state(&renderer->states[s], &id);
+      renderer->shaders[s] = gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_OBSERVED);
+   }
    return true;
 }
 
