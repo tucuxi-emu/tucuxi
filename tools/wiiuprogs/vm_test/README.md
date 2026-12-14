@@ -15,7 +15,8 @@ scheduling are not implemented yet.
 With the `gxToGx2` submodule checked out (the normal developer setup; the CI
 checkout has none), `vm_test` is also the **full Wii to Wii U graphics path**:
 
-- the guest runs in slices of 200,000 instructions, one slice per frame;
+- the guest is paced like a Wii game waiting for vsync: each display refresh
+  runs it until it completes one frame (at most 2,000,000 instructions);
 - its GX commands go through the `wii_gpu` device: capture, decode (following
   display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
   waits for, and frame building in clip space;
@@ -69,7 +70,10 @@ cp tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol /path/to/sd/wiiu/vm/
 ```
 
 Expected: a red/green/blue triangle on a green background (the guest exited
-through `sc`), on both screens. The host equivalent is
+through `sc`), on both screens. For a live test use `gx_libogc_spin`
+instead: the triangle turns for 3,600 frames (a minute at 60 Hz if the
+interpreter keeps up), then the background turns green and the last frame
+stays. The host equivalent is
 `cpu/build/run_guest gx_libogc_triangle.dol 50000000`, whose `gx frame` lines
 show the same three clip-space vertices.
 

@@ -88,7 +88,9 @@ guest write to the write-gather pipe produces an ordered captured byte stream.
       `gx_libogc_triangle` (packet version 2, clip space).
 - [x] Live guest-to-GX2 path: `wii_gpu` device, XF position transform,
       frame building and the `vm_test` GX2 renderer. Cross-build verified.
-- [ ] Run `vm_test` with `gx_libogc_triangle` on Cemu and on hardware.
+- [x] Run the live path on hardware: `vm_test` with `gx_libogc_spin` drew
+      all 3,600 frames on a retail Wii U, and its result matched the host run.
+- [ ] Measure guest frame rate on hardware (time the 3,600-frame spin).
 - [ ] Indexed vertex attributes (guest arrays), lighting, TEV lowering,
       textures, blending, z/cull/scissor state and EFB/XFB copies.
 - [x] Load a serialized packet from target content instead of an embedded
@@ -210,7 +212,7 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-The guest-to-GX2 path exists end to end for the libogc triangle. Next, run
-`vm_test` with it on Cemu and hardware, then widen the translation: indexed
+The guest-to-GX2 path works end to end on a retail Wii U. Next, measure the
+interpreter's frame rate there, then widen the translation: indexed
 vertex attributes, then TEV colour/alpha stages and textures, which almost
 every real program needs.

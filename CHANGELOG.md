@@ -22,6 +22,10 @@ semantic versioning once there is a release to version.
   - Packet version 2: whole frames in clip space. `run_guest` writes it with
     `WII_GX_PACKET`, and `gx2_replay` reads it. `gx2_replay`'s content is now a
     frame captured from `gx_libogc_triangle`, and `make_packet.py` is removed.
+- `gx_libogc_spin`: a live GX test that draws 3,600 frames of a rotating
+  triangle over a quad, then exits. `vm_test` paces the guest to one completed
+  frame per display refresh. It ran on a retail Wii U (2026-12-13) with
+  mapped guest memory, and its result file matched the host run exactly.
 - Emulated Bluetooth dongle (ADR 0003). vIOS serves `/dev/usb/oh1/57e/305`
   with USB V0 control, interrupt and bulk transfers. `cpu/src/bt.c` answers
   libbte's HCI commands. The new `cpu/tests/guest/bte_init` fixture brings up

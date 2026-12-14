@@ -273,9 +273,13 @@ report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
 }
 
 #ifdef WII_HAVE_GXTOGX2
-/* Guest instructions per presented frame, and the total before giving up. */
-#define VM_SLICE_STEPS 200000u
-#define VM_MAX_STEPS 400000000ull
+/* Guest pacing: each display refresh runs the guest until it completes one
+ * frame, like a Wii game waiting for vsync, in chunks of VM_CHUNK_STEPS and
+ * at most VM_SLICE_STEPS (a guest that draws nothing still makes progress).
+ * VM_MAX_STEPS bounds the whole run. */
+#define VM_CHUNK_STEPS 2000u
+#define VM_SLICE_STEPS 2000000u
+#define VM_MAX_STEPS 4000000000ull
 
 /* Clear colour by VM state: blue while the guest runs, green once it exits
  * through sc, red if it stopped any other way, grey for the fallback
@@ -322,9 +326,15 @@ run_with_graphics(wii_cpu *cpu, wii_memory *guest, wii_irq *irq, wii_ios *ios,
    bool running = true;
    while (WHBProcIsRunning()) {
       if (running) {
-         cpu->halt = WII_HALT_NONE;
-         reason = wii_cpu_run(cpu, VM_SLICE_STEPS);
-         executed += VM_SLICE_STEPS;
+         const uint32_t frames_before = gpu.frames_completed;
+         uint32_t slice = 0;
+         do {
+            cpu->halt = WII_HALT_NONE;
+            reason = wii_cpu_run(cpu, VM_CHUNK_STEPS);
+            slice += VM_CHUNK_STEPS;
+         } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
+                  gpu.frames_completed == frames_before);
+         executed += slice;
          if (reason != WII_HALT_STEP_LIMIT || executed >= VM_MAX_STEPS) {
             running = false;
             const gx_trace *c = &gpu.counts;

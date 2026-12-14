@@ -28,9 +28,12 @@ A libogc program's GX output now reaches GX2 without hand-made data:
    and the GamePad. `gx2_replay` draws a frame captured on the host
    (packet version 2) without running the guest.
 
-Verified: the host run produces the frame with three clip-space vertices, and
-`vm_test` and `gx2_replay` cross-build. Not yet run on Cemu or hardware, and
-not yet covered: indexed vertex attributes, lighting, TEV, textures, blending,
+Verified on a retail Wii U (2026-12-13): `vm_test` ran
+`tools/wiiprogs/gx_libogc_spin` with mapped guest memory and drew all 3,600
+frames on the TV and GamePad, then exited through `sc`. Its result file
+matched the host run exactly: halt pc `0x800043A8`, 7,200 primitives,
+25,200 vertices, 3,600 draw-done interrupts and frames, no lost GX bytes. Not
+yet run on Cemu, and not yet covered: indexed vertex attributes, lighting, TEV, textures, blending,
 z mode, culling and the real EFB/XFB sizes.
 
 ### Earlier spike notes
