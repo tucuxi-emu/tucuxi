@@ -37,9 +37,11 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	target_sources(${PROJECT_NAME} PRIVATE
 		${CPU_DIR}/src/gpu.c
 		${GXTOGX2_DIR}/src/capture/capture.c
+		${GXTOGX2_DIR}/src/decode/bp_state.c
 		${GXTOGX2_DIR}/src/decode/cp_state.c
 		${GXTOGX2_DIR}/src/decode/fifo.c
 		${GXTOGX2_DIR}/src/decode/vertex.c
+		${GXTOGX2_DIR}/src/decode/texture.c
 		${GXTOGX2_DIR}/src/decode/xf_state.c
 		${GXTOGX2_DIR}/src/draw/packet.c
 		${GXTOGX2_DIR}/src/render/gx2_renderer.c

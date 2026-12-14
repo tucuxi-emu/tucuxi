@@ -273,3 +273,82 @@ WII_TEST(gpu_follows_display_lists_and_indexed_matrices_in_guest_memory)
    WII_CHECK_U32(f->gpu.lists_missing, 1u);
    fixture_free(f);
 }
+
+WII_TEST(gpu_resolves_indexed_attributes_from_guest_arrays)
+{
+   gpu_fixture *f = fixture_new();
+   pipe_setup(f);
+
+   /* GX_SetArray(GX_VA_POS, MEM1 0x80003000, 12) with float xyz, and
+    * GX_SetArray(GX_VA_CLR0, MEM2 0x90000800, 4) with RGBA8. */
+   for (unsigned v = 0; v < 3; v++) {
+      const float xyz[3] = { 0.125f * (float) v, -0.5f, 0.0f };
+      for (unsigned c = 0; c < 3; c++) {
+         uint32_t bits;
+         memcpy(&bits, &xyz[c], sizeof(bits));
+         WII_CHECK(wii_mem_write(&f->memory, 0x80003000u + v * 12u + c * 4u, 4, bits));
+      }
+      WII_CHECK(wii_mem_write(&f->memory, 0x90000800u + v * 4u, 4, 0x10203040u + v));
+   }
+   pipe_cp(f, 0xA0, 0x00003000u); /* position array base (physical) */
+   pipe_cp(f, 0xB0, 12u);
+   pipe_cp(f, 0xA2, 0x10000800u); /* colour 0 array base */
+   pipe_cp(f, 0xB2, 4u);
+   pipe_cp(f, 0x50, 0x00006400u); /* POS index8, CLR0 index16 */
+
+   pipe_u8(f, 0x90);
+   pipe_u8(f, 0x00);
+   pipe_u8(f, 0x03);
+   for (unsigned v = 0; v < 3; v++) {
+      pipe_u8(f, (uint8_t) v);
+      pipe_u8(f, 0x00);
+      pipe_u8(f, (uint8_t) (2u - v));
+   }
+   /* An index past the end of MEM1 is dropped, not read. */
+   pipe_cp(f, 0xA0, 0x000FFFF8u);
+   pipe_u8(f, 0x98);
+   pipe_u8(f, 0x00);
+   pipe_u8(f, 0x01);
+   pipe_u8(f, 0x00);
+   pipe_u8(f, 0x00);
+   pipe_u8(f, 0x00);
+   pipe_bp(f, 0x45000002u);
+
+   WII_CHECK_U32(wii_gpu_service(&f->gpu), GX_FIFO_OK);
+   const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
+   WII_CHECK(frame != NULL);
+   WII_CHECK_U32(frame->draw_count, 1u);
+   WII_CHECK_U32(frame->vertex_count, 3u);
+   WII_CHECK_U32(frame->dropped_draws, 1u);
+   WII_CHECK(frame->vertices[2].position[0] == 0.25f);
+   WII_CHECK(frame->vertices[1].position[1] == -0.5f);
+   WII_CHECK_U32(frame->vertices[0].color[3], 0x42u); /* colour entry 2 */
+   WII_CHECK_U32(frame->vertices[2].color[3], 0x40u); /* colour entry 0 */
+   fixture_free(f);
+}
+
+WII_TEST(gpu_shadows_bp_texture_and_tev_state)
+{
+   gpu_fixture *f = fixture_new();
+   /* GX_LoadTexObj for a 32x32 RGB5A3 texture at 0x80004000 in map 0, then
+    * GX_SetNumTevStages(2) via GEN_MODE and a TEV order sampling map 0. */
+   pipe_bp(f, 0x88000000u | 31u | (31u << 10) | (5u << 20));
+   pipe_bp(f, 0x94000000u | (0x00004000u >> 5));
+   pipe_bp(f, 0x00000410u);
+   pipe_bp(f, 0x28000040u);
+   wii_gpu_service(&f->gpu);
+
+   gx_texture_map map;
+   WII_CHECK(gx_bp_texture_map(&f->gpu.builder.bp, 0, &map));
+   WII_CHECK_U32(map.address, 0x00004000u);
+   WII_CHECK_U32(map.width, 32u);
+   WII_CHECK_U32(map.format, 5u);
+   gx_gen_mode mode;
+   WII_CHECK(gx_bp_gen_mode(&f->gpu.builder.bp, &mode));
+   WII_CHECK_U32(mode.tev_stages, 2u);
+   WII_CHECK_U32(mode.color_channels, 1u);
+   gx_tev_stage stage;
+   WII_CHECK(gx_bp_tev_stage(&f->gpu.builder.bp, 0, &stage));
+   WII_CHECK(stage.texture_enabled);
+   fixture_free(f);
+}

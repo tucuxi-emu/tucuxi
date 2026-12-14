@@ -137,6 +137,21 @@ semantic versioning once there is a release to version.
   First retail Wii U result: 3.98 MIPS, 7.45 guest fps, 98.75% of the time in
   the interpreter, checksum identical to the host.
 
+- gxToGx2 graphics state beyond positions and colours, all host-tested:
+  - Indexed vertex attributes. `gx_vertex_decode_indexed` resolves 8- and
+    16-bit indices (including index-3 normals) through a guest-memory
+    callback, and `wii_gpu` supplies guest RAM. Indexed draws now appear in
+    frames instead of being dropped.
+  - `gx/texture.h`: decoding of I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, C4,
+    C8, C14X2 (with a TLUT) and CMPR textures to linear RGBA8.
+  - `gx/bp_state.h`: a BP shadow covering TEV stages, TEV and konst
+    registers, texture maps, TLUT loads, blend, depth, alpha test and gen
+    mode, with the BP write mask applied.
+- `gx_libogc_textured`: a libogc fixture that draws from indexed position and
+  colour arrays with an RGB5A3 texture and a CI8 texture with a TLUT.
+- ADR 0004 (proposed): generate GLSL per TEV state and compile it on the
+  console with CafeGLSL, with precompiled fallback shaders.
+
 ### Changed
 
 - Container build scripts detect an engine (Apple `container`, `podman`,

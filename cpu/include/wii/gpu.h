@@ -14,6 +14,10 @@
  * - writing bit 3 or bit 2 of the PE interrupt status register acknowledges
  *   finish or token and drops the PI cause.
  *
+ * Indexed vertex attributes are resolved from the CP arrays in guest RAM, and
+ * every BP load also updates the builder's BP shadow (`builder.bp`), which
+ * holds the texture, TEV and blend state of the current draw.
+ *
  * A frame ends at a copy to the external framebuffer (BP 0x52 with the
  * copy-to-XFB bit) or at draw done, whichever comes first; boundaries with no
  * draws do not produce empty frames.
