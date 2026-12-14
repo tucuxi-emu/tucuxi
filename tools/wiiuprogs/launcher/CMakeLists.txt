@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+cmake_minimum_required(VERSION 3.13)
+
+# CXX: CafeGLSL, linked through tucuxi_vm_gx, is C++ inside.
+project(launcher LANGUAGES C CXX)
+
+if(NOT DEFINED CPU_DIR)
+	set(CPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../cpu")
+endif()
+if(NOT DEFINED LIB_DIR)
+	set(LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../lib")
+endif()
+if(NOT DEFINED GXTOGX2_DIR)
+	set(GXTOGX2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../gxToGx2")
+endif()
+
+add_executable(${PROJECT_NAME}
+	source/main.c
+)
+
+# The VM and the shared Wii U host code (tucuxi_vm brings the portable VM,
+# tucuxi_wii, with it), see lib/README.md.
+add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
+target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
+
+wut_create_rpx(${PROJECT_NAME})
+dkp_target_generate_symbol_list(${PROJECT_NAME})
+
+# With gxToGx2 (lib/'s tucuxi_vm_gx) a chosen program's GX stream is decoded
+# and drawn with GX2. Pointing GXTOGX2_DIR elsewhere builds a console-only
+# launcher.
+if(TARGET tucuxi_vm_gx)
+	target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm_gx)
+
+	# The fixed position/colour shader shared with gx2_triangle.
+	dkp_add_asset_target(${PROJECT_NAME}_content
+		${CMAKE_CURRENT_SOURCE_DIR}/../gx2_triangle/content)
+	wut_create_wuhb(${PROJECT_NAME}
+		NAME       "${PROJECT_NAME}"
+		CONTENT    ${PROJECT_NAME}_content
+	)
+else()
+	wut_create_wuhb(${PROJECT_NAME}
+		NAME       "${PROJECT_NAME}"
+	)
+endif()
+
+target_compile_options(${PROJECT_NAME} PRIVATE
+	-Wall
+)

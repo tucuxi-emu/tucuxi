@@ -286,6 +286,13 @@ semantic versioning once there is a release to version.
   PC-relative branches need no relocation. CI builds the module and requires
   the probe's link status, `_prolog` result and relocation count. Imports,
   exports by name and `OSLinkFixed` are not covered yet.
+- `launcher`: a Wii U front end that lists the DOL files in `sd:/wiiu/vm` and
+  runs the one chosen with the GamePad, on the same `tucuxi_vm` and
+  `tucuxi_vm_gx` libraries as `vm_test`. It returns to the menu when a program
+  stops, appends one line per run to `sd:/launcher.txt`, and frees the OSScreen
+  menu before `WHBGfxInit()`. It starts the TEV compile thread and shares the
+  shader store with `vm_test`, so programs draw with their TEV shaders once
+  compiled. First version: one folder, DOL only (issue #26, ADR 0008).
 
 ### Changed
 
