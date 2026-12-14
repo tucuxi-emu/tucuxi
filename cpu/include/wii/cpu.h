@@ -23,6 +23,10 @@ extern "C" {
 
 /** @brief MSR external-interrupt enable bit. */
 #define WII_MSR_EE (1u << 15)
+/** @brief MSR floating-point exception mode 0 (MSR bit 19). */
+#define WII_MSR_FE0 (1u << 12)
+/** @brief MSR floating-point exception mode 1 (MSR bit 20). */
+#define WII_MSR_FE1 (1u << 11)
 /** @brief MSR recoverable-exception bit; clear while an exception is active. */
 #define WII_MSR_RI (1u << 1)
 /** @brief DSISR bit set when a translation for the access was not found. */
