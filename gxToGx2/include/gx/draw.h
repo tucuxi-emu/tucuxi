@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
  * @brief Normalized GX frames: the draws between two frame boundaries, in

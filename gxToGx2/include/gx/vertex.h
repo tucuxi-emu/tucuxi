@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
  * @brief Conversion of raw GX vertex bytes into normalized float attributes.

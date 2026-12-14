@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to WiiToWiiU are recorded here. The format follows
+All notable changes to Tucuxi are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 semantic versioning once there is a release to version.
 
@@ -187,6 +187,8 @@ semantic versioning once there is a release to version.
   kept under `gxToGx2/`), so CI now builds and tests it along with the
   graphics `vm_test`. The empty `vIOS` submodule is gone; IOS services live
   in `cpu/src/ios.c`.
+- Licensed under GPL-2.0-or-later (`LICENSE`), compatible with Dolphin. Source
+  files carry `SPDX-License-Identifier` headers.
 
 ### Fixed
 

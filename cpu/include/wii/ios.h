@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file ios.h
  * @brief Minimal asynchronous IPC/IOS front-end.

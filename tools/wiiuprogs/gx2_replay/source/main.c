@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include <gfd.h>
 #include <gx2/draw.h>
 #include <gx2/shaders.h>

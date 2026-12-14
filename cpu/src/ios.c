@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "wii/ios.h"
 
 #include <stdio.h>

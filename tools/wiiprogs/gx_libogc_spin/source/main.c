@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * libogc GX animation fixture: the live Wii to Wii U path test.
  *

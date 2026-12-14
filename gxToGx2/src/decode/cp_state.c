@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
  * @brief GX command processor state: descriptors, VATs and vertex sizing.

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file bt.h
  * @brief Emulated Bluetooth HCI controller behind the Wii's USB dongle.

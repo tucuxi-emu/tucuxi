@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file dsp.h
  * @brief Minimal DSP/ARAM register model.

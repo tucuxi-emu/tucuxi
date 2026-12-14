@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /*
  * Minimal libogc probe: open /dev/es, read the title id, store the result at
  * 0x80001000 and loop. No console, video or filesystem dependencies.

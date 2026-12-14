@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file main.c
  * @brief Wii U host for the Phase 2 VM.

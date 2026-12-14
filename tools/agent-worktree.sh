@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Give an agent its own git worktree and branch.
 #
 #   tools/agent-worktree.sh <agent> <topic> [base]   create

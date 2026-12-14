@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "wpad_wiiu.h"
 
 #include <string.h>

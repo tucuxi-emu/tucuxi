@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
 /* mkdtemp, mkdir and rmdir are POSIX; the tool builds with -std=c99. */
 #define _POSIX_C_SOURCE 200809L
 

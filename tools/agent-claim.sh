@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Local claim board so concurrent agents do not edit the same area.
 #
 #   tools/agent-claim.sh list                         show current claims
