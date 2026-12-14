@@ -193,7 +193,9 @@ without interpreter faults or scheduler stalls.
       descriptors with read/write/seek, path rules, and a generated SYSCONF
       and setting.txt (`cpu/tests/guest/isfs_probe`). Not yet: owner and
       permission checks, attributes that persist across runs, a hardware run.
-- [ ] DI and disc image access.
+- [x] `/dev/di` over a raw disc image: ReadDiskID, Read, UnencryptedRead
+      (system area only) and the drive-state commands. Not yet: partition
+      opening, AES/ticket decryption and WBFS containers.
 - [ ] SDIO and USB storage.
 - [ ] Network sockets.
 - [ ] AI, VI and DSP services.

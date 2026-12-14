@@ -8,8 +8,10 @@
  *
  * The guest sees the Wii IPC registers at 0xCD000000 (libogc) and the alternate
  * 0xCD800000 alias. It serves basic `/dev/es` ioctlvs, the Bluetooth dongle,
- * an internal `/dev/wpad` probe and, with a NAND attached (::wii_ios_attach_nand),
- * `/dev/fs` and NAND files. Unsupported commands return -4.
+ * an internal `/dev/wpad` probe, `/dev/di` disc commands (with a disc image
+ * attached, ::wii_ios_attach_di) and, with a NAND attached
+ * (::wii_ios_attach_nand), `/dev/fs` and NAND files. Unsupported commands
+ * return -4.
  *
  * The X1 write decodes and acknowledges a request. Most requests complete
  * immediately; device reads that wait for data (the Bluetooth dongle's event
@@ -21,6 +23,7 @@
 #pragma once
 
 #include "wii/bt.h"
+#include "wii/di.h"
 #include "wii/dsp.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
@@ -134,6 +137,10 @@ typedef struct wii_ios
    wii_ios_usb_endpoint bt_event_reads;
    /** Bulk-endpoint (0x82, ACL in) reads waiting for data. */
    wii_ios_usb_endpoint bt_acl_reads;
+   /** Optional disc image behind `/dev/di`; not owned. */
+   wii_di *di;
+   /** Descriptor returned for `/dev/di`, or -1 when not open. */
+   int di_fd;
    /** Optional NAND behind `/dev/fs` and file paths; not owned. */
    wii_nand *nand;
    /** Open `/dev/fs` and NAND file descriptors (used when @ref nand is set). */
@@ -206,6 +213,23 @@ wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
  */
 void
 wii_ios_attach_bt(wii_ios *ios, wii_bt *bt);
+
+/**
+ * @brief Attach a disc image, served through `/dev/di`.
+ *
+ * With an image, `/dev/di` answers the commands in #wii_di_command: Inquiry,
+ * ReadDiskID, Read, UnencryptedRead (system area only), Seek, Reset,
+ * GetCoverStatus, GetLength and RequestError, plus a successful
+ * ClosePartition. Opening a partition (`IOCTL 0x8B`) is not modelled and
+ * returns a security error, so encrypted partition data cannot be read yet.
+ * One descriptor can be open at a time, like the Bluetooth dongle.
+ * Without an image, `/dev/di` still opens but its ioctls fail with -4.
+ *
+ * @param ios Mailbox state.
+ * @param di  Initialised disc image, or NULL to detach; must outlive @p ios.
+ */
+void
+wii_ios_attach_di(wii_ios *ios, wii_di *di);
 
 /**
  * @brief Attach the NAND filesystem.
