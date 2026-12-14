@@ -13,6 +13,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "wii/bt.h"
+#include "wii/bt_remote.h"
 #include "wii/cpu.h"
 #include "wii/di.h"
 #include "wii/dol.h"
@@ -344,7 +346,6 @@ main(int argc, char **argv)
    wii_bt bt;
    wii_bt_init(&bt);
    wii_ios_attach_bt(&ios, &bt);
-
    /* The guest disc image. WII_DISC_IMAGE names a raw ISO/GCM dump; unset
     * leaves /dev/di openable with no image attached. */
    wii_di di;
@@ -365,6 +366,11 @@ main(int argc, char **argv)
       printf("disc: none\n");
    }
 
+   /* One virtual Wii Remote in slot 0, reachable for pairing. */
+   wii_bt_remote bt_remote;
+   wii_bt_remote_init(&bt_remote, 0);
+   wii_bt_attach_remote(&bt, &bt_remote);
+   wii_bt_remote_set_enabled(&bt_remote, true);
    /* Static: wii_nand holds open-file and attribute tables. */
    static nand_setup nand;
    if (!nand_setup_open(&nand)) {
@@ -654,9 +660,15 @@ main(int argc, char **argv)
           bt.last_unknown_opcode, bt.events.count, bt.events.dropped,
           bt.acl_out_count, bt.scan_enable, bt.local_name,
           ios.bt_event_reads.count, ios.bt_acl_reads.count);
+   if (bt.remote) {
+      printf("bt remote: connected=%d handle=%u report_mode=0x%02X reports=%u channels=%d/%d\n",
+             bt.remote->connected, bt.remote->handle, bt.remote->report_mode,
+             bt.remote->reports_sent, (int) bt.remote->channels[0].state,
+             (int) bt.remote->channels[1].state);
+   }
 
    if (argc == 4) {
-      for (unsigned i = 0; i < 4; i++) {
+      for (unsigned i = 0; i < 16; i++) {
          uint32_t word = 0;
          const uint32_t address = (uint32_t) dump_address + i * 4u;
          if (wii_mem_read(&memory, address, 4, &word)) {

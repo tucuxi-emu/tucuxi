@@ -11,9 +11,22 @@
 
 #include "wii/bt.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "wii/bt_remote.h"
+
+/* WII_BT_TRACE prints the HCI command and ACL flow, like the CPU's WII_TRACE. */
+static bool
+bt_trace(void)
+{
+   static int enabled = -1;
+   if (enabled < 0) {
+      enabled = getenv("WII_BT_TRACE") != NULL;
+   }
+   return enabled != 0;
+}
 
 /* Controller address: Nintendo's OUI with a fixed, recognisable device part.
  * Stored in wire order, so the printed address is 00:1F:32:57:49:49. */
@@ -342,6 +355,13 @@ wii_bt_post_acl(wii_bt *bt, uint16_t handle, const uint8_t *payload, size_t leng
    }
    const unsigned before = bt->acl_in.dropped;
    queue_push(&bt->acl_in, packet, length + 4u);
+   if (bt_trace()) {
+      fprintf(stderr, "bt: acl queued handle=%u payload=%zu\n", handle, length);
+      for (size_t i = 0; i < length && i < 24u; i++) {
+         fprintf(stderr, " %02x", packet[4 + i]);
+      }
+      fprintf(stderr, "\n");
+   }
    return bt->acl_in.dropped == before;
 }
 
@@ -355,6 +375,9 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
    const uint16_t opcode = get_le16(data);
    bt->command_count++;
    bt->last_opcode = opcode;
+   if (bt_trace()) {
+      fprintf(stderr, "bt: hci %04x len=%zu\n", opcode, length);
+   }
 
    if (length < 3 || length < 3u + data[2]) {
       complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
@@ -520,6 +543,29 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
       complete_status(bt, opcode, WII_BT_STATUS_SUCCESS);
       return true;
 
+   case WII_BT_OP_WRITE_LINK_POLICY:
+      if (params_length < 4) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      /* Link policy is accepted but has no effect on the emulated link. */
+      {
+         uint8_t ret[3];
+         ret[0] = WII_BT_STATUS_SUCCESS;
+         put_le16(ret + 1, get_le16(params));
+         command_complete(bt, opcode, ret, sizeof(ret));
+      }
+      return true;
+
+   case WII_BT_OP_READ_CLOCK_OFFSET:
+      if (params_length < 2) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_clock_offset(bt, get_le16(params));
+      return true;
+
    default:
       bt->unknown_commands++;
       bt->last_unknown_opcode = opcode;
@@ -537,6 +583,13 @@ wii_bt_acl_out(wii_bt *bt, const uint8_t *data, size_t length)
    bt->acl_out_count++;
    const uint16_t handle = get_le16(data) & 0x0FFFu;
    const uint16_t payload_length = get_le16(data + 2);
+   if (bt_trace()) {
+      fprintf(stderr, "bt: acl out handle=%u payload=%u\n", handle, payload_length);
+      for (size_t i = 0; i < payload_length && i < 24u; i++) {
+         fprintf(stderr, " %02x", data[4 + i]);
+      }
+      fprintf(stderr, "\n");
+   }
    if (payload_length > length - 4u) {
       return false;
    }

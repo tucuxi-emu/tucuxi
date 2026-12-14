@@ -78,6 +78,8 @@ extern "C" {
 #define WII_BT_OP_AUTHENTICATION_REQUESTED 0x0411u
 #define WII_BT_OP_SET_CONNECTION_ENCRYPTION 0x0413u
 #define WII_BT_OP_REMOTE_NAME_REQUEST     0x0419u
+#define WII_BT_OP_READ_CLOCK_OFFSET       0x041Fu
+#define WII_BT_OP_WRITE_LINK_POLICY       0x080Du
 /** @brief OGF of vendor-specific commands (Broadcom patch upload, ...). */
 #define WII_BT_OGF_VENDOR                 0x3Fu
 
@@ -93,6 +95,7 @@ extern "C" {
 #define WII_BT_EVT_REMOTE_NAME_COMPLETE 0x07u
 #define WII_BT_EVT_ENCRYPTION_CHANGE 0x08u
 #define WII_BT_EVT_ROLE_CHANGE      0x12u
+#define WII_BT_EVT_READ_CLOCK_OFFSET_COMPLETE 0x1Cu
 
 /** @brief Link type ACL in Connection Complete. */
 #define WII_BT_LINK_ACL 0x01u

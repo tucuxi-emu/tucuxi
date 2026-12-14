@@ -342,7 +342,9 @@ pop_signal(wii_bt *bt, uint8_t expected_code, uint8_t expected_ident,
    WII_CHECK_U32(packet[1], 0x20u); /* packet boundary: start */
    WII_CHECK_U32(packet[6] | (packet[7] << 8), 0x0001u); /* signalling CID */
    WII_CHECK_U32(packet[8], expected_code);
-   WII_CHECK_U32(packet[9], expected_ident);
+   if (expected_ident) {
+      WII_CHECK_U32(packet[9], expected_ident);
+   }
    *command_length = (size_t) (packet[10] | (packet[11] << 8));
    return packet + 12;
 }
@@ -360,56 +362,51 @@ connect_test_remote(wii_bt *bt, wii_bt_remote *remote)
    WII_CHECK(wii_bt_pop(&bt->events, event, sizeof(event), &event_length));
 }
 
+/* Open a channel from the host and drive the full setup: Connect Request,
+ * Connect Response, our Configuration Request, the host's Configuration
+ * Request and Configuration Response. Returns our local channel. */
+static uint16_t
+open_hid_channel(wii_bt *bt, uint16_t psm, uint16_t scid)
+{
+   uint8_t connect[] = {0x02, (uint8_t) scid, 0x04, 0x00,
+                        (uint8_t) (psm & 0xFFu), (uint8_t) (psm >> 8),
+                        (uint8_t) scid, 0x00};
+   WII_CHECK(send_acl(bt, 1, 0x0001, connect, sizeof(connect)));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t command_length = 0;
+   const uint8_t *rsp = pop_signal(bt, 0x03u, (uint8_t) scid, &command_length, packet);
+   const uint16_t local = (uint16_t) (rsp[0] | (rsp[1] << 8));
+
+   /* We configure our side of the channel right after accepting it. */
+   rsp = pop_signal(bt, 0x04u, 0x00u, &command_length, packet);
+   WII_CHECK_U32(command_length, 8u);
+   WII_CHECK_U32(rsp[0] | (rsp[1] << 8), scid);
+   WII_CHECK_U32(rsp[4], 0x01u); /* MTU option */
+   WII_CHECK_U32(rsp[6] | (rsp[7] << 8), 185u);
+
+   uint8_t config[] = {0x04, (uint8_t) scid, 0x08, 0x00,
+                       (uint8_t) (local & 0xFFu), (uint8_t) (local >> 8),
+                       0x00, 0x00, 0x01, 0x02, 0xB9, 0x00};
+   WII_CHECK(send_acl(bt, 1, 0x0001, config, sizeof(config)));
+   pop_signal(bt, 0x05u, (uint8_t) scid, &command_length, packet);
+   return local;
+}
+
 WII_TEST(bt_remote_l2cap_accepts_hid_channels)
 {
    wii_bt bt;
    wii_bt_remote remote;
    connect_test_remote(&bt, &remote);
 
-   const uint8_t connect[] = {0x02, 0x41, 0x04, 0x00, 0x11, 0x00, 0x41, 0x00};
-   /* L2CAP Connect Request: PSM HID control, SCID 0x41. */
-   WII_CHECK(send_acl(&bt, 1, 0x0001, connect, sizeof(connect)));
-
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t command_length = 0;
-   const uint8_t *rsp = pop_signal(&bt, 0x03u, 0x41u, &command_length, packet);
-   WII_CHECK_U32(command_length, 8u);
-   WII_CHECK_U32(rsp[0] | (rsp[1] << 8), 0x0040u); /* our channel */
-   WII_CHECK_U32(rsp[2] | (rsp[3] << 8), 0x0041u); /* host channel */
-   WII_CHECK_U32(rsp[4] | (rsp[5] << 8), 0x0000u); /* success */
+   const uint16_t control = open_hid_channel(&bt, 0x0011u, 0x41u);
+   WII_CHECK_U32(control, 0x0040u);
    WII_CHECK_U32(remote.channels[0].used, 1u);
    WII_CHECK_U32(remote.channels[0].psm, 0x0011u);
-}
-
-WII_TEST(bt_remote_l2cap_configures_and_disconnects)
-{
-   wii_bt bt;
-   wii_bt_remote remote;
-   connect_test_remote(&bt, &remote);
-
-   const uint8_t connect[] = {0x02, 0x42, 0x04, 0x00, 0x13, 0x00, 0x42, 0x00};
-   /* Connect Request: PSM HID interrupt, SCID 0x42. */
-   WII_CHECK(send_acl(&bt, 1, 0x0001, connect, sizeof(connect)));
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t command_length = 0;
-   pop_signal(&bt, 0x03u, 0x42u, &command_length, packet);
-
-   /* Configure our channel 0x40 with MTU 185. */
-   const uint8_t config[] = {0x04, 0x42, 0x08, 0x00, 0x40, 0x00, 0x00, 0x00,
-                              0x01, 0x02, 0xB9, 0x00};
-   WII_CHECK(send_acl(&bt, 1, 0x0001, config, sizeof(config)));
-   const uint8_t *rsp = pop_signal(&bt, 0x05u, 0x42u, &command_length, packet);
-   WII_CHECK_U32(command_length, 10u);
-   WII_CHECK_U32(rsp[0] | (rsp[1] << 8), 0x0042u);
-   WII_CHECK_U32(rsp[4] | (rsp[5] << 8), 0x0000u);
-   WII_CHECK_U32(rsp[6], 0x01u); /* MTU option echoed */
+   WII_CHECK_U32(remote.channels[0].remote_cid, 0x0041u);
    WII_CHECK_U32(remote.channels[0].remote_mtu, 185u);
    WII_CHECK_U32(remote.channels[0].state, 2u);
-
-   const uint8_t disconnect[] = {0x06, 0x42, 0x04, 0x00, 0x40, 0x00, 0x42, 0x00};
-   WII_CHECK(send_acl(&bt, 1, 0x0001, disconnect, sizeof(disconnect)));
-   pop_signal(&bt, 0x07u, 0x42u, &command_length, packet);
-   WII_CHECK_U32(remote.channels[0].used, 0u);
+   WII_CHECK_U32(bt.acl_in.count, 0u);
 }
 
 WII_TEST(bt_remote_l2cap_refuses_a_second_channel_for_a_psm)
@@ -417,17 +414,32 @@ WII_TEST(bt_remote_l2cap_refuses_a_second_channel_for_a_psm)
    wii_bt bt;
    wii_bt_remote remote;
    connect_test_remote(&bt, &remote);
-
-   const uint8_t connect[] = {0x02, 0x41, 0x04, 0x00, 0x11, 0x00, 0x41, 0x00};
-   WII_CHECK(send_acl(&bt, 1, 0x0001, connect, sizeof(connect)));
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t command_length = 0;
-   pop_signal(&bt, 0x03u, 0x41u, &command_length, packet);
+   open_hid_channel(&bt, 0x0011u, 0x41u);
 
    const uint8_t duplicate[] = {0x02, 0x43, 0x04, 0x00, 0x11, 0x00, 0x43, 0x00};
    WII_CHECK(send_acl(&bt, 1, 0x0001, duplicate, sizeof(duplicate)));
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t command_length = 0;
    const uint8_t *rsp = pop_signal(&bt, 0x03u, 0x43u, &command_length, packet);
+   WII_CHECK_U32(rsp[0] | (rsp[1] << 8), 0u); /* no channel */
    WII_CHECK_U32(rsp[4] | (rsp[5] << 8), 0x0004u); /* no resources */
+}
+
+WII_TEST(bt_remote_l2cap_disconnects_a_channel)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+
+   const uint8_t disconnect[] = {0x06, 0x42, 0x04, 0x00,
+                                 (uint8_t) (intr & 0xFFu), (uint8_t) (intr >> 8),
+                                 0x42, 0x00};
+   WII_CHECK(send_acl(&bt, 1, 0x0001, disconnect, sizeof(disconnect)));
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t command_length = 0;
+   pop_signal(&bt, 0x07u, 0x42u, &command_length, packet);
+   WII_CHECK_U32(remote.channels[0].used, 0u);
 }
 
 WII_TEST(bt_remote_ignores_acl_for_another_handle)
@@ -439,36 +451,6 @@ WII_TEST(bt_remote_ignores_acl_for_another_handle)
    const uint8_t connect[] = {0x02, 0x41, 0x04, 0x00, 0x11, 0x00, 0x41, 0x00};
    WII_CHECK(send_acl(&bt, 2, 0x0001, connect, sizeof(connect)));
    WII_CHECK_U32(bt.acl_in.count, 0u);
-}
-
-/* Open and configure one HIDP channel. Returns its local identifier. */
-static uint16_t
-open_hid_channel(wii_bt *bt, wii_bt_remote *remote, uint16_t psm, uint16_t scid)
-{
-   (void) remote;
-   uint8_t connect[] = {0x02, (uint8_t) scid, 0x04, 0x00,
-                        (uint8_t) (psm & 0xFFu), (uint8_t) (psm >> 8),
-                        (uint8_t) scid, 0x00};
-   WII_CHECK(send_acl(bt, 1, 0x0001, connect, sizeof(connect)));
-
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t command_length = 0;
-   const uint8_t *rsp = pop_signal(bt, 0x03u, (uint8_t) scid, &command_length, packet);
-   const uint16_t local = (uint16_t) (rsp[0] | (rsp[1] << 8));
-
-   uint8_t config[] = {0x04, (uint8_t) scid, 0x08, 0x00,
-                       (uint8_t) (local & 0xFFu), (uint8_t) (local >> 8),
-                       0x00, 0x00, 0x01, 0x02, 0xB9, 0x00};
-   WII_CHECK(send_acl(bt, 1, 0x0001, config, sizeof(config)));
-   pop_signal(bt, 0x05u, (uint8_t) scid, &command_length, packet);
-   return local;
-}
-
-/* Send an HIDP payload on a channel from the host. */
-static bool
-send_hid(wii_bt *bt, uint16_t cid, const uint8_t *data, size_t length)
-{
-   return send_acl(bt, 1, cid, data, length);
 }
 
 /* Pop one ACL packet and return its HIDP payload after checking the channel.
@@ -484,13 +466,37 @@ pop_hid(wii_bt *bt, uint16_t expected_cid, uint8_t *packet, size_t *payload_leng
    return packet + 8;
 }
 
+/* Send an HIDP payload on a channel from the host. */
+static bool
+send_hid(wii_bt *bt, uint16_t cid, const uint8_t *data, size_t length)
+{
+   return send_acl(bt, 1, cid, data, length);
+}
+
+/* Drain the handshake and 0x22 report that acknowledge an output report. */
+static void
+expect_ack(wii_bt *bt, uint16_t control, uint16_t intr, uint8_t report_id)
+{
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   const uint8_t *ack = pop_hid(bt, control, packet, &payload_length);
+   WII_CHECK_U32(payload_length, 1u);
+   WII_CHECK_U32(ack[0], 0x00u); /* handshake success */
+
+   const uint8_t *report = pop_hid(bt, intr, packet, &payload_length);
+   WII_CHECK_U32(report[0], 0xA1u);
+   WII_CHECK_U32(report[1], 0x22u);
+   WII_CHECK_U32(report[4], report_id);
+   WII_CHECK_U32(report[5], 0x00u);
+}
+
 WII_TEST(bt_remote_hidp_acks_report_mode)
 {
    wii_bt bt;
    wii_bt_remote remote;
    connect_test_remote(&bt, &remote);
-   const uint16_t control = open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
-   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
+   const uint16_t control = open_hid_channel(&bt, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
 
    /* HIDP DATA output on the interrupt channel, as wiiuse sends it:
     * report mode 0x31, ACK and continuous. */
@@ -498,12 +504,7 @@ WII_TEST(bt_remote_hidp_acks_report_mode)
    WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
    WII_CHECK_U32(remote.report_mode, 0x31u);
    WII_CHECK(remote.continuous);
-
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t payload_length = 0;
-   const uint8_t *ack = pop_hid(&bt, control, packet, &payload_length);
-   WII_CHECK_U32(payload_length, 1u);
-   WII_CHECK_U32(ack[0], 0x00u); /* handshake success */
+   expect_ack(&bt, control, intr, 0x12u);
    WII_CHECK_U32(bt.acl_in.count, 0u);
 }
 
@@ -512,8 +513,7 @@ WII_TEST(bt_remote_answers_status_and_reads_calibration)
    wii_bt bt;
    wii_bt_remote remote;
    connect_test_remote(&bt, &remote);
-   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
-   (void) open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
 
    const uint8_t status[] = {0xA2, 0x15, 0x00};
    WII_CHECK(send_hid(&bt, intr, status, sizeof(status)));
@@ -543,14 +543,12 @@ WII_TEST(bt_remote_streams_input_reports)
    wii_bt_remote remote;
    wii_wpad wpad;
    connect_test_remote(&bt, &remote);
-   const uint16_t control = open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
-   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
+   const uint16_t control = open_hid_channel(&bt, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
 
    const uint8_t set_mode[] = {0xA2, 0x12, 0x06, 0x30, 0x00};
    WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
-   uint8_t packet[WII_BT_ACL_MAX];
-   size_t payload_length = 0;
-   pop_hid(&bt, control, packet, &payload_length); /* ack */
+   expect_ack(&bt, control, intr, 0x12u);
 
    wii_wpad_init(&wpad);
    WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
@@ -558,15 +556,21 @@ WII_TEST(bt_remote_streams_input_reports)
    WII_CHECK(wii_wpad_set_accel(&wpad, 0, 512, 512, 512));
 
    wii_bt_remote_update(&bt, &remote, &wpad);
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
    const uint8_t *report = pop_hid(&bt, intr, packet, &payload_length);
    WII_CHECK_U32(report[0], 0xA1u);
    WII_CHECK_U32(report[1], 0x30u);
-   WII_CHECK_U32(report[2] | (report[3] << 8), 0x0A00u); /* A and 1 */
+   WII_CHECK_U32((report[2] << 8) | report[3], 0x0A00u); /* A and 1, big-endian */
    WII_CHECK_U32(report[4], 0x80u); /* accel x MSB */
    WII_CHECK_U32(report[5], 0x80u);
    WII_CHECK_U32(report[6], 0x80u);
 
-   /* No change, no report. */
+   /* After the initial burst, an unchanged state sends nothing. */
+   remote.reports_sent = 8u;
+   while (bt.acl_in.count) {
+      WII_CHECK(wii_bt_pop(&bt.acl_in, packet, sizeof(packet), &payload_length));
+   }
    wii_bt_remote_update(&bt, &remote, &wpad);
    WII_CHECK_U32(bt.acl_in.count, 0u);
 }

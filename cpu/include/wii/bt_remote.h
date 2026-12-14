@@ -91,6 +91,8 @@ typedef struct wii_bt_remote
    bool last_ir_valid;
    int16_t last_ir[2];
    uint32_t last_sequence;
+   /** Data reports sent since the last link. */
+   uint32_t reports_sent;
 } wii_bt_remote;
 
 /**
@@ -186,6 +188,12 @@ wii_bt_remote_authenticated(wii_bt *bt, uint16_t handle);
  */
 void
 wii_bt_remote_encryption_changed(wii_bt *bt, uint16_t handle, bool enabled);
+
+/**
+ * @brief Answer an HCI Read Clock Offset with the remote's clock offset.
+ */
+void
+wii_bt_remote_clock_offset(wii_bt *bt, uint16_t handle);
 
 /**
  * @brief Tear the link down and queue Disconnection Complete.

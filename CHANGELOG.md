@@ -20,7 +20,10 @@ semantic versioning once there is a release to version.
   output reports, answers status requests and EEPROM reads (accelerometer
   calibration at 0x16), accepts report modes 0x30/0x31/0x35 and streams
   button and accelerometer reports from the host input model when the state
-  changes.
+  changes. The `wpad_pair` guest fixture drives libogc's own WPAD, wiiuse and
+  libbte stack: `WPAD_StartPairing` finds the remote, `WPAD_Probe(0)` returns
+  `WPAD_ERR_NONE`, and the guest reads the A button injected with
+  `WII_WPAD_BUTTONS`. Verification is on the host; a retail Wii U run is next.
 
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on

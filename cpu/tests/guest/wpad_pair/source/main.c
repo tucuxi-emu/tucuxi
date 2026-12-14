@@ -50,11 +50,17 @@ main(void)
       out[3] = (u32) probe;
       out[4] = type;
 
-      WPADData *data = WPAD_Data(0);
-      if (data) {
-         out[5] = data->data_present;
-         out[6] = data->btns_h;
-         out[7] = (u32) (s32) data->accel.x;
+      /* The link is up before the HIDP handshake finishes; scan until the
+       * first data report arrives. */
+      for (u32 spin = 0; spin < WAIT_SPINS; spin++) {
+         WPAD_ScanPads();
+         WPADData *data = WPAD_Data(0);
+         if (data && data->data_present) {
+            out[5] = data->data_present;
+            out[6] = data->btns_h;
+            out[7] = (u32) (s32) data->accel.x;
+            break;
+         }
       }
    }
 
