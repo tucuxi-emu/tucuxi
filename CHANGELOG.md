@@ -170,6 +170,11 @@ semantic versioning once there is a release to version.
   write, read back, stats, attributes, listing, usage, rename, delete, a
   traversal attempt) and reads CONF settings; the devkitPro job requires all
   of it to pass.
+- Contributor documentation for the public repository: `CONTRIBUTING.md`
+  (workflow, standards, legal rules, AI-assisted contributions),
+  `CODE_OF_CONDUCT.md`, `SECURITY.md`, `docs/roadmap.md` (milestones M0–M6
+  with exit criteria) and `docs/hardware-testing.md` (running `vm_test`,
+  reference results, what to report).
 
 ### Changed
 
