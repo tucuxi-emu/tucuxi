@@ -127,6 +127,15 @@ semantic versioning once there is a release to version.
 - High-word multiplies, timebase writes and the opcode-19 CR logical operations.
 - `wii_dsp` DSPCSR/ARAM readiness model and PI IRQ registers at
   `0xCC003000`/`0xCC003004`.
+- `vm_test` measures the interpreter: it times every `wii_cpu_run`, logs MIPS
+  and guest frame rate over UDP every two seconds and appends a `perf` line
+  (instructions, MIPS, guest fps, instructions per frame, interpreter busy
+  share) to `sd:/vm_test.txt`.
+- `tools/wiiprogs/gx_cpu_bench`: 600-frame CPU benchmark (integer CRC32,
+  single/double float, memcpy and sort; about 527,000 instructions per frame)
+  that draws a progress bar each frame and leaves a checksum at 0x80001004.
+  First retail Wii U result: 3.98 MIPS, 7.45 guest fps, 98.75% of the time in
+  the interpreter, checksum identical to the host.
 
 ### Changed
 
@@ -202,3 +211,9 @@ semantic versioning once there is a release to version.
 - `vm_test` releases partial Wii U mappings and fallback allocations on every
   initialization and shutdown path.
 - Progress-manifest type validation and finite, bounded `--fail-under` values.
+- Interpreter: `eqv` and `orc` (opcode 31, XO 284 and 412) were missing.
+  gcc emits `eqv` in table-driven CRC32 loops; `gx_cpu_bench` stopped on it.
+- Interpreter: the floating-point update and indexed loads/stores (`lfsu`,
+  `lfdu`, `stfsu`, `stfdu`, `lfsx`, `lfsux`, `lfdx`, `lfdux`, `stfsx`,
+  `stfsux`, `stfdx`, `stfdux`) were missing; only the plain D-forms and
+  `stfiwx` existed. All twelve now share one access helper.
