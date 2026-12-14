@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file perf.h
+ * @brief Interpreter throughput counters for a Wii U VM host.
+ *
+ * Guest time is the time spent inside wii_cpu_run (the interpreter plus the
+ * device ticks it calls); wall time also includes presenting frames and
+ * waiting for vsync. Reported values are fixed point with two decimals.
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include <coreinit/time.h>
+
+#include "wii/cpu.h"
+
+/**
+ * @brief Counters for one guest run.
+ *
+ * @note The caller adds to `guest` around each wii_cpu_run() call and to
+ *       `refreshes` once per display refresh; the rest is maintained here.
+ */
+typedef struct vm_perf
+{
+   OSTime start;               /**< Wall clock when the guest started. */
+   OSTime guest;               /**< Time spent inside wii_cpu_run. */
+   uint64_t first_instruction; /**< cpu->instructions at the start. */
+   uint32_t refreshes;         /**< Display refreshes while the guest ran. */
+   OSTime log_at;              /**< When the next interval report is due. */
+   uint64_t log_instructions;  /**< cpu->instructions at the last report. */
+   OSTime log_guest;           /**< `guest` at the last report. */
+   uint32_t log_frames;        /**< Guest frames at the last report. */
+   OSTime log_wall;            /**< Wall clock at the last report. */
+} vm_perf;
+
+/**
+ * @brief Start counting from now and from the CPU's current instruction count.
+ *
+ * @param[out] perf Counters to reset.
+ * @param cpu       The guest CPU about to run.
+ */
+void
+vm_perf_start(vm_perf *perf, const wii_cpu *cpu);
+
+/**
+ * @brief Summarize the whole run in one line ending in a newline.
+ *
+ * Interpreter MIPS (instructions over guest time), guest frames per second
+ * over wall time, instructions per frame and how busy the interpreter kept
+ * the core, for the result file and the log.
+ *
+ * @param perf   Counters since vm_perf_start().
+ * @param cpu    The guest CPU.
+ * @param frames Guest frames completed (0 without graphics).
+ * @param[out] out Receives the line, truncated to `size`.
+ * @param size   Size of `out`.
+ */
+void
+vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
+                size_t size);
+
+/**
+ * @brief Report MIPS and frame rate every two seconds.
+ *
+ * @param perf   Counters; the interval baseline moves on when a report is due.
+ * @param cpu    The guest CPU.
+ * @param frames Guest frames completed so far.
+ * @param[out] out Receives `mips=... guest_fps=... frames=...` (no newline).
+ * @param size   Size of `out`.
+ *
+ * @return true if an interval ended and `out` holds a report to log.
+ */
+bool
+vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
+                 size_t size);

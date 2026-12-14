@@ -49,8 +49,10 @@ debug a guest program on the host, see the debugging section of
 |---|---|
 | `cpu/` | The VM: interpreter, memory, loaders, IOS services, devices, `run_guest` |
 | `gxToGx2/` | GX decoding and the GX2 renderer, testable without a Wii U |
+| `lib/` | Shared Wii U host code (`tucuxi_vm`), used by the Wii U programs; see `lib/README.md` |
 | `tools/wiiprogs/` | Wii test programs (libogc), built in the container |
-| `tools/wiiuprogs/` | Wii U programs, including the `vm_test` harness |
+| `tools/wiiuprogs/` | Wii U programs, including the `vm_test` harness. Keep them small: code they could share goes in `lib/` |
+| `tools/` (top level) | Repository scripts: `check.sh`, agent helpers, CI, progress report |
 | `docs/` | Design, phase plans, decisions (ADRs), roadmap and status |
 
 ## Making a change

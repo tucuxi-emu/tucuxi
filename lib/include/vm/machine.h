@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file machine.h
+ * @brief A complete guest machine for a Wii U VM host.
+ *
+ * Bundles what every host sets up the same way: the guest RAM banks
+ * (vm/memory.h), the guest address space, the interrupt controller, DSP,
+ * Bluetooth dongle and Wii Remote model behind vIOS, the guest NAND on the SD
+ * card, the DOL loader and the CPU with its device tick. A host then only
+ * decides what to load and how to run and present it.
+ *
+ * Typical use:
+ *
+ * @code
+ * static vm_machine machine;  // large, and must not move once started
+ * if (vm_machine_init(&machine, "TEST", error, sizeof(error))) {
+ *    vm_machine_attach_sd_nand(&machine, &installed);  // SD card mounted
+ *    vm_machine_load_dol(&machine, path, &entry, error, sizeof(error));
+ *    vm_machine_start(&machine, entry);
+ *    wii_cpu_run(&machine.cpu, steps);
+ *    vm_machine_destroy(&machine);
+ * }
+ * @endcode
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "vm/memory.h"
+#include "wii/cpu.h"
+#include "wii/ios.h"
+#include "wii/memory.h"
+
+/** @brief Guest NAND directory on the SD card, under its mount path. */
+#define VM_SD_NAND_DIR "/wiiu/vm/nand"
+
+/**
+ * @brief Optional per-tick hook for a device the host adds (e.g. wii_gpu).
+ *
+ * @param ctx The context given to vm_machine_set_service().
+ */
+typedef void (*vm_service_fn)(void *ctx);
+
+/**
+ * @brief Everything one running guest needs.
+ *
+ * @note Fields are public so a host can reach the devices (attach MMIO
+ *       handlers to `ios`, run `cpu`, read `guest`); set them up only through
+ *       the functions below. The struct holds the NAND's file tables and is
+ *       large: give it static storage. The CPU tick points at it, so it must
+ *       not move after vm_machine_start().
+ */
+typedef struct vm_machine
+{
+   vm_memory memory;      /**< Host storage for MEM1/MEM2. */
+   wii_memory guest;      /**< Guest address space over `memory`. */
+   wii_irq irq;           /**< Hollywood interrupt controller. */
+   wii_dsp dsp;           /**< DSP mailbox and control registers. */
+   wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
+   wii_wpad wpad;         /**< Wii Remote model, fed by vm/wpad.h. */
+   wii_ios ios;           /**< vIOS: IPC and its devices. */
+   wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
+   bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
+   wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
+   unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
+   vm_service_fn service; /**< Extra device serviced on every tick, or NULL. */
+   void *service_ctx;     /**< Argument for `service`. */
+   bool ready;            /**< true between init and destroy. */
+} vm_machine;
+
+/** @brief Outcome of vm_machine_load_dol(). */
+typedef enum vm_load_result
+{
+   VM_LOAD_OK,      /**< Loaded; the entry point is valid. */
+   VM_LOAD_MISSING, /**< No readable, non-empty file at the path. */
+   VM_LOAD_INVALID, /**< The file is not a loadable DOL; see the error text. */
+} vm_load_result;
+
+/**
+ * @brief Allocate guest RAM and bring up the devices behind vIOS.
+ *
+ * Maps or allocates MEM1/MEM2, initialises the address space (with permissive
+ * MMIO, as on hardware tests), the IRQ controller, DSP, Bluetooth and WPAD
+ * model, attaches them to vIOS, starts the padscore backend and writes the
+ * boot information for `game_id`.
+ *
+ * @param[out] machine Machine to set up. Cleared first.
+ * @param game_id      Four-character game ID for the boot information.
+ * @param[out] error   Optional buffer for the reason on failure.
+ * @param error_size   Size of `error`.
+ *
+ * @return true on success; check `machine->memory.mapped` for the RAM layout.
+ *         On failure nothing is left allocated.
+ */
+bool
+vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t error_size);
+
+/**
+ * @brief Put the guest NAND in sd:/wiiu/vm/nand and attach it to vIOS.
+ *
+ * Creates the directory and the default system files (SYSCONF,
+ * setting.txt) on first use. The SD card must be mounted
+ * (WHBMountSdCard()) and stay mounted while the guest runs.
+ *
+ * @param machine         Machine from vm_machine_init().
+ * @param[out] installed  Optional: the wii_nand_install_defaults() result
+ *                        (WII_FS_OK, or the FS error; the NAND is still used).
+ *
+ * @return false if the directory is unusable; the guest then runs without
+ *         a NAND.
+ */
+bool
+vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed);
+
+/**
+ * @brief Load a DOL from a host file into guest memory.
+ *
+ * @param machine      Machine from vm_machine_init().
+ * @param path         Host path of the DOL.
+ * @param[out] entry   Receives the entry point on VM_LOAD_OK.
+ * @param[out] error   Optional buffer for the reason on VM_LOAD_INVALID.
+ * @param error_size   Size of `error`.
+ *
+ * @return VM_LOAD_OK, VM_LOAD_MISSING or VM_LOAD_INVALID.
+ */
+vm_load_result
+vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char *error,
+                    size_t error_size);
+
+/**
+ * @brief Register a device to service on every CPU tick, before vIOS.
+ *
+ * @param machine Machine from vm_machine_init().
+ * @param service Called with `ctx` on every tick; NULL removes it.
+ * @param ctx     Argument for `service`.
+ */
+void
+vm_machine_set_service(vm_machine *machine, vm_service_fn service, void *ctx);
+
+/**
+ * @brief Set up the CPU at `entry` in guest mode, ready for wii_cpu_run().
+ *
+ * `sc` halts the run (the hardware tests exit through it), and every tick
+ * polls the Wii Remotes (every 256 ticks), services the host device, updates
+ * the IRQ line and ticks vIOS.
+ *
+ * @param machine Machine from vm_machine_init(); must not move afterwards.
+ * @param entry   Guest entry point.
+ */
+void
+vm_machine_start(vm_machine *machine, uint32_t entry);
+
+/**
+ * @brief Stop the WPAD backend, close NAND files and release guest RAM.
+ *
+ * Call before unmounting the SD card. Safe on a cleared or failed machine.
+ *
+ * @param machine Machine to tear down; cleared afterwards.
+ */
+void
+vm_machine_destroy(vm_machine *machine);

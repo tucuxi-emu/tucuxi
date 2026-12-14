@@ -17,3 +17,6 @@ or Cemu.
 
 Each program has its own `build.sh` and README. Keep these programs small: they
 exist to prove a layer works before the `gxToGx2` translation layer depends on it.
+Code a program needs that is not specific to it (guest RAM mapping, for
+example) goes in the `tucuxi_vm` library under [`lib/`](../../lib/README.md),
+not in the program's `source/`.

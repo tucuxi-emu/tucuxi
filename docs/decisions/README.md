@@ -10,6 +10,7 @@ proposed, accepted, superseded, rejected.
 | [0003](0003-wpad-bluetooth-emulation.md) | Wii Remote input through an emulated Bluetooth controller | proposed |
 | [0004](0004-tev-on-latte.md) | TEV on Latte: how GX pixel pipelines become GX2 shaders | proposed |
 | [0005](0005-host-backed-nand.md) | The guest NAND is a host directory | proposed |
+| [0006](0006-shared-wiiu-host-library.md) | Shared Wii U host code lives in `lib/`, not in `tools/` | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

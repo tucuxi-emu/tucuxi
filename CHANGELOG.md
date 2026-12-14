@@ -206,6 +206,16 @@ semantic versioning once there is a release to version.
   is the maintainer's (recorded in the ADRs), most code is written by AI
   agents (local and cloud models) under that direction, and every change is reviewed, tested and
   checked on hardware. It also explains why AI is used at all.
+- New top-level `lib/` for shared Wii U host code, so `tools/` goes back to
+  holding scripts and small test programs (ADR 0006). Its first piece is the
+  `tucuxi_vm` library with `vm_memory` (`lib/include/vm/memory.h`), the guest
+  MEM1/MEM2 mapping that was inline in `vm_test`'s `main.c`; `vm_test` now
+  links it. Behaviour is unchanged.
+  The padscore Wii Remote backend moved there too (`vm/wpad.h`, `vm_wpad_*`,
+  formerly `vm_test`'s `wpad_wiiu.c`), the throughput counters
+  (`vm/perf.h`) and the machine setup (`vm/machine.h`: guest RAM, vIOS and
+  its devices, the SD-card NAND, DOL loading, the CPU and its tick), so
+  `vm_test`'s `main.c` keeps only what is specific to the harness.
 
 ### Fixed
 

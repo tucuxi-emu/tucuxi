@@ -55,7 +55,9 @@ Names describe meaning, not type: `entry_point` is better than `addr2`.
 ## Headers
 
 - `#pragma once`.
-- Public headers live in `cpu/include/wii/`; implementation details stay in
+- Public headers live in `cpu/include/wii/` (the portable VM),
+  `gxToGx2/include/gx/` (GX translation) or `lib/include/vm/` (Wii U host
+  code, `vm_` prefix instead of `wii_`); implementation details stay in
   `src/`.
 - A header must be self-contained: include what it uses.
 - Do not expose internal structs unless callers need them. `wii_memory`,

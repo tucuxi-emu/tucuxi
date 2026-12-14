@@ -93,6 +93,9 @@ tools/wiiprogs/gx_libogc_spin/build.sh     # a Wii program (.dol)
 tools/wiiuprogs/vm_test/build.sh           # the Wii U harness (.wuhb)
 ```
 
+Shared Wii U host code used by these programs, such as the guest RAM
+mapping, lives in [`lib/`](lib/README.md).
+
 [Testing on hardware](docs/hardware-testing.md) explains how to run `vm_test`
 on a Wii U and what to send back. Hardware reports are one of the most useful
 contributions.

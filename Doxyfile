@@ -7,6 +7,8 @@ OUTPUT_DIRECTORY       = docs/doxygen
 
 INPUT                  = cpu/include \
                          cpu/src \
+                         lib/include \
+                         lib/source \
                          docs/README.md \
                          docs/cpu-side.md \
                          docs/phase1.md \

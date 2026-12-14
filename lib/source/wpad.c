@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "wpad_wiiu.h"
+#include "vm/wpad.h"
 
 #include <string.h>
 
@@ -8,7 +8,7 @@
 static bool s_ready;
 
 void
-wpad_wiiu_init(wii_wpad *wpad)
+vm_wpad_init(wii_wpad *wpad)
 {
    if (!wpad) {
       return;
@@ -55,7 +55,7 @@ update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
 }
 
 void
-wpad_wiiu_poll(wii_wpad *wpad)
+vm_wpad_poll(wii_wpad *wpad)
 {
    if (!s_ready || !wpad) {
       return;
@@ -77,7 +77,7 @@ wpad_wiiu_poll(wii_wpad *wpad)
 }
 
 void
-wpad_wiiu_shutdown(void)
+vm_wpad_shutdown(void)
 {
    if (s_ready) {
       WPADShutdown();
