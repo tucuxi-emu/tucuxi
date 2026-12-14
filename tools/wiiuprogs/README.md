@@ -14,6 +14,8 @@ or Cemu.
   privileged instructions, and recover from a DSI.
 - `vm_test` — Phase 2 VM host: maps guest RAM, loads a DOL from SD and runs the
   interpreter on hardware.
+- `launcher` — picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it on the
+  shared VM library (issue #26, ADR 0008).
 
 Each program has its own `build.sh` and README. Keep these programs small: they
 exist to prove a layer works before the `gxToGx2` translation layer depends on it.
