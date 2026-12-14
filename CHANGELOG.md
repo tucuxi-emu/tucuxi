@@ -216,6 +216,13 @@ semantic versioning once there is a release to version.
 - ADR 0004 accepted: TEV pixel pipelines become GLSL generated per shader
   ID, compiled on the console with CafeGLSL and cached, with precompiled
   fallbacks. The hardware measurements (issue #3) are in the ADR.
+- The TEV shader generator (issue #4): `gx_tev_pixel_glsl` writes the GLSL
+  4.50 pixel shader for a shader ID in integer arithmetic following
+  Dolphin (all 16 stages, compare modes, swaps, konst, destinations, alpha
+  test), with the uniform block layout the renderer fills
+  (`gx_tev_uniforms`) and a matching vertex shader. Host tests cover every
+  `GX_SetTevOp` preset, with golden files; `vm_test`'s benchmark now
+  compiles generated shaders on the console.
 
 ### Changed
 

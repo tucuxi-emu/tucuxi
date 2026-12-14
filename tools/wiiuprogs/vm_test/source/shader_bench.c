@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "shader_bench.h"
 
-#include <stdarg.h>
+#include "gx/tev_glsl.h"
+
 #include <stdio.h>
 #include <string.h>
 
@@ -74,6 +75,59 @@ preset_state(gx_draw_state *state, unsigned stages, unsigned variant)
    }
 }
 
+/* GX_SetTevOp(stage, mode) as libogc writes it: stage 0 reads the raster
+ * colour, later stages the previous result. */
+enum { MODE_MODULATE, MODE_DECAL, MODE_BLEND, MODE_REPLACE, MODE_PASSCLR };
+
+static void
+tev_op(gx_tev_stage *stage, unsigned index, unsigned mode)
+{
+   const unsigned color = index == 0 ? CC_RASC : CC_CPREV;
+   const unsigned alpha = index == 0 ? CA_RASA : CA_APREV;
+   memset(&stage->color, 0, sizeof(stage->color));
+   memset(&stage->alpha, 0, sizeof(stage->alpha));
+   switch (mode) {
+   case MODE_MODULATE:
+      combiner(&stage->color, CC_ZERO, CC_TEXC, color, CC_ZERO);
+      combiner(&stage->alpha, CA_ZERO, CA_TEXA, alpha, CA_ZERO);
+      break;
+   case MODE_DECAL:
+      combiner(&stage->color, color, CC_TEXC, CC_TEXA, CC_ZERO);
+      combiner(&stage->alpha, CA_ZERO, CA_ZERO, CA_ZERO, alpha);
+      break;
+   case MODE_BLEND:
+      combiner(&stage->color, color, CC_ONE, CC_TEXC, CC_ZERO);
+      combiner(&stage->alpha, CA_ZERO, CA_TEXA, alpha, CA_ZERO);
+      break;
+   case MODE_REPLACE:
+      combiner(&stage->color, CC_ZERO, CC_ZERO, CC_ZERO, CC_TEXC);
+      combiner(&stage->alpha, CA_ZERO, CA_ZERO, CA_ZERO, CA_TEXA);
+      break;
+   default:
+      combiner(&stage->color, CC_ZERO, CC_ZERO, CC_ZERO, color);
+      combiner(&stage->alpha, CA_ZERO, CA_ZERO, CA_ZERO, alpha);
+      break;
+   }
+}
+
+/* The five presets alone, then four common two-stage pairs. */
+static const uint8_t s_presets[SHADER_BENCH_PRESETS][2] = {
+   { MODE_MODULATE, 0xFF }, { MODE_DECAL, 0xFF },   { MODE_BLEND, 0xFF },
+   { MODE_REPLACE, 0xFF },  { MODE_PASSCLR, 0xFF }, { MODE_MODULATE, MODE_BLEND },
+   { MODE_MODULATE, MODE_DECAL }, { MODE_REPLACE, MODE_MODULATE },
+   { MODE_PASSCLR, MODE_MODULATE },
+};
+
+static void
+tev_preset_state(gx_draw_state *state, const uint8_t modes[2])
+{
+   const unsigned stages = modes[1] == 0xFF ? 1u : 2u;
+   preset_state(state, stages, 0);
+   for (unsigned i = 0; i < stages; i++) {
+      tev_op(&state->stages[i], i, modes[i]);
+   }
+}
+
 static void
 probe_id(gx_shader_id *id, unsigned probe)
 {
@@ -86,10 +140,20 @@ probe_id(gx_shader_id *id, unsigned probe)
 unsigned
 shader_bench_queue(gx_shader_cache *cache)
 {
+   /* Count table entries, not requests: equal setups share one shader (the
+    * MODULATE preset is also the first 1-stage chain). */
+   const uint32_t before = cache->count;
    unsigned queued = 0;
    for (unsigned probe = 0; probe < SHADER_BENCH_PROBES; probe++) {
       gx_shader_id id;
       probe_id(&id, probe);
+      queued += gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_PRESET) != NULL;
+   }
+   for (unsigned p = 0; p < SHADER_BENCH_PRESETS; p++) {
+      gx_draw_state state;
+      gx_shader_id id;
+      tev_preset_state(&state, s_presets[p]);
+      gx_shader_id_from_state(&state, &id);
       queued += gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_PRESET) != NULL;
    }
    /* The measured sizes first, then every other stage count up to 16: about
@@ -112,7 +176,8 @@ shader_bench_queue(gx_shader_cache *cache)
          }
       }
    }
-   return queued;
+   (void) queued;
+   return cache->count - before;
 }
 
 bool
@@ -128,108 +193,6 @@ shader_bench_kind(const gx_shader_id *id, int *probe, unsigned *stages)
    return *stages >= 1 && *stages <= GX_TEV_STAGES;
 }
 
-/* Append to a bounded buffer; `*used` stops growing once it is full. */
-typedef struct text
-{
-   char *out;
-   size_t size;
-   size_t used;
-   bool overflow;
-} text;
-
-static void
-put(text *t, const char *format, ...)
-{
-   if (t->overflow) {
-      return;
-   }
-   va_list args;
-   va_start(args, format);
-   const int n = vsnprintf(t->out + t->used, t->size - t->used, format, args);
-   va_end(args);
-   if (n < 0 || (size_t) n >= t->size - t->used) {
-      t->overflow = true;
-      return;
-   }
-   t->used += (size_t) n;
-}
-
-static const char *
-color_input(unsigned selector, unsigned konst)
-{
-   static char konst_text[24];
-   switch (selector) {
-   case CC_CPREV: return "prev.rgb";
-   case 1: return "prev.aaa";
-   case CC_C0: return "regs[1].rgb";
-   case 3: return "regs[1].aaa";
-   case 4: return "regs[2].rgb";
-   case 5: return "regs[2].aaa";
-   case 6: return "regs[3].rgb";
-   case 7: return "regs[3].aaa";
-   case CC_TEXC: return "tex.rgb";
-   case CC_TEXA: return "tex.aaa";
-   case CC_RASC: return "ras.rgb";
-   case CC_RASA: return "ras.aaa";
-   case CC_ONE: return "vec3(1.0)";
-   case CC_HALF: return "vec3(0.5)";
-   case CC_KONST:
-      snprintf(konst_text, sizeof(konst_text), "konst[%u].rgb", konst & 3u);
-      return konst_text;
-   default: return "vec3(0.0)";
-   }
-}
-
-static const char *
-alpha_input(unsigned selector, unsigned konst)
-{
-   static char konst_text[24];
-   switch (selector) {
-   case CA_APREV: return "prev.a";
-   case CA_A0: return "regs[1].a";
-   case 2: return "regs[2].a";
-   case 3: return "regs[3].a";
-   case CA_TEXA: return "tex.a";
-   case CA_RASA: return "ras.a";
-   case CA_KONST:
-      snprintf(konst_text, sizeof(konst_text), "konst[%u].a", konst & 3u);
-      return konst_text;
-   default: return "0.0";
-   }
-}
-
-/* d +/- mix(a, b, c), biased, scaled and clamped, from 9 key bytes. */
-static void
-put_combine(text *t, const char *type, const uint8_t *c, const char *a, const char *b,
-            const char *sel, const char *d)
-{
-   static const char *bias[4] = { "", " + 0.5", " - 0.5", "" };
-   static const char *scale[4] = { "1.0", "2.0", "4.0", "0.5" };
-   put(t, "      %s v = (%s %s mix(%s, %s, %s)%s) * %s;\n", type, d, c[5] ? "-" : "+", a, b, sel,
-       bias[c[4] & 3u], scale[c[7] & 3u]);
-   if (c[6]) {
-      put(t, "      v = clamp(v, 0.0, 1.0);\n");
-   }
-}
-
-static void
-write_probe(text *t, unsigned probe)
-{
-   if (probe == 0) {
-      put(t, "#version 330 core\n"
-             "in vec4 color0;\n"
-             "layout(location = 0) out vec4 fragColor;\n"
-             "void main() { fragColor = color0; }\n");
-   } else {
-      put(t, "#version 450\n"
-             "layout(binding = 0) uniform sampler2D tex0;\n"
-             "layout(location = 0) in vec4 color0;\n"
-             "layout(location = 1) in vec3 coord0;\n"
-             "layout(location = 0) out vec4 fragColor;\n"
-             "void main() { fragColor = color0 * texture(tex0, coord0.xy); }\n");
-   }
-}
-
 bool
 shader_bench_source(void *ctx, const gx_shader_id *id, char *source, size_t size)
 {
@@ -239,61 +202,22 @@ shader_bench_source(void *ctx, const gx_shader_id *id, char *source, size_t size
    if (!shader_bench_kind(id, &probe, &stages)) {
       return false;
    }
-   text t = { source, size, 0, false };
-   if (probe >= 0) {
-      write_probe(&t, (unsigned) probe);
-      return !t.overflow;
+   if (probe == 0) {
+      return snprintf(source, size,
+                      "#version 330 core\n"
+                      "in vec4 color0;\n"
+                      "layout(location = 0) out vec4 fragColor;\n"
+                      "void main() { fragColor = color0; }\n") < (int) size;
    }
-
-   const unsigned coords = id->key[2];
-   const uint8_t *stage_keys = id->key + 8;
-   unsigned samplers = 0;
-   for (unsigned i = 0; i < stages; i++) {
-      const uint8_t slot = stage_keys[i * 32u + 18u];
-      if (slot != 0xFF && slot + 1u > samplers) {
-         samplers = slot + 1u;
-      }
+   if (probe == 1) {
+      return snprintf(source, size,
+                      "#version 450\n"
+                      "layout(binding = 0) uniform sampler2D tex0;\n"
+                      "layout(location = 0) in vec4 color0;\n"
+                      "layout(location = 1) in vec3 coord0;\n"
+                      "layout(location = 0) out vec4 fragColor;\n"
+                      "void main() { fragColor = color0 * texture(tex0, coord0.xy); }\n") <
+             (int) size;
    }
-
-   put(&t, "#version 330 core\n"
-           "layout(std140) uniform Tev\n"
-           "{\n"
-           "   vec4 regs[4];\n"
-           "   vec4 konst[4];\n"
-           "};\n");
-   for (unsigned s = 0; s < samplers; s++) {
-      put(&t, "uniform sampler2D tex%u;\n", s);
-   }
-   put(&t, "in vec4 color0;\n");
-   for (unsigned c = 0; c < coords; c++) {
-      put(&t, "in vec3 coord%u;\n", c);
-   }
-   put(&t, "layout(location = 0) out vec4 fragColor;\n"
-           "void main()\n"
-           "{\n"
-           "   vec4 prev = regs[0];\n"
-           "   vec4 ras = color0;\n");
-   for (unsigned i = 0; i < stages; i++) {
-      const uint8_t *k = stage_keys + i * 32u;
-      const uint8_t *color = k;
-      const uint8_t *alpha = k + 9;
-      const uint8_t slot = k[18];
-      const unsigned coord = coords ? k[19] % coords : 0;
-      put(&t, "   {\n");
-      if (slot != 0xFF && coords) {
-         put(&t, "      vec4 tex = texture(tex%u, coord%u.xy / coord%u.z);\n", slot, coord, coord);
-      } else {
-         put(&t, "      vec4 tex = vec4(0.0);\n");
-      }
-      put(&t, "      vec4 out_value;\n      {\n");
-      put_combine(&t, "vec3", color, color_input(color[0], k[22]), color_input(color[1], k[22]),
-                  color_input(color[2], k[22]), color_input(color[3], k[22]));
-      put(&t, "      out_value.rgb = v;\n      }\n      {\n");
-      put_combine(&t, "float", alpha, alpha_input(alpha[0], k[23]),
-                  alpha_input(alpha[1], k[23]), alpha_input(alpha[2], k[23]),
-                  alpha_input(alpha[3], k[23]));
-      put(&t, "      out_value.a = v;\n      }\n      prev = out_value;\n   }\n");
-   }
-   put(&t, "   fragColor = prev;\n}\n");
-   return !t.overflow;
+   return gx_tev_pixel_glsl(id, source, size, NULL);
 }

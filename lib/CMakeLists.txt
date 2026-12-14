@@ -72,6 +72,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/shader/shader_cache.c
 		${GXTOGX2_DIR}/src/shader/shader_id.c
 		${GXTOGX2_DIR}/src/shader/shader_store.c
+		${GXTOGX2_DIR}/src/shader/tev_glsl.c
 	)
 	target_include_directories(tucuxi_vm_gx PUBLIC ${GXTOGX2_DIR}/include)
 	target_compile_definitions(tucuxi_vm_gx PUBLIC WII_HAVE_GXTOGX2=1)
