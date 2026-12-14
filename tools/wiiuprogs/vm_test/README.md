@@ -10,9 +10,10 @@ Runs the Phase 2 virtual-machine core on hardware. It:
 - prints the halt reason, `r3` and the result word on the TV/GamePad console.
 
 The machine itself (memory, vIOS and its devices, NAND, DOL loading, CPU)
-comes from the `tucuxi_vm` library in [`lib/`](../../../lib/README.md);
-`source/main.c` holds only the harness: the fallback program, pacing and
-presentation, and the result file.
+and the frame loop (GX device, pacing, GX2 presentation) come from the
+`tucuxi_vm` and `tucuxi_vm_gx` libraries in [`lib/`](../../../lib/README.md);
+`source/main.c` holds only the harness: the fallback program, when to stop,
+the status colours and the result file.
 
 It is the hardware harness, not a launcher: full IOS services and guest thread
 scheduling are not implemented yet.

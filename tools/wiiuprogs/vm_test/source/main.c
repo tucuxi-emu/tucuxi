@@ -23,7 +23,6 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include <coreinit/thread.h>
@@ -33,7 +32,6 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
-#include "vm/file.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "wii/cpu.h"
@@ -44,8 +42,7 @@
 #include <whb/gfx.h>
 #include <whb/log_udp.h>
 
-#include "gx/gx2_renderer.h"
-#include "wii/gpu.h"
+#include "vm/display.h"
 #endif
 
 static void
@@ -147,12 +144,7 @@ report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
 }
 
 #ifdef WII_HAVE_GXTOGX2
-/* Guest pacing: each display refresh runs the guest until it completes one
- * frame, like a Wii game waiting for vsync, in chunks of VM_CHUNK_STEPS and
- * at most VM_SLICE_STEPS (a guest that draws nothing still makes progress).
- * VM_MAX_STEPS bounds the whole run. */
-#define VM_CHUNK_STEPS 2000u
-#define VM_SLICE_STEPS 2000000u
+/* The whole graphics run is bounded; vm/display.h paces each refresh. */
 #define VM_MAX_STEPS 4000000000ull
 
 /* Clear colour by VM state: blue while the guest runs, green once it exits
@@ -172,102 +164,45 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
    }
 }
 
-/* Run the guest between frames and present its GX output until the user
- * leaves the app. */
-static void
-service_gpu(void *ctx)
-{
-   wii_gpu_service(ctx);
-}
-
+/* Run the guest one frame per refresh and present its GX output until the
+ * user leaves the app; report once the guest stops. */
 static void
 run_with_graphics(vm_machine *machine, bool loaded)
 {
-   wii_cpu *cpu = &machine->cpu;
-   wii_memory *guest = &machine->guest;
-   const bool mapped = machine->memory.mapped;
-   static uint8_t capture[256 * 1024];
-   static gx_frame frames[2];
-   static wii_gpu gpu;
-   static gx2_renderer renderer;
-
-   wii_gpu_init(&gpu, guest, &machine->irq, capture, sizeof(capture), frames);
-   wii_ios_attach_broadway(&machine->ios, wii_gpu_mmio, &gpu);
-   vm_machine_set_service(machine, service_gpu, &gpu);
-
-   size_t gsh_size = 0;
-   uint8_t *gsh = vm_read_file("/vol/content/pos_col_shader.gsh", &gsh_size);
-   const bool have_renderer = gsh != NULL && gx2_renderer_init(&renderer, gsh);
-   free(gsh);
-   if (!have_renderer) {
+   /* Static: large, and the machine's tick points into it. */
+   static vm_display display;
+   if (!vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh")) {
       WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
    }
 
+   wii_cpu *cpu = &machine->cpu;
    wii_halt_reason reason = WII_HALT_NONE;
-   uint64_t executed = 0;
    bool running = true;
    vm_perf perf;
    vm_perf_start(&perf, cpu);
    while (WHBProcIsRunning()) {
       if (running) {
-         const uint32_t frames_before = gpu.frames_completed;
-         uint32_t slice = 0;
-         const OSTime slice_start = OSGetSystemTime();
-         do {
-            cpu->halt = WII_HALT_NONE;
-            reason = wii_cpu_run(cpu, VM_CHUNK_STEPS);
-            slice += VM_CHUNK_STEPS;
-         } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
-                  gpu.frames_completed == frames_before);
-         perf.guest += OSGetSystemTime() - slice_start;
-         perf.refreshes++;
-         executed += slice;
+         reason = vm_display_run_frame(&display, machine, &perf);
+         const uint32_t frames = display.gpu.frames_completed;
          char rate[96];
-         if (vm_perf_interval(&perf, cpu, gpu.frames_completed, rate, sizeof(rate))) {
+         if (vm_perf_interval(&perf, cpu, frames, rate, sizeof(rate))) {
             WHBLogPrintf("vm_test: %s", rate);
          }
-         if (reason != WII_HALT_STEP_LIMIT || executed >= VM_MAX_STEPS) {
+         if (reason != WII_HALT_STEP_LIMIT || display.executed >= VM_MAX_STEPS) {
             running = false;
-            const gx_trace *c = &gpu.counts;
             char extra[512];
-            const int used =
-               snprintf(extra, sizeof(extra),
-                        "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
-                        "unknown=%u lost=%u\n",
-                        c->primitives, c->vertices, c->lists, c->draw_done,
-                        gpu.frames_completed, c->unknown, gpu.capture.lost_bytes);
-            vm_perf_summary(&perf, cpu, gpu.frames_completed, extra + used,
-                            sizeof(extra) - (size_t) used);
-            report(cpu, guest, mapped, loaded, reason, extra);
+            const int used = vm_display_summary(&display, extra, sizeof(extra));
+            vm_perf_summary(&perf, cpu, frames, extra + used, sizeof(extra) - (size_t) used);
+            report(cpu, &machine->guest, machine->memory.mapped, loaded, reason, extra);
          }
-      }
-
-      const gx_frame *frame = wii_gpu_take_frame(&gpu);
-      if (frame && have_renderer) {
-         gx2_renderer_upload(&renderer, frame);
       }
 
       float rgb[3];
       vm_status_colour(loaded, running, reason, rgb);
-      WHBGfxBeginRender();
-      WHBGfxBeginRenderTV();
-      WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
-      if (have_renderer) {
-         gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer());
-      }
-      WHBGfxFinishRenderTV();
-      WHBGfxBeginRenderDRC();
-      WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
-      if (have_renderer) {
-         gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer());
-      }
-      WHBGfxFinishRenderDRC();
-      WHBGfxFinishRender();
+      vm_display_present(&display, rgb);
    }
 
-   if (have_renderer) {
-      gx2_renderer_free(&renderer);
-   }
+   vm_display_free(&display);
 }
 #endif
 

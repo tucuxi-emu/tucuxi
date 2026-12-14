@@ -216,6 +216,11 @@ semantic versioning once there is a release to version.
   (`vm/perf.h`) and the machine setup (`vm/machine.h`: guest RAM, vIOS and
   its devices, the SD-card NAND, DOL loading, the CPU and its tick), so
   `vm_test`'s `main.c` keeps only what is specific to the harness.
+- `vm_test`'s frame loop moved to `lib/` as `vm_display` (`vm/display.h`) in
+  a new optional `tucuxi_vm_gx` library, built when gxToGx2 is present: the
+  `wii_gpu` device, the gxToGx2 renderer, one guest frame per display
+  refresh and drawing on the TV and GamePad. `vm_test` links it instead of
+  compiling the GX sources itself. Behaviour is unchanged.
 
 ### Fixed
 
