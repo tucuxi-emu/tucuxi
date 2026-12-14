@@ -16,7 +16,11 @@ semantic versioning once there is a release to version.
   control and interrupt channels, negotiates the host's MTU and closes
   channels on request. Host tests cover enabled and disabled remotes, address
   matching, connection timeouts, disconnection, channel setup and refusal of
-  a second channel for the same PSM.
+  a second channel for the same PSM. The remote speaks HIDP: it acknowledges
+  output reports, answers status requests and EEPROM reads (accelerometer
+  calibration at 0x16), accepts report modes 0x30/0x31/0x35 and streams
+  button and accelerometer reports from the host input model when the state
+  changes.
 
 - The first end-to-end Wii to Wii U graphics path. `vm_test`, built with the
   gxToGx2 submodule, runs a libogc GX program and draws its frames with GX2 on

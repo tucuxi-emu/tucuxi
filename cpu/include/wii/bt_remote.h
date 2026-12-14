@@ -27,6 +27,7 @@
 #include <stdint.h>
 
 #include "wii/bt.h"
+#include "wii/wpad.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -76,6 +77,20 @@ typedef struct wii_bt_remote
    wii_bt_remote_channel channels[WII_BT_REMOTE_CHANNELS];
    /** Next local channel identifier to hand out. */
    uint16_t next_cid;
+   /** Slot in the host input model this remote takes its state from. */
+   unsigned slot;
+   /** Report mode the host asked for (0x30, 0x31, 0x35), or 0 when off. */
+   uint8_t report_mode;
+   /** LEDs the host switched on, bit 0 is LED1. */
+   uint8_t leds;
+   /** True when the host asked for continuous reporting. */
+   bool continuous;
+   /** Input state the last report described, for change detection. */
+   uint32_t last_buttons;
+   int16_t last_accel[3];
+   bool last_ir_valid;
+   int16_t last_ir[2];
+   uint32_t last_sequence;
 } wii_bt_remote;
 
 /**
@@ -195,6 +210,17 @@ wii_bt_remote_disconnect(wii_bt *bt, wii_bt_remote *remote, uint16_t handle, uin
  */
 bool
 wii_bt_remote_acl(wii_bt *bt, wii_bt_remote *remote, const uint8_t *packet, size_t length);
+
+/**
+ * @brief Send an HID input report when the host's input changed.
+ *
+ * Does nothing until the host has opened and configured the interrupt
+ * channel and asked for a report mode. Reads the remote's slot from @p wpad.
+ *
+ * @param wpad Input model the report comes from.
+ */
+void
+wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad);
 
 /** @} */
 

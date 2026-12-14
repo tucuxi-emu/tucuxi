@@ -440,3 +440,133 @@ WII_TEST(bt_remote_ignores_acl_for_another_handle)
    WII_CHECK(send_acl(&bt, 2, 0x0001, connect, sizeof(connect)));
    WII_CHECK_U32(bt.acl_in.count, 0u);
 }
+
+/* Open and configure one HIDP channel. Returns its local identifier. */
+static uint16_t
+open_hid_channel(wii_bt *bt, wii_bt_remote *remote, uint16_t psm, uint16_t scid)
+{
+   (void) remote;
+   uint8_t connect[] = {0x02, (uint8_t) scid, 0x04, 0x00,
+                        (uint8_t) (psm & 0xFFu), (uint8_t) (psm >> 8),
+                        (uint8_t) scid, 0x00};
+   WII_CHECK(send_acl(bt, 1, 0x0001, connect, sizeof(connect)));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t command_length = 0;
+   const uint8_t *rsp = pop_signal(bt, 0x03u, (uint8_t) scid, &command_length, packet);
+   const uint16_t local = (uint16_t) (rsp[0] | (rsp[1] << 8));
+
+   uint8_t config[] = {0x04, (uint8_t) scid, 0x08, 0x00,
+                       (uint8_t) (local & 0xFFu), (uint8_t) (local >> 8),
+                       0x00, 0x00, 0x01, 0x02, 0xB9, 0x00};
+   WII_CHECK(send_acl(bt, 1, 0x0001, config, sizeof(config)));
+   pop_signal(bt, 0x05u, (uint8_t) scid, &command_length, packet);
+   return local;
+}
+
+/* Send an HIDP payload on a channel from the host. */
+static bool
+send_hid(wii_bt *bt, uint16_t cid, const uint8_t *data, size_t length)
+{
+   return send_acl(bt, 1, cid, data, length);
+}
+
+/* Pop one ACL packet and return its HIDP payload after checking the channel.
+ * The payload starts with the HIDP header byte. */
+static const uint8_t *
+pop_hid(wii_bt *bt, uint16_t expected_cid, uint8_t *packet, size_t *payload_length)
+{
+   size_t length = 0;
+   WII_CHECK(wii_bt_pop(&bt->acl_in, packet, WII_BT_ACL_MAX, &length));
+   WII_CHECK(length >= 9u);
+   WII_CHECK_U32(packet[6] | (packet[7] << 8), expected_cid);
+   *payload_length = (size_t) (packet[4] | (packet[5] << 8));
+   return packet + 8;
+}
+
+WII_TEST(bt_remote_hidp_acks_report_mode)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   connect_test_remote(&bt, &remote);
+   const uint16_t control = open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
+
+   /* HIDP DATA output on the interrupt channel, as wiiuse sends it:
+    * report mode 0x31, ACK and continuous. */
+   const uint8_t set_mode[] = {0xA2, 0x12, 0x06, 0x31, 0x00};
+   WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+   WII_CHECK_U32(remote.report_mode, 0x31u);
+   WII_CHECK(remote.continuous);
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   const uint8_t *ack = pop_hid(&bt, control, packet, &payload_length);
+   WII_CHECK_U32(payload_length, 1u);
+   WII_CHECK_U32(ack[0], 0x00u); /* handshake success */
+   WII_CHECK_U32(bt.acl_in.count, 0u);
+}
+
+WII_TEST(bt_remote_answers_status_and_reads_calibration)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
+   (void) open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
+
+   const uint8_t status[] = {0xA2, 0x15, 0x00};
+   WII_CHECK(send_hid(&bt, intr, status, sizeof(status)));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   const uint8_t *reply = pop_hid(&bt, intr, packet, &payload_length);
+   WII_CHECK_U32(reply[0], 0xA1u);
+   WII_CHECK_U32(reply[1], 0x20u); /* status report */
+   WII_CHECK_U32(reply[7], 0xC0u); /* battery */
+
+   const uint8_t read[] = {0xA2, 0x17, 0x00, 0x00, 0x00, 0x16, 0x00, 0x07};
+   WII_CHECK(send_hid(&bt, intr, read, sizeof(read)));
+   reply = pop_hid(&bt, intr, packet, &payload_length);
+   WII_CHECK_U32(reply[0], 0xA1u);
+   WII_CHECK_U32(reply[1], 0x21u); /* read reply */
+   WII_CHECK_U32(reply[4], 0x60u); /* 7 bytes, no error */
+   WII_CHECK_U32(reply[6], 0x16u); /* address low */
+   WII_CHECK_U32(reply[7], 0x80u); /* calibration zero-g x */
+   WII_CHECK_U32(reply[11], 0x9Au); /* calibration one-g x */
+   WII_CHECK_U32(bt.acl_in.count, 0u);
+}
+
+WII_TEST(bt_remote_streams_input_reports)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   connect_test_remote(&bt, &remote);
+   const uint16_t control = open_hid_channel(&bt, &remote, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, &remote, 0x0013u, 0x42u);
+
+   const uint8_t set_mode[] = {0xA2, 0x12, 0x06, 0x30, 0x00};
+   WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   pop_hid(&bt, control, packet, &payload_length); /* ack */
+
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   WII_CHECK(wii_wpad_set_buttons(&wpad, 0, WII_WPAD_BUTTON_A | WII_WPAD_BUTTON_1));
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 512, 512, 512));
+
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   const uint8_t *report = pop_hid(&bt, intr, packet, &payload_length);
+   WII_CHECK_U32(report[0], 0xA1u);
+   WII_CHECK_U32(report[1], 0x30u);
+   WII_CHECK_U32(report[2] | (report[3] << 8), 0x0A00u); /* A and 1 */
+   WII_CHECK_U32(report[4], 0x80u); /* accel x MSB */
+   WII_CHECK_U32(report[5], 0x80u);
+   WII_CHECK_U32(report[6], 0x80u);
+
+   /* No change, no report. */
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   WII_CHECK_U32(bt.acl_in.count, 0u);
+}

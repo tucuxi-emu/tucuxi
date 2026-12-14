@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "wii/bt_remote.h"
 #include "wii/di.h"
 
 #define IPC_REG_PPCMSG  0u
@@ -214,6 +215,9 @@ static void
 service_bt(wii_ios *ios)
 {
    if (ios->bt && ios->bt_fd >= 0) {
+      if (ios->wpad) {
+         wii_bt_remote_update(ios->bt, ios->bt->remote, ios->wpad);
+      }
       service_endpoint(ios, &ios->bt_event_reads, &ios->bt->events);
       service_endpoint(ios, &ios->bt_acl_reads, &ios->bt->acl_in);
    }

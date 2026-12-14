@@ -49,6 +49,16 @@ reset_channels(wii_bt_remote *remote)
    remote->next_cid = L2CAP_FIRST_CID;
 }
 
+static void
+reset_hid(wii_bt_remote *remote)
+{
+   remote->report_mode = 0;
+   remote->leds = 0;
+   remote->continuous = false;
+   /* A sentinel, so the first update after a mode is set sends a report. */
+   remote->last_sequence = 0xFFFFFFFFu;
+}
+
 void
 wii_bt_remote_init(wii_bt_remote *remote, unsigned slot)
 {
@@ -68,6 +78,16 @@ wii_bt_remote_init(wii_bt_remote *remote, unsigned slot)
    remote->enabled = false;
    remote->connected = false;
    remote->handle = 0;
+   remote->slot = slot & 0x03u;
+   remote->report_mode = 0;
+   remote->leds = 0;
+   remote->continuous = false;
+   remote->last_buttons = 0;
+   memset(remote->last_accel, 0, sizeof(remote->last_accel));
+   remote->last_ir_valid = false;
+   remote->last_ir[0] = 0;
+   remote->last_ir[1] = 0;
+   remote->last_sequence = 0;
    reset_channels(remote);
 }
 
@@ -170,6 +190,7 @@ wii_bt_remote_connect(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6]
       remote->connected = true;
       remote->handle = 1;
       reset_channels(remote);
+      reset_hid(remote);
    }
    connection_complete(bt, matches ? remote->handle : 0, bdaddr,
                        matches ? WII_BT_STATUS_SUCCESS : WII_BT_STATUS_CONNECTION_TIMEOUT);
@@ -193,6 +214,7 @@ wii_bt_remote_accept(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6],
    remote->connected = true;
    remote->handle = 1;
    reset_channels(remote);
+   reset_hid(remote);
    if (role == 0x00) {
       /* The host asked to be slave: the controller switches roles first. */
       uint8_t change[8];
@@ -242,6 +264,7 @@ wii_bt_remote_disconnect(wii_bt *bt, wii_bt_remote *remote, uint16_t handle, uin
       remote->connected = false;
       remote->handle = 0;
       reset_channels(remote);
+      reset_hid(remote);
       was_connected = true;
    }
 
@@ -457,17 +480,260 @@ l2cap_signalling(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_t 
    return handled;
 }
 
-/* HIDP payloads on a data channel; implemented with the HID layer below. */
+/* HIDP headers: transaction type in the high nibble, parameter in the low. */
+#define HIDP_TRANS_HANDSHAKE 0x00u
+#define HIDP_TRANS_DATA 0xA0u
+#define HIDP_PARAM_INPUT 0x01u
+#define HIDP_PARAM_OUTPUT 0x02u
+#define HIDP_TRANS_SET_REPORT 0x50u
+#define HIDP_TRANS_GET_REPORT 0x40u
+#define HIDP_TRANS_SET_PROTOCOL 0x70u
+#define HIDP_TRANS_GET_PROTOCOL 0x60u
+#define HIDP_HANDSHAKE_SUCCESS 0x00u
+
+/* EEPROM: the accelerometer calibration libogc reads at 0x16, and zeros
+ * elsewhere. Values are Dolphin's defaults for a Wii Remote. */
+static const uint8_t s_eeprom_calibration[10] = {
+   0x80, 0x80, 0x80, 0x00, 0x9A, 0x9A, 0x9A, 0x00, 0x00, 0x00,
+};
+
+static uint8_t
+eeprom_byte(uint32_t address)
+{
+   if (address >= 0x16u && address < 0x16u + sizeof(s_eeprom_calibration)) {
+      return s_eeprom_calibration[address - 0x16u];
+   }
+   return 0;
+}
+
+static bool
+send_hidp(wii_bt *bt, const wii_bt_remote *remote, const wii_bt_remote_channel *channel,
+          uint8_t header, const uint8_t *data, size_t length)
+{
+   if (!channel || length > WII_BT_ACL_MAX - 5u) {
+      return false;
+   }
+   uint8_t payload[WII_BT_ACL_MAX];
+   payload[0] = header;
+   if (length) {
+      memcpy(payload + 1, data, length);
+   }
+   return send_l2cap(bt, remote, channel->local_cid, payload, length + 1u);
+}
+
+/* Acknowledge an output report on the control channel. */
+static bool
+hidp_ack(wii_bt *bt, wii_bt_remote *remote)
+{
+   const wii_bt_remote_channel *control = find_channel_psm(remote, L2CAP_PSM_HID_CNTL);
+   const uint8_t header = HIDP_TRANS_HANDSHAKE | HIDP_HANDSHAKE_SUCCESS;
+   return send_hidp(bt, remote, control, header, NULL, 0);
+}
+
+/* Core buttons with the accelerometer's low bits (report 0x30 layout). */
+static void
+build_core(uint8_t core[2], const wii_wpad_slot *slot)
+{
+   uint16_t buttons = (uint16_t) (slot->buttons & 0xFFFFu);
+   const uint16_t x = (uint16_t) slot->accel[0];
+   const uint16_t y = (uint16_t) slot->accel[1];
+   const uint16_t z = (uint16_t) slot->accel[2];
+   buttons |= (uint16_t) ((x & 0x03u) << 5);
+   buttons |= (uint16_t) ((y & 0x01u) << 13);
+   buttons |= (uint16_t) ((z & 0x01u) << 14);
+   core[0] = (uint8_t) (buttons & 0xFFu);
+   core[1] = (uint8_t) (buttons >> 8);
+}
+
+/* One data report in the mode the host asked for. */
+static void
+hidp_send_data(wii_bt *bt, wii_bt_remote *remote, const wii_wpad_slot *slot)
+{
+   const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+   if (!channel) {
+      return;
+   }
+
+   uint8_t report[16];
+   uint8_t *data = report;
+   const uint8_t mode = remote->report_mode;
+   *data++ = mode;
+   build_core(data, slot);
+   data += 2;
+   *data++ = (uint8_t) (((uint16_t) slot->accel[0] >> 2) & 0xFFu);
+   *data++ = (uint8_t) (((uint16_t) slot->accel[1] >> 2) & 0xFFu);
+   *data++ = (uint8_t) (((uint16_t) slot->accel[2] >> 2) & 0xFFu);
+
+   if (mode == 0x31u) {
+      memset(data, 0, 5); /* IR: no pointer visible */
+      data += 5;
+   } else if (mode == 0x35u) {
+      memset(data, 0, 10); /* extension bytes */
+      data += 10;
+   }
+   send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
+             (size_t) (data - report));
+}
+
+static uint16_t
+get_be16(const uint8_t *bytes)
+{
+   return (uint16_t) ((bytes[0] << 8) | bytes[1]);
+}
+
+/* Handle one output report (payload after the HIDP DATA header). */
+static void
+hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_t length)
+{
+   if (length < 1) {
+      return;
+   }
+   const uint8_t id = data[0];
+   const bool ack = length >= 2 && (data[1] & 0x02u) != 0;
+
+   switch (id) {
+   case 0x11: /* LEDs */
+      if (length >= 2) {
+         remote->leds = (uint8_t) ((data[1] >> 4) & 0x0Fu);
+      }
+      if (ack) {
+         hidp_ack(bt, remote);
+      }
+      break;
+   case 0x12: /* report mode */
+      if (length >= 3) {
+         remote->continuous = (data[1] & 0x04u) != 0;
+         const uint8_t mode = data[2];
+         if (mode == 0x30u || mode == 0x31u || mode == 0x35u) {
+            remote->report_mode = mode;
+         }
+      }
+      if (ack) {
+         hidp_ack(bt, remote);
+      }
+      break;
+   case 0x15: { /* status request */
+      /* The input state comes from the update call; answer with what we
+       * know: buttons are read at update time, so use the last report. */
+      uint8_t report[7];
+      report[0] = 0x20;
+      report[1] = (uint8_t) (remote->last_buttons & 0xFFu);
+      report[2] = (uint8_t) (remote->last_buttons >> 8);
+      report[3] = (uint8_t) ((remote->leds & 0x0Fu) << 4);
+      report[4] = 0;
+      report[5] = 0;
+      report[6] = 0xC0u;
+      const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+      send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
+                sizeof(report));
+      break;
+   }
+   case 0x17: /* read data */
+      if (length >= 7) {
+         const uint32_t address = ((uint32_t) data[1] << 24) | ((uint32_t) data[2] << 16) |
+                                  ((uint32_t) data[3] << 8) | data[4];
+         const uint16_t size = get_be16(data + 5);
+         uint8_t report[22];
+         report[0] = 0x21;
+         report[1] = (uint8_t) (remote->last_buttons & 0xFFu);
+         report[2] = (uint8_t) (remote->last_buttons >> 8);
+         const uint16_t copied = size < 16u ? size : 16u;
+         report[3] = (uint8_t) (((copied ? copied - 1u : 0u) << 4) & 0xF0u);
+         report[4] = (uint8_t) ((address >> 8) & 0xFFu);
+         report[5] = (uint8_t) (address & 0xFFu);
+         for (unsigned i = 0; i < copied; i++) {
+            report[6 + i] = eeprom_byte(address + i);
+         }
+         const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+         send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
+                   6u + copied);
+      }
+      break;
+   case 0x18: /* write data: accepted, nothing to store */
+   case 0x19: /* stream data */
+      if (ack) {
+         hidp_ack(bt, remote);
+      }
+      break;
+   default:
+      break;
+   }
+}
+
+/* HIDP payloads on a data channel. */
 static bool
 l2cap_channel_input(wii_bt *bt, wii_bt_remote *remote, wii_bt_remote_channel *channel,
                     const uint8_t *data, size_t length)
 {
-   (void) bt;
-   (void) remote;
-   (void) channel;
-   (void) data;
-   (void) length;
+   if (length < 1) {
+      return false;
+   }
+   const uint8_t header = data[0];
+   const uint8_t transaction = header & 0xF0u;
+
+   if (channel->psm == L2CAP_PSM_HID_CNTL) {
+      if (transaction == HIDP_TRANS_SET_REPORT) {
+         if ((header & 0x0Fu) == HIDP_PARAM_OUTPUT && length > 1) {
+            hidp_output_report(bt, remote, data + 1, length - 1);
+         }
+         return hidp_ack(bt, remote);
+      }
+      if (transaction == HIDP_TRANS_SET_PROTOCOL ||
+          transaction == HIDP_TRANS_GET_PROTOCOL) {
+         return hidp_ack(bt, remote);
+      }
+      return false;
+   }
+
+   if (channel->psm == L2CAP_PSM_HID_INTR) {
+      if (transaction == HIDP_TRANS_DATA &&
+          (header & 0x0Fu) == HIDP_PARAM_OUTPUT) {
+         hidp_output_report(bt, remote, data + 1, length - 1);
+         return true;
+      }
+   }
    return false;
+}
+
+void
+wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
+{
+   if (!bt || !remote || !wpad || !remote->connected || remote->report_mode == 0) {
+      return;
+   }
+   if (remote->slot >= WII_WPAD_MAX_SLOTS) {
+      return;
+   }
+   const wii_bt_remote_channel *intr = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+   if (!intr || intr->state != 2) {
+      return;
+   }
+   const wii_wpad_slot *slot = &wpad->slots[remote->slot];
+   if (!slot->connected) {
+      return;
+   }
+
+   const bool changed = remote->last_sequence != slot->sequence ||
+                        remote->last_buttons != slot->buttons ||
+                        remote->last_accel[0] != slot->accel[0] ||
+                        remote->last_accel[1] != slot->accel[1] ||
+                        remote->last_accel[2] != slot->accel[2] ||
+                        remote->last_ir_valid != slot->ir_valid ||
+                        remote->last_ir[0] != slot->ir[0] ||
+                        remote->last_ir[1] != slot->ir[1];
+   if (!changed) {
+      return;
+   }
+
+   remote->last_sequence = slot->sequence;
+   remote->last_buttons = slot->buttons;
+   remote->last_accel[0] = slot->accel[0];
+   remote->last_accel[1] = slot->accel[1];
+   remote->last_accel[2] = slot->accel[2];
+   remote->last_ir_valid = slot->ir_valid;
+   remote->last_ir[0] = slot->ir[0];
+   remote->last_ir[1] = slot->ir[1];
+   hidp_send_data(bt, remote, slot);
 }
 
 bool
