@@ -193,6 +193,13 @@ semantic versioning once there is a release to version.
   colour-indexed formats through that palette (issue #6). `run_guest`
   prints each map's first texels, and CI checks `gx_libogc_textured`'s CI8
   texture against its palette.
+- Shader cache groundwork in gxToGx2 (step 2 of the threading and shader
+  cache plan): shader IDs derived from draw states with equivalent setups
+  normalized together (`gx/shader_id.h`), a lock-free table and compile
+  FIFO for the GX2 thread (`gx/shader_cache.h`), and the shareable,
+  append-only shader store format with versions, sources (issue #36) and
+  CRCs (`gx/shader_store.h`). Host-tested; nothing uses them on the Wii U
+  yet.
 
 ### Changed
 
