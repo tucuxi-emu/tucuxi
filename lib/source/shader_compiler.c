@@ -5,6 +5,7 @@
 
 #include <cafeglsl/CafeGLSLCompiler.h>
 #include <coreinit/time.h>
+#include <gx2/mem.h>
 
 /* Result messages: `message` is the entry (NULL for the init report),
  * args[0] the compiled shader or 0, args[1] the time in microseconds. */
@@ -23,7 +24,24 @@ compile_main(int argc, void *argv)
 
    const OSTime init_start = OSGetSystemTime();
    InitGLSLCompiler();
-   OSMessage report = { .message = NULL, .args = { 0, elapsed_us(init_start), 0 } };
+   const uint32_t init_us = elapsed_us(init_start);
+
+   /* The pass-through vertex shaders, before any request. */
+   const OSTime vertex_start = OSGetSystemTime();
+   for (unsigned n = 0; n < 9u; n++) {
+      compiler->vertex[n] = NULL;
+      if (gx_tev_vertex_glsl(n, compiler->glsl, sizeof(compiler->glsl), NULL)) {
+         GX2VertexShader *shader = NULL;
+         if (CompileVertexShader(compiler->glsl, GLSL_COMPILE_BLOCK, &shader, compiler->log,
+                                 (int) sizeof(compiler->log),
+                                 GLSL_COMPILER_FLAG_NONE) != GLSL_SHADER_MODE_ERROR) {
+            compiler->vertex[n] = shader;
+         }
+      }
+   }
+   OSMessage report = {
+      .message = NULL, .args = { 0, init_us, elapsed_us(vertex_start) },
+   };
    OSSendMessage(&compiler->results, &report, OS_MESSAGE_FLAGS_BLOCKING);
 
    for (;;) {
@@ -78,6 +96,8 @@ vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
    compiler->compiled = 0;
    compiler->failed = 0;
    compiler->init_us = 0;
+   compiler->vertex_us = 0;
+   memset(compiler->vertex, 0, sizeof(compiler->vertex));
    compiler->initialized = false;
    compiler->log[0] = '\0';
    compiler->started = false;
@@ -102,10 +122,25 @@ take_results(vm_shader_compiler *compiler)
       gx_shader_entry *entry = result.message;
       if (!entry) {
          compiler->init_us = result.args[1];
+         compiler->vertex_us = result.args[2];
+         /* Make the programs visible to the GPU: written by the CPU on the
+          * compile thread, they may still be in the data cache. */
+         for (unsigned n = 0; n < 9u; n++) {
+            GX2VertexShader *vertex = compiler->vertex[n];
+            if (vertex && vertex->program) {
+               GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, vertex->program, vertex->size);
+            }
+         }
          compiler->initialized = true;
          continue;
       }
       void *shader = (void *) (uintptr_t) result.args[0];
+      if (shader) {
+         GX2PixelShader *pixel = shader;
+         if (pixel->program) {
+            GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, pixel->program, pixel->size);
+         }
+      }
       gx_shader_cache_complete(compiler->cache, entry, shader);
       compiler->in_flight--;
       if (shader) {
@@ -174,5 +209,14 @@ vm_shader_compiler_free_all(gx_shader_cache *cache)
          entry->shader = NULL;
          entry->status = GX_SHADER_MISSING;
       }
+   }
+}
+
+void
+vm_shader_compiler_free_vertex(vm_shader_compiler *compiler)
+{
+   for (unsigned n = 0; n < 9u; n++) {
+      FreeVertexShader(compiler->vertex[n]);
+      compiler->vertex[n] = NULL;
    }
 }

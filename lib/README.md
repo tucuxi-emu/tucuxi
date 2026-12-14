@@ -14,7 +14,7 @@ first user.
 | Path | What |
 |---|---|
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
-| `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer, the handoff of completed frames from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
+| `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer (TEV shaders once `vm_display_set_shaders()` is called), the handoff of completed frames and their decoded textures from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
 | `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread on the main core below the main thread's priority (ADR 0007), fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
@@ -105,6 +105,13 @@ Rules measured on hardware:
 - The main thread never waits on the compile thread (its queue operations
   do not block), so a compile can at worst delay it by a preemption, never
   hold it. 1.1 s of continuous compiling delayed no refresh.
+- Shader programs CafeGLSL writes must be flushed for the GPU
+  (`GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, ...)`) before the first
+  draw with them: CafeGLSL does not, and a stale program hung the GPU for
+  1.05 s on first use. `vm_shader_compiler_pump()` flushes each shader as
+  it arrives.
+- The renderer allocates at init only, so drawing never waits on the
+  allocator's lock, which the compile thread holds much of the time.
 
 ## Conventions
 

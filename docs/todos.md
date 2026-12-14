@@ -141,14 +141,16 @@ for every supported GX vertex format.
       is in place on the host: shader IDs, the table and compile FIFO, and
       the SD store format (`gx/shader_*.h`), and on the Wii U the compile
       thread with CafeGLSL, measured in ADR 0004. The generator
-      (`gx/tev_glsl.h`) writes integer GLSL for any shader ID; nothing draws
-      with it yet.
+      (`gx/tev_glsl.h`) writes integer GLSL for any shader ID, and `vm_test`
+      draws with it on a Wii U (textures, depth, blending; culling and logic
+      op not yet).
 - [x] Texture formats: I4, I8, IA4, IA8, RGB565, RGB5A3, RGBA8, CI4, CI8,
       CI14X2, CMPR (`gx/texture.h`, decode to linear RGBA8, host-tested).
 - [ ] GX tiling/palette decode and GX2 surface upload. Decode done, and TLUT
       loads copy palettes into a TMEM shadow that colour-indexed textures
-      decode from (`gx_frame_builder_decode_texture`, issue #6); GX2 upload
-      is not.
+      decode from (`gx_frame_builder_decode_texture`, issue #6). Frames'
+      textures are decoded at the handoff and uploaded as linear RGBA8 each
+      frame (issue #2); no cache across frames, no mipmaps yet.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, cull (gen mode), blend and alpha test are shadowed and

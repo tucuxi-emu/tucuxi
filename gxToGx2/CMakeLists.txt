@@ -18,6 +18,7 @@ add_library(gx_to_gx2 STATIC
 	src/decode/xf_state.c
 	src/capture/capture.c
 	src/draw/packet.c
+	src/draw/frame_textures.c
 	src/shader/shader_id.c
 	src/shader/shader_cache.c
 	src/shader/shader_store.c
@@ -45,6 +46,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_shader_cache.c
 	tests/test_shader_store.c
 	tests/test_tev_glsl.c
+	tests/test_frame_textures.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

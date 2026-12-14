@@ -1,18 +1,35 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
- * @brief GX2 replay of normalized GX frames.
+ * @brief GX2 replay of normalized GX frames, with TEV shaders.
  */
 
 #include "gx/gx2_renderer.h"
 
+#include <malloc.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <gx2/draw.h>
 #include <gx2/enum.h>
+#include <gx2/event.h>
+#include <gx2/mem.h>
 #include <gx2/registers.h>
+#include <gx2/sampler.h>
 #include <gx2/shaders.h>
+#include <gx2/state.h>
+#include <gx2/texture.h>
+#include <gx2/utils.h>
 #include <gx2r/draw.h>
+
+#include "gx/shader_id.h"
+#include "gx/tev_glsl.h"
+
+/* Bytes per state uniform block (GX2_UNIFORM_BLOCK_ALIGNMENT). */
+#define UNIFORM_STRIDE 256u
+/* Bytes per vertex in the coordinate buffer: eight vec3. */
+#define COORD_STRIDE (GX_FRAME_TEXCOORDS * 3u * sizeof(float))
 
 static GX2PrimitiveMode
 primitive_mode(uint32_t primitive)
@@ -38,14 +55,48 @@ primitive_mode(uint32_t primitive)
 }
 
 static bool
-create_buffer(GX2RBuffer *buffer)
+create_buffer(GX2RBuffer *buffer, uint32_t element_size)
 {
    memset(buffer, 0, sizeof(*buffer));
    buffer->flags = GX2R_RESOURCE_BIND_VERTEX_BUFFER | GX2R_RESOURCE_USAGE_CPU_READ |
                    GX2R_RESOURCE_USAGE_CPU_WRITE | GX2R_RESOURCE_USAGE_GPU_READ;
-   buffer->elemSize = 4 * sizeof(float);
+   buffer->elemSize = element_size;
    buffer->elemCount = GX_FRAME_MAX_VERTICES;
    return GX2RCreateBuffer(buffer);
+}
+
+/* Describe a `width` x `height` RGBA8 linear texture (no image yet). */
+static void
+describe_texture(GX2Texture *texture, uint32_t width, uint32_t height)
+{
+   memset(texture, 0, sizeof(*texture));
+   texture->surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+   texture->surface.width = width;
+   texture->surface.height = height;
+   texture->surface.depth = 1;
+   texture->surface.mipLevels = 1;
+   texture->surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+   texture->surface.aa = GX2_AA_MODE1X;
+   texture->surface.use = GX2_SURFACE_USE_TEXTURE;
+   texture->surface.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+   texture->viewNumMips = 1;
+   texture->viewNumSlices = 1;
+   texture->compMap = 0x00010203u; /* R, G, B, A */
+   GX2CalcSurfaceSizeAndAlignment(&texture->surface);
+   GX2InitTextureRegs(texture);
+}
+
+/* Copy linear RGBA8 rows into the texture's pitched image. */
+static void
+fill_texture(GX2Texture *texture, const uint8_t *rgba)
+{
+   uint8_t *image = texture->surface.image;
+   const uint32_t row = texture->surface.width * 4u;
+   const uint32_t pitch = texture->surface.pitch * 4u;
+   for (uint32_t y = 0; y < texture->surface.height; y++) {
+      memcpy(image + y * pitch, rgba + y * row, row);
+   }
+   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, image, texture->surface.imageSize);
 }
 
 bool
@@ -58,12 +109,37 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    if (!WHBGfxLoadGFDShaderGroup(&renderer->group, 0, gsh)) {
       return false;
    }
+   static const uint8_t white_texel[4] = { 255, 255, 255, 255 };
+   describe_texture(&renderer->white, 1, 1);
+   renderer->white.surface.image =
+      memalign(renderer->white.surface.alignment, renderer->white.surface.imageSize);
    if (!WHBGfxInitShaderAttribute(&renderer->group, "aPosition", 0, 0,
                                   GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
        !WHBGfxInitShaderAttribute(&renderer->group, "aColour", 1, 0,
                                   GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
        !WHBGfxInitFetchShader(&renderer->group) ||
-       !create_buffer(&renderer->positions) || !create_buffer(&renderer->colours)) {
+       !create_buffer(&renderer->positions, 4 * sizeof(float)) ||
+       !create_buffer(&renderer->colours, 4 * sizeof(float)) ||
+       !create_buffer(&renderer->coords, COORD_STRIDE) || !renderer->white.surface.image) {
+      gx2_renderer_free(renderer);
+      return false;
+   }
+   fill_texture(&renderer->white, white_texel);
+   /* Everything the frame loop needs is allocated now, so drawing never
+    * waits on the allocator, whose lock the compile thread holds much of
+    * the time. */
+   renderer->uniforms = memalign(GX2_UNIFORM_BLOCK_ALIGNMENT,
+                                 GX_FRAME_MAX_STATES * UNIFORM_STRIDE);
+   renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);
+   bool fetch_ok = true;
+   for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
+      renderer->fetch_sizes[n] = GX2CalcFetchShaderSizeEx(
+         2u + n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+      renderer->fetch_programs[n] =
+         memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
+      fetch_ok = fetch_ok && renderer->fetch_programs[n];
+   }
+   if (!renderer->uniforms || !renderer->texture_arena || !fetch_ok) {
       gx2_renderer_free(renderer);
       return false;
    }
@@ -71,26 +147,131 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    return true;
 }
 
+/* Location of a vertex shader input, or -1. */
+static int32_t
+attrib_location(const GX2VertexShader *shader, const char *name)
+{
+   for (uint32_t i = 0; i < shader->attribVarCount; i++) {
+      if (strcmp(shader->attribVars[i].name, name) == 0) {
+         return (int32_t) shader->attribVars[i].location;
+      }
+   }
+   return -1;
+}
+
+bool
+gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
+                     GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
+{
+   if (!renderer || !renderer->ready || !cache || !vertex) {
+      return false;
+   }
+   for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
+      if (!vertex[n]) {
+         return false;
+      }
+      /* Buffer 0 positions, 1 colour 0, 2 the coordinates (12 bytes each). */
+      GX2AttribStream streams[2 + GX_FRAME_TEXCOORDS];
+      memset(streams, 0, sizeof(streams));
+      const int32_t position = attrib_location(vertex[n], "in_position");
+      const int32_t color = attrib_location(vertex[n], "in_color0");
+      if (position < 0 || color < 0) {
+         return false;
+      }
+      for (unsigned s = 0; s < 2u + n; s++) {
+         GX2AttribStream *stream = &streams[s];
+         stream->type = GX2_ATTRIB_INDEX_PER_VERTEX;
+         stream->mask = 0x00010203u; /* x, y, z, w */
+         stream->endianSwap = GX2_ENDIAN_SWAP_DEFAULT;
+         if (s == 0) {
+            stream->location = (uint32_t) position;
+            stream->buffer = 0;
+            stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32;
+         } else if (s == 1) {
+            stream->location = (uint32_t) color;
+            stream->buffer = 1;
+            stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32;
+         } else {
+            char name[16];
+            snprintf(name, sizeof(name), "in_coord%u", s - 2u);
+            const int32_t coord = attrib_location(vertex[n], name);
+            if (coord < 0) {
+               return false;
+            }
+            stream->location = (uint32_t) coord;
+            stream->buffer = 2;
+            stream->offset = (s - 2u) * 3u * sizeof(float);
+            stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32;
+            stream->mask = 0x00010205u; /* x, y, z, 1 */
+         }
+      }
+      const uint32_t size = renderer->fetch_sizes[n];
+      GX2InitFetchShaderEx(&renderer->fetch[n], renderer->fetch_programs[n], 2u + n, streams,
+                           GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+      GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, renderer->fetch_programs[n], size);
+      renderer->vertex[n] = vertex[n];
+   }
+   renderer->cache = cache;
+   renderer->tev = true;
+   return true;
+}
+
+/* Upload the frame's decoded textures into the texture arena (no
+ * allocation). A texture that did not decode, or does not fit, keeps width
+ * 0, which binds the white fallback. */
+static void
+upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
+{
+   renderer->texture_count = 0;
+   if (!textures) {
+      return;
+   }
+   uint32_t used = 0;
+   for (uint32_t i = 0; i < textures->count; i++) {
+      const gx_frame_texture *source = &textures->textures[i];
+      GX2Texture *target = &renderer->textures[i];
+      const uint8_t *texels = gx_frame_texture_texels(textures, source);
+      describe_texture(target, source->map.width, source->map.height);
+      const uint32_t align = target->surface.alignment ? target->surface.alignment : 1u;
+      const uint32_t offset = (used + align - 1u) / align * align;
+      if (texels && offset <= GX2_RENDERER_TEXTURE_ARENA &&
+          target->surface.imageSize <= GX2_RENDERER_TEXTURE_ARENA - offset) {
+         target->surface.image = renderer->texture_arena + offset;
+         used = offset + target->surface.imageSize;
+         fill_texture(target, texels);
+      } else {
+         target->surface.width = 0;
+      }
+   }
+   renderer->texture_count = textures->count;
+}
+
 void
-gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame)
+gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
+                    const gx_frame_textures *textures)
 {
    if (!renderer || !renderer->ready) {
       return;
    }
+   /* The GPU may still read last frame's buffers and textures. */
+   GX2DrawDone();
    renderer->draw_count = 0;
+   renderer->state_count = 0;
    if (!frame || frame->vertex_count == 0) {
       return;
    }
 
    float *positions = GX2RLockBufferEx(&renderer->positions, 0);
    float *colours = GX2RLockBufferEx(&renderer->colours, 0);
-   if (positions && colours) {
+   float *coords = GX2RLockBufferEx(&renderer->coords, 0);
+   if (positions && colours && coords) {
       for (uint32_t i = 0; i < frame->vertex_count; i++) {
          const gx_frame_vertex *v = &frame->vertices[i];
          memcpy(positions + i * 4u, v->position, sizeof(v->position));
          for (unsigned c = 0; c < 4; c++) {
             colours[i * 4u + c] = v->color[c] / 255.0f;
          }
+         memcpy(coords + i * (COORD_STRIDE / sizeof(float)), v->texcoords, COORD_STRIDE);
       }
       memcpy(renderer->draws, frame->draws, frame->draw_count * sizeof(frame->draws[0]));
       renderer->draw_count = frame->draw_count;
@@ -100,6 +281,138 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame)
    }
    if (colours) {
       GX2RUnlockBufferEx(&renderer->colours, 0);
+   }
+   if (coords) {
+      GX2RUnlockBufferEx(&renderer->coords, 0);
+   }
+
+   /* States: shader lookups (new shaders are queued for compiling),
+    * uniforms and textures. */
+   const uint32_t states =
+      frame->state_count > GX_FRAME_MAX_STATES ? GX_FRAME_MAX_STATES : frame->state_count;
+   memcpy(renderer->states, frame->states, states * sizeof(frame->states[0]));
+   for (uint32_t s = 0; s < states; s++) {
+      renderer->shaders[s] = NULL;
+      if (renderer->tev) {
+         gx_shader_id id;
+         gx_shader_id_from_state(&frame->states[s], &id);
+         renderer->shaders[s] =
+            gx_shader_cache_request(renderer->cache, &id, GX_SHADER_SOURCE_OBSERVED);
+      }
+      gx_tev_uniforms uniforms;
+      gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
+      memcpy(renderer->uniforms + s * UNIFORM_STRIDE, &uniforms, sizeof(uniforms));
+      if (textures) {
+         memcpy(renderer->texture_of[s], textures->index[s], GX_TEXMAPS);
+      } else {
+         memset(renderer->texture_of[s], GX_FRAME_NO_TEXTURE, GX_TEXMAPS);
+      }
+   }
+   if (states) {
+      GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_UNIFORM_BLOCK),
+                    renderer->uniforms,
+                    states * UNIFORM_STRIDE);
+   }
+   renderer->state_count = states;
+   upload_textures(renderer, textures);
+}
+
+/* GX blend factor (BP 0x41) to GX2. As a source factor, 2 and 3 mean the
+ * destination colour; as a destination factor, the source colour. */
+static GX2BlendMode
+blend_factor(uint8_t factor, bool source)
+{
+   switch (factor & 7u) {
+   case 0: return GX2_BLEND_MODE_ZERO;
+   case 1: return GX2_BLEND_MODE_ONE;
+   case 2: return source ? GX2_BLEND_MODE_DST_COLOR : GX2_BLEND_MODE_SRC_COLOR;
+   case 3: return source ? GX2_BLEND_MODE_INV_DST_COLOR : GX2_BLEND_MODE_INV_SRC_COLOR;
+   case 4: return GX2_BLEND_MODE_SRC_ALPHA;
+   case 5: return GX2_BLEND_MODE_INV_SRC_ALPHA;
+   case 6: return GX2_BLEND_MODE_DST_ALPHA;
+   default: return GX2_BLEND_MODE_INV_DST_ALPHA;
+   }
+}
+
+/* Depth test and blending from a draw state. */
+static void
+apply_state(const gx_draw_state *state)
+{
+   /* GX writes depth only when the test is on. Compare functions share
+    * their encoding (NEVER..ALWAYS) with GX2. */
+   GX2SetDepthOnlyControl(state->depth.test, state->depth.test && state->depth.update,
+                          (GX2CompareFunction) (state->depth.func & 7u));
+
+   const gx_blend_mode *blend = &state->blend;
+   if (blend->blend && !blend->logic_op) {
+      if (blend->subtract) {
+         /* Subtractive blending is dst - src; the factors are ignored. */
+         GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_ONE,
+                            GX2_BLEND_COMBINE_MODE_REV_SUB, FALSE, GX2_BLEND_MODE_ONE,
+                            GX2_BLEND_MODE_ZERO, GX2_BLEND_COMBINE_MODE_ADD);
+      } else {
+         GX2SetBlendControl(GX2_RENDER_TARGET_0, blend_factor(blend->source, true),
+                            blend_factor(blend->destination, false),
+                            GX2_BLEND_COMBINE_MODE_ADD, FALSE, GX2_BLEND_MODE_ONE,
+                            GX2_BLEND_MODE_ZERO, GX2_BLEND_COMBINE_MODE_ADD);
+      }
+      GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x01, FALSE, TRUE);
+   } else {
+      GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x00, FALSE, TRUE);
+   }
+   const GX2ChannelMask mask =
+      (GX2ChannelMask) ((blend->color_update ? 0x7u : 0u) | (blend->alpha_update ? 0x8u : 0u));
+   GX2SetTargetChannelMasks(mask, 0, 0, 0, 0, 0, 0, 0);
+}
+
+/* Bind a state's textures to the sampler slots its shader expects. */
+static void
+bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader *shader)
+{
+   const gx_draw_state *state = &renderer->states[state_index];
+   uint8_t slots[GX_TEXMAPS];
+   gx_shader_texmap_slots(state, slots);
+   for (unsigned map = 0; map < GX_TEXMAPS; map++) {
+      if (slots[map] == 0xFF) {
+         continue;
+      }
+      char name[16];
+      snprintf(name, sizeof(name), "tex%u", slots[map]);
+      int32_t location = -1;
+      for (uint32_t i = 0; i < shader->samplerVarCount; i++) {
+         if (strcmp(shader->samplerVars[i].name, name) == 0) {
+            location = (int32_t) shader->samplerVars[i].location;
+         }
+      }
+      if (location < 0) {
+         continue;
+      }
+      const uint8_t index = renderer->texture_of[state_index][map];
+      const GX2Texture *texture = &renderer->white;
+      if (index < renderer->texture_count && renderer->textures[index].surface.width != 0) {
+         texture = &renderer->textures[index];
+      } else {
+         renderer->missing_textures++;
+      }
+      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. Filters as BP TX_SETMODE0
+       * encodes them: mag linear when set, min linear when bit 2 is set. */
+      static const GX2TexClampMode wrap[4] = {
+         GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_CLAMP_MODE_MIRROR,
+         GX2_TEX_CLAMP_MODE_CLAMP,
+      };
+      const gx_texture_map *m = &state->maps[map];
+      GX2Sampler sampler;
+      GX2InitSampler(&sampler, GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_XY_FILTER_MODE_LINEAR);
+      GX2InitSamplerClamping(&sampler, wrap[m->wrap_s & 3u], wrap[m->wrap_t & 3u],
+                             GX2_TEX_CLAMP_MODE_CLAMP);
+      GX2InitSamplerXYFilter(&sampler,
+                             m->mag_filter ? GX2_TEX_XY_FILTER_MODE_LINEAR
+                                           : GX2_TEX_XY_FILTER_MODE_POINT,
+                             (m->min_filter & 4u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
+                                                  : GX2_TEX_XY_FILTER_MODE_POINT,
+                             GX2_TEX_ANISO_RATIO_NONE);
+      GX2SetPixelTexture(texture, (uint32_t) location);
+      GX2SetPixelSampler(&sampler, (uint32_t) location);
    }
 }
 
@@ -126,16 +439,42 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target)
 
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
-   GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
 
-   GX2SetFetchShader(&renderer->group.fetchShader);
-   GX2SetVertexShader(renderer->group.vertexShader);
-   GX2SetPixelShader(renderer->group.pixelShader);
    GX2RSetAttributeBuffer(&renderer->positions, 0, renderer->positions.elemSize, 0);
    GX2RSetAttributeBuffer(&renderer->colours, 1, renderer->colours.elemSize, 0);
+   GX2RSetAttributeBuffer(&renderer->coords, 2, renderer->coords.elemSize, 0);
+
    for (uint32_t i = 0; i < renderer->draw_count; i++) {
       const gx_frame_draw *draw = &renderer->draws[i];
+      const uint32_t s = draw->state < renderer->state_count ? draw->state : 0;
+      const gx_draw_state *state = &renderer->states[s];
+      apply_state(state);
+
+      const gx_shader_entry *entry = renderer->state_count ? renderer->shaders[s] : NULL;
+      if (renderer->tev && entry && entry->status == GX_SHADER_READY) {
+         const GX2PixelShader *pixel = entry->shader;
+         const unsigned coords = state->texcoords < GX2_RENDERER_VERTEX_SHADERS
+                                    ? state->texcoords
+                                    : GX2_RENDERER_VERTEX_SHADERS - 1u;
+         GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_BLOCK);
+         GX2SetFetchShader(&renderer->fetch[coords]);
+         GX2SetVertexShader(renderer->vertex[coords]);
+         GX2SetPixelShader(pixel);
+         const GX2UniformBlock *block = GX2GetPixelUniformBlock(pixel, "TevState");
+         if (block) {
+            GX2SetPixelUniformBlock(block->offset, sizeof(gx_tev_uniforms),
+                                    renderer->uniforms + s * UNIFORM_STRIDE);
+         }
+         bind_textures(renderer, s, pixel);
+         renderer->tev_draws++;
+      } else {
+         GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);
+         GX2SetFetchShader(&renderer->group.fetchShader);
+         GX2SetVertexShader(renderer->group.vertexShader);
+         GX2SetPixelShader(renderer->group.pixelShader);
+         renderer->fallback_draws++;
+      }
       GX2DrawEx(primitive_mode(draw->primitive), draw->count, draw->first, 1);
    }
 }
@@ -152,6 +491,15 @@ gx2_renderer_free(gx2_renderer *renderer)
    if (renderer->colours.buffer) {
       GX2RDestroyBufferEx(&renderer->colours, 0);
    }
+   if (renderer->coords.buffer) {
+      GX2RDestroyBufferEx(&renderer->coords, 0);
+   }
+   for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
+      free(renderer->fetch_programs[n]);
+   }
+   free(renderer->texture_arena);
+   free(renderer->white.surface.image);
+   free(renderer->uniforms);
    WHBGfxFreeShaderGroup(&renderer->group);
    memset(renderer, 0, sizeof(*renderer));
 }

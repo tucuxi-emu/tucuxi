@@ -30,7 +30,12 @@ scheduling are not implemented yet.
   display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
   waits for, and frame building in clip space;
 - each completed guest frame is drawn with GX2 on the TV and the GamePad, the
-  640x528 EFB shown 4:3.
+  640x528 EFB shown 4:3. Once the compile thread is ready, draws use their
+  generated TEV shaders, textures (decoded on the guest thread at the
+  handoff), depth test and blending; until a draw's shader is compiled it
+  uses the fixed position/colour shader. `vm_shaders.txt` ends with `draw`
+  and `phases` lines: TEV and fallback draws, texture problems, and the
+  longest time in each phase of a refresh.
 
 The console is replaced by the picture. Messages go to UDP logging
 (`WHBLogUdp`) and the result file; the background shows the VM state: blue

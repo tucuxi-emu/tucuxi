@@ -6,6 +6,8 @@
 #include <string.h>
 
 #include <coreinit/thread.h>
+#include <gx2/event.h>
+#include <gx2/state.h>
 #include <whb/gfx.h>
 
 #include "vm/file.h"
@@ -83,11 +85,29 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    const OSTime copy_start = OSGetSystemTime();
    display->publish_wait += copy_start - wait_start;
    gx_frame *slot = message.message;
+   const uint32_t index = (uint32_t) (slot - display->slots);
    gx_frame_copy(slot, frame);
+   const OSTime textures_start = OSGetSystemTime();
+   display->publish_copy += textures_start - copy_start;
+   /* The texels: the presenting thread must not read guest memory. */
+   gx_frame_textures_build(&display->slot_textures[index], slot, &display->gpu.builder,
+                           display->slot_pools[index], VM_TEXTURE_POOL_SIZE);
+   display->texture_failures += display->slot_textures[index].failed;
+   display->publish_textures += OSGetSystemTime() - textures_start;
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
-   display->publish_copy += OSGetSystemTime() - copy_start;
    display->published++;
    return true;
+}
+
+bool
+vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
+                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
+{
+   const OSTime start = OSGetSystemTime();
+   const bool ok = display->have_renderer &&
+                   gx2_renderer_set_tev(&display->renderer, cache, vertex);
+   display->set_shaders_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+   return ok;
 }
 
 void
@@ -96,12 +116,23 @@ vm_display_present(vm_display *display, const float rgb[3])
    OSMessage message;
    if (OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (display->have_renderer) {
-         gx2_renderer_upload(&display->renderer, message.message);
+         const gx_frame *slot = message.message;
+         const uint32_t index = (uint32_t) (slot - display->slots);
+         const OSTime start = OSGetSystemTime();
+         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index]);
+         const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+         if (us > display->max_upload_us) {
+            display->max_upload_us = us;
+         }
       }
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    }
 
+   const uint32_t refresh = display->presented + 1u;
+   const uint32_t tev_before = display->renderer.tev_draws;
+   OSTime marks[5];
+   marks[0] = OSGetSystemTime();
    WHBGfxBeginRender();
    WHBGfxBeginRenderTV();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
@@ -109,13 +140,30 @@ vm_display_present(vm_display *display, const float rgb[3])
       gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer());
    }
    WHBGfxFinishRenderTV();
+   marks[1] = OSGetSystemTime();
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (display->have_renderer) {
       gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer());
    }
    WHBGfxFinishRenderDRC();
+   marks[2] = OSGetSystemTime();
+   /* How long the GPU takes to run this refresh's commands. */
+   GX2Flush();
+   GX2DrawDone();
+   marks[3] = OSGetSystemTime();
    WHBGfxFinishRender();
+   marks[4] = OSGetSystemTime();
+   for (unsigned p = 0; p < 4; p++) {
+      const uint32_t us = (uint32_t) OSTicksToMicroseconds(marks[p + 1] - marks[p]);
+      if (us > display->phase_max_us[p]) {
+         display->phase_max_us[p] = us;
+         display->phase_max_at[p] = refresh;
+      }
+   }
+   if (display->first_tev_refresh == 0 && display->renderer.tev_draws > tev_before) {
+      display->first_tev_refresh = refresh;
+   }
    __atomic_add_fetch(&display->presented, 1u, __ATOMIC_RELEASE);
 }
 

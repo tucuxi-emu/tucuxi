@@ -43,3 +43,12 @@ checkerboard's first white and red blocks (`FFFFFFFF` x4, then `FF0000FF`
 x4). Map 1 goes through the palette: entries 0-7 of the black-to-green RGB555
 ramp, green `2i` expanded to 8 bits (`000000FF,001000FF,002100FF,...,007300FF`).
 CI checks these lines.
+
+## On a Wii U
+
+With `vm_test` (TEV shaders, 2026-12-14): the second draw covers the first,
+so the screen shows one triangle with the CI8 texture through its palette,
+modulated by the vertex colours: black-to-green bands, brightest towards the
+bottom-left (green) vertex, fading to black at the red top and blue right,
+over the dark green background of a guest that exited through `sc`. Every
+draw used its TEV shader (`fallback_draws=0`).
