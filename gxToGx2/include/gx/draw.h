@@ -42,6 +42,7 @@
 
 #include "gx/bp_state.h"
 #include "gx/fifo.h"
+#include "gx/texture.h"
 #include "gx/vertex.h"
 #include "gx/xf_state.h"
 
@@ -66,6 +67,11 @@
 /** Frame flag: at least one draw used an emboss or colour texgen, whose
  *  coordinates are left at (0, 0, 1). */
 #define GX_FRAME_FLAG_TEXGEN_UNSUPPORTED 0x2u
+
+/** Bytes of TMEM that TLUT loads and texture TLUT offsets address: 10-bit
+ *  offsets in 512-byte units. libogc counts both from TMEM 0x80000, the half
+ *  that holds palettes, so the shadow covers that half. */
+#define GX_TMEM_TLUT_SIZE 0x80000u
 
 /** Draws one frame can hold. */
 #define GX_FRAME_MAX_DRAWS 512u
@@ -142,6 +148,9 @@ typedef struct gx_frame_builder
    gx_vertex_status last_error; /**< Why the last dropped draw was dropped. */
    gx_memory_read memory_read; /**< Guest memory for indexed attributes, or NULL. */
    void *memory_user;        /**< Passed to memory_read. */
+   uint8_t *tmem;            /**< Palette half of TMEM (#GX_TMEM_TLUT_SIZE), or NULL. */
+   uint32_t tlut_copies;     /**< TLUT loads copied into `tmem`. */
+   uint32_t tlut_failures;   /**< TLUT loads that could not be copied. */
 } gx_frame_builder;
 
 /** Empty a frame. */
@@ -171,7 +180,22 @@ gx_frame_builder_init(gx_frame_builder *builder,
 void
 gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void *user);
 
-/** FIFO BP-load callback: updates the builder's BP shadow. */
+/**
+ * Give the builder TMEM to copy palettes into. On every TLUT load (BP 0x65)
+ * the builder then copies the palette from guest memory, through the memory
+ * accessor, into `tmem` at the load's offset, as the hardware does at that
+ * moment. Without TMEM (the default) or without an accessor, loads are only
+ * shadowed and counted as failures.
+ *
+ * @param builder Builder from gx_frame_builder_init().
+ * @param tmem    #GX_TMEM_TLUT_SIZE bytes owned by the caller, or NULL. The
+ *                contents are not cleared.
+ */
+void
+gx_frame_builder_set_tmem(gx_frame_builder *builder, uint8_t *tmem);
+
+/** FIFO BP-load callback: updates the builder's BP shadow and copies TLUT
+ *  loads into TMEM (gx_frame_builder_set_tmem()). */
 void
 gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value);
 
@@ -206,6 +230,38 @@ gx_frame_serialized_size(const gx_frame *frame);
  */
 bool
 gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out);
+
+/**
+ * The palette a colour-indexed texture map reads: TMEM from the map's TLUT
+ * offset, in the map's TLUT format.
+ *
+ * @param builder  Builder with TMEM.
+ * @param map      Texture map, e.g. from a gx_draw_state.
+ * @param[out] out Palette pointing into the builder's TMEM; its entries run
+ *                 to the end of TMEM, so any index the format can hold is in
+ *                 bounds.
+ *
+ * @return false without TMEM, for NULL arguments or an offset outside TMEM.
+ */
+bool
+gx_frame_builder_tlut(const gx_frame_builder *builder, const gx_texture_map *map,
+                      gx_tlut *out);
+
+/**
+ * Decode a texture map's image from guest memory to linear RGBA8, with its
+ * palette from TMEM for the colour-indexed formats.
+ *
+ * @param builder   Builder with a memory accessor (and TMEM for C4/C8/C14X2).
+ * @param map       Texture map, e.g. from a gx_draw_state.
+ * @param[out] rgba width * height * 4 bytes, row-major, R, G, B, A.
+ * @param rgba_size Bytes available at @p rgba.
+ *
+ * @return false if the image is not in readable memory, a palette is
+ *         needed but unavailable, or gx_texture_decode() fails.
+ */
+bool
+gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_texture_map *map,
+                                uint8_t *rgba, size_t rgba_size);
 
 /**
  * Serialize a frame in the big-endian packet format.

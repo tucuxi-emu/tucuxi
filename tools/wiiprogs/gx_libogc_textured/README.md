@@ -35,5 +35,11 @@ alpha=7,4,5,7`), SRCALPHA/INVSRCALPHA blending (`src=4 dst=5`) and a LEQUAL
 depth test (`zfunc=3`). State 0 samples map 0, 8x8 format 5 (RGB5A3) at the
 guest's `s_rgb5a3`; state 1 samples map 1, 8x4 format 9 (CI8) at `s_c8`,
 repeating, with its TLUT at TMEM 0x40000 in RGB5A3 (`llvm-nm` on the `.elf`
-gives the addresses). CI checks these lines. The TLUT load itself moves 512
-bytes (libogc's default `GX_TLUT_256` region).
+gives the addresses). The TLUT load moves 512 bytes (libogc's default
+`GX_TLUT_256` region) into TMEM (`gx tlut loads=1 copied=1 failed=0`).
+
+Each map's first row is decoded and printed as RRGGBBAA. Map 0 is the
+checkerboard's first white and red blocks (`FFFFFFFF` x4, then `FF0000FF`
+x4). Map 1 goes through the palette: entries 0-7 of the black-to-green RGB555
+ramp, green `2i` expanded to 8 bits (`000000FF,001000FF,002100FF,...,007300FF`).
+CI checks these lines.

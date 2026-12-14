@@ -220,6 +220,7 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
       return false;
    }
    gx_frame_builder_set_memory(&gpu->builder, read_guest, gpu);
+   gx_frame_builder_set_tmem(&gpu->builder, gpu->tmem);
    return true;
 }
 

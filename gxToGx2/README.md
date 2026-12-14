@@ -69,7 +69,10 @@ C99 toolchain:
 - `include/gx/bp_state.h` — BP register shadow with the write mask applied,
   and decoders for gen mode, TEV stages (combiners, order, konst selects,
   swap tables), TEV/konst registers, texture maps, TLUT loads, blend, depth
-  and alpha test.
+  and alpha test. With TMEM from `gx_frame_builder_set_tmem`, the frame
+  builder copies each TLUT load's palette into it, and
+  `gx_frame_builder_decode_texture` decodes a texture map from guest memory,
+  colour-indexed formats through that palette.
 
 - `include/gx/xf_state.h` — shadow of the transform unit: position and
   texture matrices, post-transform matrices, viewport, projection and texgen
@@ -121,7 +124,7 @@ XF loads from guest memory into this decoder.
 ## Not implemented yet
 
 - lighting, TEV lowering (see the parent's ADR 0004), texture upload and
-  caching, TMEM TLUT copies, and applying blend/z/cull state in GX2;
+  caching, and applying blend/z/cull state in GX2;
 - scissor and the remaining BP raster registers;
 - normal scaling (direct and indexed normals are left unscaled);
 - EFB copies and the real XFB size.

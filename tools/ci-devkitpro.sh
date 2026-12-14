@@ -118,8 +118,10 @@ grep -F 'mem[0x80001008] = 0x00000001' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000058' <<<"$isfs_output" >/dev/null
 
 # Textured GX through libogc: the frame's draws carry generated texture
-# coordinates and their state (issue #1). Texture addresses are checked
-# against the fixture's own symbols, as physical addresses.
+# coordinates and their state (issue #1), and both textures decode, the CI8
+# one through the palette its TLUT load copied into TMEM (issue #6). Texture
+# addresses are checked against the fixture's own symbols, as physical
+# addresses.
 textured_dir=tools/wiiprogs/gx_libogc_textured
 textured_output="$(cpu/build-ci/run_guest "$textured_dir/gx_libogc_textured.dol" 20000000)"
 printf '%s\n' "$textured_output"
@@ -144,7 +146,10 @@ for line in \
 	"gx state 0 map 0 address=$rgb5a3 size=8x8 format=5 wrap=0,0 tlut=0x0/0" \
 	'gx state 1 stages=1 texgens=1 texcoords=1 channels=1 texmaps=0x02 cull=0 blend=1 src=4 dst=5 ztest=1 zfunc=3 zupdate=1' \
 	'gx state 1 stage 0 texture=1 texmap=1 texcoord=0 channel=0 color=15,8,10,15 alpha=7,4,5,7' \
-	"gx state 1 map 1 address=$c8 size=8x4 format=9 wrap=1,1 tlut=0x40000/2"; do
+	"gx state 1 map 1 address=$c8 size=8x4 format=9 wrap=1,1 tlut=0x40000/2" \
+	'gx state 0 map 0 texels=FFFFFFFF,FFFFFFFF,FFFFFFFF,FFFFFFFF,FF0000FF,FF0000FF,FF0000FF,FF0000FF' \
+	'gx state 1 map 1 texels=000000FF,001000FF,002100FF,003100FF,004200FF,005200FF,006300FF,007300FF' \
+	'gx tlut loads=1 copied=1 failed=0'; do
 	grep -F -- "$line" <<<"$textured_output" >/dev/null ||
 		{ echo "gx_libogc_textured: missing: $line" >&2; exit 1; }
 done

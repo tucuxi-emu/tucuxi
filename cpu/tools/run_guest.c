@@ -223,10 +223,31 @@ vertex_texcoords(const gx_frame *frame, uint32_t index)
    return 0;
 }
 
-/* The frame's draws and the state each one names: active TEV stages, the
- * texture maps they sample, blending, depth and cull. At most 8 of each. */
+/* Decode a texture map with the GPU's palettes and print its first row (at
+ * most 8 texels) as RRGGBBAA. Decoding uses TMEM as it is at the end of the
+ * run, which is the palette the draw saw unless the program reloaded it. */
 static void
-print_gx_draws(const gx_frame *frame)
+print_gx_texels(const gx_frame_builder *builder, uint32_t state, unsigned map_index,
+                const gx_texture_map *map)
+{
+   static uint8_t rgba[GX_TEXTURE_MAX_SIDE * GX_TEXTURE_MAX_SIDE * 4u];
+   printf("gx state %u map %u texels=", state, map_index);
+   if (!gx_frame_builder_decode_texture(builder, map, rgba, sizeof(rgba))) {
+      printf("undecodable\n");
+      return;
+   }
+   for (unsigned x = 0; x < map->width && x < 8u; x++) {
+      const uint8_t *t = &rgba[x * 4u];
+      printf("%s%02X%02X%02X%02X", x ? "," : "", t[0], t[1], t[2], t[3]);
+   }
+   printf("\n");
+}
+
+/* The frame's draws and the state each one names: active TEV stages, the
+ * texture maps they sample (with their first texels), blending, depth and
+ * cull. At most 8 of each. */
+static void
+print_gx_draws(const gx_frame *frame, const gx_frame_builder *builder)
 {
    for (uint32_t d = 0; d < frame->draw_count && d < 8u; d++) {
       const gx_frame_draw *draw = &frame->draws[d];
@@ -257,6 +278,7 @@ print_gx_draws(const gx_frame *frame)
                    "tlut=0x%X/%u\n",
                    i, m, map->address, map->width, map->height, map->format, map->wrap_s,
                    map->wrap_t, map->tlut_offset, map->tlut_format);
+            print_gx_texels(builder, i, m, map);
          }
       }
    }
@@ -563,7 +585,9 @@ main(int argc, char **argv)
       }
       printf("\n");
    }
-   print_gx_draws(frame);
+   print_gx_draws(frame, &gpu.builder);
+   printf("gx tlut loads=%u copied=%u failed=%u\n", gpu.builder.bp.tlut_loads,
+          gpu.builder.tlut_copies, gpu.builder.tlut_failures);
    const char *packet_path = getenv("WII_GX_PACKET");
    if (packet_path) {
       static uint8_t packet_bytes[GX_PACKET_HEADER_SIZE +

@@ -66,6 +66,9 @@ typedef struct wii_gpu
    uint16_t pe_control;  /**< PE interrupt enables (bits 0-1). */
    uint16_t pe_pending;  /**< PE pending interrupts (bits 2-3). */
    uint16_t pe_token;    /**< Last draw sync token. */
+   /** The palette half of TMEM: TLUT loads copy guest palettes here, and
+    *  colour-indexed textures read them (gx_frame_builder_decode_texture()). */
+   uint8_t tmem[GX_TMEM_TLUT_SIZE];
 } wii_gpu;
 
 /**

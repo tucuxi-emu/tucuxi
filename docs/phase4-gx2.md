@@ -49,7 +49,9 @@ z mode, culling and the real EFB/XFB sizes.
 - **Texture decoding** (`gx/texture.h`): I4, I8, IA4, IA8, RGB565, RGB5A3,
   RGBA8, C4, C8, C14X2 (with an IA8/RGB565/RGB5A3 TLUT) and CMPR, from tiled
   big-endian layouts to linear RGBA8, following Dolphin's decoder (GX CMPR
-  blend weights, transparent average colour). Nothing uploads to GX2 yet.
+  blend weights, transparent average colour). TLUT loads copy palettes into
+  a 512 KiB TMEM shadow in `wii_gpu`, which colour-indexed textures decode
+  from. Nothing uploads to GX2 yet.
 - **BP shadow** (`gx/bp_state.h`), fed by the frame builder: gen mode, TEV
   combiners/orders/konst selects/swap tables, TEV and konst registers, the
   eight texture maps (address, size, format, sampler, TLUT), TLUT loads,
@@ -58,7 +60,9 @@ z mode, culling and the real EFB/XFB sizes.
   from `GX_INDEX8` position and colour arrays with an RGB5A3 texture and a
   CI8 texture plus TLUT. On the host it draws 2 draws / 6 vertices with no
   drops, and the BP shadow matches libogc's calls (texture addresses, sizes,
-  formats, TLUT load, `GX_MODULATE` inputs, blend and z mode).
+  formats, TLUT load, `GX_MODULATE` inputs, blend and z mode). Both textures
+  decode with the expected colours, the CI8 one through its palette in TMEM;
+  CI checks this.
 - **Shader strategy** for TEV is proposed in ADR 0004
   (`docs/decisions/0004-tev-on-latte.md`).
 
