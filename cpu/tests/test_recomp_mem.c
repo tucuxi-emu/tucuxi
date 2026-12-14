@@ -36,6 +36,17 @@ fixture_free(mem_fixture *fixture)
    free(fixture->mem2);
 }
 
+static bool
+contains_word(const uint32_t *words, size_t count, uint32_t expected)
+{
+   for (size_t i = 0; i < count; i++) {
+      if (words[i] == expected) {
+         return true;
+      }
+   }
+   return false;
+}
+
 WII_TEST(recomp_memory_helpers_round_trip)
 {
    mem_fixture fixture;
@@ -114,6 +125,9 @@ WII_TEST(recomp_memory_emitter_accepts_supported_block)
    WII_CHECK(wii_recomp_emit_block(&emitter, &block, &ops));
    WII_CHECK_U32((uint32_t) emitter.overflow, 0);
    WII_CHECK(emitter.count > 0);
+   /* The load helper must receive the register number, not its old value. */
+   WII_CHECK(contains_word(code, emitter.count, 0x38E00003u)); /* li r7, 3 */
+   WII_CHECK(contains_word(code, emitter.count, 0x38E00005u)); /* li r7, 5 */
 
    fixture_free(&fixture);
 }

@@ -501,7 +501,7 @@ emit_memory_load(wii_recomp_emitter *emitter,
        !emit_mr(emitter, 3, 31) ||
        !emit_li(emitter, 5, (int32_t) size) ||
        !emit_li(emitter, 6, sign_extend ? 1 : 0) ||
-       !emit_load_gpr(emitter, 7, rt) ||
+       !emit_li(emitter, 7, (int32_t) rt) ||
        !emit_call_absolute(emitter, ops->load) ||
        !emit_require_success(emitter)) {
       return false;
