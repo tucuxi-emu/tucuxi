@@ -214,9 +214,9 @@ the same visible state as the GX reference.
       times the interpreter). FP loads and stores and `subfic` are now
       native; the host estimate is 92.9% native, the rest FP arithmetic,
       and that build ran at 13.75 MIPS, 26.07 fps. Blocks now chain while
-      a budget lasts, and blocks count their own runs. Next: the hardware
-      run of chaining, inline address translation for RAM, then a hardware
-      probe that
+      a budget lasts, and blocks count their own runs: 22.39 MIPS, 42.47
+      fps on hardware (5.6 times the interpreter). Next: inline address
+      translation for RAM, then a hardware probe that
       compares the host FPU with the interpreter's FPSCR model before any
       native FP arithmetic is emitted (ADR 0009, "Floating point").
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about

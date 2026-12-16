@@ -178,7 +178,10 @@ That build ran at 13.75 MIPS and 26.07 fps on hardware.
 `WII_RECOMP_SIM=1 run_guest` runs a whole guest through the emitted blocks
 on the host. With chaining, `gx_cpu_bench` completes with the right
 checksum in 176,504 dispatches instead of 43.6 million block calls, about
-247 blocks per dispatch.
+247 blocks per dispatch. On hardware (2026-12-16) the chaining build ran
+`gx_cpu_bench` at 22.39 MIPS and 42.47 fps (176,499 dispatches, checksum
+`0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
+integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
 ### Floating point
 
