@@ -35,7 +35,7 @@ target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(wii_cpu PUBLIC m)
 
 
-add_executable(run_guest tools/run_guest.c)
+add_executable(run_guest tools/run_guest.c tools/recomp_sim.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
 

@@ -375,6 +375,11 @@ semantic versioning once there is a release to version.
   conversion code (`wii_cpu_fp_memory`), so results match the interpreter
   bit for bit. The host estimate for `gx_cpu_bench` rises from 85.0% to
   92.9% native.
+- `WII_RECOMP_SIM=1 run_guest` runs a whole guest through the recompiler's
+  emitted blocks on the host: a second interpreter executes the generated
+  PowerPC code, and stub addresses bridge to the real helpers. The dispatcher
+  mirrors `vm_recomp_step`. `gx_cpu_bench` runs all 600 frames this way with
+  checksum `0xB5FEFF78`.
 
 ### Changed
 

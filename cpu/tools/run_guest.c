@@ -26,6 +26,7 @@
 #include "wii/gpu.h"
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
+#include "recomp_sim.h"
 #endif
 
 static uint8_t *
@@ -552,6 +553,14 @@ main(int argc, char **argv)
 
    static recomp_estimate recomp_est;
    const bool recomp_stats = getenv("WII_RECOMP_STATS") != NULL;
+   /* WII_RECOMP_SIM=1 runs the guest through emitted blocks, executed by a
+    * second interpreter acting as the Wii U host (cpu/tools/recomp_sim.h). */
+   static recomp_sim sim;
+   const bool use_sim = getenv("WII_RECOMP_SIM") != NULL;
+   if (use_sim && !recomp_sim_init(&sim, &cpu)) {
+      fprintf(stderr, "recomp sim: out of memory\n");
+      return 2;
+   }
 
    wii_halt_reason reason = WII_HALT_NONE;
    for (uint64_t step = 0; reason == WII_HALT_NONE; step++) {
@@ -631,7 +640,13 @@ main(int argc, char **argv)
       const uint32_t watch_pc = cpu.pc;
       const uint32_t watch_before = watch_gpr >= 0 ? cpu.gpr[watch_gpr] : 0;
       const uint64_t executed_before = cpu.instructions;
-      wii_cpu_step(&cpu);
+      if (use_sim) {
+         if (!recomp_sim_step(&sim)) {
+            break;
+         }
+      } else {
+         wii_cpu_step(&cpu);
+      }
       if (recomp_stats && cpu.instructions != executed_before) {
          recomp_estimate_count(&recomp_est, cpu.last_instruction);
       }
@@ -644,6 +659,10 @@ main(int argc, char **argv)
 
    if (recomp_stats) {
       recomp_estimate_print(&recomp_est);
+   }
+   if (use_sim) {
+      recomp_sim_print(&sim);
+      recomp_sim_free(&sim);
    }
    printf("halt: %s after %llu instructions, pc 0x%08X\n",
           wii_halt_reason_name(reason), (unsigned long long) cpu.instructions,
