@@ -164,7 +164,10 @@ for every supported GX vertex format.
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the
       front face on a console.
 - [ ] EFB color/depth buffers, EFB copy to texture and EFB copy to scanout.
-- [ ] XFB/VI presentation path and GamePad output.
+- [ ] XFB/VI presentation path and GamePad output. The VI device, retrace
+      interrupts and XFB decoding work on the host (`WII_XFB_DUMP`); libogc
+      console programs show their text. Next: present the XFB on the Wii U
+      when no GX frame is drawn, and EFB-to-XFB copies for GX programs.
 
 Exit criterion: a textured, blended quad and a depth-tested scene render with
 the same visible state as the GX reference.

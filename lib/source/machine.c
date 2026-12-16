@@ -44,6 +44,9 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_ios_init(&machine->ios, &machine->guest);
    wii_ios_attach_irq(&machine->ios, &machine->irq);
    wii_ios_attach_dsp(&machine->ios, &machine->dsp);
+   /* The CPU is initialised later, in place, so its timebase stays here. */
+   wii_vi_init(&machine->vi, &machine->irq, &machine->cpu.tb);
+   wii_ios_attach_vi(&machine->ios, &machine->vi);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);

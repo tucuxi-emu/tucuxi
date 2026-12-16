@@ -538,6 +538,9 @@ main(int argc, char **argv)
    tick_ctx.gpu = &gpu;
 #endif
    wii_cpu_set_tick(&cpu, ios_tick, &tick_ctx);
+   static wii_vi vi;
+   wii_vi_init(&vi, &irq, &cpu.tb);
+   wii_ios_attach_vi(&ios, &vi);
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */
    uint32_t trace_size = 0;
@@ -663,6 +666,38 @@ main(int argc, char **argv)
    if (use_sim) {
       recomp_sim_print(&sim);
       recomp_sim_free(&sim);
+   }
+   {
+      /* The VI state, and WII_XFB_DUMP=<file.ppm> writes the picture it is
+       * scanning out (converted to RGB) at the halt. */
+      wii_vi_picture picture;
+      const bool have_picture = wii_vi_picture_get(&vi, &picture);
+      printf("vi: interrupts=%u frames=%u picture=%s",
+             vi.interrupts, vi.frames, have_picture ? "yes" : "none");
+      if (have_picture) {
+         printf(" %ux%u%s top=0x%08X bottom=0x%08X stride=%u",
+                picture.width, picture.height,
+                picture.interlaced ? "i" : "p", picture.top, picture.bottom,
+                picture.stride);
+      }
+      printf("\n");
+      const char *xfb_path = getenv("WII_XFB_DUMP");
+      if (xfb_path && have_picture) {
+         uint8_t *rgba = malloc((size_t) picture.width * picture.height * 4u);
+         FILE *out = rgba ? fopen(xfb_path, "wb") : NULL;
+         if (out) {
+            wii_vi_convert(&memory, &picture, rgba, (size_t) picture.width * 4u);
+            fprintf(out, "P6\n%u %u\n255\n", picture.width, picture.height);
+            for (size_t i = 0; i < (size_t) picture.width * picture.height; i++) {
+               fwrite(rgba + i * 4u, 1, 3, out);
+            }
+            fclose(out);
+            printf("vi: wrote %s\n", xfb_path);
+         } else {
+            fprintf(stderr, "vi: cannot write %s\n", xfb_path);
+         }
+         free(rgba);
+      }
    }
    printf("halt: %s after %llu instructions, pc 0x%08X\n",
           wii_halt_reason_name(reason), (unsigned long long) cpu.instructions,

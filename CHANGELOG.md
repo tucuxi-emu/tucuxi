@@ -388,6 +388,16 @@ semantic versioning once there is a release to version.
   block; the `recomp` line adds `dispatches`, `chain` (blocks per dispatch)
   and `links`. On the host simulator `gx_cpu_bench` needs 176,504
   dispatches instead of 43.6 million.
+- Video interface (`cpu/src/vi.c`, `wii_vi`): VI registers at 0xCC002000,
+  display interrupts DI0-DI3 raised when the beam (timed from the timebase
+  and the guest's vertical timing, NTSC fallback) reaches their line, the
+  picture the VI scans out (`wii_vi_picture_get`), integer YUY2 to RGBA
+  conversion, whole-number scaling with an aspect-preserving shrink as the
+  fallback (`wii_vi_fit`, `wii_vi_blit`), and the Hollywood GPIO block that
+  libogc uses to reach the video encoder. libogc's `VIDEO_Init` used to take
+  a DSI on that block; all eleven devkitPro examples tried now reach their
+  main loop and wake on every retrace. `WII_XFB_DUMP=<file.ppm> run_guest`
+  writes the framebuffer at the halt.
 
 ### Changed
 
