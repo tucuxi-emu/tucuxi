@@ -37,3 +37,20 @@ wii_recomp_store(wii_cpu *cpu,
    }
    return wii_cpu_write_memory(cpu, address, size, value);
 }
+
+bool
+wii_recomp_fp(wii_cpu *cpu, uint32_t address, unsigned kind, unsigned fr)
+{
+   return wii_cpu_fp_memory(cpu, kind & 6u, fr, address);
+}
+
+bool
+wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction)
+{
+   if (!cpu) {
+      return false;
+   }
+   cpu->pc = pc;
+   return wii_cpu_execute(cpu, instruction) == WII_HALT_NONE &&
+          cpu->pc == pc + 4u;
+}

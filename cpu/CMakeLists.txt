@@ -27,6 +27,7 @@ add_library(wii_cpu STATIC
 	src/recomp.c
 	src/recomp_emit.c
 	src/recomp_mem.c
+	src/recomp_names.c
 )
 
 target_include_directories(wii_cpu PUBLIC include)
@@ -34,7 +35,7 @@ target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(wii_cpu PUBLIC m)
 
 
-add_executable(run_guest tools/run_guest.c)
+add_executable(run_guest tools/run_guest.c tools/recomp_sim.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
 
@@ -72,6 +73,7 @@ add_executable(wii_cpu_tests
 	tests/test_recomp.c
 	tests/test_recomp_emit.c
 	tests/test_recomp_mem.c
+	tests/test_recomp_exec.c
 )
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)
 target_include_directories(wii_cpu_tests PRIVATE tests)

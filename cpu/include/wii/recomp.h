@@ -13,19 +13,23 @@
  * covered by host tests. The interpreter in @ref wii_cpu remains the reference
  * implementation for every block.
  *
- * A discovered block is a run of translatable integer instructions that ends
- * with one of:
+ * A discovered block is a run of known guest instructions that ends with one
+ * of:
  *
  * - a branch, `blr`, `bclr` or `bcctr`, which is included in the block;
+ * - a system instruction that can change control flow, translation or timing
+ *   (`sc`, `rfi`, traps, `mtmsr`, most `mtspr` forms, `icbi`, `dcbi`), which
+ *   is included and ends the block (see @ref wii_recomp_ends_block);
  * - the block limit, ::WII_RECOMP_MAX_BLOCK;
- * - an instruction in a class the integer translator does not handle
- *   (floating point, paired single, supervisor system instructions, or an
- *   unknown encoding), which is *not* included: the caller interprets it;
+ * - an unknown encoding, which is *not* included: the caller interprets it,
+ *   and the interpreter raises the program exception;
  * - the end of guest memory.
  *
- * Excluding the last untranslatable instruction is deliberate. It lets the
- * caller run exactly one interpreter step and resume translation on the far
- * side, instead of giving up on the whole block.
+ * Floating-point, paired-single and the harmless system instructions
+ * (`mflr`, `mtctr`, `mftb`, `sync`, cache hints, ...) stay inside the block.
+ * The emitter decides which instructions it writes natively; the rest call
+ * the interpreter's @ref wii_cpu_execute from inside the block, so a block
+ * does not have to end at the first instruction without a native form.
  */
 
 #pragma once
@@ -57,7 +61,7 @@ typedef enum wii_recomp_kind
    WII_RECOMP_KIND_BRANCH,
    /** Supervisor state: SPRs, MSR, `sc`, `rfi`, traps, cache maintenance, sync. */
    WII_RECOMP_KIND_SYSTEM,
-   /** Scalar floating point or paired single; not part of the integer slice. */
+   /** Scalar floating point, paired single, or a floating-point access. */
    WII_RECOMP_KIND_FLOAT,
 } wii_recomp_kind;
 
@@ -78,6 +82,8 @@ typedef enum wii_recomp_end
    WII_RECOMP_END_INDIRECT,
    /** The next instruction is not translatable; it was not included. */
    WII_RECOMP_END_EXTERNAL,
+   /** The last instruction is a system instruction that ends the block. */
+   WII_RECOMP_END_SYSTEM,
    /** The next instruction is not in guest memory. */
    WII_RECOMP_END_UNREADABLE,
    /** The starting address is not 4-byte aligned. */
@@ -120,6 +126,51 @@ typedef struct wii_recomp_block
  */
 wii_recomp_kind
 wii_recomp_classify(uint32_t instruction);
+
+/**
+ * @brief Whether a system instruction must be the last one in a block.
+ *
+ * True for instructions that can transfer control (`sc`, `rfi`, traps),
+ * change address translation or machine state (`mtmsr`, `mtsr`, `mtspr` to
+ * anything but XER, LR, CTR or a GQR), or invalidate code (`icbi`, `dcbi`).
+ * Reads of state (`mflr`, `mfctr`, `mfmsr`, `mftb`, ...), cache hints and
+ * ordering instructions (`dcbt`, `dcbf`, `sync`, `isync`, ...) return false
+ * and may sit in the middle of a block.
+ *
+ * @param instruction Guest instruction word classified as
+ *                    ::WII_RECOMP_KIND_SYSTEM.
+ *
+ * @return true if a block must end after @p instruction.
+ */
+bool
+wii_recomp_ends_block(uint32_t instruction);
+
+/**
+ * @brief A compact key that identifies an instruction's operation.
+ *
+ * Two words with the same key are the same instruction with different
+ * operands: the primary opcode, the extended opcode where the primary opcode
+ * has one, and the record bit. Used to count instructions by operation.
+ *
+ * @param instruction Guest instruction word in host order.
+ *
+ * @return The operation key.
+ */
+uint32_t
+wii_recomp_op_key(uint32_t instruction);
+
+/**
+ * @brief Mnemonic of a guest instruction, for reports.
+ *
+ * Record forms end in a dot. Instructions this function does not name come
+ * back as `"?"`; @ref wii_recomp_op_key still tells them apart.
+ *
+ * @param instruction Guest instruction word in host order.
+ *
+ * @return A static string; never NULL.
+ */
+const char *
+wii_recomp_name(uint32_t instruction);
 
 /**
  * @brief Compute the static target of a direct branch.

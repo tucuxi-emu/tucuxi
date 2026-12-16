@@ -11,18 +11,37 @@
  * running form of ADR 0009: the interpreter still owns the process, and the
  * dispatcher only replaces the instruction loop.
  *
- * Not in this slice: interrupt delivery, decrementer accounting finer than a
- * block, self-modifying-code invalidation, and direct block chaining. Timing
- * advances by the block's instruction count when the block returns.
+ * Instructions without a native form run inside the block through
+ * @ref wii_recomp_execute. A block the emitter cannot write at all (it
+ * starts with an unknown encoding) is remembered as "interpret here", so the
+ * dispatcher does not try to compile it again on every visit. A block that
+ * fails part-way is emitted up to the failing instruction.
+ *
+ * Blocks chain: a direct exit jumps straight to the next block once that
+ * block is compiled and linked, while `cpu->recomp_budget` lasts. The
+ * dispatcher sets the budget (at most ::VM_RECOMP_CHAIN_BUDGET, and never
+ * past the decrementer), so the device tick, interrupts and the
+ * decrementer are handled between chains, and time advances by the
+ * instructions the chain charged to the budget.
+ *
+ * Each block counts its own runs in generated code. @ref vm_recomp_summary
+ * turns those counts into where guest instructions ran (native code, the
+ * interpreter helper inside a block, or the dispatcher's own interpreter
+ * step) and the operations that most often ran outside native code.
+ *
+ * Not in this slice: decrementer accounting finer than a block and
+ * self-modifying-code invalidation.
  */
 
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "vm/codegen.h"
 #include "wii/cpu.h"
+#include "wii/recomp_emit.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -32,17 +51,82 @@ extern "C" {
 #define VM_RECOMP_MAX_BLOCKS 4096u
 /** @brief Direct-mapped hash buckets for block lookup. */
 #define VM_RECOMP_HASH_SIZE 4096u
+/** @brief Distinct operations tracked for dispatcher-interpreted steps. */
+#define VM_RECOMP_OP_SLOTS 128u
+/** @brief Most guest instructions a chain runs before returning. */
+#define VM_RECOMP_CHAIN_BUDGET 2048
+/** @brief Exits waiting for their target block to be compiled. */
+#define VM_RECOMP_MAX_PENDING 8192u
 
 /** @brief One cached guest block. */
 typedef struct vm_recomp_entry
 {
    /** Guest start address. */
    uint32_t pc;
-   /** Executable code in the codegen area. */
+   /** Executable code in the codegen area; NULL means "interpret here". */
    void *code;
+   /** Where chained blocks jump in (inside ::code, after the prologue). */
+   void *chain;
    /** Number of guest instructions in the block. */
-   unsigned instructions;
+   uint16_t instructions;
+   /** Of those, the instructions written as native code. */
+   uint16_t native;
+   /** Times the block ran, counted by its own code; wraps at 2^32. For an
+    *  entry without code, the interpreter steps taken there. */
+   uint32_t runs;
 } vm_recomp_entry;
+
+/** @brief A chain slot waiting for the block at ::target to be compiled. */
+typedef struct vm_recomp_pending
+{
+   /** Guest address of the missing block. */
+   uint32_t target;
+   /** The slot to link, inside an earlier block's code. */
+   uint32_t *slot;
+} vm_recomp_pending;
+
+/** @brief Execution count for one operation (see @ref wii_recomp_op_key). */
+typedef struct vm_recomp_op_count
+{
+   /** Operation key. */
+   uint32_t key;
+   /** One instruction word with this key, for its mnemonic. */
+   uint32_t word;
+   /** Instructions executed; zero marks an empty slot. */
+   uint64_t count;
+} vm_recomp_op_count;
+
+/** @brief Dispatcher counts since initialisation. Native and helper
+ *  instruction counts come from the blocks' run counters instead. */
+typedef struct vm_recomp_stats
+{
+   /** Calls from the dispatcher into generated code (each runs a chain). */
+   uint64_t dispatches;
+   /** Chain slots linked to their target block. */
+   uint32_t links;
+   /** Exits left unlinked because ::VM_RECOMP_MAX_PENDING was reached. */
+   uint32_t links_dropped;
+   /** Instructions run by the dispatcher's own interpreter step. */
+   uint64_t interpreted;
+   /** Of those: no block could be emitted at the PC. */
+   uint64_t interp_no_block;
+   /** Of those: an interrupt or decrementer exception was delivered. */
+   uint64_t interp_event;
+   /** Of those: the block cache or the code area was full. */
+   uint64_t interp_full;
+   /** Blocks compiled. */
+   uint32_t compiled;
+   /** Blocks emitted only up to an instruction the emitter could not write. */
+   uint32_t truncated;
+   /** Start addresses remembered as "interpret here". */
+   uint32_t uncompilable;
+   /** Bytes of code emitted. */
+   uint32_t code_bytes;
+   /** Operations run by the dispatcher's interpreter step. */
+   vm_recomp_op_count interp_ops[VM_RECOMP_OP_SLOTS];
+   /** Steps whose operation did not fit in ::interp_ops. */
+   uint64_t interp_ops_dropped;
+} vm_recomp_stats;
 
 /** @brief Block cache and dispatcher state. */
 typedef struct vm_recomp
@@ -57,10 +141,18 @@ typedef struct vm_recomp
    vm_recomp_entry *buckets[VM_RECOMP_HASH_SIZE];
    /** Number of valid entries. */
    unsigned count;
-   /** Blocks executed since initialisation. */
-   uint64_t blocks_run;
-   /** Guest instructions covered by those blocks. */
+   /** Set once the cache or the code area is full; nothing more compiles. */
+   bool full;
+   /** Exits waiting for their target block. */
+   vm_recomp_pending pending[VM_RECOMP_MAX_PENDING];
+   /** Number of entries in ::pending. */
+   unsigned pending_count;
+   /** Guest instructions run through the dispatcher since initialisation. */
    uint64_t instructions;
+   /** Where those instructions ran. */
+   vm_recomp_stats stats;
+   /** Emission buffer, kept here rather than on the guest thread's stack. */
+   uint32_t scratch[WII_RECOMP_MAX_CODE_WORDS];
 } vm_recomp;
 
 /**
@@ -78,16 +170,44 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen);
 /**
  * @brief Compile the block at `cpu->pc` if needed, then execute it.
  *
- * A compile or execution failure returns false and leaves the cache as it was.
- * A guest fault raised by a helper is not a dispatcher failure: the block
- * returns with the guest PC at the exception vector (or the CPU halted).
+ * When no block can run at the PC (an unknown instruction, a pending
+ * interrupt, a full cache), one interpreter step runs instead. A guest fault
+ * raised by a helper is not a dispatcher failure: the block returns with the
+ * guest PC at the exception vector (or the CPU halted).
  *
  * @param recomp Initialised dispatcher.
  *
- * @return true if a block ran, false if it could not be compiled.
+ * @return true if a block or an interpreter step ran; false if the
+ *         dispatcher cannot run (missing state, or the CPU already halted).
  */
 bool
 vm_recomp_step(vm_recomp *recomp);
+
+/**
+ * @brief Report where guest instructions ran, for the log and result file.
+ *
+ * Writes three lines, each ending in a newline:
+ *
+ * - `recomp native=... helper=... interpreted=... native_pct=...` with the
+ *   instruction split, the reasons for interpreter steps and the cache use;
+ * - `recomp_helper ...`: the operations most often run by the interpreter
+ *   helper inside blocks, as `mnemonic=count`;
+ * - `recomp_interp ...`: the same for the dispatcher's interpreter steps.
+ *
+ * Native and helper counts are block runs times the instructions in each
+ * block, so a block that left early through a fault still counts in full.
+ * The `recomp` line also gives `dispatches` (calls into generated code) and
+ * `chain`, the average blocks run per dispatch.
+ *
+ * @param recomp Dispatcher.
+ * @param top    Operations to list per line (at most 16).
+ * @param[out] out Receives the text, truncated to @p size.
+ * @param size   Size of @p out.
+ *
+ * @return Characters written, not counting the terminator.
+ */
+size_t
+vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size);
 
 #ifdef __cplusplus
 }

@@ -3,10 +3,10 @@
  * @file recomp.c
  * @brief Guest basic-block discovery for the same-ISA recompiler.
  *
- * The decoder here deliberately describes only the instruction subset the
- * integer translator will support first. A word this file does not recognise
- * ends the block instead of being guessed at; the interpreter, which is the
- * reference, executes it one step at a time.
+ * A word this file does not recognise ends the block instead of being
+ * guessed at; the interpreter, which is the reference, executes it one step
+ * at a time. Every recognised word can sit in a block: the emitter writes
+ * the ones it knows natively and calls the interpreter for the rest.
  */
 
 #include "wii/recomp.h"
@@ -259,6 +259,51 @@ wii_recomp_branch_target(uint32_t instruction, uint32_t pc, uint32_t *target)
    return false;
 }
 
+/** @brief SPR number of an mfspr/mtspr word (the halves are swapped). */
+static unsigned
+spr_number(uint32_t instruction)
+{
+   return ((instruction >> 16) & 0x1Fu) | (((instruction >> 11) & 0x1Fu) << 5);
+}
+
+bool
+wii_recomp_ends_block(uint32_t instruction)
+{
+   const unsigned opcode = instruction >> 26;
+
+   if (opcode == 19) {
+      /* isync only orders; rfi and the rest transfer control or state. */
+      return ((instruction >> 1) & 0x3FFu) != 150u;
+   }
+   if (opcode != 31) {
+      return true; /* sc, twi */
+   }
+
+   switch ((instruction >> 1) & 0x3FFu) {
+   case 54:    /* dcbst */
+   case 83:    /* mfmsr */
+   case 86:    /* dcbf */
+   case 246:   /* dcbtst */
+   case 278:   /* dcbt */
+   case 339:   /* mfspr */
+   case 371:   /* mftb */
+   case 595:   /* mfsr */
+   case 598:   /* sync */
+   case 854:   /* eieio */
+      return false;
+   case 467: { /* mtspr */
+      const unsigned spr = spr_number(instruction);
+      /* XER, LR, CTR and the GQRs are plain registers to the interpreter;
+       * DEC, HID, BATs, SRRs and the rest can change timing or translation. */
+      return !(spr == 1u || spr == 8u || spr == 9u ||
+               (spr >= 912u && spr <= 919u));
+   }
+   default:
+      /* tw, mtmsr, mtsr, dcbi, icbi. */
+      return true;
+   }
+}
+
 /** @brief End reason for a branch instruction that terminates a block. */
 static wii_recomp_end
 branch_end(uint32_t instruction)
@@ -318,9 +363,7 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       }
 
       kind = wii_recomp_classify(instruction);
-      if (kind == WII_RECOMP_KIND_UNKNOWN ||
-          kind == WII_RECOMP_KIND_FLOAT ||
-          kind == WII_RECOMP_KIND_SYSTEM) {
+      if (kind == WII_RECOMP_KIND_UNKNOWN) {
          block->end = WII_RECOMP_END_EXTERNAL;
          break;
       }
@@ -328,6 +371,11 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       block->words[count] = instruction;
       block->kinds[count] = (uint8_t) kind;
       count++;
+
+      if (kind == WII_RECOMP_KIND_SYSTEM && wii_recomp_ends_block(instruction)) {
+         block->end = WII_RECOMP_END_SYSTEM;
+         break;
+      }
 
       if (kind == WII_RECOMP_KIND_BRANCH) {
          uint32_t target = 0;
@@ -368,6 +416,8 @@ wii_recomp_end_name(wii_recomp_end end)
       return "indirect";
    case WII_RECOMP_END_EXTERNAL:
       return "external";
+   case WII_RECOMP_END_SYSTEM:
+      return "system";
    case WII_RECOMP_END_UNREADABLE:
       return "unreadable";
    case WII_RECOMP_END_UNALIGNED:

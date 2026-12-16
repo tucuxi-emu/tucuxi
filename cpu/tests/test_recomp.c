@@ -235,44 +235,79 @@ WII_TEST(recomp_block_ends_at_return_and_indirect_branches)
    fixture_free(&fixture);
 }
 
-WII_TEST(recomp_block_stops_before_float)
+WII_TEST(recomp_block_keeps_float)
 {
    const uint32_t code[] = {
       0x38600029u, /* addi r3, r0, 41 */
       0x80640000u, /* lwz r3, 0(r4) */
       0xFC22182Au, /* fadd f1, f2, f3 */
+      0xE0240000u, /* psq_l f1, 0(r4), 0, 0 */
       0x38630001u, /* addi r3, r3, 1 */
    };
    recomp_fixture fixture;
    fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
 
-   wii_recomp_block block = discover_code(&fixture, 2);
+   /* The word after the program is zero, an unknown encoding. */
+   wii_recomp_block block = discover_code(&fixture, 5);
    WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_EXTERNAL);
-   WII_CHECK_U32(block.next_pc, 0x80003108u);
+   WII_CHECK_U32(block.next_pc, 0x80003114u);
+   WII_CHECK_U32(block.kinds[2], (uint32_t) WII_RECOMP_KIND_FLOAT);
 
    fixture_free(&fixture);
 }
 
-WII_TEST(recomp_block_stops_before_system)
+WII_TEST(recomp_block_keeps_harmless_system_and_ends_at_mtmsr)
 {
    const uint32_t code[] = {
       0x38600029u, /* addi r3, r0, 41 */
       0x7C6802A6u, /* mflr r3 */
+      0x7C0903A6u, /* mtctr r0 */
+      0x7C600124u, /* mtmsr r3 */
       0x38630001u, /* addi r3, r3, 1 */
    };
    recomp_fixture fixture;
    fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
 
-   wii_recomp_block block = discover_code(&fixture, 1);
-   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_EXTERNAL);
-   WII_CHECK_U32(block.next_pc, 0x80003104u);
+   wii_recomp_block block = discover_code(&fixture, 4);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_SYSTEM);
+   WII_CHECK_U32(block.next_pc, 0x80003110u);
 
    fixture_free(&fixture);
 }
 
-WII_TEST(recomp_block_empty_at_external_instruction)
+WII_TEST(recomp_system_instructions_that_end_blocks)
 {
-   const uint32_t code[] = { 0xFC22182Au }; /* fadd f1, f2, f3 */
+   const uint32_t ends[] = {
+      0x44000002u, /* sc */
+      0x4C000064u, /* rfi */
+      0x7FE00008u, /* tw 31, 0, 0 */
+      0x0FE00000u, /* twi 31, 0, 0 */
+      0x7C600124u, /* mtmsr r3 */
+      0x7C7603A6u, /* mtdec r3 */
+      0x7C0323ACu, /* dcbi r3, r4 */
+      0x7C001FACu, /* icbi 0, r3 */
+   };
+   const uint32_t continues[] = {
+      0x7C6802A6u, /* mflr r3 */
+      0x7C0803A6u, /* mtlr r0 */
+      0x7C0903A6u, /* mtctr r0 */
+      0x7C70E3A6u, /* mtspr GQR0, r3 */
+      0x7C6C42E6u, /* mftb r3 */
+      0x7C0004ACu, /* sync */
+      0x4C00012Cu, /* isync */
+   };
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(ends); i++) {
+      WII_CHECK(wii_recomp_ends_block(ends[i]));
+   }
+   for (size_t i = 0; i < WII_ARRAY_SIZE(continues); i++) {
+      WII_CHECK(!wii_recomp_ends_block(continues[i]));
+   }
+}
+
+WII_TEST(recomp_block_empty_at_unknown_instruction)
+{
+   const uint32_t code[] = { 0x00000000u }; /* invalid opcode 0 */
    recomp_fixture fixture;
    fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
 
@@ -284,6 +319,27 @@ WII_TEST(recomp_block_empty_at_external_instruction)
    WII_CHECK_U32(block.next_pc, 0x80003100u);
 
    fixture_free(&fixture);
+}
+
+WII_TEST(recomp_op_keys_and_names)
+{
+   /* Same operation, different operands: same key. */
+   WII_CHECK_U32(wii_recomp_op_key(0xFC22182Au), wii_recomp_op_key(0xFCA5302Au));
+   /* Record forms are distinct operations. */
+   WII_CHECK(wii_recomp_op_key(0x7C632214u) != wii_recomp_op_key(0x7C632215u));
+   /* D-form low bits are displacement, not a record bit. */
+   WII_CHECK_U32(wii_recomp_op_key(0x80640000u), wii_recomp_op_key(0x80640001u));
+
+   WII_CHECK(strcmp(wii_recomp_name(0xFC22182Au), "fadd") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0xEC22182Au), "fadds") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0xEC2208FAu), "fmadds") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x102208FAu), "ps_madd") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x102214A0u), "ps_merge10") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0xE0240000u), "psq_l") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x7C632215u), "add.") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x7C6802A6u), "mfspr") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x4CC63182u), "crxor") == 0);
+   WII_CHECK(strcmp(wii_recomp_name(0x00000000u), "?") == 0);
 }
 
 WII_TEST(recomp_block_limit_is_bounded)

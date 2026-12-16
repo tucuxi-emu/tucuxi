@@ -124,12 +124,82 @@ into Espresso machine code at run time:
   Compare/CR and conditional branches are also implemented and host-tested in
   the stage-c emitter.
 - (e) Block cache and dispatcher: started. `vm_recomp` compiles on first use,
-  caches by guest PC and calls blocks; there is no chaining, invalidation or
-  block-boundary interrupt delivery yet. A 1,000,000-iteration integer loop
+  caches by guest PC and calls blocks. Blocks chain (2026-12-16): a direct
+  exit (branch, conditional branch, fall-through) jumps to the next block's
+  chain entry once both are compiled, while `cpu->recomp_budget` lasts. Each
+  block subtracts its length on entry; the dispatcher sets the budget to at
+  most 2048 instructions and never past the decrementer, so the device
+  tick, interrupts and the decrementer still run between chains, and time
+  advances by what the chain charged. `blr`, indirect branches and
+  block-ending system instructions return to the dispatcher. Blocks count
+  their own runs, so the dispatcher keeps no per-block statistics. There is
+  no invalidation yet. A 1,000,000-iteration integer loop
   measures interpreted and recompiled throughput on hardware. `vm_test` can
   run its guest through the dispatcher with interpreter fallback, a
   block-boundary device tick and block-granular decrementer accounting.
-- (f): not started.
+- (f) Floating point and paired singles: started (2026-12-14). Blocks no
+  longer end at an instruction without a native form. The interpreter's
+  decode and execute half is now `wii_cpu_execute`, and the emitter calls it
+  through `wii_recomp_execute` for every such instruction: floating point,
+  paired singles, `addc` and similar, CR logic, indirect branches
+  and block-ending system instructions. Those instructions keep the
+  interpreter's exact semantics (including its FPSCR model) while running
+  inside a block, without the per-instruction tick, fetch and dispatch.
+  Record forms, `andi.`/`andis.` and `mfspr`/`mtspr` for XER, LR and CTR are
+  now native. So are `subfic` and the scalar FP loads and stores (`lfs`,
+  `lfd`, `stfs`, `stfd` with their update and indexed forms): the block
+  computes the address and applies the update, and `wii_recomp_fp` does the
+  access through `wii_cpu_fp_memory`, the interpreter's own conversion code,
+  so `lfs` still fills both paired-single slots and `stfs` rounds as the
+  interpreter does. Native floating-point arithmetic is not emitted yet: the host
+  FPU's results and FPSCR status have to be compared with the interpreter's
+  model on hardware first (see "Floating point" below).
+
+### Coverage counters
+
+`vm_recomp` counts where guest instructions ran (native code, the
+interpreter helper inside a block, or a dispatcher interpreter step, with
+the reason) and which operations most often ran outside native code.
+`vm_test` writes them to `sd:/vm_test.txt` as `recomp`, `recomp_helper` and
+`recomp_interp` lines. On the host, `WII_RECOMP_STATS=1 run_guest <dol>`
+estimates the same split from an interpreter run. For `gx_cpu_bench` the
+estimate (2026-12-14) was 85.0% native, 15.0% helper, 0% interpreted, with
+the helper share almost all floating point: `lfs`, `fmadds`, `fmuls`,
+`stfsu`, `fadds`, `lfsu`, `fmadd`, then `subfic` and `fmr`.
+
+The hardware run (2026-12-16) matched it: 85.00% native, 684 dispatcher
+steps (all interrupt or decrementer delivery), 1,327 blocks in 330 KB, and
+`gx_cpu_bench` at 12.89 MIPS and 24.45 fps, against 3.98 MIPS and 7.45 fps
+for the interpreter alone. With native FP loads and stores and `subfic`, the
+host estimate is 92.94% native; the rest is FP arithmetic (`fmadds`,
+`fmuls`, `fadds`, `fmr`, `fmadd`, `fadd`, `fsub`, `fdiv`) and a long tail.
+That build ran at 13.75 MIPS and 26.07 fps on hardware.
+
+`WII_RECOMP_SIM=1 run_guest` runs a whole guest through the emitted blocks
+on the host. With chaining, `gx_cpu_bench` completes with the right
+checksum in 176,504 dispatches instead of 43.6 million block calls, about
+247 blocks per dispatch. On hardware (2026-12-16) the chaining build ran
+`gx_cpu_bench` at 22.39 MIPS and 42.47 fps (176,499 dispatches, checksum
+`0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
+integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
+
+### Floating point
+
+Copying floating-point instructions through to the host FPU is the
+intended end state, but the interpreter is the reference and it models
+FPSCR status in software. Before emitting native FP arithmetic, a hardware
+probe must run each FP and paired-single operation over an operand corpus
+(normals, denormals, zeros, infinities, NaNs, every rounding mode) on the
+host FPU and through `wii_cpu_execute`, and compare result bits and FPSCR.
+Operations that match can be emitted natively, with the guest FPSCR
+swapped into the host FPSCR around each run of FP instructions; the rest
+stay on the helper. Two questions for that probe: whether user-mode code
+may load host GQRs (needed for `psq_l`/`psq_st` copy-through), and how to
+move a guest ps1 into a host register without changing ps0.
+
+The interpreter's `fmr` updates FPSCR[FPRF]; the architecture says `fmr`
+does not change the FPSCR. A native `fmr` must not be added until that is
+settled in the interpreter (area `cpu-fpu`).
 
 ## Codegen probe result (2026-12-14)
 

@@ -342,6 +342,8 @@ main(int argc, char **argv)
    const wii_recomp_ops ops = {
       (uint32_t) (uintptr_t) &wii_recomp_load,
       (uint32_t) (uintptr_t) &wii_recomp_store,
+      0, /* native code only: these blocks check the emitter itself */
+      0,
    };
 
    if (!emit_program(sProgramA, WII_ARRAY_SIZE(sProgramA), code_a, &count_a,
@@ -522,7 +524,8 @@ main(int argc, char **argv)
    }
    PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
    wii_cpu recomp_d;
-   vm_recomp dispatcher;
+   /* Static: a vm_recomp is about 90 KB, too large for main's stack. */
+   static vm_recomp dispatcher;
    wii_cpu_init(&recomp_d, &sMemory, PROGRAM_ADDR);
    recomp_d.lr = EXIT_ADDR;
    if (!vm_recomp_init(&dispatcher, &recomp_d, &sCodegen)) {
@@ -556,7 +559,7 @@ main(int argc, char **argv)
    }
    PROBE_UNUSED(wii_mem_write(&sMemory, 0x80001000u, 4, 0));
    wii_cpu recomp_e;
-   vm_recomp dispatcher_e;
+   static vm_recomp dispatcher_e;
    wii_cpu_init(&recomp_e, &sMemory, PROGRAM_ADDR);
    recomp_e.lr = EXIT_ADDR;
    if (!vm_recomp_init(&dispatcher_e, &recomp_e, &sCodegen)) {

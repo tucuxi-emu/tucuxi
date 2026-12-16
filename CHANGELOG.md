@@ -349,6 +349,45 @@ semantic versioning once there is a release to version.
   recompiler is enabled. The first boot froze because the guest ran on core 2
   while codegen is restricted to core 1; the interpreter layout still uses
   core 2.
+- Recompiler: blocks keep floating-point, paired-single and every other
+  instruction without a native form. The interpreter's decode and execute
+  half is now `wii_cpu_execute`, and generated code calls it through
+  `wii_recomp_execute` for those instructions, so they keep the interpreter's
+  exact semantics without ending the block. System instructions that can
+  change control flow, translation or timing still end a block
+  (`wii_recomp_ends_block`). Record forms, `andi.`/`andis.` and
+  `mfspr`/`mtspr` for XER, LR and CTR are now native. `vm_recomp` remembers
+  addresses where no block can start, emits the prefix of a block that fails
+  part-way, and keeps its emission buffer off the guest stack; `vm_test`'s
+  code area grows from 4 to 16 MiB. A new host test bridge
+  (`cpu/tests/test_recomp_exec.c`) runs emitted blocks that call helpers and
+  compares them with the plain interpreter.
+- Recompiler coverage counters. `vm_recomp` counts instructions run natively,
+  by the interpreter helper and by dispatcher steps (with the reason), and the
+  operations most often run outside native code (`wii_recomp_op_key`,
+  `wii_recomp_name`); `vm_test` writes them to `sd:/vm_test.txt` as `recomp`,
+  `recomp_helper` and `recomp_interp` lines. `WII_RECOMP_STATS=1 run_guest`
+  estimates the same split on the host: `gx_cpu_bench` is 85.0% native and
+  15.0% helper, almost all floating point.
+- Recompiler: `subfic` and the scalar floating-point loads and stores
+  (`lfs`, `lfd`, `stfs`, `stfd`, with update and indexed forms) are native.
+  The access goes through `wii_recomp_fp`, which calls the interpreter's own
+  conversion code (`wii_cpu_fp_memory`), so results match the interpreter
+  bit for bit. The host estimate for `gx_cpu_bench` rises from 85.0% to
+  92.9% native.
+- `WII_RECOMP_SIM=1 run_guest` runs a whole guest through the recompiler's
+  emitted blocks on the host: a second interpreter executes the generated
+  PowerPC code, and stub addresses bridge to the real helpers. The dispatcher
+  mirrors `vm_recomp_step`. `gx_cpu_bench` runs all 600 frames this way with
+  checksum `0xB5FEFF78`.
+- Recompiler block chaining. A block's direct exits jump straight to the
+  next compiled block while `cpu->recomp_budget` lasts; the dispatcher sets
+  the budget (at most 2048 instructions, never past the decrementer) and
+  links chain slots as blocks are compiled (`wii_recomp_link_word`). Blocks
+  count their own runs, so the dispatcher no longer updates statistics per
+  block; the `recomp` line adds `dispatches`, `chain` (blocks per dispatch)
+  and `links`. On the host simulator `gx_cpu_bench` needs 176,504
+  dispatches instead of 43.6 million.
 
 ### Changed
 
@@ -433,6 +472,11 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- Recompiler: CR logical instructions (`crxor`, `cror`, `mcrf`, ...) in the
+  middle of a block were emitted as nothing, because every opcode-19 word was
+  treated as the block's final branch. `crclr 6` comes before every variadic
+  call, so CR bit 6 kept a stale value.
+- Recompiler: native `srawi` set the host's XER[CA], not the guest's.
 - Interpreter: FPRF result classes were written into FPSCR without their
   field shift, so a result such as infinity overwrote exception-enable bits
   (dividing by zero also set `ZE`).
@@ -512,3 +556,7 @@ semantic versioning once there is a release to version.
   calls before every guest instruction. `vm_display` now installs its own
   CPU tick that calls the GPU directly, and the machine's tick steps are
   inline helpers (`vm_machine_tick_input`, `vm_machine_tick_ios`).
+- `recomp_probe` froze while running block D: its two `vm_recomp`
+  dispatchers were locals in `main`, and at about 90 KB each since the
+  coverage counters and emission buffer were added, they overflowed the
+  main thread's stack. They are static now.

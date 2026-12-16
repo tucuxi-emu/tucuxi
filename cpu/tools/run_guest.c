@@ -24,6 +24,9 @@
 
 #ifdef WII_HAVE_GXTOGX2
 #include "wii/gpu.h"
+#include "wii/recomp.h"
+#include "wii/recomp_emit.h"
+#include "recomp_sim.h"
 #endif
 
 static uint8_t *
@@ -287,6 +290,95 @@ print_gx_draws(const gx_frame *frame, const gx_frame_builder *builder)
    }
 }
 
+/*
+ * WII_RECOMP_STATS=1: estimate, from an interpreter run, where the
+ * recompiler would run each executed instruction: as native code, through
+ * the interpreter helper inside a block, or as a dispatcher interpreter step
+ * (unknown encodings). Block boundaries, interrupts and a full cache are not
+ * modelled, so this is an upper bound on what runs inside blocks.
+ */
+typedef struct recomp_estimate
+{
+   uint64_t native;
+   uint64_t helper;
+   uint64_t interpreted;
+   struct { uint32_t key; uint32_t word; uint64_t count; } ops[512];
+   struct { uint32_t word; uint8_t valid; uint8_t native; } memo[4096];
+} recomp_estimate;
+
+static void
+recomp_estimate_count(recomp_estimate *est, uint32_t word)
+{
+   const unsigned m = (word * 2654435761u) >> 20;
+   bool native;
+
+   if (wii_recomp_classify(word) == WII_RECOMP_KIND_UNKNOWN) {
+      est->interpreted++;
+      return;
+   }
+   if (est->memo[m].valid && est->memo[m].word == word) {
+      native = est->memo[m].native != 0;
+   } else {
+      native = wii_recomp_is_native(word);
+      est->memo[m].word = word;
+      est->memo[m].valid = 1;
+      est->memo[m].native = native ? 1 : 0;
+   }
+   if (native) {
+      est->native++;
+      return;
+   }
+   est->helper++;
+
+   const uint32_t key = wii_recomp_op_key(word);
+   const unsigned slots = (unsigned) (sizeof(est->ops) / sizeof(est->ops[0]));
+   for (unsigned probe = 0, i = (key * 2654435761u) >> 23; probe < slots;
+        probe++, i = (i + 1) % slots) {
+      if (est->ops[i].count == 0) {
+         est->ops[i].key = key;
+         est->ops[i].word = word;
+         est->ops[i].count = 1;
+         return;
+      }
+      if (est->ops[i].key == key) {
+         est->ops[i].count++;
+         return;
+      }
+   }
+}
+
+static void
+recomp_estimate_print(recomp_estimate *est)
+{
+   const uint64_t total = est->native + est->helper + est->interpreted;
+   const unsigned slots = (unsigned) (sizeof(est->ops) / sizeof(est->ops[0]));
+
+   printf("recomp estimate: native=%llu (%.2f%%) helper=%llu (%.2f%%) "
+          "interpreted=%llu\n",
+          (unsigned long long) est->native,
+          total ? 100.0 * (double) est->native / (double) total : 0.0,
+          (unsigned long long) est->helper,
+          total ? 100.0 * (double) est->helper / (double) total : 0.0,
+          (unsigned long long) est->interpreted);
+   printf("recomp helper ops:");
+   for (unsigned n = 0; n < 20; n++) {
+      unsigned best = slots;
+      for (unsigned i = 0; i < slots; i++) {
+         if (est->ops[i].count != 0 &&
+             (best == slots || est->ops[i].count > est->ops[best].count)) {
+            best = i;
+         }
+      }
+      if (best == slots) {
+         break;
+      }
+      printf(" %s=%llu", wii_recomp_name(est->ops[best].word),
+             (unsigned long long) est->ops[best].count);
+      est->ops[best].count = 0;
+   }
+   printf("\n");
+}
+
 int
 main(int argc, char **argv)
 {
@@ -459,6 +551,17 @@ main(int argc, char **argv)
       }
    }
 
+   static recomp_estimate recomp_est;
+   const bool recomp_stats = getenv("WII_RECOMP_STATS") != NULL;
+   /* WII_RECOMP_SIM=1 runs the guest through emitted blocks, executed by a
+    * second interpreter acting as the Wii U host (cpu/tools/recomp_sim.h). */
+   static recomp_sim sim;
+   const bool use_sim = getenv("WII_RECOMP_SIM") != NULL;
+   if (use_sim && !recomp_sim_init(&sim, &cpu)) {
+      fprintf(stderr, "recomp sim: out of memory\n");
+      return 2;
+   }
+
    wii_halt_reason reason = WII_HALT_NONE;
    for (uint64_t step = 0; reason == WII_HALT_NONE; step++) {
       if (step >= max_steps) {
@@ -536,7 +639,17 @@ main(int argc, char **argv)
       }
       const uint32_t watch_pc = cpu.pc;
       const uint32_t watch_before = watch_gpr >= 0 ? cpu.gpr[watch_gpr] : 0;
-      wii_cpu_step(&cpu);
+      const uint64_t executed_before = cpu.instructions;
+      if (use_sim) {
+         if (!recomp_sim_step(&sim)) {
+            break;
+         }
+      } else {
+         wii_cpu_step(&cpu);
+      }
+      if (recomp_stats && cpu.instructions != executed_before) {
+         recomp_estimate_count(&recomp_est, cpu.last_instruction);
+      }
       if (watch_gpr >= 0 && cpu.gpr[watch_gpr] != watch_before) {
          printf("gpr r%d: 0x%08X -> 0x%08X at pc 0x%08X (next 0x%08X)\n",
                 watch_gpr, watch_before, cpu.gpr[watch_gpr], watch_pc, cpu.pc);
@@ -544,6 +657,13 @@ main(int argc, char **argv)
       reason = cpu.halt;
    }
 
+   if (recomp_stats) {
+      recomp_estimate_print(&recomp_est);
+   }
+   if (use_sim) {
+      recomp_sim_print(&sim);
+      recomp_sim_free(&sim);
+   }
    printf("halt: %s after %llu instructions, pc 0x%08X\n",
           wii_halt_reason_name(reason), (unsigned long long) cpu.instructions,
           cpu.pc);

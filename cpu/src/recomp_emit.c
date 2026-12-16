@@ -3,15 +3,19 @@
  * @file recomp_emit.c
  * @brief Emit Espresso code for integer basic blocks.
  *
- * Stage (c) of ADR 0009. Guest GPRs live in the wii_cpu context; host r31
- * points at the context. Each guest operation loads its sources into host r3
- * and r4, computes into r0 and stores the result. The generated function never
- * calls a helper, so the guest state is complete when it returns.
+ * Stages (c) and (d) of ADR 0009. Guest GPRs live in the wii_cpu context;
+ * host r31 points at the context. Each guest operation loads its sources
+ * into host r3 and r4, computes into r0 and stores the result. Memory
+ * accesses call fault-aware helpers, and instructions without a native form
+ * call the interpreter through wii_recomp_execute. Guest state lives only in
+ * the context between instructions, so it is complete at every helper call
+ * and at every return.
  */
 
 #include "wii/recomp_emit.h"
 
 #include <stddef.h>
+#include <string.h>
 
 /** @brief Encode a D-form instruction. */
 static uint32_t
@@ -132,6 +136,13 @@ xer_offset(void)
    return (int) offsetof(wii_cpu, xer);
 }
 
+/** @brief Byte offset of the chaining budget in ::wii_cpu. */
+static int
+budget_offset(void)
+{
+   return (int) offsetof(wii_cpu, recomp_budget);
+}
+
 /** @brief Byte offset of the guest CTR in ::wii_cpu. */
 static int
 ctr_offset(void)
@@ -229,6 +240,35 @@ emit_cr_field_from_cr0(wii_recomp_emitter *emitter, unsigned field)
           emit_lwz(emitter, 3, cr_offset(), 31) &&
           emit_word(emitter, rlwimi_form(0, 3, 0, mb, me)) &&
           emit_stw(emitter, 3, cr_offset(), 31);
+}
+
+/**
+ * @brief Set guest CR0 from the result in host r0, as a record form does.
+ *
+ * The interpreter compares the 32-bit result with zero as a signed value and
+ * copies SO from the guest XER; the host's own record forms would take SO
+ * from the host XER, so the compare is explicit.
+ */
+static bool
+emit_record_cr0(wii_recomp_emitter *emitter)
+{
+   return emit_word(emitter, cmpi_form(11u, 0, 0)) &&
+          emit_cr_field_from_cr0(emitter, 0);
+}
+
+/**
+ * @brief Copy host XER[CA] into the guest XER.
+ *
+ * Host carry-setting instructions (`srawi`, `subfic`) write the host XER, which belongs
+ * to the C runtime between instructions; the guest's CA lives in the context.
+ */
+static bool
+emit_guest_carry_from_host(wii_recomp_emitter *emitter)
+{
+   return emit_word(emitter, spr_form(31, 4, 1, 339)) && /* mfxer r4 */
+          emit_lwz(emitter, 3, xer_offset(), 31) &&
+          emit_word(emitter, rlwimi_form(4, 3, 0, 2, 2)) &&
+          emit_stw(emitter, 3, xer_offset(), 31);
 }
 
 /** @brief Emit a cmp/cmpl/cmpi/cmpli instruction against host CR0. */
@@ -351,6 +391,9 @@ patch_bc(wii_recomp_emitter *emitter, size_t index, size_t target)
    return true;
 }
 
+static bool
+emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target);
+
 /** @brief Emit the exit paths of a conditional branch block. */
 static bool
 emit_conditional_end(wii_recomp_emitter *emitter,
@@ -361,9 +404,6 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    const unsigned bi = (last >> 16) & 0x1Fu;
    const unsigned condition = bo & ~1u;
    size_t taken_branch;
-   size_t skip_branch;
-   size_t taken_index;
-   size_t done_index;
    bool taken_when_nonzero;
 
    if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
@@ -371,7 +411,7 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    }
 
    if (condition == 20u) {
-      return emit_store_pc(emitter, block->target);
+      return emit_chain_exit(emitter, block->target);
    }
    if (!emit_condition(emitter, bo, bi)) {
       return false;
@@ -383,22 +423,13 @@ emit_conditional_end(wii_recomp_emitter *emitter,
                             &taken_branch)) {
       return false;
    }
-   if (!emit_store_pc(emitter, block->next_pc)) {
+   if (!emit_chain_exit(emitter, block->next_pc)) {
       return false;
    }
-   if (!emit_bc_placeholder(emitter, 20u, 0u, &skip_branch)) {
+   if (!patch_bc(emitter, taken_branch, emitter->count)) {
       return false;
    }
-
-   taken_index = emitter->count;
-   if (!patch_bc(emitter, taken_branch, taken_index)) {
-      return false;
-   }
-   if (!emit_store_pc(emitter, block->target)) {
-      return false;
-   }
-   done_index = emitter->count;
-   return patch_bc(emitter, skip_branch, done_index);
+   return emit_chain_exit(emitter, block->target);
 }
 
 /** @brief Emit `mr rA,rS` (an `or` with both operands the same). */
@@ -435,7 +466,7 @@ emit_require_success(wii_recomp_emitter *emitter)
 {
    size_t index;
 
-   if (emitter->exit_fixup_count >= WII_RECOMP_MAX_BLOCK) {
+   if (emitter->exit_fixup_count >= WII_ARRAY_SIZE(emitter->exit_fixups)) {
       return false;
    }
    if (!emit_word(emitter, cmpi_form(11u, 3u, 0)) ||
@@ -444,6 +475,76 @@ emit_require_success(wii_recomp_emitter *emitter)
    }
    emitter->exit_fixups[emitter->exit_fixup_count++] = index;
    return true;
+}
+
+/** @brief Emit an unconditional branch to the epilogue, patched later. */
+static bool
+emit_branch_to_epilogue(wii_recomp_emitter *emitter)
+{
+   size_t index;
+
+   if (emitter->exit_fixup_count >= WII_ARRAY_SIZE(emitter->exit_fixups) ||
+       !emit_bc_placeholder(emitter, 20u, 0u, &index)) {
+      return false;
+   }
+   emitter->exit_fixups[emitter->exit_fixup_count++] = index;
+   return true;
+}
+
+/**
+ * @brief Emit a direct exit to @p target that chains while budget lasts.
+ *
+ *     lwz   r0,budget(r31)
+ *     cmpwi r0,0
+ *     ble   slow
+ *     b     slow          ; chain slot: becomes `b target_chain_entry`
+ *   slow:
+ *     (store target to cpu->pc)
+ *     b     epilogue
+ */
+static bool
+emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
+{
+   size_t ble;
+   size_t slot;
+
+   if (emitter->exit_count >= WII_RECOMP_MAX_EXITS ||
+       !emit_lwz(emitter, 0, budget_offset(), 31) ||
+       !emit_word(emitter, cmpi_form(11u, 0, 0)) ||
+       !emit_bc_placeholder(emitter, 4u, 1u, &ble)) {
+      return false;
+   }
+   slot = emitter->count;
+   if (!emit_word(emitter, WII_RECOMP_UNLINKED) ||
+       !patch_bc(emitter, ble, emitter->count) ||
+       !emit_store_pc(emitter, target) ||
+       !emit_branch_to_epilogue(emitter)) {
+      return false;
+   }
+   emitter->exits[emitter->exit_count].index = slot;
+   emitter->exits[emitter->exit_count].target = target;
+   emitter->exit_count++;
+   return true;
+}
+
+/**
+ * @brief Count the block run and charge its instructions to the budget.
+ *
+ * Uses r11, not r0: `addi` with RA=0 adds to the constant zero.
+ */
+static bool
+emit_block_entry(wii_recomp_emitter *emitter, unsigned instructions)
+{
+   if (emitter->run_counter != 0 &&
+       (!emit_load_constant(emitter, 12, emitter->run_counter) ||
+        !emit_lwz(emitter, 11, 0, 12) ||
+        !emit_d(emitter, 14, 11, 11, 1) ||
+        !emit_stw(emitter, 11, 0, 12))) {
+      return false;
+   }
+   return emit_lwz(emitter, 11, budget_offset(), 31) &&
+          emit_d(emitter, 14, 11, 11, -(int32_t) instructions) &&
+          emit_stw(emitter, 11, budget_offset(), 31);
 }
 
 /** @brief Compute a D-form address into host r4. */
@@ -558,6 +659,43 @@ emit_memory_store(wii_recomp_emitter *emitter,
    return true;
 }
 
+/**
+ * @brief Emit a scalar FP load or store through wii_recomp_fp.
+ *
+ * @param kind 0 lfs, 2 lfd, 4 stfs, 6 stfd.
+ */
+static bool
+emit_fp_memory(wii_recomp_emitter *emitter,
+               uint32_t word,
+               uint32_t pc,
+               unsigned kind,
+               bool indexed,
+               bool update,
+               const wii_recomp_ops *ops)
+{
+   const unsigned fr = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   if (!ops || ops->fp == 0 || (update && ra == 0)) {
+      /* The update forms with RA=0 are invalid; the interpreter decides. */
+      return false;
+   }
+   if (!emit_store_pc(emitter, pc) ||
+       !(indexed ? emit_address_x(emitter, word)
+                 : emit_address_d(emitter, word)) ||
+       !emit_mr(emitter, 3, 31) ||
+       !emit_li(emitter, 5, (int32_t) kind) ||
+       !emit_li(emitter, 6, (int32_t) fr) ||
+       !emit_call_absolute(emitter, ops->fp) ||
+       !emit_require_success(emitter)) {
+      return false;
+   }
+   return !update ||
+          ((indexed ? emit_address_x(emitter, word)
+                    : emit_address_d(emitter, word)) &&
+           emit_store_gpr(emitter, ra, 4));
+}
+
 /** @brief Emit one of the supported integer memory instructions. */
 static bool
 emit_memory(wii_recomp_emitter *emitter,
@@ -615,9 +753,30 @@ emit_memory(wii_recomp_emitter *emitter,
          return emit_memory_load(emitter, word, pc, 2, true, true, false, ops);
       case 407: /* sthx */
          return emit_memory_store(emitter, word, pc, 2, true, false, ops);
+      case 535: /* lfsx */
+      case 567: /* lfsux */
+      case 599: /* lfdx */
+      case 631: /* lfdux */
+      case 663: /* stfsx */
+      case 695: /* stfsux */
+      case 727: /* stfdx */
+      case 759: /* stfdux */
+         /* XO bits 6-8 select the access as opcodes 48-55; bit 5 is update. */
+         return emit_fp_memory(emitter, word, pc, ((xo - 535u) >> 5) & 6u,
+                               true, ((xo - 535u) & 0x20u) != 0, ops);
       default:
          return false;
       }
+   case 48: /* lfs */
+   case 49: /* lfsu */
+   case 50: /* lfd */
+   case 51: /* lfdu */
+   case 52: /* stfs */
+   case 53: /* stfsu */
+   case 54: /* stfd */
+   case 55: /* stfdu */
+      return emit_fp_memory(emitter, word, pc, (opcode - 48u) & 6u, false,
+                            (opcode & 1u) != 0, ops);
    default:
       return false;
    }
@@ -671,9 +830,13 @@ emit_logical_immediate(wii_recomp_emitter *emitter,
    const unsigned rs = (word >> 21) & 0x1Fu;
    const unsigned ra = (word >> 16) & 0x1Fu;
 
-   return emit_load_gpr(emitter, 3, rs) &&
-          emit_d(emitter, opcode, 3, 0, (int32_t) (word & 0xFFFFu)) &&
-          emit_store_gpr(emitter, ra, 0);
+   if (!emit_load_gpr(emitter, 3, rs) ||
+       !emit_d(emitter, opcode, 3, 0, (int32_t) (word & 0xFFFFu)) ||
+       !emit_store_gpr(emitter, ra, 0)) {
+      return false;
+   }
+   /* andi. and andis. always record. */
+   return (opcode != 28u && opcode != 29u) || emit_record_cr0(emitter);
 }
 
 /** @brief Emit `mulli`. */
@@ -688,6 +851,22 @@ emit_mulli(wii_recomp_emitter *emitter, uint32_t word)
           emit_store_gpr(emitter, rt, 0);
 }
 
+/**
+ * @brief Emit `subfic`: the host instruction computes the same CA, which is
+ *        copied into the guest XER.
+ */
+static bool
+emit_subfic(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   return emit_load_gpr(emitter, 3, ra) &&
+          emit_d(emitter, 8, 0, 3, (int16_t) (word & 0xFFFFu)) &&
+          emit_store_gpr(emitter, rt, 0) &&
+          emit_guest_carry_from_host(emitter);
+}
+
 /** @brief Emit `rlwinm`. */
 static bool
 emit_rlwinm(wii_recomp_emitter *emitter, uint32_t word)
@@ -698,12 +877,12 @@ emit_rlwinm(wii_recomp_emitter *emitter, uint32_t word)
    const unsigned mb = (word >> 6) & 0x1Fu;
    const unsigned me = (word >> 1) & 0x1Fu;
 
-   if ((word & 1u) != 0) {
+   if (!emit_load_gpr(emitter, 3, rs) ||
+       !emit_word(emitter, rlwinm_form(3, 0, sh, mb, me, false)) ||
+       !emit_store_gpr(emitter, ra, 0)) {
       return false;
    }
-   return emit_load_gpr(emitter, 3, rs) &&
-          emit_word(emitter, rlwinm_form(3, 0, sh, mb, me, false)) &&
-          emit_store_gpr(emitter, ra, 0);
+   return (word & 1u) == 0 || emit_record_cr0(emitter);
 }
 
 /** @brief Emit `srawi`. */
@@ -714,12 +893,44 @@ emit_srawi(wii_recomp_emitter *emitter, uint32_t word)
    const unsigned ra = (word >> 16) & 0x1Fu;
    const unsigned sh = (word >> 11) & 0x1Fu;
 
-   if ((word & 1u) != 0) {
+   /* The record compare clobbers r0, r3 and r4, so it reloads the result. */
+   if (!emit_load_gpr(emitter, 3, rs) ||
+       !emit_word(emitter, srawi_form(3, 0, sh, false)) ||
+       !emit_store_gpr(emitter, ra, 0) ||
+       !emit_guest_carry_from_host(emitter)) {
       return false;
    }
-   return emit_load_gpr(emitter, 3, rs) &&
-          emit_word(emitter, srawi_form(3, 0, sh, false)) &&
-          emit_store_gpr(emitter, ra, 0);
+   if ((word & 1u) == 0) {
+      return true;
+   }
+   return emit_load_gpr(emitter, 0, ra) && emit_record_cr0(emitter);
+}
+
+/** @brief Emit `mfspr`/`mtspr` for XER, LR and CTR; other SPRs return false. */
+static bool
+emit_spr(wii_recomp_emitter *emitter, uint32_t word, bool to_spr)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned spr = ((word >> 16) & 0x1Fu) | (((word >> 11) & 0x1Fu) << 5);
+   int offset;
+
+   switch (spr) {
+   case 1u:
+      offset = xer_offset();
+      break;
+   case 8u:
+      offset = lr_offset();
+      break;
+   case 9u:
+      offset = ctr_offset();
+      break;
+   default:
+      return false;
+   }
+   if (to_spr) {
+      return emit_load_gpr(emitter, 0, rt) && emit_stw(emitter, 0, offset, 31);
+   }
+   return emit_lwz(emitter, 0, offset, 31) && emit_store_gpr(emitter, rt, 0);
 }
 
 /** @brief Emit an opcode-31 integer ALU instruction. */
@@ -730,13 +941,28 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
    const unsigned rt = (word >> 21) & 0x1Fu;
    const unsigned ra = (word >> 16) & 0x1Fu;
    const unsigned rb = (word >> 11) & 0x1Fu;
+   const bool record = (word & 1u) != 0;
 
-   if ((word & 1u) != 0) {
-      /* Record forms update CR0, which this stage does not translate. */
-      return false;
+   switch (xo) {
+   case 0:     /* cmp */
+   case 19:    /* mfcr */
+   case 32:    /* cmpl */
+   case 144:   /* mtcrf */
+   case 339:   /* mfspr */
+   case 467:   /* mtspr */
+      if (record) {
+         return false; /* invalid forms; let the interpreter decide */
+      }
+      break;
+   default:
+      break;
    }
 
    switch (xo) {
+   case 339:   /* mfspr */
+      return emit_spr(emitter, word, false);
+   case 467:   /* mtspr */
+      return emit_spr(emitter, word, true);
    case 0:     /* cmp */
       return emit_compare(emitter, word, false, false);
    case 19:    /* mfcr */
@@ -751,7 +977,8 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
       return emit_load_gpr(emitter, 3, ra) &&
              emit_load_gpr(emitter, 4, rb) &&
              emit_word(emitter, x_form(31, 0, 3, 4, xo, false)) &&
-             emit_store_gpr(emitter, rt, 0);
+             emit_store_gpr(emitter, rt, 0) &&
+             (!record || emit_record_cr0(emitter));
    case 24:    /* slw */
    case 28:    /* and */
    case 124:   /* nor */
@@ -761,11 +988,13 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
       return emit_load_gpr(emitter, 3, rt) &&
              emit_load_gpr(emitter, 4, rb) &&
              emit_word(emitter, x_form(31, 3, 0, 4, xo, false)) &&
-             emit_store_gpr(emitter, ra, 0);
+             emit_store_gpr(emitter, ra, 0) &&
+             (!record || emit_record_cr0(emitter));
    case 104:   /* neg */
       return emit_load_gpr(emitter, 3, ra) &&
              emit_word(emitter, x_form(31, 0, 3, 0, 104, false)) &&
-             emit_store_gpr(emitter, rt, 0);
+             emit_store_gpr(emitter, rt, 0) &&
+             (!record || emit_record_cr0(emitter));
    default:
       return false;
    }
@@ -780,13 +1009,15 @@ emit_instruction(wii_recomp_emitter *emitter,
 {
    const unsigned opcode = word >> 26;
 
-   if (opcode >= 32u && opcode <= 47u) {
+   if (opcode >= 32u && opcode <= 55u) {
       return emit_memory(emitter, word, pc, ops);
    }
 
    switch (opcode) {
    case 7:     /* mulli */
       return emit_mulli(emitter, word);
+   case 8:     /* subfic */
+      return emit_subfic(emitter, word);
    case 10:    /* cmpli */
    case 11:    /* cmpi */
       return emit_compare(emitter, word, true, opcode == 10u);
@@ -800,6 +1031,8 @@ emit_instruction(wii_recomp_emitter *emitter,
    case 25:    /* oris */
    case 26:    /* xori */
    case 27:    /* xoris */
+   case 28:    /* andi. */
+   case 29:    /* andis. */
       return emit_logical_immediate(emitter, word, opcode);
    case 31:
       switch ((word >> 1) & 0x3FFu) {
@@ -811,6 +1044,14 @@ emit_instruction(wii_recomp_emitter *emitter,
       case 279: /* lhzx */
       case 343: /* lhax */
       case 407: /* sthx */
+      case 535: /* lfsx */
+      case 567: /* lfsux */
+      case 599: /* lfdx */
+      case 631: /* lfdux */
+      case 663: /* stfsx */
+      case 695: /* stfsux */
+      case 727: /* stfdx */
+      case 759: /* stfdux */
          return emit_memory(emitter, word, pc, ops);
       default:
          break;
@@ -819,13 +1060,64 @@ emit_instruction(wii_recomp_emitter *emitter,
          return emit_srawi(emitter, word);
       }
       return emit_opcode31(emitter, word);
-   case 16:    /* bc; the block end emits the transfer */
-   case 18:    /* b / bl; the block end emits the transfer */
-   case 19:    /* blr; the block end emits the transfer */
-      return true;
    default:
+      /* Branches are emitted by the block end; opcode 19 also holds the CR
+       * logical operations, which have no native form here. */
       return false;
    }
+}
+
+/**
+ * @brief Call wii_recomp_execute for one instruction.
+ *
+ * A non-final call checks the result and leaves the block through the
+ * epilogue when the instruction did not fall through; a final call (the
+ * block's last instruction, usually a branch) returns with whatever PC the
+ * interpreter set.
+ */
+static bool
+emit_execute(wii_recomp_emitter *emitter,
+             uint32_t word,
+             uint32_t pc,
+             const wii_recomp_ops *ops,
+             bool final)
+{
+   if (!ops || ops->execute == 0) {
+      return false;
+   }
+   if (!emit_mr(emitter, 3, 31) ||
+       !emit_load_constant(emitter, 4, pc) ||
+       !emit_load_constant(emitter, 5, word) ||
+       !emit_call_absolute(emitter, ops->execute)) {
+      return false;
+   }
+   return final || emit_require_success(emitter);
+}
+
+/** @brief Emit one instruction natively, or as an interpreter call. */
+static bool
+emit_one(wii_recomp_emitter *emitter,
+         uint32_t word,
+         uint32_t pc,
+         const wii_recomp_ops *ops)
+{
+   const size_t mark = emitter->count;
+   const unsigned fixups = emitter->exit_fixup_count;
+
+   if (emit_instruction(emitter, word, pc, ops)) {
+      emitter->native_count++;
+      return true;
+   }
+   if (emitter->overflow) {
+      return false;
+   }
+   emitter->count = mark;
+   emitter->exit_fixup_count = fixups;
+   if (!emit_execute(emitter, word, pc, ops, false)) {
+      return false;
+   }
+   emitter->helper_count++;
+   return true;
 }
 
 /** @brief True when @p word is exactly `blr`. */
@@ -839,6 +1131,35 @@ is_blr(uint32_t word)
           (word & 1u) == 0;
 }
 
+/** @brief Emit the native exit for a block that ends in a direct branch or blr. */
+static bool
+emit_native_end(wii_recomp_emitter *emitter, const wii_recomp_block *block)
+{
+   const uint32_t last = block->words[block->count - 1];
+
+   switch (block->end) {
+   case WII_RECOMP_END_BRANCH:
+      if ((last >> 26) != 18 || !block->target_known) {
+         return false;
+      }
+      if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
+         return false;
+      }
+      return emit_chain_exit(emitter, block->target);
+   case WII_RECOMP_END_CONDITIONAL:
+      return (last >> 26) == 16 && block->target_known &&
+             emit_conditional_end(emitter, block, last);
+   case WII_RECOMP_END_RETURN:
+      return is_blr(last) &&
+             emit_lwz(emitter, 0, lr_offset(), 31) &&
+             emit_stw(emitter, 0, pc_offset(), 31);
+   default:
+      /* bcctr, bclr forms other than blr, and block-ending system
+       * instructions: only the interpreter call handles them. */
+      return false;
+   }
+}
+
 bool
 wii_recomp_emit_block(wii_recomp_emitter *emitter,
                       const wii_recomp_block *block,
@@ -846,76 +1167,149 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
 {
    const size_t start = emitter ? emitter->count : 0;
    const unsigned start_fixups = emitter ? emitter->exit_fixup_count : 0;
+   bool last_is_exit;
+   unsigned body;
 
    if (!emitter || !block || !emitter->code || block->count == 0) {
       return false;
    }
-   if (block->end != WII_RECOMP_END_LIMIT &&
-       block->end != WII_RECOMP_END_EXTERNAL &&
-       block->end != WII_RECOMP_END_BRANCH &&
-       block->end != WII_RECOMP_END_CONDITIONAL &&
-       block->end != WII_RECOMP_END_RETURN) {
+   emitter->failed_index = 0;
+   emitter->native_count = 0;
+   emitter->helper_count = 0;
+   emitter->chain_entry = 0;
+   emitter->exit_count = 0;
+
+   switch (block->end) {
+   case WII_RECOMP_END_LIMIT:
+   case WII_RECOMP_END_EXTERNAL:
+   case WII_RECOMP_END_UNREADABLE:
+      last_is_exit = false;
+      break;
+   case WII_RECOMP_END_BRANCH:
+   case WII_RECOMP_END_CONDITIONAL:
+   case WII_RECOMP_END_RETURN:
+   case WII_RECOMP_END_INDIRECT:
+   case WII_RECOMP_END_SYSTEM:
+      last_is_exit = true;
+      break;
+   default:
       return false;
    }
+   body = last_is_exit ? block->count - 1u : block->count;
 
    if (!emit_prologue(emitter)) {
       goto fail;
    }
+   emitter->chain_entry = emitter->count - start;
+   if (!emit_block_entry(emitter, block->count)) {
+      goto fail;
+   }
 
-   for (unsigned i = 0; i < block->count; i++) {
-      if (!emit_instruction(emitter, block->words[i],
-                            block->start_pc + (uint32_t) i * 4u, ops)) {
+   for (unsigned i = 0; i < body; i++) {
+      if (!emit_one(emitter, block->words[i],
+                    block->start_pc + (uint32_t) i * 4u, ops)) {
+         emitter->failed_index = i;
          goto fail;
       }
    }
 
-   if (block->end == WII_RECOMP_END_BRANCH) {
-      const uint32_t last = block->words[block->count - 1];
+   if (last_is_exit) {
+      const uint32_t last = block->words[body];
+      const uint32_t last_pc = block->start_pc + body * 4u;
+      const size_t mark = emitter->count;
+      const unsigned fixups = emitter->exit_fixup_count;
+      const unsigned exits = emitter->exit_count;
 
-      if ((last >> 26) != 18 || !block->target_known) {
-         goto fail;
+      emitter->failed_index = body;
+      if (emit_native_end(emitter, block)) {
+         emitter->native_count++;
+      } else {
+         if (emitter->overflow) {
+            goto fail;
+         }
+         emitter->count = mark;
+         emitter->exit_fixup_count = fixups;
+         emitter->exit_count = exits;
+         if (!emit_execute(emitter, last, last_pc, ops, true)) {
+            goto fail;
+         }
+         emitter->helper_count++;
       }
-      if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
-         goto fail;
-      }
-      if (!emit_store_pc(emitter, block->target)) {
-         goto fail;
-      }
-   } else if (block->end == WII_RECOMP_END_CONDITIONAL) {
-      const uint32_t last = block->words[block->count - 1];
-
-      if ((last >> 26) != 16 || !block->target_known ||
-          !emit_conditional_end(emitter, block, last)) {
-         goto fail;
-      }
-   } else if (block->end == WII_RECOMP_END_RETURN) {
-      if (!is_blr(block->words[block->count - 1])) {
-         goto fail;
-      }
-      if (!emit_lwz(emitter, 0, lr_offset(), 31) ||
-          !emit_stw(emitter, 0, pc_offset(), 31)) {
-         goto fail;
-      }
-   } else if (!emit_store_pc(emitter, block->next_pc)) {
+   } else if (!emit_chain_exit(emitter, block->next_pc)) {
+      emitter->failed_index = block->count;
       goto fail;
    }
 
    {
       const size_t epilogue_index = emitter->count;
 
-      for (unsigned i = 0; i < emitter->exit_fixup_count; i++) {
+      for (unsigned i = start_fixups; i < emitter->exit_fixup_count; i++) {
          if (!patch_bc(emitter, emitter->exit_fixups[i], epilogue_index)) {
             goto fail;
          }
       }
    }
 
-   return emit_epilogue(emitter);
+   if (emit_epilogue(emitter)) {
+      return true;
+   }
+   emitter->failed_index = block->count;
 
 fail:
    emitter->count = start;
    emitter->exit_fixup_count = start_fixups;
+   emitter->native_count = 0;
+   emitter->helper_count = 0;
+   emitter->exit_count = 0;
    return false;
+}
+
+bool
+wii_recomp_link_word(uint32_t slot, uint32_t target, uint32_t *word)
+{
+   const int64_t displacement = (int64_t) target - (int64_t) slot;
+
+   if (!word || (displacement & 3) != 0 ||
+       displacement < -0x2000000 || displacement > 0x1FFFFFC) {
+      return false;
+   }
+   *word = 0x48000000u | ((uint32_t) displacement & 0x03FFFFFCu);
+   return true;
+}
+
+bool
+wii_recomp_is_native(uint32_t instruction)
+{
+   static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0,
+                                       0x01000200u };
+   uint32_t code[64];
+   wii_recomp_emitter emitter;
+   wii_recomp_block block;
+
+   memset(&block, 0, sizeof(block));
+   block.start_pc = 0x80000000u;
+   block.count = 1;
+   block.words[0] = instruction;
+   block.kinds[0] = (uint8_t) wii_recomp_classify(instruction);
+   block.next_pc = block.start_pc + 4u;
+   block.end = WII_RECOMP_END_LIMIT;
+   if (block.kinds[0] == WII_RECOMP_KIND_BRANCH) {
+      const unsigned opcode = instruction >> 26;
+      block.target_known =
+         wii_recomp_branch_target(instruction, block.start_pc, &block.target);
+      if (opcode == 18) {
+         block.end = WII_RECOMP_END_BRANCH;
+      } else if (opcode == 16) {
+         block.end = WII_RECOMP_END_CONDITIONAL;
+      } else {
+         block.end = is_blr(instruction) ? WII_RECOMP_END_RETURN
+                                         : WII_RECOMP_END_INDIRECT;
+      }
+   }
+
+   wii_recomp_emitter_init(&emitter, code, WII_ARRAY_SIZE(code));
+   return wii_recomp_emit_block(&emitter, &block, &ops) &&
+          emitter.native_count == 1;
 }
 
 void
@@ -931,4 +1325,10 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->count = 0;
    emitter->overflow = false;
    emitter->exit_fixup_count = 0;
+   emitter->failed_index = 0;
+   emitter->native_count = 0;
+   emitter->helper_count = 0;
+   emitter->run_counter = 0;
+   emitter->chain_entry = 0;
+   emitter->exit_count = 0;
 }

@@ -135,6 +135,9 @@ typedef struct wii_cpu
    uint64_t instructions;
    /** Last fetched instruction, for diagnostics. */
    uint32_t last_instruction;
+   /** Recompiler only: instructions left before chained blocks must return
+    *  to the dispatcher. Each block subtracts its length on entry. */
+   int32_t recomp_budget;
    /** Current halt state. */
    wii_halt_reason halt;
 } wii_cpu;
@@ -217,6 +220,26 @@ wii_cpu_write_memory(wii_cpu *cpu,
                      uint32_t value);
 
 /**
+ * @brief Floating-point load or store with the interpreter's conversions.
+ *
+ * The data half of `lfs`, `lfd`, `stfs` and `stfd` and their update and
+ * indexed forms: `lfs` converts the single to double and writes both
+ * paired-single slots, `stfs` rounds the double to single, and the double
+ * forms copy the bits. Faults follow @ref wii_cpu_read_memory. The update of
+ * RA is left to the caller.
+ *
+ * @param cpu     CPU whose memory and FPRs are used.
+ * @param kind    Primary opcode minus 48; bit 0 (the update form) is
+ *                ignored: 0 lfs, 2 lfd, 4 stfs, 6 stfd.
+ * @param fr      FPR number.
+ * @param address Guest address.
+ *
+ * @return true on success, false after a guest fault or a bad argument.
+ */
+bool
+wii_cpu_fp_memory(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address);
+
+/**
  * @brief Execute exactly one instruction.
  *
  * @param cpu CPU to step.
@@ -225,6 +248,27 @@ wii_cpu_write_memory(wii_cpu *cpu,
  */
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu);
+
+/**
+ * @brief Execute one already-fetched instruction at `cpu->pc`.
+ *
+ * This is the decode and execute half of @ref wii_cpu_step, without the
+ * per-instruction work around it: no device tick, no interrupt or
+ * decrementer delivery, no timebase or decrementer advance, no fetch and no
+ * change to `cpu->instructions`. The recompiler calls it for instructions it
+ * does not emit natively, so they keep exactly the interpreter's semantics,
+ * and it accounts for time itself at block granularity.
+ *
+ * On return `cpu->pc` is the next instruction: `pc + 4`, unless the
+ * instruction branched or raised a guest exception.
+ *
+ * @param cpu         CPU whose `pc` is the address of @p instruction.
+ * @param instruction The instruction word at `cpu->pc`, in host order.
+ *
+ * @return The current halt state; ::WII_HALT_NONE if still running.
+ */
+wii_halt_reason
+wii_cpu_execute(wii_cpu *cpu, uint32_t instruction);
 
 /**
  * @brief Execute until a halt condition or the step budget is exhausted.

@@ -203,8 +203,22 @@ the same visible state as the GX reference.
       block cache and dispatcher are in `vm_recomp`; the probe's loop block
       checks them, and a 1,000,000-iteration loop measures throughput on
       hardware. `vm_test` can use the dispatcher (`TUCUXI_RECOMPILER=1`) with
-      interpreter fallback and block-boundary ticks; the `gx_cpu_bench`
-      hardware run is next.
+      interpreter fallback and block-boundary ticks. The first
+      `gx_cpu_bench` hardware run with the recompiler was about 1.6 times
+      the interpreter (6.39 MIPS, 12.11 fps), because blocks ended at every
+      floating-point and SPR instruction. Instructions without a native
+      form now run inside the block through `wii_cpu_execute` (stage f
+      started), and `vm_test` reports where instructions ran; the host
+      estimate for `gx_cpu_bench` was 85% native, 15% helper (almost all
+      FP), and the hardware run matched it at 12.89 MIPS, 24.45 fps (3.2
+      times the interpreter). FP loads and stores and `subfic` are now
+      native; the host estimate is 92.9% native, the rest FP arithmetic,
+      and that build ran at 13.75 MIPS, 26.07 fps. Blocks now chain while
+      a budget lasts, and blocks count their own runs: 22.39 MIPS, 42.47
+      fps on hardware (5.6 times the interpreter). Next: inline address
+      translation for RAM, then a hardware probe that
+      compares the host FPU with the interpreter's FPSCR model before any
+      native FP arithmetic is emitted (ADR 0009, "Floating point").
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the
