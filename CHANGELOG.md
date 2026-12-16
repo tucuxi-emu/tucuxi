@@ -560,3 +560,6 @@ semantic versioning once there is a release to version.
   dispatchers were locals in `main`, and at about 90 KB each since the
   coverage counters and emission buffer were added, they overflowed the
   main thread's stack. They are static now.
+- `dcbst` raised a program exception. libogc's `DCStoreRange` uses it, so
+  `VIDEO_Init` (and with it every console program) stopped there once the
+  video encoder accesses worked.

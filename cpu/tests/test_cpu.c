@@ -1740,3 +1740,32 @@ WII_TEST(cpu_fp_load_store_update_and_indexed_forms)
    WII_CHECK_U32(word, 0x51EB851Fu);
    fixture_free(&fixture);
 }
+
+/* Regression: dcbst was missing, so libogc's DCStoreRange (and with it
+ * VIDEO_Init and every console program) raised a program exception. The
+ * cache operations have no architectural effect on registers or memory. */
+WII_TEST(cpu_cache_operations_are_no_ops)
+{
+   const uint32_t code[] = {
+      0x3C608000u, /* lis r3, 0x8000 */
+      0x7C00186Cu, /* dcbst 0, r3 */
+      0x7C0018ACu, /* dcbf 0, r3 */
+      0x7C001BACu, /* dcbi 0, r3 */
+      0x7C001FACu, /* icbi 0, r3 */
+      0x7C001A2Cu, /* dcbt 0, r3 */
+      0x7C0019ECu, /* dcbtst 0, r3 */
+      0x38800001u, /* li r4, 1 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   wii_cpu_set_sc_halt(&fixture.cpu, true);
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 1u);
+   WII_CHECK_U32(fixture.cpu.unsupported_count, 0u);
+   WII_CHECK_U32(fixture.cpu.exception_count, 0u);
+
+   fixture_free(&fixture);
+}
