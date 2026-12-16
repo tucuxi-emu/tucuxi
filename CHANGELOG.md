@@ -380,6 +380,14 @@ semantic versioning once there is a release to version.
   PowerPC code, and stub addresses bridge to the real helpers. The dispatcher
   mirrors `vm_recomp_step`. `gx_cpu_bench` runs all 600 frames this way with
   checksum `0xB5FEFF78`.
+- Recompiler block chaining. A block's direct exits jump straight to the
+  next compiled block while `cpu->recomp_budget` lasts; the dispatcher sets
+  the budget (at most 2048 instructions, never past the decrementer) and
+  links chain slots as blocks are compiled (`wii_recomp_link_word`). Blocks
+  count their own runs, so the dispatcher no longer updates statistics per
+  block; the `recomp` line adds `dispatches`, `chain` (blocks per dispatch)
+  and `links`. On the host simulator `gx_cpu_bench` needs 176,504
+  dispatches instead of 43.6 million.
 
 ### Changed
 

@@ -46,6 +46,21 @@ extern "C" {
 /** @brief Recommended code-buffer size for one emitted block. */
 #define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 24u + 64u)
 
+/** @brief Direct exits a block can have (a conditional branch has two). */
+#define WII_RECOMP_MAX_EXITS 2u
+
+/** @brief Instruction word of an unlinked chain slot (`b` to the next word). */
+#define WII_RECOMP_UNLINKED 0x48000004u
+
+/** @brief One direct exit whose chain slot can be linked to another block. */
+typedef struct wii_recomp_exit
+{
+   /** Word index of the chain slot, from the start of the emission. */
+   size_t index;
+   /** Guest address the exit continues at. */
+   uint32_t target;
+} wii_recomp_exit;
+
 /** @brief Absolute addresses of the helpers generated memory code calls. */
 typedef struct wii_recomp_ops
 {
@@ -71,8 +86,11 @@ typedef struct wii_recomp_emitter
    size_t count;
    /** Set when ::capacity was too small for an emission. */
    bool overflow;
-   /** Branches to patch to the epilogue when a helper reports failure. */
-   size_t exit_fixups[WII_RECOMP_MAX_BLOCK];
+   /** Input: absolute address of a 32-bit counter the block increments on
+    *  every entry, or zero for none. Set after @ref wii_recomp_emitter_init. */
+   uint32_t run_counter;
+   /** Branches to patch to the epilogue: helper failures and block exits. */
+   size_t exit_fixups[WII_RECOMP_MAX_BLOCK + 2u * WII_RECOMP_MAX_EXITS];
    /** Number of entries in ::exit_fixups. */
    unsigned exit_fixup_count;
    /** After a failed emission: index of the instruction that failed. */
@@ -81,6 +99,13 @@ typedef struct wii_recomp_emitter
    unsigned native_count;
    /** After a successful emission: instructions run by the interpreter helper. */
    unsigned helper_count;
+   /** After a successful emission: word index, from the start of the
+    *  emission, where a chained block enters (after the prologue). */
+   size_t chain_entry;
+   /** After a successful emission: the direct exits, for linking. */
+   wii_recomp_exit exits[WII_RECOMP_MAX_EXITS];
+   /** Number of entries in ::exits. */
+   unsigned exit_count;
 } wii_recomp_emitter;
 
 /**
@@ -101,8 +126,17 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * The emitted function saves the host ABI state it uses, keeps the
  * `wii_cpu *` argument in `r31`, executes the guest instructions against
  * `cpu->gpr[]`, writes the guest PC for the block exit, and returns to its
- * caller. It never calls another function, so the guest register state is
- * complete at every return.
+ * caller. Guest state lives only in the context between instructions, so it
+ * is complete at every helper call and at every return.
+ *
+ * Block chaining: after the prologue (at ::wii_recomp_emitter.chain_entry)
+ * the block increments ::wii_recomp_emitter.run_counter if set and
+ * subtracts its instruction count from `cpu->recomp_budget`. Each direct
+ * exit (branch, conditional branch, fall-through) then checks the budget:
+ * while it is positive the exit's chain slot runs, which is a jump to the
+ * next block's chain entry once linked (@ref wii_recomp_link_word) and the
+ * return path until then. All blocks share one stack frame layout, so a
+ * chained block returns to the dispatcher with the first block's frame.
  *
  * On failure the emitter restores ::wii_recomp_emitter.count, leaving the
  * buffer as it was, and sets ::wii_recomp_emitter.failed_index to the
@@ -125,6 +159,23 @@ bool
 wii_recomp_emit_block(wii_recomp_emitter *emitter,
                       const wii_recomp_block *block,
                       const wii_recomp_ops *ops);
+
+/**
+ * @brief Instruction word that links a chain slot to another block.
+ *
+ * A direct exit ends in a chain slot that holds ::WII_RECOMP_UNLINKED until
+ * the target block exists. Writing this word there makes the exit jump
+ * straight to the target's chain entry while the budget lasts.
+ *
+ * @param slot   Address of the chain slot.
+ * @param target Address of the target block's chain entry
+ *               (its code plus ::wii_recomp_emitter.chain_entry words).
+ * @param[out] word Receives the `b` instruction.
+ *
+ * @return false if the target is out of branch range (32 MiB).
+ */
+bool
+wii_recomp_link_word(uint32_t slot, uint32_t target, uint32_t *word);
 
 /**
  * @brief Whether the emitter writes an instruction as native code.

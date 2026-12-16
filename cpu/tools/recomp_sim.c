@@ -17,6 +17,8 @@
 #define SIM_EXEC   0x80001300u
 #define SIM_FP     0x80001400u
 #define SIM_MIRROR 0x80002000u
+#define SIM_COUNTERS 0x80020000u
+#define SIM_COUNTERS_END 0x80080000u
 #define SIM_STACK  0x80010000u
 #define SIM_CODE   0x80100000u
 #define SIM_CODE_END 0x81700000u
@@ -43,6 +45,7 @@ recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
       return false;
    }
    sim->code_next = SIM_CODE;
+   sim->counter_next = SIM_COUNTERS;
    return true;
 }
 
@@ -60,6 +63,7 @@ recomp_sim_free(recomp_sim *sim)
 static const size_t k_sim_scalars[] = {
    offsetof(wii_cpu, pc), offsetof(wii_cpu, lr), offsetof(wii_cpu, ctr),
    offsetof(wii_cpu, cr), offsetof(wii_cpu, xer),
+   offsetof(wii_cpu, recomp_budget),
 };
 
 static uint32_t *
@@ -112,7 +116,7 @@ sim_slot(recomp_sim *sim, uint32_t pc, bool *found)
 
    for (unsigned probe = 0; probe < RECOMP_SIM_HASH; probe++) {
       recomp_sim_entry *entry = &sim->entries[index];
-      if (entry->pc == 0) {
+      if (!entry->compiled) {
          *found = false;
          return entry;
       }
@@ -130,10 +134,11 @@ sim_slot(recomp_sim *sim, uint32_t pc, bool *found)
  * write. */
 static bool
 sim_emit(wii_recomp_block *block, wii_recomp_emitter *emitter, uint32_t *code,
-         size_t capacity)
+         size_t capacity, uint32_t counter)
 {
    for (unsigned attempt = 0; attempt < 3 && block->count > 0; attempt++) {
       wii_recomp_emitter_init(emitter, code, capacity);
+      emitter->run_counter = counter;
       if (wii_recomp_emit_block(emitter, block, &k_sim_ops) &&
           !emitter->overflow) {
          return true;
@@ -150,6 +155,32 @@ sim_emit(wii_recomp_block *block, wii_recomp_emitter *emitter, uint32_t *code,
    return false;
 }
 
+static void
+sim_link(recomp_sim *sim, uint32_t slot, const recomp_sim_entry *target)
+{
+   uint32_t word;
+
+   if (wii_recomp_link_word(slot, target->chain, &word)) {
+      (void) wii_mem_write(&sim->memory, slot, 4, word);
+      sim->links++;
+   }
+}
+
+static void
+sim_drop_pending(recomp_sim *sim, uint32_t pc, const recomp_sim_entry *entry)
+{
+   for (unsigned i = 0; i < sim->pending_count;) {
+      if (sim->pending[i].target == pc) {
+         if (entry) {
+            sim_link(sim, sim->pending[i].slot, entry);
+         }
+         sim->pending[i] = sim->pending[--sim->pending_count];
+      } else {
+         i++;
+      }
+   }
+}
+
 static recomp_sim_entry *
 sim_compile(recomp_sim *sim, recomp_sim_entry *entry, uint32_t pc)
 {
@@ -159,8 +190,18 @@ sim_compile(recomp_sim *sim, recomp_sim_entry *entry, uint32_t pc)
 
    memset(entry, 0, sizeof(*entry));
    entry->pc = pc;
+   entry->compiled = true;
+   if (sim->counter_next >= SIM_COUNTERS_END) {
+      fprintf(stderr, "recomp sim: counter area full\n");
+      sim->failed = true;
+      return entry;
+   }
+   entry->counter = sim->counter_next;
+   sim->counter_next += 4u;
    if (!wii_recomp_discover(sim->guest->memory, pc, &block) ||
-       !sim_emit(&block, &emitter, code, WII_ARRAY_SIZE(code))) {
+       !sim_emit(&block, &emitter, code, WII_ARRAY_SIZE(code),
+                 entry->counter)) {
+      sim_drop_pending(sim, pc, NULL);
       return entry; /* interpret here */
    }
    if (sim->code_next + emitter.count * 4u > SIM_CODE_END) {
@@ -173,10 +214,33 @@ sim_compile(recomp_sim *sim, recomp_sim_entry *entry, uint32_t pc)
                            code[i]);
    }
    entry->code = sim->code_next;
+   entry->chain = entry->code + (uint32_t) emitter.chain_entry * 4u;
    entry->instructions = (uint16_t) block.count;
    entry->native = (uint16_t) emitter.native_count;
    sim->code_next += (uint32_t) ((emitter.count * 4u + 63u) & ~(size_t) 63u);
    sim->blocks_compiled++;
+
+   for (unsigned i = 0; i < emitter.exit_count; i++) {
+      const uint32_t slot = entry->code + (uint32_t) emitter.exits[i].index * 4u;
+      const uint32_t target_pc = emitter.exits[i].target;
+      bool found;
+      const recomp_sim_entry *target = target_pc == pc
+         ? entry : sim_slot(sim, target_pc, &found);
+
+      if (target_pc == pc) {
+         found = true;
+      }
+      if (target && found) {
+         if (target->code) {
+            sim_link(sim, slot, target);
+         }
+      } else if (sim->pending_count < RECOMP_SIM_PENDING) {
+         sim->pending[sim->pending_count].target = target_pc;
+         sim->pending[sim->pending_count].slot = slot;
+         sim->pending_count++;
+      }
+   }
+   sim_drop_pending(sim, pc, entry);
    return entry;
 }
 
@@ -263,6 +327,8 @@ recomp_sim_step(recomp_sim *sim)
    wii_cpu *cpu = sim->guest;
    recomp_sim_entry *entry;
    bool found;
+   int32_t budget;
+   uint32_t executed;
 
    if (sim->failed) {
       return false;
@@ -299,18 +365,22 @@ recomp_sim_step(recomp_sim *sim)
       return true;
    }
 
+   budget = 2048; /* VM_RECOMP_CHAIN_BUDGET */
+   if (cpu->guest_mode && cpu->dec > 0 && cpu->dec < (uint32_t) budget) {
+      budget = (int32_t) cpu->dec;
+   }
+   cpu->recomp_budget = budget;
    if (!sim_run_block(sim, entry)) {
       sim->failed = true;
       return false;
    }
-   sim->blocks_run++;
-   sim->native += entry->native;
-   sim->helper += (uint32_t) (entry->instructions - entry->native);
-   cpu->instructions += entry->instructions;
-   cpu->tb += entry->instructions;
+   executed = (uint32_t) (budget - cpu->recomp_budget);
+   sim->dispatches++;
+   cpu->instructions += executed;
+   cpu->tb += executed;
    if (cpu->guest_mode && cpu->dec > 0) {
-      if (cpu->dec > entry->instructions) {
-         cpu->dec -= entry->instructions;
+      if (cpu->dec > executed) {
+         cpu->dec -= executed;
       } else {
          cpu->dec = 0;
          cpu->dec_pending = true;
@@ -322,15 +392,35 @@ recomp_sim_step(recomp_sim *sim)
 void
 recomp_sim_print(const recomp_sim *sim)
 {
-   const uint64_t total = sim->native + sim->helper + sim->interp_steps;
+   uint64_t native = 0;
+   uint64_t helper = 0;
+   uint64_t runs_total = 0;
+   uint64_t total;
 
-   printf("recomp sim: blocks=%llu compiled=%llu native=%llu (%.2f%%) "
-          "helper=%llu interpreted=%llu helper_calls=%llu code_kb=%u%s\n",
-          (unsigned long long) sim->blocks_run,
+   for (unsigned i = 0; i < RECOMP_SIM_HASH; i++) {
+      const recomp_sim_entry *entry = &sim->entries[i];
+      uint32_t runs = 0;
+
+      if (!entry->compiled || entry->code == 0) {
+         continue;
+      }
+      (void) wii_mem_read((wii_memory *) &sim->memory, entry->counter, 4, &runs);
+      native += (uint64_t) runs * entry->native;
+      helper += (uint64_t) runs * (uint32_t) (entry->instructions - entry->native);
+      runs_total += runs;
+   }
+   total = native + helper + sim->interp_steps;
+   printf("recomp sim: dispatches=%llu block_runs=%llu chain=%.1f links=%llu "
+          "compiled=%llu native=%llu (%.2f%%) helper=%llu interpreted=%llu "
+          "helper_calls=%llu code_kb=%u%s\n",
+          (unsigned long long) sim->dispatches,
+          (unsigned long long) runs_total,
+          sim->dispatches ? (double) runs_total / (double) sim->dispatches : 0.0,
+          (unsigned long long) sim->links,
           (unsigned long long) sim->blocks_compiled,
-          (unsigned long long) sim->native,
-          total ? 100.0 * (double) sim->native / (double) total : 0.0,
-          (unsigned long long) sim->helper,
+          (unsigned long long) native,
+          total ? 100.0 * (double) native / (double) total : 0.0,
+          (unsigned long long) helper,
           (unsigned long long) sim->interp_steps,
           (unsigned long long) sim->helper_calls,
           (unsigned) ((sim->code_next - SIM_CODE) / 1024u),

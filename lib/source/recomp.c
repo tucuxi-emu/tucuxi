@@ -93,11 +93,12 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
  */
 static bool
 emit_prefix(vm_recomp *recomp, wii_recomp_block *block,
-            wii_recomp_emitter *emitter)
+            wii_recomp_emitter *emitter, uint32_t *run_counter)
 {
    for (unsigned attempt = 0; attempt < 3 && block->count > 0; attempt++) {
       wii_recomp_emitter_init(emitter, recomp->scratch,
                               WII_ARRAY_SIZE(recomp->scratch));
+      emitter->run_counter = (uint32_t) (uintptr_t) run_counter;
       if (wii_recomp_emit_block(emitter, block, &s_ops) && !emitter->overflow) {
          return true;
       }
@@ -113,6 +114,76 @@ emit_prefix(vm_recomp *recomp, wii_recomp_block *block,
       recomp->stats.truncated++;
    }
    return false;
+}
+
+/** @brief Point the chain slot @p slot at @p target's chain entry. */
+static void
+link_slot(vm_recomp *recomp, uint32_t *slot, const vm_recomp_entry *target)
+{
+   uint32_t word;
+
+   if (wii_recomp_link_word((uint32_t) (uintptr_t) slot,
+                            (uint32_t) (uintptr_t) target->chain, &word)) {
+      *slot = word;
+      recomp->stats.links++;
+   }
+}
+
+/**
+ * @brief Link the new block's exits, and earlier exits that wait for it.
+ *
+ * Called while the code area is writable; vm_codegen_close flushes the
+ * whole used range, so the older blocks' patched slots are covered.
+ */
+static void
+link_block(vm_recomp *recomp, vm_recomp_entry *entry,
+           const wii_recomp_emitter *emitter)
+{
+   uint32_t *code = entry->code;
+
+   for (unsigned i = 0; i < emitter->exit_count; i++) {
+      uint32_t *slot = code + emitter->exits[i].index;
+      const uint32_t target_pc = emitter->exits[i].target;
+      const vm_recomp_entry *target = find_entry(recomp, target_pc);
+
+      if (target_pc == entry->pc) {
+         target = entry; /* a loop back to its own start */
+      }
+      if (target) {
+         if (target->chain) {
+            link_slot(recomp, slot, target);
+         }
+         /* A known address without code stays an exit to the dispatcher. */
+      } else if (recomp->pending_count < VM_RECOMP_MAX_PENDING) {
+         recomp->pending[recomp->pending_count].target = target_pc;
+         recomp->pending[recomp->pending_count].slot = slot;
+         recomp->pending_count++;
+      } else {
+         recomp->stats.links_dropped++;
+      }
+   }
+
+   for (unsigned i = 0; i < recomp->pending_count;) {
+      if (recomp->pending[i].target == entry->pc) {
+         link_slot(recomp, recomp->pending[i].slot, entry);
+         recomp->pending[i] = recomp->pending[--recomp->pending_count];
+      } else {
+         i++;
+      }
+   }
+}
+
+/** @brief Drop the pending links that wait for @p pc (no code there). */
+static void
+drop_pending(vm_recomp *recomp, uint32_t pc)
+{
+   for (unsigned i = 0; i < recomp->pending_count;) {
+      if (recomp->pending[i].target == pc) {
+         recomp->pending[i] = recomp->pending[--recomp->pending_count];
+      } else {
+         i++;
+      }
+   }
 }
 
 /** @brief Compile the block at @p pc, or remember that there is none. */
@@ -136,7 +207,7 @@ compile(vm_recomp *recomp, uint32_t pc)
    entry->pc = pc;
 
    if (wii_recomp_discover(cpu->memory, pc, &block) &&
-       emit_prefix(recomp, &block, &emitter)) {
+       emit_prefix(recomp, &block, &emitter, &entry->runs)) {
       bytes = emitter.count * sizeof(recomp->scratch[0]);
       if (!vm_codegen_open(recomp->codegen)) {
          recomp->full = true;
@@ -149,11 +220,15 @@ compile(vm_recomp *recomp, uint32_t pc)
          return NULL;
       }
       memcpy(code, recomp->scratch, bytes);
+      entry->code = code;
+      entry->chain = (uint32_t *) code + emitter.chain_entry;
+      link_block(recomp, entry, &emitter);
       if (!vm_codegen_close(recomp->codegen)) {
+         entry->code = NULL;
+         entry->chain = NULL;
          recomp->full = true;
          return NULL;
       }
-      entry->code = code;
       entry->instructions = (uint16_t) block.count;
       entry->native = (uint16_t) emitter.native_count;
       recomp->stats.compiled++;
@@ -162,6 +237,7 @@ compile(vm_recomp *recomp, uint32_t pc)
       /* Nothing to emit here (an unknown encoding, or unreadable memory):
        * remember that, so later visits go straight to the interpreter. */
       recomp->stats.uncompilable++;
+      drop_pending(recomp, pc);
    }
 
    if (!insert_entry(recomp, entry)) {
@@ -181,7 +257,6 @@ interpret_one(vm_recomp *recomp, uint64_t *reason)
 
    (void) wii_mem_read(cpu->memory, cpu->pc, 4, &word);
    (void) wii_cpu_step(cpu);
-   recomp->blocks_run++;
    recomp->instructions++;
    recomp->stats.interpreted++;
    (*reason)++;
@@ -195,6 +270,8 @@ vm_recomp_step(vm_recomp *recomp)
 {
    wii_cpu *cpu;
    vm_recomp_entry *entry;
+   int32_t budget;
+   uint32_t executed;
 
    if (!recomp || !recomp->cpu || !recomp->codegen ||
        recomp->cpu->halt != WII_HALT_NONE) {
@@ -210,8 +287,8 @@ vm_recomp_step(vm_recomp *recomp)
          return true;
       }
    }
-   entry->runs++;
    if (!entry->code) {
+      entry->runs++;
       interpret_one(recomp, &recomp->stats.interp_no_block);
       return true;
    }
@@ -237,16 +314,23 @@ vm_recomp_step(vm_recomp *recomp)
       return true;
    }
 
+   /* Chain until the budget runs out; stop near the decrementer so it is
+    * delivered no later than at block granularity, as before chaining. */
+   budget = VM_RECOMP_CHAIN_BUDGET;
+   if (cpu->guest_mode && cpu->dec > 0 && cpu->dec < (uint32_t) budget) {
+      budget = (int32_t) cpu->dec;
+   }
+   cpu->recomp_budget = budget;
    ((void (*)(wii_cpu *)) entry->code)(cpu);
-   recomp->blocks_run++;
-   recomp->instructions += entry->instructions;
-   recomp->stats.native += entry->native;
-   recomp->stats.helper += (uint32_t) (entry->instructions - entry->native);
-   cpu->instructions += entry->instructions;
-   cpu->tb += entry->instructions;
+   executed = (uint32_t) (budget - cpu->recomp_budget);
+
+   recomp->stats.dispatches++;
+   recomp->instructions += executed;
+   cpu->instructions += executed;
+   cpu->tb += executed;
    if (cpu->guest_mode && cpu->dec > 0) {
-      if (cpu->dec > entry->instructions) {
-         cpu->dec -= entry->instructions;
+      if (cpu->dec > executed) {
+         cpu->dec -= executed;
       } else {
          cpu->dec = 0;
          cpu->dec_pending = true;
@@ -297,8 +381,12 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
     * run count. Static so the guest thread's stack stays small. */
    static vm_recomp_op_count helper_ops[256];
    const vm_recomp_stats *stats;
+   uint64_t native = 0;
+   uint64_t helper = 0;
+   uint64_t block_runs = 0;
    uint64_t total;
    unsigned native_pct;
+   unsigned chain_x10;
    size_t used;
    int written;
 
@@ -309,17 +397,32 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
       top = 16;
    }
    stats = &recomp->stats;
-   total = stats->native + stats->helper + stats->interpreted;
-   native_pct = total ? (unsigned) (stats->native * 10000u / total) : 0;
+   for (unsigned i = 0; i < recomp->count; i++) {
+      const vm_recomp_entry *entry = &recomp->entries[i];
+
+      if (entry->code) {
+         native += (uint64_t) entry->runs * entry->native;
+         helper += (uint64_t) entry->runs *
+                   (uint32_t) (entry->instructions - entry->native);
+         block_runs += entry->runs;
+      }
+   }
+   total = native + helper + stats->interpreted;
+   native_pct = total ? (unsigned) (native * 10000u / total) : 0;
+   chain_x10 = stats->dispatches
+      ? (unsigned) (block_runs * 10u / stats->dispatches) : 0;
 
    written = snprintf(out, size,
                       "recomp native=%llu helper=%llu interpreted=%llu "
-                      "native_pct=%u.%02u no_block=%llu events=%llu full=%llu "
+                      "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
+                      "links=%u no_block=%llu events=%llu full=%llu "
                       "blocks=%u truncated=%u uncompilable=%u code_kb=%u\n",
-                      (unsigned long long) stats->native,
-                      (unsigned long long) stats->helper,
+                      (unsigned long long) native,
+                      (unsigned long long) helper,
                       (unsigned long long) stats->interpreted,
                       native_pct / 100u, native_pct % 100u,
+                      (unsigned long long) stats->dispatches,
+                      chain_x10 / 10u, chain_x10 % 10u, stats->links,
                       (unsigned long long) stats->interp_no_block,
                       (unsigned long long) stats->interp_event,
                       (unsigned long long) stats->interp_full,

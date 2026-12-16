@@ -135,6 +135,9 @@ typedef struct wii_cpu
    uint64_t instructions;
    /** Last fetched instruction, for diagnostics. */
    uint32_t last_instruction;
+   /** Recompiler only: instructions left before chained blocks must return
+    *  to the dispatcher. Each block subtracts its length on entry. */
+   int32_t recomp_budget;
    /** Current halt state. */
    wii_halt_reason halt;
 } wii_cpu;

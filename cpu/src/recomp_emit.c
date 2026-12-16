@@ -136,6 +136,13 @@ xer_offset(void)
    return (int) offsetof(wii_cpu, xer);
 }
 
+/** @brief Byte offset of the chaining budget in ::wii_cpu. */
+static int
+budget_offset(void)
+{
+   return (int) offsetof(wii_cpu, recomp_budget);
+}
+
 /** @brief Byte offset of the guest CTR in ::wii_cpu. */
 static int
 ctr_offset(void)
@@ -384,6 +391,9 @@ patch_bc(wii_recomp_emitter *emitter, size_t index, size_t target)
    return true;
 }
 
+static bool
+emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target);
+
 /** @brief Emit the exit paths of a conditional branch block. */
 static bool
 emit_conditional_end(wii_recomp_emitter *emitter,
@@ -394,9 +404,6 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    const unsigned bi = (last >> 16) & 0x1Fu;
    const unsigned condition = bo & ~1u;
    size_t taken_branch;
-   size_t skip_branch;
-   size_t taken_index;
-   size_t done_index;
    bool taken_when_nonzero;
 
    if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
@@ -404,7 +411,7 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    }
 
    if (condition == 20u) {
-      return emit_store_pc(emitter, block->target);
+      return emit_chain_exit(emitter, block->target);
    }
    if (!emit_condition(emitter, bo, bi)) {
       return false;
@@ -416,22 +423,13 @@ emit_conditional_end(wii_recomp_emitter *emitter,
                             &taken_branch)) {
       return false;
    }
-   if (!emit_store_pc(emitter, block->next_pc)) {
+   if (!emit_chain_exit(emitter, block->next_pc)) {
       return false;
    }
-   if (!emit_bc_placeholder(emitter, 20u, 0u, &skip_branch)) {
+   if (!patch_bc(emitter, taken_branch, emitter->count)) {
       return false;
    }
-
-   taken_index = emitter->count;
-   if (!patch_bc(emitter, taken_branch, taken_index)) {
-      return false;
-   }
-   if (!emit_store_pc(emitter, block->target)) {
-      return false;
-   }
-   done_index = emitter->count;
-   return patch_bc(emitter, skip_branch, done_index);
+   return emit_chain_exit(emitter, block->target);
 }
 
 /** @brief Emit `mr rA,rS` (an `or` with both operands the same). */
@@ -468,7 +466,7 @@ emit_require_success(wii_recomp_emitter *emitter)
 {
    size_t index;
 
-   if (emitter->exit_fixup_count >= WII_RECOMP_MAX_BLOCK) {
+   if (emitter->exit_fixup_count >= WII_ARRAY_SIZE(emitter->exit_fixups)) {
       return false;
    }
    if (!emit_word(emitter, cmpi_form(11u, 3u, 0)) ||
@@ -477,6 +475,76 @@ emit_require_success(wii_recomp_emitter *emitter)
    }
    emitter->exit_fixups[emitter->exit_fixup_count++] = index;
    return true;
+}
+
+/** @brief Emit an unconditional branch to the epilogue, patched later. */
+static bool
+emit_branch_to_epilogue(wii_recomp_emitter *emitter)
+{
+   size_t index;
+
+   if (emitter->exit_fixup_count >= WII_ARRAY_SIZE(emitter->exit_fixups) ||
+       !emit_bc_placeholder(emitter, 20u, 0u, &index)) {
+      return false;
+   }
+   emitter->exit_fixups[emitter->exit_fixup_count++] = index;
+   return true;
+}
+
+/**
+ * @brief Emit a direct exit to @p target that chains while budget lasts.
+ *
+ *     lwz   r0,budget(r31)
+ *     cmpwi r0,0
+ *     ble   slow
+ *     b     slow          ; chain slot: becomes `b target_chain_entry`
+ *   slow:
+ *     (store target to cpu->pc)
+ *     b     epilogue
+ */
+static bool
+emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
+{
+   size_t ble;
+   size_t slot;
+
+   if (emitter->exit_count >= WII_RECOMP_MAX_EXITS ||
+       !emit_lwz(emitter, 0, budget_offset(), 31) ||
+       !emit_word(emitter, cmpi_form(11u, 0, 0)) ||
+       !emit_bc_placeholder(emitter, 4u, 1u, &ble)) {
+      return false;
+   }
+   slot = emitter->count;
+   if (!emit_word(emitter, WII_RECOMP_UNLINKED) ||
+       !patch_bc(emitter, ble, emitter->count) ||
+       !emit_store_pc(emitter, target) ||
+       !emit_branch_to_epilogue(emitter)) {
+      return false;
+   }
+   emitter->exits[emitter->exit_count].index = slot;
+   emitter->exits[emitter->exit_count].target = target;
+   emitter->exit_count++;
+   return true;
+}
+
+/**
+ * @brief Count the block run and charge its instructions to the budget.
+ *
+ * Uses r11, not r0: `addi` with RA=0 adds to the constant zero.
+ */
+static bool
+emit_block_entry(wii_recomp_emitter *emitter, unsigned instructions)
+{
+   if (emitter->run_counter != 0 &&
+       (!emit_load_constant(emitter, 12, emitter->run_counter) ||
+        !emit_lwz(emitter, 11, 0, 12) ||
+        !emit_d(emitter, 14, 11, 11, 1) ||
+        !emit_stw(emitter, 11, 0, 12))) {
+      return false;
+   }
+   return emit_lwz(emitter, 11, budget_offset(), 31) &&
+          emit_d(emitter, 14, 11, 11, -(int32_t) instructions) &&
+          emit_stw(emitter, 11, budget_offset(), 31);
 }
 
 /** @brief Compute a D-form address into host r4. */
@@ -1077,7 +1145,7 @@ emit_native_end(wii_recomp_emitter *emitter, const wii_recomp_block *block)
       if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
          return false;
       }
-      return emit_store_pc(emitter, block->target);
+      return emit_chain_exit(emitter, block->target);
    case WII_RECOMP_END_CONDITIONAL:
       return (last >> 26) == 16 && block->target_known &&
              emit_conditional_end(emitter, block, last);
@@ -1108,6 +1176,8 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    emitter->failed_index = 0;
    emitter->native_count = 0;
    emitter->helper_count = 0;
+   emitter->chain_entry = 0;
+   emitter->exit_count = 0;
 
    switch (block->end) {
    case WII_RECOMP_END_LIMIT:
@@ -1130,6 +1200,10 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    if (!emit_prologue(emitter)) {
       goto fail;
    }
+   emitter->chain_entry = emitter->count - start;
+   if (!emit_block_entry(emitter, block->count)) {
+      goto fail;
+   }
 
    for (unsigned i = 0; i < body; i++) {
       if (!emit_one(emitter, block->words[i],
@@ -1144,6 +1218,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
       const uint32_t last_pc = block->start_pc + body * 4u;
       const size_t mark = emitter->count;
       const unsigned fixups = emitter->exit_fixup_count;
+      const unsigned exits = emitter->exit_count;
 
       emitter->failed_index = body;
       if (emit_native_end(emitter, block)) {
@@ -1154,12 +1229,13 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
          }
          emitter->count = mark;
          emitter->exit_fixup_count = fixups;
+         emitter->exit_count = exits;
          if (!emit_execute(emitter, last, last_pc, ops, true)) {
             goto fail;
          }
          emitter->helper_count++;
       }
-   } else if (!emit_store_pc(emitter, block->next_pc)) {
+   } else if (!emit_chain_exit(emitter, block->next_pc)) {
       emitter->failed_index = block->count;
       goto fail;
    }
@@ -1184,7 +1260,21 @@ fail:
    emitter->exit_fixup_count = start_fixups;
    emitter->native_count = 0;
    emitter->helper_count = 0;
+   emitter->exit_count = 0;
    return false;
+}
+
+bool
+wii_recomp_link_word(uint32_t slot, uint32_t target, uint32_t *word)
+{
+   const int64_t displacement = (int64_t) target - (int64_t) slot;
+
+   if (!word || (displacement & 3) != 0 ||
+       displacement < -0x2000000 || displacement > 0x1FFFFFC) {
+      return false;
+   }
+   *word = 0x48000000u | ((uint32_t) displacement & 0x03FFFFFCu);
+   return true;
 }
 
 bool
@@ -1238,4 +1328,7 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->failed_index = 0;
    emitter->native_count = 0;
    emitter->helper_count = 0;
+   emitter->run_counter = 0;
+   emitter->chain_entry = 0;
+   emitter->exit_count = 0;
 }

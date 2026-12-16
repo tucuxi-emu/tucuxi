@@ -124,8 +124,16 @@ into Espresso machine code at run time:
   Compare/CR and conditional branches are also implemented and host-tested in
   the stage-c emitter.
 - (e) Block cache and dispatcher: started. `vm_recomp` compiles on first use,
-  caches by guest PC and calls blocks; there is no chaining, invalidation or
-  block-boundary interrupt delivery yet. A 1,000,000-iteration integer loop
+  caches by guest PC and calls blocks. Blocks chain (2026-12-16): a direct
+  exit (branch, conditional branch, fall-through) jumps to the next block's
+  chain entry once both are compiled, while `cpu->recomp_budget` lasts. Each
+  block subtracts its length on entry; the dispatcher sets the budget to at
+  most 2048 instructions and never past the decrementer, so the device
+  tick, interrupts and the decrementer still run between chains, and time
+  advances by what the chain charged. `blr`, indirect branches and
+  block-ending system instructions return to the dispatcher. Blocks count
+  their own runs, so the dispatcher keeps no per-block statistics. There is
+  no invalidation yet. A 1,000,000-iteration integer loop
   measures interpreted and recompiled throughput on hardware. `vm_test` can
   run its guest through the dispatcher with interpreter fallback, a
   block-boundary device tick and block-granular decrementer accounting.
@@ -165,6 +173,12 @@ steps (all interrupt or decrementer delivery), 1,327 blocks in 330 KB, and
 for the interpreter alone. With native FP loads and stores and `subfic`, the
 host estimate is 92.94% native; the rest is FP arithmetic (`fmadds`,
 `fmuls`, `fadds`, `fmr`, `fmadd`, `fadd`, `fsub`, `fdiv`) and a long tail.
+That build ran at 13.75 MIPS and 26.07 fps on hardware.
+
+`WII_RECOMP_SIM=1 run_guest` runs a whole guest through the emitted blocks
+on the host. With chaining, `gx_cpu_bench` completes with the right
+checksum in 176,504 dispatches instead of 43.6 million block calls, about
+247 blocks per dispatch.
 
 ### Floating point
 

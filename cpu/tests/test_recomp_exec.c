@@ -724,3 +724,181 @@ WII_TEST(recomp_exec_subfic_sets_guest_carry)
                 WII_ARRAY_SIZE(clears), &emitter);
    WII_CHECK_U32(emitter.native_count, 3);
 }
+
+/* --- Block chaining --- */
+
+#define CODE_B_ADDR   0x80014000u
+#define COUNTERS_ADDR 0x80009000u
+
+/* Emit the block at guest @p pc to @p code_addr and return its emitter. */
+static void
+emit_at(exec_side *side, uint32_t pc, uint32_t code_addr, uint32_t counter,
+        wii_recomp_emitter *emitter)
+{
+   uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
+   wii_recomp_block block;
+
+   WII_CHECK(wii_recomp_discover(&side->memory, pc, &block));
+   wii_recomp_emitter_init(emitter, code, WII_ARRAY_SIZE(code));
+   emitter->run_counter = counter;
+   WII_CHECK(wii_recomp_emit_block(emitter, &block, &k_ops));
+   for (size_t i = 0; i < emitter->count; i++) {
+      WII_CHECK(wii_mem_write(&side->memory, code_addr + (uint32_t) i * 4u,
+                              4, code[i]));
+   }
+}
+
+/* Link every exit of the block at @p code_addr whose target is @p target_pc
+ * to the block at @p target_code. */
+static void
+link_exits(exec_side *side, const wii_recomp_emitter *emitter,
+           uint32_t code_addr, uint32_t target_pc,
+           const wii_recomp_emitter *target, uint32_t target_code)
+{
+   for (unsigned i = 0; i < emitter->exit_count; i++) {
+      const uint32_t slot = code_addr + (uint32_t) emitter->exits[i].index * 4u;
+      uint32_t word = 0;
+
+      if (emitter->exits[i].target != target_pc) {
+         continue;
+      }
+      WII_CHECK(wii_recomp_link_word(
+         slot, target_code + (uint32_t) target->chain_entry * 4u, &word));
+      WII_CHECK(wii_mem_write(&side->memory, slot, 4, word));
+   }
+}
+
+/* Run the code at @p entry with @p budget; return the budget left. */
+static int32_t
+run_chained(exec_side *side, uint32_t entry, int32_t budget)
+{
+   wii_cpu host;
+
+   WII_CHECK(wii_mem_write(&side->memory, EXIT_ADDR, 4, 0x44000002u));
+   WII_CHECK(wii_mem_zero(&side->memory, MIRROR_ADDR, sizeof(wii_cpu)));
+   mirror_from_cpu(&side->memory, &side->cpu);
+   put32(&side->memory, offsetof(wii_cpu, recomp_budget), (uint32_t) budget);
+
+   wii_cpu_init(&host, &side->memory, entry);
+   host.gpr[3] = MIRROR_ADDR;
+   host.gpr[1] = STACK_ADDR;
+   host.lr = EXIT_ADDR;
+   for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
+        steps++) {
+      WII_CHECK(host.pc != STUB_LOAD && host.pc != STUB_STORE &&
+                host.pc != STUB_EXEC && host.pc != STUB_FP);
+      wii_cpu_step(&host);
+   }
+   WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
+   WII_CHECK_U32(host.gpr[1], STACK_ADDR);
+   cpu_from_mirror(&side->memory, &side->cpu);
+   return (int32_t) get32(&side->memory, offsetof(wii_cpu, recomp_budget));
+}
+
+static void
+setup_loop(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 100;
+   cpu->gpr[4] = 200;
+   cpu->ctr = 5;
+}
+
+static uint32_t
+read_counter(exec_side *side, unsigned index)
+{
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&side->memory, COUNTERS_ADDR + index * 4u, 4,
+                          &value));
+   return value;
+}
+
+/*
+ * A two-block loop, linked: block A (addi, bdnz A) chains to itself and then
+ * to block B (addi, blr). With @p budget instructions the chain must stop
+ * where the interpreter is after the same number of instructions.
+ */
+static void
+check_chained_loop(int32_t budget, unsigned expected_steps,
+                   uint32_t expected_runs_a, uint32_t expected_runs_b)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x4200FFFCu, /* bdnz -4 */
+      0x38840001u, /* addi r4, r4, 1 */
+      0x4E800020u, /* blr */
+   };
+   exec_side ref;
+   exec_side rec;
+   wii_recomp_emitter block_a;
+   wii_recomp_emitter block_b;
+   int32_t left;
+
+   side_init(&ref, program, WII_ARRAY_SIZE(program), setup_loop);
+   side_init(&rec, program, WII_ARRAY_SIZE(program), setup_loop);
+   emit_at(&rec, GUEST_ADDR, CODE_ADDR, COUNTERS_ADDR, &block_a);
+   emit_at(&rec, GUEST_ADDR + 8u, CODE_B_ADDR, COUNTERS_ADDR + 4u, &block_b);
+   WII_CHECK_U32(block_a.exit_count, 2);
+   WII_CHECK_U32(block_b.exit_count, 0); /* blr returns */
+   link_exits(&rec, &block_a, CODE_ADDR, GUEST_ADDR, &block_a, CODE_ADDR);
+   link_exits(&rec, &block_a, CODE_ADDR, GUEST_ADDR + 8u, &block_b,
+              CODE_B_ADDR);
+
+   left = run_chained(&rec, CODE_ADDR, budget);
+   run_reference(&ref, expected_steps);
+   /* Instructions run, as the dispatcher counts them. */
+   WII_CHECK_U32((uint32_t) (budget - left), expected_steps);
+   check_same(&ref, &rec);
+   WII_CHECK_U32(read_counter(&rec, 0), expected_runs_a);
+   WII_CHECK_U32(read_counter(&rec, 1), expected_runs_b);
+   side_free(&ref);
+   side_free(&rec);
+}
+
+WII_TEST(recomp_exec_chained_loop_runs_to_completion)
+{
+   /* Five loop iterations, then block B: 12 instructions, all chained. */
+   check_chained_loop(100, 12, 5, 1);
+}
+
+WII_TEST(recomp_exec_chain_stops_when_budget_runs_out)
+{
+   /* Budget 5: A runs at 5, 3 and 1, leaving -1; the third run's exit
+    * returns to the dispatcher at A with two iterations still to go. */
+   check_chained_loop(5, 6, 3, 0);
+}
+
+WII_TEST(recomp_exec_unlinked_exit_returns_with_target_pc)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x48000008u, /* b +8 */
+   };
+   exec_side ref;
+   exec_side rec;
+   wii_recomp_emitter emitter;
+   int32_t left;
+
+   side_init(&ref, program, WII_ARRAY_SIZE(program), setup_loop);
+   side_init(&rec, program, WII_ARRAY_SIZE(program), setup_loop);
+   emit_at(&rec, GUEST_ADDR, CODE_ADDR, 0, &emitter);
+   left = run_chained(&rec, CODE_ADDR, 1000);
+   run_reference(&ref, 2);
+   WII_CHECK_U32((uint32_t) (1000 - left), 2);
+   check_same(&ref, &rec);
+   WII_CHECK_U32(rec.cpu.pc, GUEST_ADDR + 12u);
+   side_free(&ref);
+   side_free(&rec);
+}
+
+WII_TEST(recomp_link_word_encodes_branch_and_checks_range)
+{
+   uint32_t word = 0;
+
+   WII_CHECK(wii_recomp_link_word(0x01800100u, 0x01800014u, &word));
+   WII_CHECK_U32(word, 0x4BFFFF14u); /* b -0xEC */
+   WII_CHECK(wii_recomp_link_word(0x01800000u, 0x01900000u, &word));
+   WII_CHECK_U32(word, 0x48100000u);
+   WII_CHECK(!wii_recomp_link_word(0x01800000u, 0x03800000u, &word));
+   WII_CHECK(!wii_recomp_link_word(0x01800000u, 0x01800002u, &word));
+}
