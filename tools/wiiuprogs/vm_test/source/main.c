@@ -29,6 +29,7 @@
 #include <coreinit/thread.h>
 #include <coreinit/codegen.h>
 #include <coreinit/time.h>
+#include <vpad/input.h>
 #include <whb/log.h>
 #include <whb/log_console.h>
 #include <whb/proc.h>
@@ -502,6 +503,12 @@ run_with_graphics(vm_machine *machine, bool loaded)
 #endif
 
    while (WHBProcIsRunning()) {
+      /* Read the GamePad every refresh, even though the guest does not use
+       * it yet: Aroma plugins (the screenshot button combo, for one) see
+       * the buttons only through the app's own VPADRead calls. */
+      VPADStatus vpad;
+      VPADReadError vpad_error;
+      (void) VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error);
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
