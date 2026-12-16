@@ -9,17 +9,22 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: early bring-up. Tucuxi cannot run games yet.** It runs small
-> libogc homebrew test programs on a retail Wii U. If you want to play Wii
-> games today, use vWii or Dolphin.
+> **Status: 0.1.0 preview. Tucuxi cannot run games yet.** It runs libogc
+> console homebrew and small GX test programs on a retail Wii U, without
+> input. If you want to play Wii games today, use vWii or Dolphin.
+
+![The libogc threading demo's console on a Wii U GamePad through Tucuxi](docs/images/wiiu-console-threading-gamepad.jpg)
+
+*The devkitPro threading example, an unmodified libogc console program,
+running inside Tucuxi on a retail Wii U: its text is the Wii program's own
+framebuffer, scanned out through the emulated video interface and shown on
+the GamePad at 1x ([TV capture](docs/images/wiiu-console-threading-tv.jpg)).*
 
 ![A Wii program running on a Wii U GamePad through Tucuxi](docs/images/wiiu-gx-cpu-bench.gif)
 
-*`gx_cpu_bench`, a Wii program, running inside Tucuxi on a retail Wii U
-GamePad: its GX graphics are drawn through GX2. The overlay shows the
-current state of things: 7.5 fps, with the interpreter keeping one CPU core
-at 99%. Speeding up the CPU emulation with a recompiler (milestone M2)
-is next.*
+*`gx_cpu_bench`, a Wii program, with its GX graphics drawn through GX2. This
+capture is from the interpreter (7.5 fps); with the block recompiler the
+same benchmark runs at 42 fps.*
 
 Tucuxi is not affiliated with or endorsed by Nintendo. It contains no
 Nintendo code, firmware, keys or games, and you need none to build or test it.
@@ -31,11 +36,12 @@ Everything below is covered by host tests, and the items marked
 
 | Area | State |
 |---|---|
-| CPU | Broadway interpreter: integer, floating point, paired singles (including quantized loads/stores), the supervisor model (SPRs, BATs, exceptions, decrementer). Unmodified libogc programs run to completion. |
+| CPU | Broadway interpreter: integer, floating point, paired singles (including quantized loads/stores), the supervisor model (SPRs, BATs, exceptions, decrementer). Unmodified libogc programs run to completion. A same-ISA block recompiler with block chaining runs guest code natively on the Wii U, falling back to the interpreter per instruction (**hardware**). |
 | Memory | Guest MEM1/MEM2 mapped into the Wii U address space with `OSMapMemory` (**hardware**). |
 | IOS | IPC mailbox with asynchronous replies and interrupts; ES title ID; an emulated Bluetooth controller that libogc's Bluetooth stack initializes against; `/dev/fs` with a NAND backed by a host or SD-card directory and a generated SYSCONF. |
+| Video | Video interface with retrace interrupts timed from the guest's own timing registers; the external framebuffer is converted to RGB with integer maths and shown at whole-number scales on the TV and GamePad (**hardware**: libogc console programs show their text). |
 | Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format), TEV/BP state shadowing, and a GX2 renderer for coloured geometry (**hardware**: a libogc spinning triangle runs at 60 fps). Textures and TEV do not reach the screen yet. |
-| Speed | 3.98 MIPS on the Wii U with the interpreter (`gx_cpu_bench`, **hardware**). Real games need roughly a hundred times that, so a recompiler is the main performance task (see the [roadmap](docs/roadmap.md)). |
+| Speed | `gx_cpu_bench` on the Wii U: 22.4 MIPS and 42 fps with the recompiler, against 3.98 MIPS with the interpreter (**hardware**). Real games need several times more (see the [roadmap](docs/roadmap.md)). |
 
 ## Why
 
@@ -95,6 +101,19 @@ tools/wiiuprogs/vm_test/build.sh           # the Wii U harness (.wuhb)
 
 Shared Wii U host code used by these programs, such as the guest RAM
 mapping, lives in [`lib/`](lib/README.md).
+
+### Running your own homebrew (0.1.0 preview)
+
+The 0.1.0 preview runs one Wii program through `vm_test`, the Wii U test
+harness. It suits libogc console programs; there is no guest input yet.
+
+1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
+2. Copy your Wii program to `sd:/wiiu/vm/test.dol`.
+3. Launch `vm_test` from the Wii U Menu. The program's console appears on the
+   TV and the GamePad; HOME leaves.
+
+Try it on the host first with `cpu/build/run_guest program.dol 150000000`;
+`WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
 
 [Testing on hardware](docs/hardware-testing.md) explains how to run `vm_test`
 on a Wii U and what to send back. Hardware reports are one of the most useful
