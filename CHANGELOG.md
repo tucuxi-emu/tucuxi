@@ -548,3 +548,7 @@ semantic versioning once there is a release to version.
   calls before every guest instruction. `vm_display` now installs its own
   CPU tick that calls the GPU directly, and the machine's tick steps are
   inline helpers (`vm_machine_tick_input`, `vm_machine_tick_ios`).
+- `recomp_probe` froze while running block D: its two `vm_recomp`
+  dispatchers were locals in `main`, and at about 90 KB each since the
+  coverage counters and emission buffer were added, they overflowed the
+  main thread's stack. They are static now.
