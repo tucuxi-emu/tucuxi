@@ -1,6 +1,10 @@
+<img src="docs/images/tucuxi-icon.png" alt="The Tucuxi icon: a river dolphin leaping from the water" width="128" align="right">
+
 # Tucuxi
 
 **Run Wii software in Wii U mode, without switching to vWii.**
+
+Website: <https://tucuxi-emu.app>
 
 Tucuxi (*too-KOO-shee*) is an experimental compatibility layer for the Wii U.
 It runs Wii programs inside an ordinary Wii U application: a Broadway

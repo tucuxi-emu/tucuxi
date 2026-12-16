@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Added
+
+- An application icon. `vm_test.wuhb` and `launcher.wuhb` show it in the Wii U
+  Menu (`tools/wiiuprogs/meta/icon.png`, 128x128), and the README shows it
+  with a link to the project website, <https://tucuxi-emu.app>. The icon is
+  adapted from a CC BY 2.0 photograph; `THIRD_PARTY.md` credits it.
+
 ## [0.1.0] - 2026-12-16 (preview)
 
 The first preview. Unmodified libogc console homebrew runs on a retail Wii U
