@@ -166,8 +166,11 @@ for every supported GX vertex format.
 - [ ] EFB color/depth buffers, EFB copy to texture and EFB copy to scanout.
 - [ ] XFB/VI presentation path and GamePad output. The VI device, retrace
       interrupts and XFB decoding work on the host (`WII_XFB_DUMP`); libogc
-      console programs show their text. Next: present the XFB on the Wii U
-      when no GX frame is drawn, and EFB-to-XFB copies for GX programs.
+      console programs show their text. On the Wii U (2026-12-16) the
+      threading demo's console shows on the TV and GamePad at 1x through
+      the shader-free XFB path. Next: EFB-to-XFB copies for GX programs,
+      and leaving CPU time for system threads (FTP stalls while vm_test
+      runs).
 
 Exit criterion: a textured, blended quad and a depth-tested scene render with
 the same visible state as the GX reference.
