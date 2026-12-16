@@ -108,7 +108,7 @@ WII_TEST(recomp_memory_emitter_accepts_supported_block)
       0x88A40001u, /* lbz r5, 1(r4) */
       0x4E800020u, /* blr */
    };
-   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0 };
+   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0 };
    mem_fixture fixture;
    uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
    wii_recomp_emitter emitter;
@@ -164,7 +164,7 @@ WII_TEST(recomp_memory_emitter_accepts_indexed_block)
       0x7C64292Eu, /* stwx r3, r4, r5 */
       0x4E800020u, /* blr */
    };
-   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0 };
+   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0 };
    mem_fixture fixture;
    uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
    wii_recomp_emitter emitter;

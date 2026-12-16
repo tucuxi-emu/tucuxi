@@ -998,6 +998,15 @@ fp_memory_access(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address)
    }
 }
 
+bool
+wii_cpu_fp_memory(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address)
+{
+   if (!cpu || kind > 7u || fr >= 32u) {
+      return false;
+   }
+   return fp_memory_access(cpu, kind, fr, address);
+}
+
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {

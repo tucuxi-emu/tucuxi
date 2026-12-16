@@ -60,6 +60,23 @@ wii_recomp_store(wii_cpu *cpu,
                  uint32_t value);
 
 /**
+ * @brief Floating-point load or store for a recompiled block.
+ *
+ * Calls @ref wii_cpu_fp_memory, so the single/double conversions are the
+ * interpreter's own. The block computes the address and applies the update
+ * form after a successful call.
+ *
+ * @param cpu     Guest CPU.
+ * @param address Guest address.
+ * @param kind    0 lfs, 2 lfd, 4 stfs, 6 stfd.
+ * @param fr      FPR number.
+ *
+ * @return true on success, false after a guest fault.
+ */
+bool
+wii_recomp_fp(wii_cpu *cpu, uint32_t address, unsigned kind, unsigned fr);
+
+/**
  * @brief Run one guest instruction with the interpreter from inside a block.
  *
  * Generated code calls this for every instruction it does not emit natively:

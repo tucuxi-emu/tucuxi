@@ -30,12 +30,14 @@
 #define STUB_LOAD   0x80007000u
 #define STUB_STORE  0x80007100u
 #define STUB_EXEC   0x80007200u
+#define STUB_FP     0x80007300u
 #define DATA_ADDR   0x80008000u
 #define CODE_ADDR   0x80010000u
 #define MIRROR_ADDR 0x80020000u
 #define STACK_ADDR  0x80030000u
 
-static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC };
+static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
+                                      STUB_FP };
 
 typedef struct exec_side
 {
@@ -189,7 +191,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
    for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
         steps++) {
       if (host.pc == STUB_LOAD || host.pc == STUB_STORE ||
-          host.pc == STUB_EXEC) {
+          host.pc == STUB_EXEC || host.pc == STUB_FP) {
          bool ok;
 
          cpu_from_mirror(&side->memory, &side->cpu);
@@ -199,6 +201,9 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
          } else if (host.pc == STUB_STORE) {
             ok = wii_recomp_store(&side->cpu, host.gpr[4], host.gpr[5],
                                   host.gpr[6]);
+         } else if (host.pc == STUB_FP) {
+            ok = wii_recomp_fp(&side->cpu, host.gpr[4], host.gpr[5],
+                               host.gpr[6]);
          } else {
             ok = wii_recomp_execute(&side->cpu, host.gpr[4], host.gpr[5]);
          }
@@ -360,9 +365,9 @@ WII_TEST(recomp_exec_scalar_float_block_matches_interpreter)
 
    differential(program, WII_ARRAY_SIZE(program), setup_float,
                 WII_ARRAY_SIZE(program), &emitter);
-   /* Only the final conditional branch is native in this block. */
-   WII_CHECK_U32(emitter.native_count, 1);
-   WII_CHECK_U32(emitter.helper_count, WII_ARRAY_SIZE(program) - 1u);
+   /* The four FP loads and stores and the final branch are native. */
+   WII_CHECK_U32(emitter.native_count, 5);
+   WII_CHECK_U32(emitter.helper_count, WII_ARRAY_SIZE(program) - 5u);
 }
 
 static void
@@ -535,6 +540,12 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
    WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
    WII_CHECK(!wii_recomp_is_native(0x4E800420u)); /* bctr */
+   WII_CHECK(wii_recomp_is_native(0xC0240000u));  /* lfs f1, 0(r4) */
+   WII_CHECK(wii_recomp_is_native(0xD4260004u));  /* stfsu f1, 4(r6) */
+   WII_CHECK(wii_recomp_is_native(0x7CA544EEu));  /* lfdux f5, r5, r8 */
+   WII_CHECK(wii_recomp_is_native(0x20830000u));  /* subfic r4, r3, 0 */
+   WII_CHECK(!wii_recomp_is_native(0xC4200004u)); /* lfsu f1, 4(0): invalid */
+   WII_CHECK(!wii_recomp_is_native(0x7CC43FAEu)); /* stfiwx */
 }
 
 static void
@@ -604,4 +615,112 @@ WII_TEST(recomp_exec_native_record_forms_and_spr_moves)
                 WII_ARRAY_SIZE(program), &emitter);
    WII_CHECK_U32(emitter.helper_count, 0);
    WII_CHECK_U32(emitter.native_count, WII_ARRAY_SIZE(program));
+}
+
+static void
+setup_fp_memory(wii_cpu *cpu, wii_memory *memory)
+{
+   cpu->gpr[4] = DATA_ADDR;
+   cpu->gpr[5] = DATA_ADDR + 0x100u;
+   cpu->gpr[6] = DATA_ADDR + 0x200u;
+   cpu->gpr[7] = 0x10;
+   cpu->gpr[8] = 8;
+   cpu->gpr[9] = 0x20;
+   cpu->fpr[1] = 7.0;
+   cpu->ps1[1] = -7.0;
+   put_float(memory, DATA_ADDR + 0x00, 1.5f);
+   put_float(memory, DATA_ADDR + 0x04, -2.25f);
+   put_float(memory, DATA_ADDR + 0x14, 3.1f);
+   put_double_mem(memory, DATA_ADDR + 0x108, 1.0 / 3.0);
+   put_double_mem(memory, DATA_ADDR + 0x110, 1.0e300); /* overflows a single */
+}
+
+/* Every FP load/store addressing form runs natively, with the interpreter's
+ * conversions: lfs fills both paired-single slots, stfs rounds (1e300 to
+ * infinity), and the update forms write RA. */
+WII_TEST(recomp_exec_fp_loads_and_stores_match_interpreter)
+{
+   const uint32_t program[] = {
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xC4440004u, /* lfsu f2, 4(r4) */
+      0xCC650008u, /* lfdu f3, 8(r5) */
+      0x7C843C2Eu, /* lfsx f4, r4, r7 */
+      0x7CA544EEu, /* lfdux f5, r5, r8 */
+      0xD4260004u, /* stfsu f1, 4(r6) */
+      0xDC660008u, /* stfdu f3, 8(r6) */
+      0x7C46452Eu, /* stfsx f2, r6, r8 */
+      0x7CA63DAEu, /* stfdx f5, r6, r7 */
+      0x7CA64D6Eu, /* stfsux f5, r6, r9 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_memory,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(emitter.native_count, WII_ARRAY_SIZE(program));
+}
+
+static void
+setup_fp_fault(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_fp_memory(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[6] = 0x81000000u; /* past the end of MEM1 */
+}
+
+/* A faulting update-form store leaves RA unchanged and exits precisely. */
+WII_TEST(recomp_exec_fp_store_fault_skips_update)
+{
+   const uint32_t program[] = {
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xD4260004u, /* stfsu f1, 4(r6) -> DSI */
+      0x38600002u, /* li r3, 2 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_fault, 2,
+                &emitter);
+}
+
+static void
+setup_subfic(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 0;
+   cpu->gpr[5] = 10;
+   cpu->xer = 0;
+}
+
+static void
+setup_subfic_carry(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_subfic(cpu, memory);
+   cpu->xer = 0x20000000u; /* CA set, so a clearing subfic must clear it */
+}
+
+/* subfic sets XER[CA]; adde reads it back through the interpreter call. */
+WII_TEST(recomp_exec_subfic_sets_guest_carry)
+{
+   const uint32_t sets[] = {
+      0x20C50005u, /* subfic r6, r5, 5 (5 - 10: CA clear) */
+      0x7D031914u, /* adde r8, r3, r3 */
+      0x20830000u, /* subfic r4, r3, 0 (0 - 0: CA set) */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t clears[] = {
+      0x20E5FFFFu, /* subfic r7, r5, -1 (CA set) */
+      0x7D031914u, /* adde r8, r3, r3 */
+      0x20C50005u, /* subfic r6, r5, 5 (CA clear) */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(sets, WII_ARRAY_SIZE(sets), setup_subfic,
+                WII_ARRAY_SIZE(sets), &emitter);
+   WII_CHECK_U32(emitter.native_count, 3);
+   differential(clears, WII_ARRAY_SIZE(clears), setup_subfic_carry,
+                WII_ARRAY_SIZE(clears), &emitter);
+   WII_CHECK_U32(emitter.native_count, 3);
 }

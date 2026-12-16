@@ -11,6 +11,7 @@ static const wii_recomp_ops s_ops = {
    (uint32_t) (uintptr_t) &wii_recomp_load,
    (uint32_t) (uintptr_t) &wii_recomp_store,
    (uint32_t) (uintptr_t) &wii_recomp_execute,
+   (uint32_t) (uintptr_t) &wii_recomp_fp,
 };
 
 static vm_recomp_entry *

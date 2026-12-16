@@ -13,10 +13,13 @@
  * context pointer in host `r31`. That is slower than pinning guest registers,
  * but it is easy to verify and it removes fetch, decode and dispatch.
  *
- * Native forms exist for the non-record integer ALU set, compares,
- * `mfcr`/`mtcrf`, `b`, `bl`, `bc`, `bdnz`, `bdz`, `blr` and, with helpers,
- * the common integer loads and stores. Every other instruction in a block
- * (floating point, paired singles, record forms, CR logic, SPR access,
+ * Native forms exist for the integer ALU set listed in ADR 0009 (with
+ * record forms, `subfic` and `srawi`), compares, `mfcr`/`mtcrf`, LR/CTR/XER
+ * moves, `b`, `bl`, `bc`, `bdnz`, `bdz`, `blr` and, with helpers, the common
+ * integer loads and stores and the scalar FP loads and stores. "Native"
+ * memory access still calls a C helper for translation; only the decode and
+ * dispatch are gone. Every other instruction in a block
+ * (FP arithmetic, paired singles, CR logic, other SPR access,
  * indirect branches, ...) becomes a call to @ref wii_recomp_execute when
  * ::wii_recomp_ops.execute is set, so it runs with the interpreter's exact
  * semantics without ending the block. Without that helper the emitter
@@ -52,6 +55,9 @@ typedef struct wii_recomp_ops
    uint32_t store;
    /** Address of @ref wii_recomp_execute; zero to emit native code only. */
    uint32_t execute;
+   /** Address of @ref wii_recomp_fp; zero leaves FP loads and stores to
+    *  ::execute. */
+   uint32_t fp;
 } wii_recomp_ops;
 
 /** @brief Destination for emitted instruction words. */

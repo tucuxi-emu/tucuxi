@@ -133,12 +133,17 @@ into Espresso machine code at run time:
   longer end at an instruction without a native form. The interpreter's
   decode and execute half is now `wii_cpu_execute`, and the emitter calls it
   through `wii_recomp_execute` for every such instruction: floating point,
-  paired singles, `addc`/`subfic` and similar, CR logic, indirect branches
+  paired singles, `addc` and similar, CR logic, indirect branches
   and block-ending system instructions. Those instructions keep the
   interpreter's exact semantics (including its FPSCR model) while running
   inside a block, without the per-instruction tick, fetch and dispatch.
   Record forms, `andi.`/`andis.` and `mfspr`/`mtspr` for XER, LR and CTR are
-  now native. Native floating-point arithmetic is not emitted yet: the host
+  now native. So are `subfic` and the scalar FP loads and stores (`lfs`,
+  `lfd`, `stfs`, `stfd` with their update and indexed forms): the block
+  computes the address and applies the update, and `wii_recomp_fp` does the
+  access through `wii_cpu_fp_memory`, the interpreter's own conversion code,
+  so `lfs` still fills both paired-single slots and `stfs` rounds as the
+  interpreter does. Native floating-point arithmetic is not emitted yet: the host
   FPU's results and FPSCR status have to be compared with the interpreter's
   model on hardware first (see "Floating point" below).
 
@@ -150,9 +155,16 @@ the reason) and which operations most often ran outside native code.
 `vm_test` writes them to `sd:/vm_test.txt` as `recomp`, `recomp_helper` and
 `recomp_interp` lines. On the host, `WII_RECOMP_STATS=1 run_guest <dol>`
 estimates the same split from an interpreter run. For `gx_cpu_bench` the
-estimate (2026-12-14) is 85.0% native, 15.0% helper, 0% interpreted, with
+estimate (2026-12-14) was 85.0% native, 15.0% helper, 0% interpreted, with
 the helper share almost all floating point: `lfs`, `fmadds`, `fmuls`,
 `stfsu`, `fadds`, `lfsu`, `fmadd`, then `subfic` and `fmr`.
+
+The hardware run (2026-12-16) matched it: 85.00% native, 684 dispatcher
+steps (all interrupt or decrementer delivery), 1,327 blocks in 330 KB, and
+`gx_cpu_bench` at 12.89 MIPS and 24.45 fps, against 3.98 MIPS and 7.45 fps
+for the interpreter alone. With native FP loads and stores and `subfic`, the
+host estimate is 92.94% native; the rest is FP arithmetic (`fmadds`,
+`fmuls`, `fadds`, `fmr`, `fmadd`, `fadd`, `fsub`, `fdiv`) and a long tail.
 
 ### Floating point
 

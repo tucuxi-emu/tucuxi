@@ -369,6 +369,12 @@ semantic versioning once there is a release to version.
   `recomp_helper` and `recomp_interp` lines. `WII_RECOMP_STATS=1 run_guest`
   estimates the same split on the host: `gx_cpu_bench` is 85.0% native and
   15.0% helper, almost all floating point.
+- Recompiler: `subfic` and the scalar floating-point loads and stores
+  (`lfs`, `lfd`, `stfs`, `stfd`, with update and indexed forms) are native.
+  The access goes through `wii_recomp_fp`, which calls the interpreter's own
+  conversion code (`wii_cpu_fp_memory`), so results match the interpreter
+  bit for bit. The host estimate for `gx_cpu_bench` rises from 85.0% to
+  92.9% native.
 
 ### Changed
 

@@ -217,6 +217,26 @@ wii_cpu_write_memory(wii_cpu *cpu,
                      uint32_t value);
 
 /**
+ * @brief Floating-point load or store with the interpreter's conversions.
+ *
+ * The data half of `lfs`, `lfd`, `stfs` and `stfd` and their update and
+ * indexed forms: `lfs` converts the single to double and writes both
+ * paired-single slots, `stfs` rounds the double to single, and the double
+ * forms copy the bits. Faults follow @ref wii_cpu_read_memory. The update of
+ * RA is left to the caller.
+ *
+ * @param cpu     CPU whose memory and FPRs are used.
+ * @param kind    Primary opcode minus 48; bit 0 (the update form) is
+ *                ignored: 0 lfs, 2 lfd, 4 stfs, 6 stfd.
+ * @param fr      FPR number.
+ * @param address Guest address.
+ *
+ * @return true on success, false after a guest fault or a bad argument.
+ */
+bool
+wii_cpu_fp_memory(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address);
+
+/**
  * @brief Execute exactly one instruction.
  *
  * @param cpu CPU to step.

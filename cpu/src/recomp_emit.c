@@ -252,7 +252,7 @@ emit_record_cr0(wii_recomp_emitter *emitter)
 /**
  * @brief Copy host XER[CA] into the guest XER.
  *
- * Host carry-setting instructions (`srawi`) write the host XER, which belongs
+ * Host carry-setting instructions (`srawi`, `subfic`) write the host XER, which belongs
  * to the C runtime between instructions; the guest's CA lives in the context.
  */
 static bool
@@ -591,6 +591,43 @@ emit_memory_store(wii_recomp_emitter *emitter,
    return true;
 }
 
+/**
+ * @brief Emit a scalar FP load or store through wii_recomp_fp.
+ *
+ * @param kind 0 lfs, 2 lfd, 4 stfs, 6 stfd.
+ */
+static bool
+emit_fp_memory(wii_recomp_emitter *emitter,
+               uint32_t word,
+               uint32_t pc,
+               unsigned kind,
+               bool indexed,
+               bool update,
+               const wii_recomp_ops *ops)
+{
+   const unsigned fr = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   if (!ops || ops->fp == 0 || (update && ra == 0)) {
+      /* The update forms with RA=0 are invalid; the interpreter decides. */
+      return false;
+   }
+   if (!emit_store_pc(emitter, pc) ||
+       !(indexed ? emit_address_x(emitter, word)
+                 : emit_address_d(emitter, word)) ||
+       !emit_mr(emitter, 3, 31) ||
+       !emit_li(emitter, 5, (int32_t) kind) ||
+       !emit_li(emitter, 6, (int32_t) fr) ||
+       !emit_call_absolute(emitter, ops->fp) ||
+       !emit_require_success(emitter)) {
+      return false;
+   }
+   return !update ||
+          ((indexed ? emit_address_x(emitter, word)
+                    : emit_address_d(emitter, word)) &&
+           emit_store_gpr(emitter, ra, 4));
+}
+
 /** @brief Emit one of the supported integer memory instructions. */
 static bool
 emit_memory(wii_recomp_emitter *emitter,
@@ -648,9 +685,30 @@ emit_memory(wii_recomp_emitter *emitter,
          return emit_memory_load(emitter, word, pc, 2, true, true, false, ops);
       case 407: /* sthx */
          return emit_memory_store(emitter, word, pc, 2, true, false, ops);
+      case 535: /* lfsx */
+      case 567: /* lfsux */
+      case 599: /* lfdx */
+      case 631: /* lfdux */
+      case 663: /* stfsx */
+      case 695: /* stfsux */
+      case 727: /* stfdx */
+      case 759: /* stfdux */
+         /* XO bits 6-8 select the access as opcodes 48-55; bit 5 is update. */
+         return emit_fp_memory(emitter, word, pc, ((xo - 535u) >> 5) & 6u,
+                               true, ((xo - 535u) & 0x20u) != 0, ops);
       default:
          return false;
       }
+   case 48: /* lfs */
+   case 49: /* lfsu */
+   case 50: /* lfd */
+   case 51: /* lfdu */
+   case 52: /* stfs */
+   case 53: /* stfsu */
+   case 54: /* stfd */
+   case 55: /* stfdu */
+      return emit_fp_memory(emitter, word, pc, (opcode - 48u) & 6u, false,
+                            (opcode & 1u) != 0, ops);
    default:
       return false;
    }
@@ -723,6 +781,22 @@ emit_mulli(wii_recomp_emitter *emitter, uint32_t word)
    return emit_load_gpr(emitter, 3, ra) &&
           emit_d(emitter, 7, 0, 3, (int16_t) (word & 0xFFFFu)) &&
           emit_store_gpr(emitter, rt, 0);
+}
+
+/**
+ * @brief Emit `subfic`: the host instruction computes the same CA, which is
+ *        copied into the guest XER.
+ */
+static bool
+emit_subfic(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+
+   return emit_load_gpr(emitter, 3, ra) &&
+          emit_d(emitter, 8, 0, 3, (int16_t) (word & 0xFFFFu)) &&
+          emit_store_gpr(emitter, rt, 0) &&
+          emit_guest_carry_from_host(emitter);
 }
 
 /** @brief Emit `rlwinm`. */
@@ -867,13 +941,15 @@ emit_instruction(wii_recomp_emitter *emitter,
 {
    const unsigned opcode = word >> 26;
 
-   if (opcode >= 32u && opcode <= 47u) {
+   if (opcode >= 32u && opcode <= 55u) {
       return emit_memory(emitter, word, pc, ops);
    }
 
    switch (opcode) {
    case 7:     /* mulli */
       return emit_mulli(emitter, word);
+   case 8:     /* subfic */
+      return emit_subfic(emitter, word);
    case 10:    /* cmpli */
    case 11:    /* cmpi */
       return emit_compare(emitter, word, true, opcode == 10u);
@@ -900,6 +976,14 @@ emit_instruction(wii_recomp_emitter *emitter,
       case 279: /* lhzx */
       case 343: /* lhax */
       case 407: /* sthx */
+      case 535: /* lfsx */
+      case 567: /* lfsux */
+      case 599: /* lfdx */
+      case 631: /* lfdux */
+      case 663: /* stfsx */
+      case 695: /* stfsux */
+      case 727: /* stfdx */
+      case 759: /* stfdux */
          return emit_memory(emitter, word, pc, ops);
       default:
          break;
@@ -1106,7 +1190,8 @@ fail:
 bool
 wii_recomp_is_native(uint32_t instruction)
 {
-   static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0 };
+   static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0,
+                                       0x01000200u };
    uint32_t code[64];
    wii_recomp_emitter emitter;
    wii_recomp_block block;
