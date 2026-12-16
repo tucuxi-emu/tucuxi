@@ -39,12 +39,14 @@ if(TARGET tucuxi_vm_gx)
 	dkp_add_asset_target(${PROJECT_NAME}_content
 		${CMAKE_CURRENT_SOURCE_DIR}/../gx2_triangle/content)
 	wut_create_wuhb(${PROJECT_NAME}
-		NAME       "${PROJECT_NAME}"
+		NAME       "Tucuxi"
+		ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 		CONTENT    ${PROJECT_NAME}_content
 	)
 else()
 	wut_create_wuhb(${PROJECT_NAME}
-		NAME       "${PROJECT_NAME}"
+		NAME       "Tucuxi"
+		ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 	)
 endif()
 

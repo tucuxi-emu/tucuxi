@@ -1,6 +1,10 @@
+<img src="docs/images/tucuxi-icon.png" alt="The Tucuxi icon: a river dolphin leaping from the water" width="128" align="right">
+
 # Tucuxi
 
 **Run Wii software in Wii U mode, without switching to vWii.**
+
+Website: <https://dev.tucuxi-emu.app>
 
 Tucuxi (*too-KOO-shee*) is an experimental compatibility layer for the Wii U.
 It runs Wii programs inside an ordinary Wii U application: a Broadway
@@ -110,8 +114,8 @@ harness. It suits libogc console programs; there is no guest input yet.
 1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
 2. Copy your Wii program to `sd:/wiiu/vm/test.dol`, or the release's
    `console_demo.dol` (source in `tools/wiiprogs/console_demo`).
-3. Launch `vm_test` from the Wii U Menu. The program's console appears on the
-   TV and the GamePad; HOME leaves.
+3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U Menu. The program's
+   console appears on the TV and the GamePad; HOME leaves.
 
 Try it on the host first with `cpu/build/run_guest program.dol 150000000`;
 `WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
