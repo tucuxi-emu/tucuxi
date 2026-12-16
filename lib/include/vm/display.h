@@ -34,6 +34,20 @@
  * Part of the optional `tucuxi_vm_gx` library, built only when gxToGx2 is
  * available; it defines WII_HAVE_GXTOGX2 for its users. The host owns the
  * WHBGfx lifetime (WHBGfxInit()/WHBGfxShutdown()).
+ *
+ * The external framebuffer: a program that draws no GX frame (a libogc
+ * console program) shows only what it writes to the XFB, which the VI scans
+ * out. When no GX frame has completed for VM_XFB_GX_FIELDS fields,
+ * vm_display_publish() converts the VI's picture (wii/vi.h's
+ * wii_vi_convert, integer YUY2 to RGBA) once per retrace into one of
+ * VM_XFB_SLOTS images and hands it over through its own pair of queues;
+ * it never waits for one, so a busy presenter costs the guest a skipped
+ * picture, not time. The presenting thread places the newest image at the
+ * largest whole-number scale that fits each screen (wii_vi_fit), blits it
+ * into a linear RGBA surface of the screen's size on the CPU, and copies
+ * that into the colour buffer with GX2CopySurface: no shader is involved.
+ * A screen whose colour buffer is not single-sampled RGBA8, or whose
+ * surface cannot be allocated, falls back to the clear colour.
  */
 #pragma once
 
@@ -42,6 +56,7 @@
 #include <stdint.h>
 
 #include <coreinit/messagequeue.h>
+#include <gx2/surface.h>
 
 #include "gx/frame_textures.h"
 #include "gx/gx2_renderer.h"
@@ -49,6 +64,7 @@
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "wii/gpu.h"
+#include "wii/vi.h"
 
 /** @brief Instructions per wii_cpu_run() call while pacing. */
 #define VM_CHUNK_STEPS 2000u
@@ -60,6 +76,29 @@
 #define VM_DISPLAY_SLOTS 2u
 /** @brief Bytes of decoded RGBA8 texels each handoff slot can carry. */
 #define VM_TEXTURE_POOL_SIZE (4u * 1024u * 1024u)
+/** @brief Converted XFB pictures in flight to the presenting thread. */
+#define VM_XFB_SLOTS 2u
+/** @brief Fields without a GX frame before the XFB is shown instead. */
+#define VM_XFB_GX_FIELDS 4u
+
+/** @brief One converted XFB picture. */
+typedef struct vm_xfb_image
+{
+   uint32_t width;  /**< Pixels per line. */
+   uint32_t height; /**< Lines. */
+   uint8_t pixels[WII_VI_MAX_WIDTH * WII_VI_MAX_HEIGHT * 4u]; /**< RGBA8. */
+} vm_xfb_image;
+
+/** @brief A screen's linear copy source for XFB pictures (presenting thread). */
+typedef struct vm_xfb_target
+{
+   GX2Surface surface; /**< Linear RGBA8, the colour buffer's size. */
+   void *memory;       /**< Its image, from the default heap. */
+   uint32_t shown;     /**< XFB generation blitted into it. */
+   uint32_t width;     /**< Picture size it was last cleared for. */
+   uint32_t height;
+   bool failed;        /**< Not usable: the screen shows the clear colour. */
+} vm_xfb_target;
 
 /**
  * @brief GX device, renderer and pacing state.
@@ -105,6 +144,24 @@ typedef struct vm_display
    uint32_t phase_max_us[4];
    uint32_t phase_max_at[4];
    uint32_t first_tev_refresh;       /**< Refresh of the first TEV draw, or 0. */
+   /* The XFB path. Guest thread: */
+   vm_xfb_image xfb_images[VM_XFB_SLOTS]; /**< Converted pictures being handed over. */
+   OSMessageQueue xfb_free;          /**< Images the guest may fill. */
+   OSMessageQueue xfb_ready;         /**< Filled images, oldest first. */
+   OSMessage xfb_free_messages[VM_XFB_SLOTS];
+   OSMessage xfb_ready_messages[VM_XFB_SLOTS];
+   uint32_t xfb_fields;              /**< VI interrupts seen at the last conversion. */
+   uint32_t xfb_gx_frames;           /**< GX frames seen at the last check. */
+   uint32_t xfb_gx_fields;           /**< VI interrupts at the last GX frame. */
+   uint32_t xfb_published;           /**< Pictures handed over. */
+   uint32_t xfb_skipped;             /**< Retraces with no free image. */
+   uint32_t xfb_unsupported;         /**< Retraces whose VI mode was refused. */
+   /* Presenting thread: */
+   vm_xfb_image *xfb_current;        /**< Newest picture, held until replaced. */
+   uint32_t xfb_generation;          /**< Pictures received. */
+   bool xfb_mode;                    /**< The last thing received was a picture. */
+   vm_xfb_target xfb_targets[2];     /**< TV, GamePad. */
+   uint32_t xfb_presented;           /**< Refreshes that showed a picture. */
 } vm_display;
 
 /**

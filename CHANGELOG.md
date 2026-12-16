@@ -398,6 +398,13 @@ semantic versioning once there is a release to version.
   a DSI on that block; all eleven devkitPro examples tried now reach their
   main loop and wake on every retrace. `WII_XFB_DUMP=<file.ppm> run_guest`
   writes the framebuffer at the halt.
+- Wii U XFB presentation: when a program draws no GX frames, `vm_display`
+  converts the VI's picture once per retrace on the guest thread (never
+  waiting for the presenter), and the presenting thread blits it at the
+  largest whole-number scale into a linear surface per screen and copies it
+  to the colour buffer with `GX2CopySurface`, without shaders. Screens whose
+  buffer is not single-sampled RGBA8 keep the clear colour. The display
+  summary adds a `vi` line with the XFB counters.
 
 ### Changed
 
