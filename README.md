@@ -108,7 +108,8 @@ The 0.1.0 preview runs one Wii program through `vm_test`, the Wii U test
 harness. It suits libogc console programs; there is no guest input yet.
 
 1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
-2. Copy your Wii program to `sd:/wiiu/vm/test.dol`.
+2. Copy your Wii program to `sd:/wiiu/vm/test.dol`, or the release's
+   `console_demo.dol` (source in `tools/wiiprogs/console_demo`).
 3. Launch `vm_test` from the Wii U Menu. The program's console appears on the
    TV and the GamePad; HOME leaves.
 

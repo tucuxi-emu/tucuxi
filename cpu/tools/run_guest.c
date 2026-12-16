@@ -567,7 +567,9 @@ main(int argc, char **argv)
 
    wii_halt_reason reason = WII_HALT_NONE;
    for (uint64_t step = 0; reason == WII_HALT_NONE; step++) {
-      if (step >= max_steps) {
+      /* The simulator runs a whole chain per step, so it counts
+       * instructions instead of steps. */
+      if ((use_sim ? cpu.instructions : step) >= max_steps) {
          reason = WII_HALT_STEP_LIMIT;
          break;
       }

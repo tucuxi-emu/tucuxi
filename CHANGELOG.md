@@ -414,6 +414,11 @@ coloured geometry only, and running a program means copying it to
   to the colour buffer with `GX2CopySurface`, without shaders. Screens whose
   buffer is not single-sampled RGBA8 keep the clear colour. The display
   summary adds a `vi` line with the XFB counters.
+- `tools/wiiprogs/console_demo`: a libogc console program written for this
+  project that prints through the framebuffer console and updates a frame
+  counter, clock and bouncing marker every retrace; the release's sample
+  `test.dol`. `THIRD_PARTY.md` carries the notices for what it links
+  (libogc, newlib, libgcc).
 
 ### Changed
 
@@ -589,3 +594,8 @@ coloured geometry only, and running a program means copying it to
 - `dcbst` raised a program exception. libogc's `DCStoreRange` uses it, so
   `VIDEO_Init` (and with it every console program) stopped there once the
   video encoder accesses worked.
+- `mcrf` raised a program exception; newlib's `vfprintf` uses it for some
+  formats, so `console_demo` stopped in its first `printf` of a number.
+- `WII_RECOMP_SIM=1 run_guest` counted its step limit in dispatches, each
+  up to 2048 instructions, so a limited run of a program that never exits
+  ran far longer than asked. It now counts instructions.
