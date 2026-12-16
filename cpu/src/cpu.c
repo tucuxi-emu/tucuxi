@@ -2399,6 +2399,7 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          }
          break;
       }
+      case 54:   /* dcbst */
       case 86:   /* dcbf */
       case 470:  /* dcbi */
       case 982:  /* icbi */

@@ -53,6 +53,10 @@ extern "C" {
 #define WII_MMIO_IPC         0xCD800000u
 /** @brief Size of the IPC register block. */
 #define WII_MMIO_IPC_SIZE    0x10u
+/** @brief Guest base of the Hollywood GPIO registers (video encoder I2C). */
+#define WII_MMIO_GPIO        0xCD8000C0u
+/** @brief Size of the GPIO register block. */
+#define WII_MMIO_GPIO_SIZE   0x40u
 
 /** @brief Opaque guest memory object; see ::wii_memory. */
 typedef struct wii_memory wii_memory;

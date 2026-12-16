@@ -54,6 +54,7 @@ typedef struct vm_machine
    wii_memory guest;      /**< Guest address space over `memory`. */
    wii_irq irq;           /**< Hollywood interrupt controller. */
    wii_dsp dsp;           /**< DSP mailbox and control registers. */
+   wii_vi vi;             /**< Video interface: retrace interrupts, XFB. */
    wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
    wii_wpad wpad;         /**< Wii Remote model, fed by vm/wpad.h. */
    wii_ios ios;           /**< vIOS: IPC and its devices. */

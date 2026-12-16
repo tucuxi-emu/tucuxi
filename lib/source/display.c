@@ -5,9 +5,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <coreinit/memdefaultheap.h>
 #include <coreinit/thread.h>
 #include <gx2/event.h>
+#include <gx2/mem.h>
 #include <gx2/state.h>
+#include <gx2/surface.h>
 #include <whb/gfx.h>
 
 #include "vm/file.h"
@@ -39,6 +42,12 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
       OSMessage message = { .message = &display->slots[i] };
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE);
    }
+   OSInitMessageQueue(&display->xfb_free, display->xfb_free_messages, VM_XFB_SLOTS);
+   OSInitMessageQueue(&display->xfb_ready, display->xfb_ready_messages, VM_XFB_SLOTS);
+   for (uint32_t i = 0; i < VM_XFB_SLOTS; i++) {
+      OSMessage message = { .message = &display->xfb_images[i] };
+      OSSendMessage(&display->xfb_free, &message, OS_MESSAGE_FLAGS_NONE);
+   }
 
    size_t gsh_size = 0;
    uint8_t *gsh = vm_read_file(shader_path, &gsh_size);
@@ -52,6 +61,7 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
 {
    wii_cpu *cpu = &machine->cpu;
    const uint32_t frames_before = display->gpu.frames_completed;
+   const uint32_t fields_before = machine->vi.interrupts;
    wii_halt_reason reason;
    uint32_t slice = 0;
    const OSTime slice_start = OSGetSystemTime();
@@ -60,10 +70,48 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
       reason = vm_machine_run(machine, VM_CHUNK_STEPS);
       slice += VM_CHUNK_STEPS;
    } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
-            display->gpu.frames_completed == frames_before);
+            display->gpu.frames_completed == frames_before &&
+            machine->vi.interrupts == fields_before);
    perf->guest += OSGetSystemTime() - slice_start;
    display->executed += slice;
    return reason;
+}
+
+/* Hand the VI's picture over when the guest draws no GX frames: once per
+ * retrace, never waiting for a free image. */
+static bool
+publish_xfb(vm_display *display)
+{
+   wii_vi *vi = &display->machine->vi;
+   const uint32_t fields = vi->interrupts;
+   wii_vi_picture picture;
+   OSMessage message;
+
+   if (display->gpu.frames_completed != display->xfb_gx_frames) {
+      display->xfb_gx_frames = display->gpu.frames_completed;
+      display->xfb_gx_fields = fields;
+   }
+   if (fields == display->xfb_fields ||
+       fields - display->xfb_gx_fields < VM_XFB_GX_FIELDS) {
+      return false;
+   }
+   display->xfb_fields = fields;
+   if (!wii_vi_picture_get(vi, &picture)) {
+      display->xfb_unsupported++;
+      return false;
+   }
+   if (!OSReceiveMessage(&display->xfb_free, &message, OS_MESSAGE_FLAGS_NONE)) {
+      display->xfb_skipped++;
+      return false;
+   }
+   vm_xfb_image *image = message.message;
+   image->width = picture.width;
+   image->height = picture.height;
+   wii_vi_convert(&display->machine->guest, &picture, image->pixels,
+                  (size_t) picture.width * 4u);
+   OSSendMessage(&display->xfb_ready, &message, OS_MESSAGE_FLAGS_BLOCKING);
+   display->xfb_published++;
+   return true;
 }
 
 bool
@@ -71,7 +119,7 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
 {
    const gx_frame *frame = wii_gpu_take_frame(&display->gpu);
    if (!frame) {
-      return false;
+      return publish_xfb(display);
    }
    OSMessage message;
    const OSTime wait_start = OSGetSystemTime();
@@ -129,6 +177,81 @@ vm_display_invalidate_texture(vm_display *display, uint32_t address)
    }
 }
 
+/* Prepare @p target (once) as a linear copy of @p buffer's size and format;
+ * false means the screen falls back to the clear colour. */
+static bool
+xfb_target_ready(vm_xfb_target *target, const GX2ColorBuffer *buffer)
+{
+   const GX2Surface *dst = &buffer->surface;
+
+   if (target->failed) {
+      return false;
+   }
+   if (target->memory) {
+      return true;
+   }
+   if (dst->format != GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8 || dst->aa != GX2_AA_MODE1X ||
+       dst->width == 0 || dst->height == 0) {
+      target->failed = true;
+      return false;
+   }
+   memset(&target->surface, 0, sizeof(target->surface));
+   target->surface.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+   target->surface.width = dst->width;
+   target->surface.height = dst->height;
+   target->surface.depth = 1;
+   target->surface.mipLevels = 1;
+   target->surface.format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+   target->surface.aa = GX2_AA_MODE1X;
+   target->surface.use = GX2_SURFACE_USE_TEXTURE;
+   target->surface.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+   GX2CalcSurfaceSizeAndAlignment(&target->surface);
+   target->memory = MEMAllocFromDefaultHeapEx(target->surface.imageSize,
+                                              (int32_t) target->surface.alignment);
+   if (!target->memory) {
+      target->failed = true;
+      return false;
+   }
+   target->surface.image = target->memory;
+   target->shown = 0;
+   return true;
+}
+
+/* Show the current XFB picture on one screen. */
+static bool
+present_xfb(vm_display *display, vm_xfb_target *target, GX2ColorBuffer *buffer)
+{
+   const vm_xfb_image *image = display->xfb_current;
+
+   if (!image || !xfb_target_ready(target, buffer)) {
+      return false;
+   }
+   if (target->shown != display->xfb_generation) {
+      const size_t pitch = (size_t) target->surface.pitch * 4u;
+      uint32_t *pixels = target->memory;
+      wii_vi_rect rect;
+
+      /* Opaque black around the picture, when its size changes. */
+      if (target->width != image->width || target->height != image->height) {
+         for (size_t i = 0; i < (size_t) target->surface.pitch * target->surface.height; i++) {
+            pixels[i] = 0x000000FFu;
+         }
+         target->width = image->width;
+         target->height = image->height;
+      }
+      if (wii_vi_fit(image->width, image->height, target->surface.width,
+                     target->surface.height, &rect)) {
+         wii_vi_blit(image->pixels, image->width, image->height,
+                     (size_t) image->width * 4u, target->memory, pitch, &rect);
+      }
+      GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, target->memory,
+                    target->surface.imageSize);
+      target->shown = display->xfb_generation;
+   }
+   GX2CopySurface(&target->surface, 0, 0, &buffer->surface, 0, 0);
+   return true;
+}
+
 void
 vm_display_present(vm_display *display, const float rgb[3])
 {
@@ -146,7 +269,20 @@ vm_display_present(vm_display *display, const float rgb[3])
       }
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
+      display->xfb_mode = false;
    }
+   /* The newest XFB picture replaces the one held; the older goes back. */
+   while (OSReceiveMessage(&display->xfb_ready, &message, OS_MESSAGE_FLAGS_NONE)) {
+      if (display->xfb_current) {
+         OSMessage back = { .message = display->xfb_current };
+         OSSendMessage(&display->xfb_free, &back, OS_MESSAGE_FLAGS_BLOCKING);
+      }
+      display->xfb_current = message.message;
+      display->xfb_generation++;
+      display->xfb_mode = true;
+   }
+   const bool show_xfb = display->xfb_mode && display->xfb_current;
+   bool shown = false;
 
    const uint32_t refresh = display->presented + 1u;
    const uint32_t tev_before = display->renderer.tev_draws;
@@ -155,14 +291,18 @@ vm_display_present(vm_display *display, const float rgb[3])
    WHBGfxBeginRender();
    WHBGfxBeginRenderTV();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
-   if (display->have_renderer) {
+   if (show_xfb) {
+      shown |= present_xfb(display, &display->xfb_targets[0], WHBGfxGetTVColourBuffer());
+   } else if (display->have_renderer) {
       gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer());
    }
    WHBGfxFinishRenderTV();
    marks[1] = OSGetSystemTime();
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
-   if (display->have_renderer) {
+   if (show_xfb) {
+      shown |= present_xfb(display, &display->xfb_targets[1], WHBGfxGetDRCColourBuffer());
+   } else if (display->have_renderer) {
       gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer());
    }
    WHBGfxFinishRenderDRC();
@@ -180,6 +320,9 @@ vm_display_present(vm_display *display, const float rgb[3])
          display->phase_max_at[p] = refresh;
       }
    }
+   if (shown) {
+      display->xfb_presented++;
+   }
    if (display->first_tev_refresh == 0 && display->renderer.tev_draws > tev_before) {
       display->first_tev_refresh = refresh;
    }
@@ -190,17 +333,31 @@ int
 vm_display_summary(const vm_display *display, char *out, size_t size)
 {
    const gx_trace *c = &display->gpu.counts;
+   const wii_vi *vi = &display->machine->vi;
    return snprintf(out, size,
                    "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
-                   "unknown=%u lost=%u\n",
+                   "unknown=%u lost=%u\n"
+                   "vi interrupts=%u xfb_published=%u xfb_skipped=%u "
+                   "xfb_unsupported=%u xfb_presented=%u xfb_fallback=%u%u\n",
                    c->primitives, c->vertices, c->lists, c->draw_done,
                    display->gpu.frames_completed, c->unknown,
-                   display->gpu.capture.lost_bytes);
+                   display->gpu.capture.lost_bytes, vi->interrupts,
+                   display->xfb_published, display->xfb_skipped,
+                   display->xfb_unsupported,
+                   __atomic_load_n(&display->xfb_presented, __ATOMIC_ACQUIRE),
+                   display->xfb_targets[0].failed ? 1u : 0u,
+                   display->xfb_targets[1].failed ? 1u : 0u);
 }
 
 void
 vm_display_free(vm_display *display)
 {
+   for (unsigned i = 0; i < 2; i++) {
+      if (display->xfb_targets[i].memory) {
+         MEMFreeToDefaultHeap(display->xfb_targets[i].memory);
+         display->xfb_targets[i].memory = NULL;
+      }
+   }
    if (display->have_renderer) {
       gx2_renderer_free(&display->renderer);
       display->have_renderer = false;

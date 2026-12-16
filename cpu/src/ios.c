@@ -1324,6 +1324,22 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 }
 
 void
+wii_ios_attach_vi(wii_ios *ios, wii_vi *vi)
+{
+   if (ios) {
+      ios->vi = vi;
+   }
+}
+
+static bool
+is_vi_address(uint32_t address)
+{
+   return (address >= WII_VI_BASE && address < WII_VI_BASE + WII_VI_SIZE) ||
+          (address >= WII_MMIO_GPIO &&
+           address < WII_MMIO_GPIO + WII_MMIO_GPIO_SIZE);
+}
+
+void
 wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad)
 {
    if (ios) {
@@ -1379,7 +1395,12 @@ wii_ios_set_irq_active(wii_ios *ios, bool active)
 void
 wii_ios_tick(wii_ios *ios)
 {
-   if (!ios || ios->irq_active) {
+   if (!ios) {
+      return;
+   }
+   /* Display interrupts follow the beam even inside a handler. */
+   wii_vi_tick(ios->vi);
+   if (ios->irq_active) {
       return;
    }
 
@@ -1420,7 +1441,8 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
    if (ios && ios->broadway && value && address >= 0xCC000000u &&
        address < 0xCD000000u &&
        !(ios->irq && (address == WII_IRQ_FLAG || address == WII_IRQ_MASK)) &&
-       !(ios->dsp && address >= WII_DSP_BASE && address < WII_DSP_BASE + WII_DSP_SIZE)) {
+       !(ios->dsp && address >= WII_DSP_BASE && address < WII_DSP_BASE + WII_DSP_SIZE) &&
+       !(ios->vi && is_vi_address(address))) {
       /* GX and other unmodelled Broadway devices get first refusal. */
       if (ios->broadway(ios->broadway_ctx, address, size, write, value)) {
          return true;
@@ -1435,6 +1457,10 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
    if (ios && ios->dsp &&
        address >= WII_DSP_BASE && address < WII_DSP_BASE + WII_DSP_SIZE) {
       return wii_dsp_mmio(ios->dsp, address, size, write, value);
+   }
+
+   if (ios && ios->vi && is_vi_address(address)) {
+      return wii_vi_mmio(ios->vi, address, size, write, value);
    }
 
    if (ios && value && size == 4 && address == 0xCD000030u) {

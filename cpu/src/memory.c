@@ -60,7 +60,9 @@ find_mmio(uint32_t address, size_t size)
           (address >= WII_MMIO_HOLLYWOOD &&
            end <= (uint64_t) WII_MMIO_HOLLYWOOD + WII_MMIO_SIZE) ||
           (address >= WII_MMIO_IPC &&
-           end <= (uint64_t) WII_MMIO_IPC + WII_MMIO_IPC_SIZE);
+           end <= (uint64_t) WII_MMIO_IPC + WII_MMIO_IPC_SIZE) ||
+          (address >= WII_MMIO_GPIO &&
+           end <= (uint64_t) WII_MMIO_GPIO + WII_MMIO_GPIO_SIZE);
 }
 
 bool
