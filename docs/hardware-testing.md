@@ -33,8 +33,8 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
    cp tools/wiiprogs/gx_libogc_spin/gx_libogc_spin.dol <sd>/wiiu/vm/test.dol
    ```
 
-3. Launch **vm_test** from the Wii U menu. The background colour shows the
-   state:
+3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U menu. The background
+   colour shows the state:
 
    | Colour | Meaning |
    |---|---|

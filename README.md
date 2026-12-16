@@ -114,8 +114,8 @@ harness. It suits libogc console programs; there is no guest input yet.
 1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
 2. Copy your Wii program to `sd:/wiiu/vm/test.dol`, or the release's
    `console_demo.dol` (source in `tools/wiiprogs/console_demo`).
-3. Launch `vm_test` from the Wii U Menu. The program's console appears on the
-   TV and the GamePad; HOME leaves.
+3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U Menu. The program's
+   console appears on the TV and the GamePad; HOME leaves.
 
 Try it on the host first with `cpu/build/run_guest program.dol 150000000`;
 `WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
