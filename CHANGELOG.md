@@ -589,3 +589,5 @@ coloured geometry only, and running a program means copying it to
 - `dcbst` raised a program exception. libogc's `DCStoreRange` uses it, so
   `VIDEO_Init` (and with it every console program) stopped there once the
   video encoder accesses worked.
+- `mcrf` raised a program exception; newlib's `vfprintf` uses it for some
+  formats, so `console_demo` stopped in its first `printf` of a number.

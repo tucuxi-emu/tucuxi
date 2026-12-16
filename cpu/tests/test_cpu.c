@@ -1769,3 +1769,28 @@ WII_TEST(cpu_cache_operations_are_no_ops)
 
    fixture_free(&fixture);
 }
+
+/* Regression: mcrf was missing; newlib's vfprintf uses it, so some printf
+ * formats in libogc programs raised a program exception. */
+WII_TEST(cpu_mcrf_copies_a_condition_field)
+{
+   const uint32_t code[] = {
+      0x3C601234u, /* lis r3, 0x1234 */
+      0x60635678u, /* ori r3, r3, 0x5678 */
+      0x7C6FF120u, /* mtcrf 0xFF, r3 */
+      0x4E000000u, /* mcrf cr4, cr0 */
+      0x4C1C0000u, /* mcrf cr0, cr7 */
+      0x7C800026u, /* mfcr r4 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   wii_cpu_set_sc_halt(&fixture.cpu, true);
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x82341678u);
+   WII_CHECK_U32(fixture.cpu.unsupported_count, 0u);
+
+   fixture_free(&fixture);
+}

@@ -1893,6 +1893,14 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          cr_set_bit(cpu, crb_d, result != 0);
          break;
       }
+      if (xo == 0) { /* mcrf: copy CR field crfS to crfD */
+         const unsigned crf_d = (instruction >> 23) & 7u;
+         const unsigned crf_s = (instruction >> 18) & 7u;
+         const uint32_t field = (cpu->cr >> (28u - crf_s * 4u)) & 0xFu;
+         const unsigned shift = 28u - crf_d * 4u;
+         cpu->cr = (cpu->cr & ~(0xFu << shift)) | (field << shift);
+         break;
+      }
       if (xo == 16 || xo == 528) { /* bclr / bcctr */
          const unsigned bo = (instruction >> 21) & 0x1F;
          const unsigned bi = (instruction >> 16) & 0x1F;
