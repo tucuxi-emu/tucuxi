@@ -591,3 +591,6 @@ coloured geometry only, and running a program means copying it to
   video encoder accesses worked.
 - `mcrf` raised a program exception; newlib's `vfprintf` uses it for some
   formats, so `console_demo` stopped in its first `printf` of a number.
+- `WII_RECOMP_SIM=1 run_guest` counted its step limit in dispatches, each
+  up to 2048 instructions, so a limited run of a program that never exits
+  ran far longer than asked. It now counts instructions.
