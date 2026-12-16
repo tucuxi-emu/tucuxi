@@ -8,11 +8,11 @@ third-party software and artwork.
 
 The icon (`docs/images/tucuxi-icon.png`, `tools/wiiuprogs/meta/icon.png`, and
 the icon inside each `.wuhb`) is adapted from a photograph of a river dolphin
-(*Sotalia fluviatilis*) by Allen Sheffield from USA, via Wikimedia Commons,
-licensed under CC BY 2.0
-(<https://creativecommons.org/licenses/by/2.0/>). The dolphin's outline was
-traced from the photograph and redrawn as a flat illustration with a new
-background, waves and lettering.
+(*Sotalia fluviatilis*) by Allen Sheffield from USA, via Wikimedia Commons
+(<https://upload.wikimedia.org/wikipedia/commons/9/9c/Sotalia_fluviatilis_Amazon_River_Dolphin.jpg>),
+licensed under CC BY 2.0 (<https://creativecommons.org/licenses/by/2.0/>).
+The dolphin's outline was traced from the photograph and redrawn as a flat
+illustration with a new background, waves and lettering.
 
 ## `console_demo.dol` (sample program)
 
