@@ -6,6 +6,15 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-16 (preview)
+
+The first preview. Unmodified libogc console homebrew runs on a retail Wii U
+and shows its output on the TV and the GamePad, with guest code running
+through a block recompiler. There is no guest input yet, GX programs draw
+coloured geometry only, and running a program means copying it to
+`sd:/wiiu/vm/test.dol` for the `vm_test` harness. Release notes:
+[docs/releases/0.1.0.md](docs/releases/0.1.0.md).
+
 ### Added
 
 - Virtual Wii Remote discovery and connection. `cpu/src/bt_remote.c` gives the
