@@ -135,6 +135,11 @@ semantic versioning once there is a release to version.
   boot), the VI replayed every display interrupt of the skipped time, one
   at a time: billions of loop iterations. The VI now moves its beam by whole
   frames past such a jump, since its own clock never saw that time.
+- `run_guest` started guests without the low-memory boot information the
+  Wii U build writes (arena bounds, IPC buffer, IOS version). Retail SDK
+  code takes its MEM2 arena from it, so a WiiWare boot program failed its
+  first allocation and hung. `run_guest` now writes it too; `WII_GAME_ID`
+  sets the game ID.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
