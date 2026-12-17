@@ -65,6 +65,10 @@ semantic versioning once there is a release to version.
   appears at 0xE0000000 for loads, stores and `dcbz_l`, and the DMA_U/DMA_L
   registers copy lines between it and main memory. Titles that use the SDK's
   `LCEnable` no longer fault.
+- `/dev/stm/immediate` and `/dev/stm/eventhook`. The SDK's event hook waits
+  until a power or reset event (`wii_ios_stm_event`) or until it is released,
+  instead of failing at once, which made SDK titles panic in
+  `OSStateTM.c`. Other immediate calls (LEDs, dimming, idle) succeed.
 
 ### Changed
 
