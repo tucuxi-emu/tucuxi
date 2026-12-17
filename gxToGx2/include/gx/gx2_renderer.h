@@ -97,10 +97,9 @@ typedef struct gx2_renderer
    uint32_t state_count;
    gx_draw_state states[GX_FRAME_MAX_STATES];
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
-   uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS];
+   uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS]; /**< Cache slot per map. */
    uint8_t *uniforms;       /**< One 256-byte block per state. */
    GX2Texture textures[GX2_RENDERER_TEXTURES]; /**< Images held, by cache slot. */
-   uint32_t texture_count;  /**< Texture slots the uploaded frame can name. */
    /** Bump allocator over `texture_arena`: images are never moved while the
     *  GPU may read them, so replaced ones leave holes that are reused. */
    uint32_t arena_used;

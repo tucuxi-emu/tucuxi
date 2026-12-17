@@ -34,6 +34,12 @@ semantic versioning once there is a release to version.
   by 16384, as hardware and Dolphin do, for both direct and indexed
   attributes. Before, the VAT normal description left the fraction at zero,
   so normals arrived 64 or 16384 times too large (issue #7).
+- The GX2 renderer indexes its texture array by the texture cache slot a
+  frame's build assigned each image, not by the image's position in the
+  frame's list. The two can differ when the cache reuses slots, which made a
+  draw bind another image or the white fallback. `held_texture()` also
+  compares the cache entry's key, so a slot reused for a different image is
+  never mistaken for the sampled one.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

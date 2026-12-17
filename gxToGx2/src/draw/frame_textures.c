@@ -48,6 +48,7 @@ entry_for(gx_frame_textures *out, const gx_texture_map *map)
    gx_frame_texture *texture = &out->textures[out->count++];
    memset(texture, 0, sizeof(*texture));
    texture->map = *map;
+   texture->cache_slot = GX_FRAME_NO_SLOT;
    return texture;
 }
 
@@ -61,11 +62,14 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
       return index;
    }
    gx_texture_image_key key;
-   if (cache && gx_texture_image_of(map, &key) && gx_texture_cache_lookup(cache, &key, NULL)) {
+   uint32_t slot = 0;
+   if (cache && gx_texture_image_of(map, &key) &&
+       gx_texture_cache_lookup(cache, &key, &slot)) {
       gx_frame_texture *texture = entry_for(out, map);
       if (!texture) {
          return GX_FRAME_NO_TEXTURE;
       }
+      texture->cache_slot = (uint16_t) slot;
       texture->state = GX_FRAME_TEXTURE_CACHED;
       out->cached++;
       return (uint8_t) (out->count - 1u);
@@ -76,6 +80,9 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
       return GX_FRAME_NO_TEXTURE;
    }
    texture->state = GX_FRAME_TEXTURE_NEW;
+   /* A build without a cache has no slots; the renderer then indexes its
+    * textures by the frame's texture index. */
+   texture->cache_slot = (uint16_t) (out->count - 1u);
    const size_t bytes = (size_t) map->width * map->height * 4u;
    if (bytes != 0 && bytes <= pool_size - out->pool_used) {
       texture->offset = (uint32_t) out->pool_used;
@@ -86,8 +93,9 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
    }
    if (!texture->decoded) {
       out->failed++;
-   } else if (cache && gx_texture_image_of(map, &key)) {
-      gx_texture_cache_take(cache, &key, 1, NULL);
+   } else if (cache && gx_texture_image_of(map, &key) &&
+              gx_texture_cache_take(cache, &key, 1, &slot)) {
+      texture->cache_slot = (uint16_t) slot;
    }
    return (uint8_t) (out->count - 1u);
 }

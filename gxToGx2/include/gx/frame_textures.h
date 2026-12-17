@@ -35,12 +35,15 @@
 #define GX_FRAME_MAX_TEXTURES 32u
 /** "No texture" in gx_frame_textures.index. */
 #define GX_FRAME_NO_TEXTURE 0xFFu
+/** "No cache slot" in gx_frame_texture.cache_slot. */
+#define GX_FRAME_NO_SLOT 0xFFFFu
 
 /** One decoded image. */
 typedef struct gx_frame_texture
 {
    gx_texture_map map;  /**< The map it was decoded from (image fields identify it). */
    uint32_t offset;     /**< Byte offset of its RGBA8 texels in the pool. */
+   uint16_t cache_slot; /**< gx_texture_cache slot holding it, or #GX_FRAME_NO_SLOT. */
    bool decoded;        /**< false: undecodable or no room; use a fallback. */
    uint8_t state;       /**< #GX_FRAME_TEXTURE_NEW or #GX_FRAME_TEXTURE_CACHED. */
 } gx_frame_texture;

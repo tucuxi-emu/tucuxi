@@ -280,13 +280,13 @@ align_up(uint32_t value, uint32_t alignment)
    return (value + alignment - 1u) / alignment * alignment;
 }
 
-/* The texture held in a slot, or NULL: the slot's image has the key's size,
- * format and mip count, so it is the same image as far as the cache says. */
+/* The texture held in a cache slot, or NULL unless the cache entry, the key
+ * and the GX2 image all agree. */
 static GX2Texture *
 held_texture(gx2_renderer *renderer, uint32_t slot, const gx_texture_image_key *key)
 {
    const gx_texture_cache_entry *entry = gx_texture_cache_get(&renderer->texture_cache, slot);
-   if (!entry || !entry->used) {
+   if (!entry || !entry->used || !gx_texture_image_of_equal(&entry->key, key)) {
       return NULL;
    }
    GX2Texture *texture = &renderer->textures[slot];
@@ -420,8 +420,9 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
 
 /* Take the frame's textures: confirm the images the cache says are held,
  * re-upload one whose mip count changed, and upload new ones. Textures the
- * frame does not sample stay held. Slots are indexed by the frame's texture
- * index, so `texture_of` keeps naming them. */
+ * frame does not sample stay held. The renderer's texture array is indexed
+ * by the cache slot the frame's build assigned each image (which need not
+ * be its index in the frame's list). */
 static void
 upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
 {
@@ -435,41 +436,41 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
    }
    for (uint32_t i = 0; i < count; i++) {
       const gx_frame_texture *source = &textures->textures[i];
+      const uint32_t slot = source->cache_slot;
       gx_texture_image_key key;
-      if (!gx_texture_image_of(&source->map, &key)) {
+      if (slot >= GX2_RENDERER_TEXTURES || !gx_texture_image_of(&source->map, &key)) {
          continue;
       }
       if (source->state == GX_FRAME_TEXTURE_CACHED) {
-         GX2Texture *held = held_texture(renderer, i, &key);
+         GX2Texture *held = held_texture(renderer, slot, &key);
          if (held) {
             renderer->texture_reuses++;
          } else {
             /* The cache promised it but the slot does not hold it: draw
              * white rather than sample another image. */
-            memset(&renderer->textures[i], 0, sizeof(renderer->textures[i]));
-            gx_texture_cache_drop(&renderer->texture_cache, i);
+            memset(&renderer->textures[slot], 0, sizeof(renderer->textures[slot]));
+            gx_texture_cache_drop(&renderer->texture_cache, slot);
          }
          continue;
       }
       const uint8_t *texels = gx_frame_texture_texels(textures, source);
       if (texels) {
-         upload_new_texture(renderer, i, source, texels);
+         upload_new_texture(renderer, slot, source, texels);
       } else if (source->decoded) {
          /* Decoded with an empty pool: a caller that built without one. */
-         memset(&renderer->textures[i], 0, sizeof(renderer->textures[i]));
-         gx_texture_cache_drop(&renderer->texture_cache, i);
+         memset(&renderer->textures[slot], 0, sizeof(renderer->textures[slot]));
+         gx_texture_cache_drop(&renderer->texture_cache, slot);
       } else {
          /* Undecodable, or no room in the guest pool. A held image at
           * another address must not be sampled as this one. */
-         gx_texture_cache_drop(&renderer->texture_cache, i);
-         GX2Texture *held = &renderer->textures[i];
+         gx_texture_cache_drop(&renderer->texture_cache, slot);
+         GX2Texture *held = &renderer->textures[slot];
          if (held->surface.image) {
             arena_release(renderer, held->surface.image);
             memset(held, 0, sizeof(*held));
          }
       }
    }
-   renderer->texture_count = count;
 }
 
 void
@@ -529,7 +530,14 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
       memcpy(renderer->uniforms + s * UNIFORM_STRIDE, &uniforms, sizeof(uniforms));
       if (textures) {
-         memcpy(renderer->texture_of[s], textures->index[s], GX_TEXMAPS);
+         for (unsigned map = 0; map < GX_TEXMAPS; map++) {
+            const uint8_t index = textures->index[s][map];
+            renderer->texture_of[s][map] =
+               (index < textures->count &&
+                textures->textures[index].cache_slot < GX2_RENDERER_TEXTURES)
+                  ? (uint8_t) textures->textures[index].cache_slot
+                  : GX_FRAME_NO_TEXTURE;
+         }
       } else {
          memset(renderer->texture_of[s], GX_FRAME_NO_TEXTURE, GX_TEXMAPS);
       }
@@ -613,10 +621,10 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       if (location < 0) {
          continue;
       }
-      const uint8_t index = renderer->texture_of[state_index][map];
+      const uint8_t slot = renderer->texture_of[state_index][map];
       const GX2Texture *texture = &renderer->white;
-      if (index < renderer->texture_count && renderer->textures[index].surface.width != 0) {
-         texture = &renderer->textures[index];
+      if (slot < GX2_RENDERER_TEXTURES && renderer->textures[slot].surface.width != 0) {
+         texture = &renderer->textures[slot];
       } else {
          renderer->missing_textures++;
       }

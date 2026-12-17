@@ -142,6 +142,42 @@ GX_TEST(frame_textures_count_images_that_do_not_fit)
    GX_CHECK(!gx_frame_textures_build(NULL, &s_frame, &builder, s_pool, sizeof(s_pool)));
 }
 
+GX_TEST(frame_textures_records_the_cache_slot_not_the_list_index)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   fill_frame();
+   gx_texture_cache_reset(&cache);
+   /* Occupy cache slot 0 with another image, so the frame's first texture
+    * cannot take the slot equal to its list index. */
+   gx_texture_image_key other;
+   memset(&other, 0, sizeof(other));
+   other.address = 0x12345000u;
+   other.width = 8;
+   other.height = 8;
+   other.format = GX_TEXFMT_RGBA8;
+   GX_CHECK(gx_texture_cache_take(&cache, &other, 1, NULL));
+
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.textures[0].cache_slot == 1u);
+   GX_CHECK(s_textures.textures[1].cache_slot == 2u);
+   GX_CHECK(s_textures.index[0][0] == 0u);
+
+   /* The next frame finds the images by their cache slots and keeps them. */
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_CACHED);
+   GX_CHECK(s_textures.textures[1].state == GX_FRAME_TEXTURE_CACHED);
+   GX_CHECK(s_textures.textures[0].cache_slot == 1u);
+   GX_CHECK(s_textures.textures[1].cache_slot == 2u);
+   GX_CHECK(s_textures.cached == 2u);
+   GX_CHECK(s_textures.pool_used == 0u);
+}
+
 GX_TEST(frame_textures_drop_maps_past_the_texture_limit)
 {
    gx_fifo_decoder decoder;
