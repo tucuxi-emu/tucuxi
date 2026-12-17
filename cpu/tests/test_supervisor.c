@@ -250,6 +250,37 @@ WII_TEST(supervisor_decrementer_runs_while_interrupts_disabled)
    fixture_free(&fixture);
 }
 
+/* DEC signals when its bit 0 goes from 0 to 1 (750CL user manual,
+ * "Decrementer"): counting down past 0, or a write that sets it. The SDK
+ * writes 0 for an alarm that is already due. */
+WII_TEST(supervisor_decrementer_written_zero_or_negative_fires)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+
+   put32(&fixture, 0x80003100u, 0x7CF603A6u); /* mtspr 22 (DEC), r7 */
+   put32(&fixture, 0x80003104u, 0x60000000u); /* nop */
+   fixture.cpu.msr = WII_MSR_EE;
+   fixture.cpu.dec = 1000;
+   fixture.cpu.gpr[7] = 0;
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE); /* mtdec 0 */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE); /* the next tick */
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000900u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003104u);
+
+   fixture.cpu.pc = 0x80003100u;
+   fixture.cpu.msr = WII_MSR_EE;
+   fixture.cpu.dec = 1000;
+   fixture.cpu.gpr[7] = 0xFFFFFF00u;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE); /* mtdec -256 */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000900u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003104u);
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(supervisor_exception_clears_and_restores_ri)
 {
    supervisor_fixture fixture;
