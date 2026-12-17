@@ -13,7 +13,10 @@ stays empty), then every retrace shows:
 - the raw held mask (libogc's `WPAD_ButtonsHeld`) and the last button pressed.
 
 The press counts make a short tap visible after it is released. It never
-exits; HOME is shown like any other button.
+exits; HOME is shown like any other button. Only what changed is redrawn, so
+the guest is idle for most of each frame, like a game waiting for the
+retrace; with idle skipping the measured lag is then about input, not text
+drawing.
 
 ## Build and host check
 
