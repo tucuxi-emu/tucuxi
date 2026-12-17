@@ -89,3 +89,14 @@ vm_codegen_seal(vm_codegen *codegen)
 {
    return vm_codegen_close(codegen);
 }
+
+bool
+vm_codegen_release(vm_codegen *codegen)
+{
+   if (!codegen || !codegen->base) {
+      return true;
+   }
+   const bool writable = codegen->writable || OSSwitchSecCodeGenMode(CODEGEN_RW_);
+   memset(codegen, 0, sizeof(*codegen));
+   return writable;
+}

@@ -173,9 +173,12 @@ wii_halt_reason
 vm_machine_run(vm_machine *machine, uint32_t max_instructions);
 
 /**
- * @brief Stop the WPAD backend, close NAND files and release guest RAM.
+ * @brief Stop the WPAD backend, hand back the code area, close NAND files
+ *        and release guest RAM.
  *
- * Call before unmounting the SD card. Safe on a cleared or failed machine.
+ * Call before unmounting the SD card, after the guest thread has stopped,
+ * and, with the recompiler, from the codegen core. Safe on a cleared or
+ * failed machine.
  *
  * @param machine Machine to tear down; cleared afterwards.
  */
