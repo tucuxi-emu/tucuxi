@@ -144,6 +144,9 @@ semantic versioning once there is a release to version.
   handler was lost: the handler's next PPCCTRL write (X2) overwrote Y2 and
   cleared the interrupt. Retail SDK code then never sent its next request.
   Y2 now stays set, with its interrupt, until the guest clears it.
+- `divw` and `divwu` by zero stopped the guest as an invalid instruction.
+  The 750CL does not trap there; rD is now 0 (-1 for a negative `divw`
+  dividend) and the guest continues.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
