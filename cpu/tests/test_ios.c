@@ -172,6 +172,46 @@ WII_TEST(ios_open_es)
    fixture_free(&fixture);
 }
 
+/* Y1 and Y2 are status bits the guest clears by writing 1. The Nintendo
+ * SDK's reply handler writes Y1 (0x34), then X2 (0x38). If IOS posts its
+ * acknowledgement (Y2) in between, the X2 write must neither clear Y2 nor
+ * drop the interrupt, or the SDK never sends its next request. */
+WII_TEST(ios_x2_write_keeps_an_unread_acknowledgement)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   wii_irq irq;
+   wii_irq_init(&irq);
+   irq.mask = WII_IRQ_PI_ACR;
+   wii_ios_attach_irq(&fixture.ios, &irq);
+
+   const char path[] = "/dev/es";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 0x30u)); /* IY1, IY2 */
+   wii_ios_tick(&fixture.ios); /* the reply: Y1 */
+   WII_CHECK(wii_irq_pending(&irq));
+
+   uint32_t ctrl = 0;
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 0x34u));
+   uint32_t acr = 0x40000000u;
+   WII_CHECK(wii_ios_mmio(&fixture.ios, 0xCD000030u, 4, true, &acr));
+   wii_ios_tick(&fixture.ios); /* the acknowledgement: Y2 */
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK((ctrl & 0x02u) != 0u);
+   WII_CHECK(wii_irq_pending(&irq));
+
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 0x38u)); /* X2 */
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK((ctrl & 0x02u) != 0u);
+   WII_CHECK(wii_irq_pending(&irq));
+
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 0x32u)); /* Y2 read */
+   WII_CHECK(!wii_irq_pending(&irq));
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(ios_close_and_unknown_path)
 {
    ios_fixture fixture;

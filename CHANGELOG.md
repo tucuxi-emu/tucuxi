@@ -140,6 +140,10 @@ semantic versioning once there is a release to version.
   code takes its MEM2 arena from it, so a WiiWare boot program failed its
   first allocation and hung. `run_guest` now writes it too; `WII_GAME_ID`
   sets the game ID.
+- An IOS acknowledgement posted while the guest was still in its reply
+  handler was lost: the handler's next PPCCTRL write (X2) overwrote Y2 and
+  cleared the interrupt. Retail SDK code then never sent its next request.
+  Y2 now stays set, with its interrupt, until the guest clears it.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
