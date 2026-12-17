@@ -84,6 +84,10 @@ semantic versioning once there is a release to version.
   the base filter, and GX's min-filter values 2/3/4/5 map to point/linear mip
   filtering through `GX2InitSamplerZMFilter()`. `GX_LINEAR` no longer
   minifies as nearest.
+- Wii Remote reports put the core button bytes the wrong way round: a
+  guest pressing A saw D-pad up. `cpu/src/bt_remote.c` now converts the
+  model's Wii U/SDK button mask to the remote's wire layout, and places the
+  accelerometer's low bits where the remote does.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

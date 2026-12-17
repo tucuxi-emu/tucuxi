@@ -622,20 +622,20 @@ hidp_ack(wii_bt *bt, wii_bt_remote *remote, uint8_t report_id)
    return sent;
 }
 
-/* Core buttons with the accelerometer's low bits (report 0x30 layout). */
+/* Core buttons with the accelerometer's low bits, in the remote's wire
+ * layout (WiiBrew "Wiimote", core buttons). The model keeps the Wii U/SDK
+ * mask, whose low byte is wire byte 0 (D-pad, +) and whose high byte is
+ * wire byte 1 (2, 1, B, A, -, HOME). Byte 0 bits 5-6 carry X's two low
+ * bits; byte 1 bits 5 and 6 carry bit 1 of Y and of Z. */
 static void
 build_core(uint8_t core[2], const wii_wpad_slot *slot)
 {
-   uint16_t buttons = (uint16_t) (slot->buttons & 0xFFFFu);
    const uint16_t x = (uint16_t) slot->accel[0];
    const uint16_t y = (uint16_t) slot->accel[1];
    const uint16_t z = (uint16_t) slot->accel[2];
-   buttons |= (uint16_t) ((x & 0x03u) << 5);
-   buttons |= (uint16_t) ((y & 0x01u) << 13);
-   buttons |= (uint16_t) ((z & 0x01u) << 14);
-   /* Reports are big-endian on the wire. */
-   core[0] = (uint8_t) (buttons >> 8);
-   core[1] = (uint8_t) (buttons & 0xFFu);
+   core[0] = (uint8_t) ((slot->buttons & 0x1Fu) | ((x & 0x03u) << 5));
+   core[1] = (uint8_t) (((slot->buttons >> 8) & 0x9Fu) | (((y >> 1) & 0x01u) << 5) |
+                        (((z >> 1) & 0x01u) << 6));
 }
 
 /* One data report in the mode the host asked for. */
