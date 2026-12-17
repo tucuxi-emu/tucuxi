@@ -48,6 +48,13 @@ semantic versioning once there is a release to version.
   thread then sleeps to stay in step with real time, so a light guest uses
   little CPU and input reaches it within a frame. `run_guest` skips with
   `WII_IDLE_SKIP=1`.
+- `tools/wad.py` shows a WAD's title, IOS and contents, and installs it into
+  a host NAND directory the way ES does: decrypted contents under
+  `title/<hi>/<lo>/content/`, shared contents in `shared1/` with
+  `content.map`, the ticket and a `data/` directory. Every content is checked
+  against the TMD's SHA-1 before anything is written. The Wii common key is
+  read at run time from the user's own `otp.bin`, BootMii `keys.bin` or a
+  16-byte file; the repository contains no key.
 
 ### Changed
 
