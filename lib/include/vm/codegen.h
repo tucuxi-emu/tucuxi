@@ -101,6 +101,22 @@ vm_codegen_close(vm_codegen *codegen);
 bool
 vm_codegen_seal(vm_codegen *codegen);
 
+/**
+ * @brief Give the area back writable, as the system hands it to the next
+ *        program, and forget it.
+ *
+ * Call once nothing runs from the area any more, from the codegen core (the
+ * app's main core). codegen_probe leaves the area writable on purpose;
+ * exiting with it executable is the suspect for the console freezing when
+ * vm_test exits with the recompiler. Safe on a cleared or failed object.
+ *
+ * @param codegen Codegen object; cleared afterwards.
+ *
+ * @return true if the area ended writable, or there was none.
+ */
+bool
+vm_codegen_release(vm_codegen *codegen);
+
 #ifdef __cplusplus
 }
 #endif

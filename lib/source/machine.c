@@ -181,6 +181,10 @@ vm_machine_destroy(vm_machine *machine)
       return;
    }
    vm_wpad_shutdown();
+   if (machine->recompiler) {
+      /* The guest thread has stopped, so no block runs from the area. */
+      (void) vm_codegen_release(&machine->codegen);
+   }
    if (machine->have_nand) {
       wii_nand_close_all(&machine->nand);
    }
