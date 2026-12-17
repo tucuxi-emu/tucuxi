@@ -61,6 +61,7 @@ add_executable(wii_cpu_tests
 	tests/test_ios.c
 	tests/test_nand.c
 	tests/test_ios_fs.c
+	tests/test_ios_es.c
 	tests/test_ios_di.c
 	tests/test_wpad.c
 	tests/test_bt.c
