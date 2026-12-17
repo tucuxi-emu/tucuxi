@@ -541,6 +541,13 @@ main(int argc, char **argv)
    static wii_vi vi;
    wii_vi_init(&vi, &irq, &cpu.tb);
    wii_ios_attach_vi(&ios, &vi);
+   /* WII_IDLE_SKIP=1 skips the time the guest spends in `b .` waiting for
+    * the next retrace (wii_cpu_set_idle). Off by default, so instruction
+    * counts in the fixtures' notes stay comparable. */
+   const bool idle_skip = getenv("WII_IDLE_SKIP") != NULL;
+   if (idle_skip) {
+      wii_cpu_set_idle(&cpu, wii_vi_next_event, &vi);
+   }
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */
    uint32_t trace_size = 0;
@@ -674,6 +681,10 @@ main(int argc, char **argv)
        * scanning out (converted to RGB) at the halt. */
       wii_vi_picture picture;
       const bool have_picture = wii_vi_picture_get(&vi, &picture);
+      if (idle_skip) {
+         printf("idle: skips=%llu ticks=%llu\n", (unsigned long long) cpu.idle_skips,
+                (unsigned long long) cpu.idle_ticks);
+      }
       printf("vi: interrupts=%u frames=%u picture=%s",
              vi.interrupts, vi.frames, have_picture ? "yes" : "none");
       if (have_picture) {
