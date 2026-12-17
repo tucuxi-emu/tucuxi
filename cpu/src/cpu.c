@@ -828,6 +828,115 @@ unsupported(wii_cpu *cpu)
    return cpu->halt;
 }
 
+/* ---- Instruction cache ------------------------------------------------ */
+
+#define SPR_HID0 1008u
+#define HID0_SLOT 0x30u /* spr_high index of HID0 (0x3F0) */
+#define ICACHE_PHYSICAL 0x1FFFFFE0u
+
+static void
+icache_touch(wii_icache *ic, unsigned set, unsigned way)
+{
+   /* Each node names the half that was used least recently: point it
+    * away from the way just used. Bit 0 is the root, bits 1-2 the halves,
+    * bits 3-6 the pairs. */
+   uint8_t bits = ic->plru[set];
+   const unsigned half = way >> 2;
+   const unsigned pair = way >> 1;
+
+   bits = (uint8_t) ((bits & ~1u) | (half ^ 1u));
+   bits = (uint8_t) ((bits & ~(2u << half)) | (((pair & 1u) ^ 1u) << (1u + half)));
+   bits = (uint8_t) ((bits & ~(8u << pair)) | (((way & 1u) ^ 1u) << (3u + pair)));
+   ic->plru[set] = bits;
+}
+
+static unsigned
+icache_victim(const wii_icache *ic, unsigned set)
+{
+   const uint8_t bits = ic->plru[set];
+   const unsigned half = bits & 1u;
+   const unsigned pair = half * 2u + ((bits >> (1u + half)) & 1u);
+
+   for (unsigned way = 0; way < WII_ICACHE_WAYS; way++) {
+      if ((ic->tag[set][way] & 1u) == 0) {
+         return way;
+      }
+   }
+   return pair * 2u + ((bits >> (3u + pair)) & 1u);
+}
+
+static void
+icache_invalidate_all(wii_icache *ic)
+{
+   memset(ic->tag, 0, sizeof(ic->tag));
+   memset(ic->plru, 0, sizeof(ic->plru));
+   ic->last_data = NULL;
+}
+
+static void
+icache_invalidate_line(wii_icache *ic, uint32_t address)
+{
+   const uint32_t tag = (address & ICACHE_PHYSICAL) | 1u;
+   const unsigned set = (address >> 5) & (WII_ICACHE_SETS - 1u);
+
+   for (unsigned way = 0; way < WII_ICACHE_WAYS; way++) {
+      if (ic->tag[set][way] == tag) {
+         ic->tag[set][way] = 0;
+      }
+   }
+   ic->last_data = NULL;
+}
+
+/* Fetch through the cache: find the line, or fill a way from memory. A
+ * line that cannot be read whole is not cached. */
+static bool
+icache_fetch(wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
+{
+   wii_icache *ic = &cpu->icache;
+   const uint32_t tag = (pc & ICACHE_PHYSICAL) | 1u;
+   const unsigned word = (pc >> 2) & (WII_ICACHE_LINE_WORDS - 1u);
+
+   if (ic->last_data && ic->last_tag == tag) {
+      *instruction = ic->last_data[word];
+      return true;
+   }
+
+   const unsigned set = (pc >> 5) & (WII_ICACHE_SETS - 1u);
+   unsigned way;
+   for (way = 0; way < WII_ICACHE_WAYS; way++) {
+      if (ic->tag[set][way] == tag) {
+         break;
+      }
+   }
+   if (way == WII_ICACHE_WAYS) {
+      uint32_t line[WII_ICACHE_LINE_WORDS];
+      const uint32_t base = pc & ~31u;
+      for (unsigned i = 0; i < WII_ICACHE_LINE_WORDS; i++) {
+         if (!wii_mem_read(cpu->memory, base + i * 4u, 4, &line[i])) {
+            return wii_mem_read(cpu->memory, pc, 4, instruction);
+         }
+      }
+      way = icache_victim(ic, set);
+      ic->tag[set][way] = tag;
+      memcpy(ic->data[set][way], line, sizeof(line));
+   }
+
+   icache_touch(ic, set, way);
+   ic->last_tag = tag;
+   ic->last_data = ic->data[set][way];
+   *instruction = ic->last_data[word];
+   return true;
+}
+
+static bool
+fetch_instruction(wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
+{
+   if ((cpu->spr_high[HID0_SLOT] & WII_HID0_ICE) && pc < 0xC0000000u) {
+      return icache_fetch(cpu, pc, instruction);
+   }
+   return wii_mem_read(cpu->memory, pc, 4, instruction);
+}
+
 static uint32_t *
 high_spr_slot(wii_cpu *cpu, unsigned spr)
 {
@@ -1084,7 +1193,7 @@ wii_cpu_step(wii_cpu *cpu)
       }
    }
 
-   if (!wii_mem_read(cpu->memory, cpu->pc, 4, &instruction)) {
+   if (!fetch_instruction(cpu, cpu->pc, &instruction)) {
       if (cpu->guest_mode) {
          enter_exception(cpu, VECTOR_ISI, cpu->pc, cpu->msr);
          return cpu->halt;
@@ -2509,6 +2618,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             cpu->sprg[spr - 272u] = cpu->gpr[rd];
          } else if ((slot = high_spr_slot(cpu, spr)) != NULL) {
             *slot = cpu->gpr[rd];
+            if (spr == SPR_HID0 && (*slot & WII_HID0_ICFI)) {
+               icache_invalidate_all(&cpu->icache);
+               *slot &= ~WII_HID0_ICFI;
+            }
          } else if ((slot = bat_slot(cpu, spr)) != NULL) {
             *slot = cpu->gpr[rd];
          } else {
@@ -2516,10 +2629,13 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          }
          break;
       }
+      case 982: /* icbi */
+         icache_invalidate_line(&cpu->icache,
+                                (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]);
+         break;
       case 54:   /* dcbst */
       case 86:   /* dcbf */
       case 470:  /* dcbi */
-      case 982:  /* icbi */
       case 278:  /* dcbt */
       case 246:  /* dcbtst */
       case 598:  /* sync */

@@ -74,6 +74,12 @@ semantic versioning once there is a release to version.
   at once with "no response" and raises the SI interrupt, so the SDK's
   controller-port setup (`PADReset`/`PADSync`) finishes instead of
   waiting forever. `run_guest` and the Wii U machine attach it.
+- Broadway's instruction cache in the interpreter (32 KB, 8 ways of 32-byte
+  lines, pseudo-LRU, physically tagged). With HID0[ICE] set, fetches go
+  through it, and code stored to memory runs only after `icbi`, a flash
+  invalidate or an eviction, as on hardware. A WiiWare boot program that
+  clears its own memory from cached code now reaches the game. Fetches from
+  the cache are also faster: about 13% on `console_demo`.
 
 ### Changed
 
