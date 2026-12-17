@@ -131,6 +131,19 @@ void
 wii_vi_tick(wii_vi *vi);
 
 /**
+ * @brief The timebase of the next display interrupt, for idle skipping.
+ *
+ * Shaped as the idle hook of wii_cpu_set_idle() (pass the VI as context).
+ * Returns UINT64_MAX when the VI is disabled or has no interrupt line set,
+ * and a value at or before the current timebase when wii_vi_tick() has yet
+ * to recompute it (after a register write), so nothing is skipped then.
+ *
+ * @param ctx The ::wii_vi.
+ */
+uint64_t
+wii_vi_next_event(void *ctx);
+
+/**
  * @brief MMIO hook for 0xCC002000-0xCC0020FF (`wii_mmio_fn` signature).
  *
  * @return true for an address in the VI range with a 2- or 4-byte access.
