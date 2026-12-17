@@ -18,6 +18,13 @@ semantic versioning once there is a release to version.
 - `vm_test.wuhb` appears in the Wii U Menu as **Tucuxi** instead of
   `vm_test`. The file name is unchanged.
 
+### Fixed
+
+- GX fixed-point normals are scaled: s8 normals divide by 64 and s16 normals
+  by 16384, as hardware and Dolphin do, for both direct and indexed
+  attributes. Before, the VAT normal description left the fraction at zero,
+  so normals arrived 64 or 16384 times too large (issue #7).
+
 ## [0.1.0] - 2026-12-16 (preview)
 
 The first preview. Unmodified libogc console homebrew runs on a retail Wii U

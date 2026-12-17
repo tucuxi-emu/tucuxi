@@ -120,6 +120,8 @@ without a hand-written per-application renderer.
 - [ ] Fixed-point conversion and normalized attribute formats.
       Done for direct components and all six color encodings; byte-dequantize
       and reserved float encodings 5-7 are handled, not hardware-verified.
+      s8 and s16 normals now scale by their fixed 6- and 14-bit fractions
+      (issue #7), direct and indexed.
 - [ ] Indexed triangle, quad, strip, fan, line and point primitives.
 - [ ] Matrix index attributes and transform uniforms.
 - [ ] Primitive winding, culling and vertex-cache invalidation behavior.

@@ -88,16 +88,17 @@ is_integer_format(unsigned format)
 
 /* Read one component and apply the VAT fixed-point shift the way GX does:
  * 16-bit integers always take the shift, 8-bit integers only when the
- * byte-dequantize bit is set. */
+ * byte-dequantize bit is set. Normals always take it: their fraction is
+ * fixed by format (6 for s8, 14 for s16), not by the VAT. */
 static
 bool
-read_scaled(reader *r, const gx_attribute *a, bool dequantize, float *out)
+read_scaled(reader *r, const gx_attribute *a, bool dequantize, bool normal, float *out)
 {
    if (!read_component(r, a->component_format, out)) {
       return false;
    }
    if (is_integer_format(a->component_format) && a->fraction != 0 &&
-       (dequantize || a->component_format >= GX_COMPONENT_U16)) {
+       (dequantize || normal || a->component_format >= GX_COMPONENT_U16)) {
       *out /= (float)(1u << a->fraction);
    }
    return true;
@@ -106,10 +107,10 @@ read_scaled(reader *r, const gx_attribute *a, bool dequantize, float *out)
 static
 bool
 read_vector(reader *r, const gx_attribute *a, unsigned components, bool dequantize,
-            float *out)
+            bool normal, float *out)
 {
    for (unsigned c = 0; c < components; c++) {
-      if (!read_scaled(r, a, dequantize, &out[c])) {
+      if (!read_scaled(r, a, dequantize, normal, &out[c])) {
          return false;
       }
    }
@@ -202,13 +203,13 @@ decode_attribute(reader *r,
    switch (attribute) {
    case GX_ATTR_POS:
       out->position[2] = 0.0f;
-      if (!read_vector(r, a, a->components, dequantize, out->position)) {
+      if (!read_vector(r, a, a->components, dequantize, false, out->position)) {
          return GX_VERTEX_SHORT;
       }
       return GX_VERTEX_OK;
    case GX_ATTR_NRM:
       for (unsigned v = 0; v < a->components; v++) {
-         if (!read_vector(r, a, GX_ATTR_MAX_COMPONENTS, dequantize, out->normals[v])) {
+         if (!read_vector(r, a, GX_ATTR_MAX_COMPONENTS, dequantize, true, out->normals[v])) {
             return GX_VERTEX_SHORT;
          }
       }
@@ -227,7 +228,7 @@ decode_attribute(reader *r,
    default: {
       const unsigned index = (unsigned)attribute - GX_ATTR_TEX0;
       out->texcoords[index][1] = 0.0f;
-      if (!read_vector(r, a, a->components, dequantize, out->texcoords[index])) {
+      if (!read_vector(r, a, a->components, dequantize, false, out->texcoords[index])) {
          return GX_VERTEX_SHORT;
       }
       return GX_VERTEX_OK;
@@ -305,7 +306,7 @@ decode_normal_index3(reader *r,
       if (status != GX_VERTEX_OK) {
          return status;
       }
-      if (!read_vector(&entry, a, GX_ATTR_MAX_COMPONENTS, dequantize, out->normals[v])) {
+      if (!read_vector(&entry, a, GX_ATTR_MAX_COMPONENTS, dequantize, true, out->normals[v])) {
          return GX_VERTEX_SHORT;
       }
    }

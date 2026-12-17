@@ -11,6 +11,7 @@
 #define POS_FRAC_SHIFT 4
 #define NRM_THREE_VECTORS (1u << 9)
 #define NRM_FORMAT_S8 (1u << 10)
+#define NRM_FORMAT_S16 (3u << 10)
 #define CLR0_RGBA (1u << 13)
 #define CLR0_FORMAT_RGBA8888 (5u << 14)
 #define TEX0_ST (1u << 21)
@@ -203,9 +204,33 @@ GX_TEST(vertex_decode_normal_binormal_tangent)
    const uint8_t bytes[] = {0, 0, 127,   127, 0, 0,   0, 127, 0};
 
    GX_CHECK(gx_vertex_decode(&state, 0, bytes, sizeof(bytes), &vertex) == GX_VERTEX_OK);
-   GX_CHECK(vertex.normals[0][2] == 127.0f);
-   GX_CHECK(vertex.normals[1][0] == 127.0f);
-   GX_CHECK(vertex.normals[2][1] == 127.0f);
+   /* s8 normals carry 6 fractional bits: 127 / 64. */
+   GX_CHECK(vertex.normals[0][2] == 127.0f / 64.0f);
+   GX_CHECK(vertex.normals[1][0] == 127.0f / 64.0f);
+   GX_CHECK(vertex.normals[2][1] == 127.0f / 64.0f);
+}
+
+GX_TEST(vertex_decode_normal_fixed_point_scales_by_format)
+{
+   gx_cp_state state;
+   gx_vertex vertex;
+
+   gx_cp_reset(&state);
+   state.vcd_lo = VCD_NRM_DIRECT;
+   state.vat[0].group0 = NRM_FORMAT_S8;
+   /* s8: 64 is 1.0, -32 is -0.5. */
+   const uint8_t s8[] = {0x40, 0xE0, 0x20};
+   GX_CHECK(gx_vertex_decode(&state, 0, s8, sizeof(s8), &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.normals[0][0] == 1.0f);
+   GX_CHECK(vertex.normals[0][1] == -0.5f);
+   GX_CHECK(vertex.normals[0][2] == 0.5f);
+
+   /* s16: 16384 is 1.0 and -8192 is -0.5 (14 fractional bits). */
+   state.vat[0].group0 = NRM_FORMAT_S16;
+   const uint8_t s16[] = {0x40, 0x00, 0xE0, 0x00, 0x00, 0x00};
+   GX_CHECK(gx_vertex_decode(&state, 0, s16, sizeof(s16), &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.normals[0][0] == 1.0f);
+   GX_CHECK(vertex.normals[0][1] == -0.5f);
 }
 
 GX_TEST(vertex_decode_reports_errors)
@@ -392,9 +417,10 @@ GX_TEST(vertex_decode_indexed_normals_one_index_or_three)
    const uint8_t one[] = {0, 0, 2};
    GX_CHECK(gx_vertex_decode_indexed(&state, 0, one, sizeof(one), fake_read, &memory,
                                      &vertex) == GX_VERTEX_OK);
-   GX_CHECK(vertex.normals[0][0] == 20.0f);
-   GX_CHECK(vertex.normals[1][0] == 23.0f);
-   GX_CHECK(vertex.normals[2][2] == 28.0f);
+   /* s8 normals use 6 fractional bits. */
+   GX_CHECK(vertex.normals[0][0] == 20.0f / 64.0f);
+   GX_CHECK(vertex.normals[1][0] == 23.0f / 64.0f);
+   GX_CHECK(vertex.normals[2][2] == 28.0f / 64.0f);
 
    /* Index-3 mode: vector n comes from n*3 bytes into its own entry. */
    state.vat[0].group0 |= NRM_INDEX3;
@@ -402,9 +428,9 @@ GX_TEST(vertex_decode_indexed_normals_one_index_or_three)
    GX_CHECK(gx_cp_vertex_size(&state, 0) == sizeof(three));
    GX_CHECK(gx_vertex_decode_indexed(&state, 0, three, sizeof(three), fake_read, &memory,
                                      &vertex) == GX_VERTEX_OK);
-   GX_CHECK(vertex.normals[0][0] == 10.0f); /* entry 1, bytes 0-2 */
-   GX_CHECK(vertex.normals[1][0] == 33.0f); /* entry 3, bytes 3-5 */
-   GX_CHECK(vertex.normals[2][2] == 8.0f);  /* entry 0, bytes 6-8 */
+   GX_CHECK(vertex.normals[0][0] == 10.0f / 64.0f); /* entry 1, bytes 0-2 */
+   GX_CHECK(vertex.normals[1][0] == 33.0f / 64.0f); /* entry 3, bytes 3-5 */
+   GX_CHECK(vertex.normals[2][2] == 8.0f / 64.0f);  /* entry 0, bytes 6-8 */
 }
 
 GX_TEST(vertex_decode_indexed_reports_unmapped_and_short_vertices)
