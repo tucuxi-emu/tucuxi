@@ -528,7 +528,11 @@ main(int argc, char **argv)
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
    wii_cpu_set_guest_mode(&cpu, true);
-   wii_cpu_set_sc_halt(&cpu, true);
+   /* sc ends the run by default: the test fixtures exit through it. Real
+    * titles use it as a system call (the SDK syncs the hardware through the
+    * handler at 0xC00), so WII_SC_HALT=0 delivers it to the guest instead. */
+   const char *sc_halt = getenv("WII_SC_HALT");
+   wii_cpu_set_sc_halt(&cpu, !(sc_halt && strcmp(sc_halt, "0") == 0));
    wii_cpu_attach_irq(&cpu, &irq);
    /* The GX fields exist only when gxToGx2 is built in (WII_HAVE_GXTOGX2). */
    ios_tick_ctx tick_ctx = { 0 };
