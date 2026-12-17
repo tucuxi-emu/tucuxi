@@ -26,7 +26,7 @@ void main()
    ivec4 rastemp, textemp, konsttemp, tevin_a, tevin_b, tevin_c, tevin_d;
    // stage 0
    rastemp = ivec4(round(color0 * 255.0)).rgba;
-   textemp = ivec4(round(255.0 * texture(tex0, coord0.xy / coord0.z))).rgba;
+   textemp = ivec4(round(255.0 * texture(tex0, coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z))).rgba;
    konsttemp = ivec4(ivec3(255, 255, 255), 255);
    tevin_a = ivec4(ivec3(0, 0, 0), 0) & ivec4(255, 255, 255, 255);
    tevin_b = ivec4(textemp.rgb, textemp.a) & ivec4(255, 255, 255, 255);
@@ -36,7 +36,7 @@ void main()
    prev.a = clamp((((tevin_d.a)) + (((((tevin_a.a << 8) + (tevin_b.a - tevin_a.a) * (tevin_c.a + (tevin_c.a >> 7)))) + 128) >> 8)), 0, 255);
    // stage 1
    rastemp = ivec4(round(color0 * 255.0)).rrrr;
-   textemp = ivec4(round(255.0 * texture(tex1, coord0.xy / coord0.z))).rgba;
+   textemp = ivec4(round(255.0 * texture(tex1, coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z))).rgba;
    konsttemp = ivec4(ivec3(255, 255, 255), 255);
    tevin_a = ivec4(prev.rgb, 0) & ivec4(255, 255, 255, 255);
    tevin_b = ivec4(ivec3(255, 255, 255), textemp.a) & ivec4(255, 255, 255, 255);

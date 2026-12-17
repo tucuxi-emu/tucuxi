@@ -55,6 +55,10 @@ semantic versioning once there is a release to version.
   evicted the previous image and reused its block. The check now rejects
   only overflow and sizes past the arena; `gx_libogc_textured_spin` shows
   both its RGB5A3 checkerboard and its CI8/TLUT ramp in Cemu.
+- TEV shader fixes from the same audit: the alpha test now reads the raw
+  alpha before the blending remap turns 1 into 0, a zero texture q samples
+  `s,t` instead of dividing by zero, and a stage naming a texgen that is not
+  enabled uses coordinate 0 as GX does.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
