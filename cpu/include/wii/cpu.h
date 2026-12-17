@@ -30,6 +30,40 @@ extern "C" {
 /** @brief MSR recoverable-exception bit; clear while an exception is active. */
 #define WII_MSR_RI (1u << 1)
 /** @brief DSISR bit set when a translation for the access was not found. */
+/** @brief HID0 instruction cache enable. */
+#define WII_HID0_ICE (1u << 15)
+/** @brief HID0 instruction cache flash invalidate; clears itself. */
+#define WII_HID0_ICFI (1u << 11)
+
+/** @name Instruction cache geometry (750CL: 32 KB, 8-way, 32-byte lines)
+ *  @{ */
+#define WII_ICACHE_SETS 128u
+#define WII_ICACHE_WAYS 8u
+#define WII_ICACHE_LINE_WORDS 8u
+/** @} */
+
+/**
+ * @brief Broadway's L1 instruction cache.
+ *
+ * Fetches go through it while HID0[ICE] is set, except from the uncached
+ * mirror (0xC0000000 and up). Stores do not reach it: code written to memory
+ * runs only after `icbi`, a flash invalidate (HID0[ICFI]) or an eviction,
+ * as on hardware. Lines are tagged with the physical address.
+ */
+typedef struct wii_icache
+{
+   /** Physical line address of each way, with bit 0 set when valid. */
+   uint32_t tag[WII_ICACHE_SETS][WII_ICACHE_WAYS];
+   /** Cached instruction words. */
+   uint32_t data[WII_ICACHE_SETS][WII_ICACHE_WAYS][WII_ICACHE_LINE_WORDS];
+   /** Pseudo-LRU tree of each set: seven bits, each naming the older half. */
+   uint8_t plru[WII_ICACHE_SETS];
+   /** Tag of the line fetched last, for the same-line fast path. */
+   uint32_t last_tag;
+   /** Data of that line, or NULL. */
+   const uint32_t *last_data;
+} wii_icache;
+
 #define WII_DSISR_NOT_FOUND (1u << 30)
 /** @brief DSISR bit set for a store-side data storage interrupt. */
 #define WII_DSISR_STORE (1u << 25)
@@ -148,6 +182,9 @@ typedef struct wii_cpu
    int32_t recomp_budget;
    /** Current halt state. */
    wii_halt_reason halt;
+   /** L1 instruction cache. Last, so the recompiler's field offsets stay
+    *  small. */
+   wii_icache icache;
 } wii_cpu;
 
 /**

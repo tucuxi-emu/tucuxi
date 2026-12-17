@@ -71,6 +71,7 @@ add_executable(wii_cpu_tests
 	tests/test_irq.c
 	tests/test_dsp.c
 	tests/test_si.c
+	tests/test_icache.c
 	tests/test_vi.c
 	tests/test_boot.c
 	tests/test_cpu.c
