@@ -8,6 +8,10 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- `gx_efb_copy`: a libogc fixture that copies a 64x64 EFB region to a texture
+  mid-frame, then copies the full EFB to the XFB, emitting both copy types in
+  one frame.
+
 - EFB copy capture: `gx_bp_efb_copy()` decodes BP 0x49-0x52 (source
   rectangle, destination address/stride, format, clear colour and flags), and
   `gx_frame.copies` records each copy with the draw index it followed.
