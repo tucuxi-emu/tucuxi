@@ -21,6 +21,7 @@ add_library(wii_cpu STATIC
 	src/pqueue.c
 	src/irq.c
 	src/dsp.c
+	src/si.c
 	src/vi.c
 	src/boot.c
 	src/fpu_estimate.c
@@ -69,6 +70,7 @@ add_executable(wii_cpu_tests
 	tests/test_pqueue.c
 	tests/test_irq.c
 	tests/test_dsp.c
+	tests/test_si.c
 	tests/test_vi.c
 	tests/test_boot.c
 	tests/test_cpu.c

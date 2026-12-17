@@ -69,6 +69,11 @@ semantic versioning once there is a release to version.
 - `run_guest` runs the guest as the title whose NAND directory holds the
   program (`.../title/<hi>/<lo>/content/<id>.app`), or as `WII_TITLE_ID`,
   so ES serves that title's contents.
+- A serial interface (SI) model with nothing connected to the GameCube
+  controller ports (`cpu/src/si.c`), as on a vWii. Every transfer completes
+  at once with "no response" and raises the SI interrupt, so the SDK's
+  controller-port setup (`PADReset`/`PADSync`) finishes instead of
+  waiting forever. `run_guest` and the Wii U machine attach it.
 
 ### Changed
 

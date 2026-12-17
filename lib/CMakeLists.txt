@@ -37,6 +37,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/pqueue.c
 	${CPU_DIR}/src/irq.c
 	${CPU_DIR}/src/dsp.c
+	${CPU_DIR}/src/si.c
 	${CPU_DIR}/src/vi.c
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/fpu_estimate.c
