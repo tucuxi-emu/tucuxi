@@ -17,6 +17,10 @@ semantic versioning once there is a release to version.
   X as 1, Y as 2, + and -; no HOME, no motion) through
   `vm_wpad_set_gamepad()`. A real Wii Remote on channel 0 takes the slot
   instead.
+- `wpad_test`, a libogc guest that pairs with a Wii Remote and shows each
+  button of remote 1 lit while held, with press counts and the raw mask
+  (`tools/wiiprogs/wpad_test`). Copy it to `sd:/wiiu/vm/test.dol` to check
+  GamePad input on the Wii U.
 
 ### Changed
 
