@@ -126,6 +126,9 @@ vm_machine_start(vm_machine *machine, uint32_t entry)
    wii_cpu_attach_irq(&machine->cpu, &machine->irq);
    machine->poll_counter = 0;
    wii_cpu_set_tick(&machine->cpu, machine_tick, machine);
+   /* Skip the guest's idle time to the next retrace; the runner keeps the
+    * guest from running ahead of real time (vm_runner). */
+   wii_cpu_set_idle(&machine->cpu, wii_vi_next_event, &machine->vi);
 }
 
 bool

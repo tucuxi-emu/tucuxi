@@ -21,6 +21,14 @@ semantic versioning once there is a release to version.
   button of remote 1 lit while held, with press counts and the raw mask
   (`tools/wiiprogs/wpad_test`). Copy it to `sd:/wiiu/vm/test.dol` to check
   GamePad input on the Wii U.
+- Idle skipping. When a guest waits for an interrupt in a branch-to-self
+  loop (libogc's idle thread), the CPU moves the timebase straight to the
+  next retrace instead of running one instruction per tick
+  (`wii_cpu_set_idle()`, `wii_vi_next_event()`); recompiled blocks stop
+  before that branch so the interpreter can skip it. On the Wii U the guest
+  thread then sleeps to stay in step with real time, so a light guest uses
+  little CPU and input reaches it within a frame. `run_guest` skips with
+  `WII_IDLE_SKIP=1`.
 
 ### Changed
 
