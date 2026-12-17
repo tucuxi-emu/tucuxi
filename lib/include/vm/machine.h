@@ -56,6 +56,7 @@ typedef struct vm_machine
    wii_irq irq;           /**< Hollywood interrupt controller. */
    wii_dsp dsp;           /**< DSP mailbox and control registers. */
    wii_si si;             /**< Serial interface: empty controller ports. */
+   wii_ai ai;             /**< Audio interface placeholder (sample counter). */
    wii_vi vi;             /**< Video interface: retrace interrupts, XFB. */
    wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
    wii_bt_remote remote;  /**< Virtual Wii Remote on `bt`, driven by `wpad` slot 0. */

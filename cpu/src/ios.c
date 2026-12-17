@@ -1715,6 +1715,14 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq)
 }
 
 void
+wii_ios_attach_ai(wii_ios *ios, wii_ai *ai)
+{
+   if (ios) {
+      ios->ai = ai;
+   }
+}
+
+void
 wii_ios_attach_si(wii_ios *ios, wii_si *si)
 {
    if (ios) {
@@ -1947,6 +1955,10 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
 
    if (ios && ios->si && address >= WII_SI_BASE && address < WII_SI_BASE + WII_SI_SIZE) {
       return wii_si_mmio(ios->si, address, size, write, value);
+   }
+
+   if (ios && ios->ai && address >= WII_AI_BASE && address < WII_AI_BASE + WII_AI_SIZE) {
+      return wii_ai_mmio(ios->ai, address, size, write, value);
    }
 
    if (ios && value && size == 4 && address == 0xCD000030u) {
