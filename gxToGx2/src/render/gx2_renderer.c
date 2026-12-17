@@ -642,8 +642,10 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       } else {
          renderer->missing_textures++;
       }
-      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. Filters as BP TX_SETMODE0
-       * encodes them: mag linear when set, min linear when bit 2 is set. */
+      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. GX's min filter values are
+       * 0 near, 1 linear, 2 near-mip-near, 3 linear-mip-near, 4
+       * near-mip-linear, 5 trilinear: bit 0 is the base filter, bits 1-2
+       * choose the mip filter. */
       static const GX2TexClampMode wrap[4] = {
          GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_CLAMP_MODE_MIRROR,
          GX2_TEX_CLAMP_MODE_CLAMP,
@@ -656,9 +658,14 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       GX2InitSamplerXYFilter(&sampler,
                              m->mag_filter ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                            : GX2_TEX_XY_FILTER_MODE_POINT,
-                             (m->min_filter & 4u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
+                             (m->min_filter & 1u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                                   : GX2_TEX_XY_FILTER_MODE_POINT,
                              GX2_TEX_ANISO_RATIO_NONE);
+      const GX2TexMipFilterMode mip_filter =
+         m->min_filter >= 4u ? GX2_TEX_MIP_FILTER_MODE_LINEAR
+         : m->min_filter >= 2u ? GX2_TEX_MIP_FILTER_MODE_POINT
+                               : GX2_TEX_MIP_FILTER_MODE_NONE;
+      GX2InitSamplerZMFilter(&sampler, GX2_TEX_Z_FILTER_MODE_POINT, mip_filter);
       /* GX's LOD range is fixed point 4.4; GX2's is float. A texture with no
        * mips is sampled at level 0 whatever the range says. */
       const bool mips = texture->surface.mipLevels > 1u;

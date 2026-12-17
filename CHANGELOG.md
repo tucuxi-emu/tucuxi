@@ -59,6 +59,10 @@ semantic versioning once there is a release to version.
   alpha before the blending remap turns 1 into 0, a zero texture q samples
   `s,t` instead of dividing by zero, and a stage naming a texgen that is not
   enabled uses coordinate 0 as GX does.
+- GX minification filtering reads the right bits: bit 0 selects linear for
+  the base filter, and GX's min-filter values 2/3/4/5 map to point/linear mip
+  filtering through `GX2InitSamplerZMFilter()`. `GX_LINEAR` no longer
+  minifies as nearest.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
