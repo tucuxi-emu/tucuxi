@@ -611,6 +611,9 @@ main(int argc, char **argv)
    static wii_vi vi;
    wii_vi_init(&vi, &irq, &cpu.tb);
    wii_ios_attach_vi(&ios, &vi);
+   wii_ai ai;
+   wii_ai_init(&ai, &cpu.tb);
+   wii_ios_attach_ai(&ios, &ai);
    /* WII_IDLE_SKIP=1 skips the time the guest spends in `b .` waiting for
     * the next retrace (wii_cpu_set_idle). Off by default, so instruction
     * counts in the fixtures' notes stay comparable. */

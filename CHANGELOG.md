@@ -69,6 +69,10 @@ semantic versioning once there is a release to version.
   until a power or reset event (`wii_ios_stm_event`) or until it is released,
   instead of failing at once, which made SDK titles panic in
   `OSStateTM.c`. Other immediate calls (LEDs, dimming, idle) succeed.
+- An audio interface placeholder (`cpu/src/ai.c`): the AI registers at
+  0xCD006C00 and a sample counter that runs from the timebase while playback
+  is on (48 or 32 kHz). No sound and no AI interrupt yet; it lets the SDK's
+  audio start-up finish.
 
 ### Changed
 
