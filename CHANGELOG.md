@@ -191,6 +191,10 @@ semantic versioning once there is a release to version.
   only when they are written with 1, so a reply posted just before the
   guest clears Y2 or sends its next request is no longer lost. The Nintendo
   SDK's Bluetooth stack now gets past its first command.
+- Writing 0 or a negative value to the decrementer raises the decrementer
+  exception, as on hardware where DEC signals when its top bit turns on. The
+  SDK writes 0 for an alarm that is already due; such alarms never fired, and
+  every later alarm waited behind them.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

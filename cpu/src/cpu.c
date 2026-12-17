@@ -2643,8 +2643,14 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          } else if (spr == SPR_DAR) {
             cpu->dar = cpu->gpr[rd];
          } else if (spr == SPR_DEC) {
-            cpu->dec = cpu->gpr[rd];
-            cpu->dec_pending = false;
+            /* DEC signals when bit 0 goes from 0 to 1. The model counts down
+             * to 0 and signals there, so a written 0 (which hardware takes
+             * to -1 on the next tick) or a negative value signals now; the
+             * SDK writes 0 for an alarm that is already due. */
+            const uint32_t value = cpu->gpr[rd];
+            const bool fires = value == 0 || (value & 0x80000000u);
+            cpu->dec = fires ? 0u : value;
+            cpu->dec_pending = fires;
          } else if (spr == SPR_TBL_WRITE) {
             cpu->tb = (cpu->tb & 0xFFFFFFFF00000000ULL) | cpu->gpr[rd];
          } else if (spr == SPR_TBU_WRITE) {
