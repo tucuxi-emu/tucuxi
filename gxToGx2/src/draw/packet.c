@@ -73,6 +73,8 @@ gx_frame_clear(gx_frame *frame)
       frame->draw_count = 0;
       frame->vertex_count = 0;
       frame->state_count = 0;
+      frame->copy_count = 0;
+      frame->dropped_copies = 0;
       frame->flags = 0;
       frame->dropped_draws = 0;
    }
@@ -83,18 +85,23 @@ gx_frame_copy(gx_frame *destination, const gx_frame *source)
 {
    if (!destination || !source || source->draw_count > GX_FRAME_MAX_DRAWS ||
        source->state_count > GX_FRAME_MAX_STATES ||
+       source->copy_count > GX_FRAME_MAX_COPIES ||
        source->vertex_count > GX_FRAME_MAX_VERTICES) {
       return false;
    }
    destination->draw_count = source->draw_count;
    destination->vertex_count = source->vertex_count;
    destination->state_count = source->state_count;
+   destination->copy_count = source->copy_count;
+   destination->dropped_copies = source->dropped_copies;
    destination->flags = source->flags;
    destination->dropped_draws = source->dropped_draws;
    memcpy(destination->draws, source->draws, source->draw_count * sizeof(source->draws[0]));
    memcpy(destination->states, source->states, source->state_count * sizeof(source->states[0]));
    memcpy(destination->state_records, source->state_records,
           source->state_count * sizeof(source->state_records[0]));
+   memcpy(destination->copies, source->copies,
+          source->copy_count * sizeof(source->copies[0]));
    memcpy(destination->vertices, source->vertices,
           source->vertex_count * sizeof(source->vertices[0]));
    return true;
@@ -165,12 +172,34 @@ copy_tlut(gx_frame_builder *builder)
    builder->tlut_copies++;
 }
 
+/* Record the EFB copy a 0x52 write triggered, in draw order. */
+static void
+record_efb_copy(gx_frame_builder *builder)
+{
+   gx_frame *frame = builder->frame;
+   gx_efb_copy copy;
+   if (!gx_bp_efb_copy(&builder->bp, &copy)) {
+      return;
+   }
+   if (frame->copy_count == GX_FRAME_MAX_COPIES) {
+      frame->dropped_copies++;
+      return;
+   }
+   copy.draw_index = frame->draw_count;
+   frame->copies[frame->copy_count++] = copy;
+}
+
 void
 gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
 {
    gx_frame_builder *builder = user;
    if (builder && gx_bp_load(&builder->bp, command, value)) {
-      copy_tlut(builder);
+      if (command == GX_BP_TLUT_LOAD) {
+         copy_tlut(builder);
+      }
+      if (command == GX_BP_COPY_EXECUTE) {
+         record_efb_copy(builder);
+      }
    }
 }
 
@@ -687,6 +716,9 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
    frame->draw_count = draws;
    frame->vertex_count = vertices;
    frame->state_count = states;
+   /* EFB copies are runtime frame data, not part of packet version 3. */
+   frame->copy_count = 0;
+   frame->dropped_copies = 0;
    frame->flags = read_be32(buffer + 16);
    frame->dropped_draws = 0;
    return true;

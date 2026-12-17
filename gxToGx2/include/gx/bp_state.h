@@ -39,6 +39,14 @@ enum {
    GX_BP_TEV_ORDER0 = 0x28,   /**< 0x28-0x2F: two stages each. */
    GX_BP_Z_MODE = 0x40,
    GX_BP_BLEND_MODE = 0x41,
+   GX_BP_EFB_TOP_LEFT = 0x49, /**< Copy source x/y, 10 bits each. */
+   GX_BP_EFB_SIZE = 0x4A,     /**< Copy source width-1/height-1, 10 bits each. */
+   GX_BP_EFB_DEST = 0x4B,     /**< Copy destination address >> 5. */
+   GX_BP_EFB_STRIDE = 0x4D,   /**< Copy destination stride. */
+   GX_BP_EFB_CLEAR_AR = 0x4F, /**< Clear colour, alpha/red. */
+   GX_BP_EFB_CLEAR_GB = 0x50, /**< Clear colour, green/blue. */
+   GX_BP_EFB_CLEAR_Z = 0x51,  /**< Clear depth. */
+   GX_BP_COPY_EXECUTE = 0x52, /**< EFB copy trigger and format. */
    GX_BP_TLUT_SOURCE = 0x64,  /**< LOADTLUT0: source address >> 5. */
    GX_BP_TLUT_LOAD = 0x65,    /**< LOADTLUT1: TMEM offset and size; starts the load. */
    GX_BP_TEX_MODE0 = 0x80,    /**< 0x80-0x83, then 0xA0-0xA3 for maps 4-7. */
@@ -137,6 +145,32 @@ typedef struct gx_tlut_load
    uint32_t size;        /**< Bytes copied. */
 } gx_tlut_load;
 
+/** One EFB copy: presentation to the XFB or a region copied to a texture. */
+typedef struct gx_efb_copy
+{
+   uint16_t src_x;        /**< Source left in EFB pixels. */
+   uint16_t src_y;        /**< Source top in EFB pixels. */
+   uint16_t width;        /**< Source width in pixels, at least 1. */
+   uint16_t height;       /**< Source height in pixels, at least 1. */
+   uint32_t dest_address; /**< Destination physical address. */
+   uint32_t dest_stride;  /**< Raw destination stride from BP 0x4D. */
+   uint32_t clear_ar;     /**< Clear colour alpha/red bytes. */
+   uint32_t clear_gb;     /**< Clear colour green/blue bytes. */
+   uint32_t clear_z;      /**< Clear depth. */
+   uint32_t draw_index;   /**< Draws emitted before the copy (frame builder). */
+   uint8_t pixel_format;  /**< EFB copy target format (GX_CTF_*). */
+   uint8_t gamma;         /**< Gamma correction mode. */
+   uint8_t frame_to_field;/**< 0 progressive, 2 even, 3 odd. */
+   bool clamp_top;        /**< Clamp the top edge while copying. */
+   bool clamp_bottom;     /**< Clamp the bottom edge. */
+   bool half_scale;       /**< Box filter and halve the source. */
+   bool scale_invert;     /**< Vertical scaling enabled. */
+   bool clear;            /**< Clear the EFB after the copy. */
+   bool to_xfb;           /**< Destination is the external framebuffer. */
+   bool intensity_fmt;    /**< Destination is an intensity format. */
+   bool auto_conv;        /**< Automatic format conversion. */
+} gx_efb_copy;
+
 /** Blending, logic op and frame buffer write mask (BP 0x41). */
 typedef struct gx_blend_mode
 {
@@ -217,6 +251,20 @@ gx_bp_texture_map(const gx_bp_state *state, unsigned map, gx_texture_map *out);
 /** Decode the parameters of the most recent TLUT load. @return false for NULL. */
 bool
 gx_bp_tlut_load(const gx_bp_state *state, gx_tlut_load *out);
+
+/**
+ * Decode the EFB copy registers (0x49-0x52) into a copy description.
+ *
+ * The trigger register is decoded even when the program has not written it
+ * yet; `to_xfb` and `width`/`height` are the useful fields then.
+ *
+ * @param state Shadow to read.
+ * @param[out] out Receives the copy. `draw_index` is set to 0.
+ *
+ * @return false for NULL arguments.
+ */
+bool
+gx_bp_efb_copy(const gx_bp_state *state, gx_efb_copy *out);
 
 /** Decode the blend mode. @return false for NULL arguments. */
 bool

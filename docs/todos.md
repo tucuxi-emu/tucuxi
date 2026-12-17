@@ -169,6 +169,11 @@ for every supported GX vertex format.
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the
       front face on a console.
 - [ ] EFB color/depth buffers, EFB copy to texture and EFB copy to scanout.
+      BP 0x49-0x52 is decoded into `gx_frame.copies` (draw order included),
+      and `gx_efb_copy` emits a texture copy and a display copy. ADR 0010
+      chooses an offscreen 640x528 EFB, texture aliases by destination
+      address and presentation copies; the renderer does not consume the
+      copies yet.
 - [ ] XFB/VI presentation path and GamePad output. The VI device, retrace
       interrupts and XFB decoding work on the host (`WII_XFB_DUMP`); libogc
       console programs show their text. On the Wii U (2026-12-16) the
