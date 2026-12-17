@@ -25,6 +25,7 @@
 #include "wii/bt.h"
 #include "wii/di.h"
 #include "wii/dsp.h"
+#include "wii/si.h"
 #include "wii/vi.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
@@ -137,6 +138,8 @@ typedef struct wii_ios
    wii_irq *irq;
    /** Optional DSP register model. */
    wii_dsp *dsp;
+   /** Optional serial interface (controller ports). */
+   wii_si *si;
    /** Optional video interface (and the GPIO block its encoder uses). */
    wii_vi *vi;
    /** Optional WPAD input model, exposed through the vIOS probe path. */
@@ -227,6 +230,10 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq);
 /** @brief Attach a DSP register model, handled through the IOS MMIO hook. */
 void
 wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp);
+
+/** @brief Attach the serial interface behind 0xCD006400. */
+void
+wii_ios_attach_si(wii_ios *ios, wii_si *si);
 
 /**
  * @brief Attach the video interface, handled through the IOS MMIO hook.

@@ -483,6 +483,9 @@ main(int argc, char **argv)
    wii_ios_init(&ios, &memory);
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
+   wii_si si;
+   wii_si_init(&si, &irq);
+   wii_ios_attach_si(&ios, &si);
 
    wii_wpad wpad;
    wii_wpad_init(&wpad);
