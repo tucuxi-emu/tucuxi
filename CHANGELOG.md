@@ -57,6 +57,9 @@ semantic versioning once there is a release to version.
   16-byte file; the repository contains no key.
 - The interpreter runs the X-form load and store with update instructions
   it lacked: `lwzux`, `lbzux`, `lhzux`, `lhaux`, `stbux` and `sthux`.
+- `run_guest` delivers `sc` to the guest as a system call with
+  `WII_SC_HALT=0`. Retail titles use `sc` for the SDK's hardware sync; the
+  test fixtures still exit through it by default.
 
 ### Changed
 
