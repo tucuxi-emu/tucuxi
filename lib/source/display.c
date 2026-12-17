@@ -30,6 +30,7 @@ bool
 vm_display_init(vm_display *display, vm_machine *machine, const char *shader_path)
 {
    memset(display, 0, sizeof(*display));
+   OSInitMutex(&display->texture_lock);
    wii_gpu_init(&display->gpu, &machine->guest, &machine->irq, display->capture,
                 sizeof(display->capture), display->frames);
    wii_ios_attach_broadway(&machine->ios, wii_gpu_mmio, &display->gpu);
@@ -142,6 +143,7 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
     * A palette reloaded since the last frame makes every image that reads it
     * stale (the builder's frame boundary resets XF, not BP, so a TLUT load in
     * any frame counts), and the renderer drops it. */
+   OSLockMutex(&display->texture_lock);
    if (display->gpu.builder.tlut_copies != display->tlut_loads) {
       display->tlut_loads = display->gpu.builder.tlut_copies;
       gx_texture_cache_invalidate_tlut(&display->texture_cache,
@@ -153,6 +155,7 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    display->texture_failures += display->slot_textures[index].failed;
    display->texture_hits += display->slot_textures[index].cached;
    display->publish_textures += OSGetSystemTime() - textures_start;
+   OSUnlockMutex(&display->texture_lock);
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    display->published++;
    return true;
@@ -173,7 +176,9 @@ void
 vm_display_invalidate_texture(vm_display *display, uint32_t address)
 {
    if (display) {
+      OSLockMutex(&display->texture_lock);
       gx_texture_cache_invalidate(&display->texture_cache, address);
+      OSUnlockMutex(&display->texture_lock);
    }
 }
 
@@ -261,7 +266,10 @@ vm_display_present(vm_display *display, const float rgb[3])
          const gx_frame *slot = message.message;
          const uint32_t index = (uint32_t) (slot - display->slots);
          const OSTime start = OSGetSystemTime();
-         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index]);
+         OSLockMutex(&display->texture_lock);
+         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index],
+                             &display->texture_cache);
+         OSUnlockMutex(&display->texture_lock);
          const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
          if (us > display->max_upload_us) {
             display->max_upload_us = us;

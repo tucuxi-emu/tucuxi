@@ -43,7 +43,7 @@
  *
  *     gx2_renderer_init(&renderer, gsh_bytes);
  *     gx2_renderer_set_tev(&renderer, &cache, vertex_shaders);  // when compiled
- *     gx2_renderer_upload(&renderer, frame, textures);          // per new frame
+ *     gx2_renderer_upload(&renderer, frame, textures, &cache);  // per new frame
  *     WHBGfxBeginRender();
  *     WHBGfxBeginRenderTV();  ... gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer()); ...
  *     WHBGfxBeginRenderDRC(); ... gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer()); ...
@@ -97,10 +97,9 @@ typedef struct gx2_renderer
    uint32_t state_count;
    gx_draw_state states[GX_FRAME_MAX_STATES];
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
-   uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS];
+   uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS]; /**< Cache slot per map. */
    uint8_t *uniforms;       /**< One 256-byte block per state. */
    GX2Texture textures[GX2_RENDERER_TEXTURES]; /**< Images held, by cache slot. */
-   uint32_t texture_count;  /**< Texture slots the uploaded frame can name. */
    /** Bump allocator over `texture_arena`: images are never moved while the
     *  GPU may read them, so replaced ones leave holes that are reused. */
    uint32_t arena_used;
@@ -108,8 +107,10 @@ typedef struct gx2_renderer
    uint32_t arena_free_count;
    uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
-   /** Images held: the upload confirms them, the draw path reads them. */
-   gx_texture_cache texture_cache;
+   /** The frame builder's texture cache: the images held and their slots.
+    *  Shared with the guest-side build, so dropping an entry here makes the
+    *  next frame decode the image again. NULL without a cache. */
+   gx_texture_cache *texture_cache;
 
    /* Counters since init. */
    uint32_t tev_draws;      /**< Draws with their TEV shader. */
@@ -144,13 +145,14 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
 /**
  * Copy a frame's vertices, draws and states into the renderer, look up (and
  * request) each state's shader, write its uniforms, and take its textures:
- * images marked cached are kept from earlier frames, new ones uploaded with
- * their mips. Textures the frame does not sample stay held for later frames.
+ * images marked cached are kept from earlier frames, new ones uploaded at
+ * level 0 (mip upload awaits the GX2 mip arena layout). Textures the frame
+ * does not sample stay held for later frames.
  * NULL clears the frame. `textures` may be NULL (draws then sample white).
  */
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
-                    const gx_frame_textures *textures);
+                    const gx_frame_textures *textures, gx_texture_cache *texture_cache);
 
 /**
  * Issue the uploaded draws into the current render target. Call between

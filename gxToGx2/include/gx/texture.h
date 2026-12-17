@@ -92,6 +92,50 @@ uint32_t
 gx_texture_size(unsigned format, unsigned width, unsigned height);
 
 /**
+ * Dimensions of a mip level. Each level halves both sides, never below 1.
+ *
+ * @param width   Level 0 width in texels.
+ * @param height  Level 0 height in texels.
+ * @param level   Mip level, 0 to 15.
+ * @param[out] level_width  Receives the level's width.
+ * @param[out] level_height Receives the level's height.
+ *
+ * @return false for NULL outputs or out-of-range arguments.
+ */
+bool
+gx_texture_level_size(unsigned width, unsigned height, unsigned level,
+                      unsigned *level_width, unsigned *level_height);
+
+/**
+ * Bytes one mip level occupies in guest memory, padding included.
+ *
+ * GX stores each level after the previous one, and every level is padded
+ * out to whole blocks (see gx_texture_size()).
+ *
+ * @param format #gx_texture_format.
+ * @param width  Level 0 width in texels.
+ * @param height Level 0 height in texels.
+ * @param level  Mip level, 0 to 15.
+ *
+ * @return Size in bytes, or 0 for an invalid argument.
+ */
+uint32_t
+gx_texture_level_bytes(unsigned format, unsigned width, unsigned height, unsigned level);
+
+/**
+ * Byte offset of a mip level from the start of the image.
+ *
+ * @param format #gx_texture_format.
+ * @param width  Level 0 width in texels.
+ * @param height Level 0 height in texels.
+ * @param level  Mip level, 0 to 15.
+ *
+ * @return Offset in bytes, or 0 for an invalid argument (including level 0).
+ */
+uint32_t
+gx_texture_level_offset(unsigned format, unsigned width, unsigned height, unsigned level);
+
+/**
  * Whether a format reads its colours from a TLUT.
  *
  * @param format #gx_texture_format.
@@ -130,6 +174,38 @@ gx_texture_decode(unsigned format,
                   const gx_tlut *tlut,
                   uint8_t *rgba,
                   size_t rgba_size);
+
+/**
+ * Decode one mip level of a GX texture image to linear RGBA8.
+ *
+ * `source` points at the start of the whole image; the level's offset is
+ * added internally (gx_texture_level_offset()). Output is the level's
+ * `width >> level` by `height >> level` texels, never below 1, row-major
+ * RGBA8, as in gx_texture_decode().
+ *
+ * @param format      #gx_texture_format.
+ * @param width       Level 0 width in texels.
+ * @param height      Level 0 height in texels.
+ * @param level       Mip level, 0 to 15.
+ * @param source      Texture bytes as stored in guest memory.
+ * @param source_size Bytes available from `source`.
+ * @param tlut        Palette for colour-indexed formats; ignored otherwise.
+ * @param[out] rgba   Destination.
+ * @param rgba_size   Bytes available at @p rgba.
+ *
+ * @return false, leaving @p rgba untouched, for an invalid argument, a short
+ *         buffer, or an invalid palette as in gx_texture_decode().
+ */
+bool
+gx_texture_decode_level(unsigned format,
+                        unsigned width,
+                        unsigned height,
+                        unsigned level,
+                        const uint8_t *source,
+                        size_t source_size,
+                        const gx_tlut *tlut,
+                        uint8_t *rgba,
+                        size_t rgba_size);
 
 /**
  * Filter one RGBA8 mip level down to the next.

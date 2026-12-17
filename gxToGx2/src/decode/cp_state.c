@@ -242,6 +242,13 @@ describe_normal(const gx_cp_state *state, unsigned vat, gx_attribute *out)
    out->source = (uint8_t)bits(state->vcd_lo, VCD_NRM_SHIFT, 2);
    out->components = bits(group0, VAT_NRM_ELEMENTS, 1) ? GX_ATTR_MAX_COMPONENTS : 1;
    out->component_format = (uint8_t)bits(group0, VAT_NRM_FORMAT, 3);
+   /* Normals have no fraction field in the VAT: GX fixes it by format.
+    * 8-bit normals carry 6 fractional bits, 16-bit ones 14. */
+   if (out->component_format == GX_COMPONENT_S8) {
+      out->fraction = 6;
+   } else if (out->component_format == GX_COMPONENT_S16) {
+      out->fraction = 14;
+   }
 }
 
 static

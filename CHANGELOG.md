@@ -12,11 +12,60 @@ semantic versioning once there is a release to version.
   Menu (`tools/wiiuprogs/meta/icon.png`, 128x128), and the README shows it
   with a link to the project website, <https://dev.tucuxi-emu.app>. The icon
   is adapted from a CC BY 2.0 photograph; `THIRD_PARTY.md` credits it.
+- GX texture mip levels: `gx_texture_level_size()`,
+  `gx_texture_level_bytes()`, `gx_texture_level_offset()` and
+  `gx_texture_decode_level()` decode any level from a GX image's tiled
+  layout, with the offsets each padded level takes. Host tests cover an
+  RGBA8 chain's sizes, offsets and level-1 texels (issue #8). Texture upload
+  still generates its pyramid from level 0.
+- `gx_libogc_textured_spin`: the textured fixture as a 600-frame animation,
+  two rotating triangles showing the RGB5A3 and CI8/TLUT textures through
+  TEV `GX_MODULATE`. It gives a Wii U or Cemu run long enough to see the
+  textures and check `fallback_draws=0` in `sd:/vm_shaders.txt`.
 
 ### Changed
 
 - `vm_test.wuhb` appears in the Wii U Menu as **Tucuxi** instead of
   `vm_test`. The file name is unchanged.
+
+### Fixed
+
+- GX fixed-point normals are scaled: s8 normals divide by 64 and s16 normals
+  by 16384, as hardware and Dolphin do, for both direct and indexed
+  attributes. Before, the VAT normal description left the fraction at zero,
+  so normals arrived 64 or 16384 times too large (issue #7).
+- The GX2 renderer indexes its texture array by the texture cache slot a
+  frame's build assigned each image, not by the image's position in the
+  frame's list. The two can differ when the cache reuses slots, which made a
+  draw bind another image or the white fallback. `held_texture()` also
+  compares the cache entry's key, so a slot reused for a different image is
+  never mistaken for the sampled one.
+- `prepare_texture()` keeps the old GX2 image when it reuses a slot:
+  `describe_texture()` cleared the texture struct first, so the reuse path
+  returned a NULL image (a crash in `fill_rows()`) and the replace path
+  leaked the old arena block. Texture upload now writes level 0 only; the
+  previous mip code wrote levels past `surface.imageSize` with
+  `surface.mipmaps` unset, which could corrupt or crash sampling.
+- The GX2 renderer uses the frame builder's texture cache instead of a
+  private one that never received entries. Cached images now stay bound
+  across frames instead of becoming the white fallback after frame 1, and
+  dropping a slot makes the next frame decode it again.
+- That shared texture cache is guarded by a mutex between the guest thread's
+  frame decode and the renderer's upload, so the two cannot change its slots
+  at the same time.
+- The texture arena's bump allocation accepted an aligned offset only when
+  it was below the old water mark, so every upload after the first failed,
+  evicted the previous image and reused its block. The check now rejects
+  only overflow and sizes past the arena; `gx_libogc_textured_spin` shows
+  both its RGB5A3 checkerboard and its CI8/TLUT ramp in Cemu.
+- TEV shader fixes from the same audit: the alpha test now reads the raw
+  alpha before the blending remap turns 1 into 0, a zero texture q samples
+  `s,t` instead of dividing by zero, and a stage naming a texgen that is not
+  enabled uses coordinate 0 as GX does.
+- GX minification filtering reads the right bits: bit 0 selects linear for
+  the base filter, and GX's min-filter values 2/3/4/5 map to point/linear mip
+  filtering through `GX2InitSamplerZMFilter()`. `GX_LINEAR` no longer
+  minifies as nearest.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

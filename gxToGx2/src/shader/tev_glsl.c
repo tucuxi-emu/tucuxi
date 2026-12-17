@@ -190,9 +190,13 @@ put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords)
    }
 
    if (s[ST_TEX_ENABLED] && s[ST_SLOT] != 0xFFu && texcoords > 0) {
-      const unsigned coord = s[ST_TEXCOORD] % texcoords;
-      put(t, "   textemp = ivec4(round(255.0 * texture(tex%u, coord%u.xy / coord%u.z))).",
-          s[ST_SLOT], coord, coord);
+      /* GX uses coordinate 0 when a stage names a texgen that is not
+       * enabled. Dolphin guards the division by q: a zero q samples the
+       * coordinate as it is. */
+      const unsigned coord = s[ST_TEXCOORD] < texcoords ? s[ST_TEXCOORD] : 0u;
+      put(t, "   textemp = ivec4(round(255.0 * texture(tex%u, "
+             "coord%u.z == 0.0 ? coord%u.xy : coord%u.xy / coord%u.z))).",
+          s[ST_SLOT], coord, coord, coord, coord);
       put_swizzle(t, s + ST_TEX_SWAP);
       put(t, ";\n");
    } else if (texcoords == 0) {
@@ -321,12 +325,12 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
    if ((last[ST_ALPHA + C_DEST] & 3u) != 0u) {
       put(&t, "   prev.a = %s;\n", s_alpha_outputs[last[ST_ALPHA + C_DEST] & 3u]);
    }
-   put(&t, "   prev = prev & ivec4(255, 255, 255, 255);\n"
-           "   // An alpha of 1 passes the alpha test but blends as 0.\n"
+   put(&t, "   prev = prev & ivec4(255, 255, 255, 255);\n");
+   put_alpha_test(&t, id->key);
+   put(&t, "   // An alpha of 1 passes the alpha test but blends as 0.\n"
            "   if (prev.a == 1) {\n"
            "      prev.a = 0;\n"
            "   }\n");
-   put_alpha_test(&t, id->key);
    put(&t, "   frag_color = vec4(prev) / 255.0;\n"
            "}\n");
 

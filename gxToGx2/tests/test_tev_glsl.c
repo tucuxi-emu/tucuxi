@@ -151,7 +151,8 @@ GX_TEST(tev_glsl_modulate_is_texture_times_raster)
    GX_CHECK(contains(glsl, "layout(binding = 0) uniform sampler2D tex0;"));
    GX_CHECK(contains(glsl, "layout(location = 2) in vec3 coord0;"));
    GX_CHECK(contains(glsl, "rastemp = ivec4(round(color0 * 255.0)).rgba;"));
-   GX_CHECK(contains(glsl, "textemp = ivec4(round(255.0 * texture(tex0, coord0.xy / coord0.z))).rgba;"));
+   GX_CHECK(contains(glsl, "textemp = ivec4(round(255.0 * texture(tex0, coord0.z == 0.0 ? "
+                           "coord0.xy : coord0.xy / coord0.z))).rgba;"));
    GX_CHECK(contains(glsl, "tevin_a = ivec4(ivec3(0, 0, 0), 0) & ivec4(255, 255, 255, 255);"));
    GX_CHECK(contains(glsl, "tevin_b = ivec4(textemp.rgb, textemp.a) & ivec4(255, 255, 255, 255);"));
    GX_CHECK(contains(glsl, "tevin_c = ivec4(rastemp.rgb, rastemp.a) & ivec4(255, 255, 255, 255);"));
@@ -217,7 +218,7 @@ GX_TEST(tev_glsl_chains_two_stages_through_prev)
    GX_CHECK(contains(glsl, "// stage 0\n"));
    GX_CHECK(contains(glsl, "// stage 1\n"));
    GX_CHECK(contains(glsl, "uniform sampler2D tex1;"));
-   GX_CHECK(contains(glsl, "texture(tex1, coord0.xy / coord0.z)"));
+   GX_CHECK(contains(glsl, "texture(tex1, coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z)"));
    GX_CHECK(contains(glsl, "tevin_a = ivec4(prev.rgb, 0)"));
    GX_CHECK(contains(glsl, "tevin_c = ivec4(textemp.rgb, prev.a)"));
    check_golden("tev_modulate_blend.frag", glsl);
@@ -295,7 +296,7 @@ GX_TEST(tev_glsl_reads_konst_and_swaps)
    state.swap_tables[1][0] = 2;
    state.swap_tables[1][2] = 0;
    glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "coord0.xy / coord0.z))).bgra;"));
+   GX_CHECK(contains(glsl, "coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z))).bgra;"));
    GX_CHECK(contains(glsl, "rastemp = ivec4(round(color0 * 255.0)).rgba;"));
 }
 
@@ -310,6 +311,11 @@ GX_TEST(tev_glsl_writes_the_alpha_test)
    const char *glsl = pixel(&state);
    GX_CHECK(contains(glsl, "if (!((prev.a >= tev_alpha_ref.x) && (prev.a <= tev_alpha_ref.y))) {\n"
                            "      discard;\n   }"));
+   /* The test reads the raw alpha: an alpha of 1 must pass GEQUAL 1 before
+    * the blending remap turns it into 0. */
+   const char *discard = strstr(glsl, "discard");
+   const char *remap = strstr(glsl, "prev.a == 1");
+   GX_CHECK(discard && remap && discard < remap);
    /* ALWAYS or anything passes: no test. */
    state.alpha.comp0 = 7;
    state.alpha.logic = 1;
@@ -318,6 +324,18 @@ GX_TEST(tev_glsl_writes_the_alpha_test)
    state.alpha.comp1 = 7;
    state.alpha.logic = 2;
    GX_CHECK(contains(pixel(&state), "((true) != (true))"));
+}
+
+GX_TEST(tev_glsl_uses_coordinate_zero_for_an_unused_texgen)
+{
+   gx_draw_state state;
+   base_state(&state, 1);
+   set_tev_op(&state.stages[0], 0, MODULATE);
+   state.texcoords = 2;
+   state.stages[0].texcoord = 3; /* No texgen 3 was enabled. */
+   const char *glsl = pixel(&state);
+   GX_CHECK(contains(glsl, "texture(tex0, coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z)"));
+   GX_CHECK(!contains(glsl, "texture(tex0, coord1"));
 }
 
 GX_TEST(tev_glsl_handles_untextured_stages_and_limits)

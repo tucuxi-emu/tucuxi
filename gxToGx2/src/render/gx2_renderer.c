@@ -175,7 +175,6 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    fill_texture(&renderer->white, white_texel);
    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, renderer->white.surface.image,
                  renderer->white.surface.imageSize);
-   gx_texture_cache_reset(&renderer->texture_cache);
    /* Everything the frame loop needs is allocated now, so drawing never
     * waits on the allocator, whose lock the compile thread holds much of
     * the time. */
@@ -280,13 +279,16 @@ align_up(uint32_t value, uint32_t alignment)
    return (value + alignment - 1u) / alignment * alignment;
 }
 
-/* The texture held in a slot, or NULL: the slot's image has the key's size,
- * format and mip count, so it is the same image as far as the cache says. */
+/* The texture held in a cache slot, or NULL unless the cache entry, the key
+ * and the GX2 image all agree. */
 static GX2Texture *
 held_texture(gx2_renderer *renderer, uint32_t slot, const gx_texture_image_key *key)
 {
-   const gx_texture_cache_entry *entry = gx_texture_cache_get(&renderer->texture_cache, slot);
-   if (!entry || !entry->used) {
+   if (!renderer->texture_cache) {
+      return NULL;
+   }
+   const gx_texture_cache_entry *entry = gx_texture_cache_get(renderer->texture_cache, slot);
+   if (!entry || !entry->used || !gx_texture_image_of_equal(&entry->key, key)) {
       return NULL;
    }
    GX2Texture *texture = &renderer->textures[slot];
@@ -313,7 +315,8 @@ arena_reserve(gx2_renderer *renderer, uint32_t size, uint32_t alignment)
       }
    }
    const uint32_t offset = align_up(renderer->arena_used, alignment);
-   if (offset > renderer->arena_used || size > GX2_RENDERER_TEXTURE_ARENA - offset) {
+   if (offset < renderer->arena_used || offset > GX2_RENDERER_TEXTURE_ARENA ||
+       size > GX2_RENDERER_TEXTURE_ARENA - offset) {
       return NULL;
    }
    renderer->arena_used = offset + size;
@@ -334,6 +337,21 @@ arena_release(gx2_renderer *renderer, uint8_t *image)
       (uint32_t) (image - renderer->texture_arena);
 }
 
+/* Drop a renderer texture slot: its image, its GX2 state and its cache
+ * entry (so the guest-side build decodes the image again next frame). */
+static void
+release_texture(gx2_renderer *renderer, uint32_t slot)
+{
+   GX2Texture *texture = &renderer->textures[slot];
+   if (texture->surface.image) {
+      arena_release(renderer, texture->surface.image);
+   }
+   memset(texture, 0, sizeof(*texture));
+   if (renderer->texture_cache) {
+      gx_texture_cache_drop(renderer->texture_cache, slot);
+   }
+}
+
 /* Describe the texture in a slot and find it image memory: keep the memory
  * when the sizes agree, otherwise take new space and return the old. */
 static GX2Texture *
@@ -341,15 +359,18 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
                 uint8_t levels)
 {
    GX2Texture *texture = &renderer->textures[slot];
-   const bool reuse = texture->surface.image && texture->surface.width == width &&
+   void *const image = texture->surface.image;
+   const bool reuse = image && texture->surface.width == width &&
                       texture->surface.height == height &&
                       texture->surface.mipLevels == levels;
    describe_texture(texture, width, height, levels);
    if (reuse) {
+      /* describe_texture() cleared the struct; keep the allocation. */
+      texture->surface.image = image;
       return texture;
    }
-   if (texture->surface.image) {
-      arena_release(renderer, texture->surface.image);
+   if (image) {
+      arena_release(renderer, image);
    }
    uint32_t alignment = texture->surface.alignment;
    if (renderer->arena_used) {
@@ -372,12 +393,10 @@ static GX2Texture *
 upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture *source,
                    const uint8_t *texels)
 {
-   gx_texture_level levels[GX_TEXTURE_MAX_LEVELS];
-   const unsigned chain =
-      gx_texture_mip_chain(source->map.width, source->map.height, levels,
-                           GX_TEXTURE_MAX_LEVELS);
-   const unsigned lods = gx_texture_image_lods(&source->map);
-   const uint8_t wanted = (uint8_t) (lods < chain ? lods : chain);
+   /* Mip levels need the GX2 surface's mip arena and per-level pitch/offset;
+    * until that upload lands, sample level 0 rather than write a chain the
+    * surface does not describe. */
+   const uint8_t wanted = 1;
    GX2Texture *texture = prepare_texture(renderer, slot, source->map.width,
                                          source->map.height, wanted);
    while (!texture) {
@@ -385,7 +404,8 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
       const gx_texture_cache_entry *oldest = NULL;
       uint32_t oldest_slot = 0;
       for (uint32_t i = 0; i < GX2_RENDERER_TEXTURES; i++) {
-         const gx_texture_cache_entry *entry = gx_texture_cache_get(&renderer->texture_cache, i);
+         const gx_texture_cache_entry *entry =
+            renderer->texture_cache ? gx_texture_cache_get(renderer->texture_cache, i) : NULL;
          if (i == slot || !entry) {
             continue;
          }
@@ -397,10 +417,7 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
       if (!oldest) {
          break; /* Nothing else to free: too big for the arena. */
       }
-      GX2Texture *victim = &renderer->textures[oldest_slot];
-      arena_release(renderer, victim->surface.image);
-      memset(victim, 0, sizeof(*victim));
-      gx_texture_cache_drop(&renderer->texture_cache, oldest_slot);
+      release_texture(renderer, oldest_slot);
       renderer->texture_evictions++;
       texture = prepare_texture(renderer, slot, source->map.width, source->map.height, wanted);
    }
@@ -414,14 +431,17 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
    if (wanted > 1u) {
       renderer->mip_levels += wanted;
    }
-   gx_texture_cache_set_levels(&renderer->texture_cache, slot, wanted);
+   if (renderer->texture_cache) {
+      gx_texture_cache_set_levels(renderer->texture_cache, slot, wanted);
+   }
    return texture;
 }
 
 /* Take the frame's textures: confirm the images the cache says are held,
  * re-upload one whose mip count changed, and upload new ones. Textures the
- * frame does not sample stay held. Slots are indexed by the frame's texture
- * index, so `texture_of` keeps naming them. */
+ * frame does not sample stay held. The renderer's texture array is indexed
+ * by the cache slot the frame's build assigned each image (which need not
+ * be its index in the frame's list). */
 static void
 upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
 {
@@ -435,50 +455,45 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
    }
    for (uint32_t i = 0; i < count; i++) {
       const gx_frame_texture *source = &textures->textures[i];
+      const uint32_t slot = source->cache_slot;
       gx_texture_image_key key;
-      if (!gx_texture_image_of(&source->map, &key)) {
+      if (slot >= GX2_RENDERER_TEXTURES || !gx_texture_image_of(&source->map, &key)) {
          continue;
       }
       if (source->state == GX_FRAME_TEXTURE_CACHED) {
-         GX2Texture *held = held_texture(renderer, i, &key);
+         GX2Texture *held = held_texture(renderer, slot, &key);
          if (held) {
             renderer->texture_reuses++;
          } else {
             /* The cache promised it but the slot does not hold it: draw
              * white rather than sample another image. */
-            memset(&renderer->textures[i], 0, sizeof(renderer->textures[i]));
-            gx_texture_cache_drop(&renderer->texture_cache, i);
+            release_texture(renderer, slot);
          }
          continue;
       }
       const uint8_t *texels = gx_frame_texture_texels(textures, source);
       if (texels) {
-         upload_new_texture(renderer, i, source, texels);
+         upload_new_texture(renderer, slot, source, texels);
       } else if (source->decoded) {
          /* Decoded with an empty pool: a caller that built without one. */
-         memset(&renderer->textures[i], 0, sizeof(renderer->textures[i]));
-         gx_texture_cache_drop(&renderer->texture_cache, i);
+         release_texture(renderer, slot);
       } else {
          /* Undecodable, or no room in the guest pool. A held image at
           * another address must not be sampled as this one. */
-         gx_texture_cache_drop(&renderer->texture_cache, i);
-         GX2Texture *held = &renderer->textures[i];
-         if (held->surface.image) {
-            arena_release(renderer, held->surface.image);
-            memset(held, 0, sizeof(*held));
-         }
+         release_texture(renderer, slot);
       }
    }
-   renderer->texture_count = count;
 }
+
 
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
-                    const gx_frame_textures *textures)
+                    const gx_frame_textures *textures, gx_texture_cache *texture_cache)
 {
    if (!renderer || !renderer->ready) {
       return;
    }
+   renderer->texture_cache = texture_cache;
    /* The GPU may still read last frame's buffers and textures. */
    GX2DrawDone();
    renderer->draw_count = 0;
@@ -529,7 +544,14 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
       memcpy(renderer->uniforms + s * UNIFORM_STRIDE, &uniforms, sizeof(uniforms));
       if (textures) {
-         memcpy(renderer->texture_of[s], textures->index[s], GX_TEXMAPS);
+         for (unsigned map = 0; map < GX_TEXMAPS; map++) {
+            const uint8_t index = textures->index[s][map];
+            renderer->texture_of[s][map] =
+               (index < textures->count &&
+                textures->textures[index].cache_slot < GX2_RENDERER_TEXTURES)
+                  ? (uint8_t) textures->textures[index].cache_slot
+                  : GX_FRAME_NO_TEXTURE;
+         }
       } else {
          memset(renderer->texture_of[s], GX_FRAME_NO_TEXTURE, GX_TEXMAPS);
       }
@@ -613,15 +635,17 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       if (location < 0) {
          continue;
       }
-      const uint8_t index = renderer->texture_of[state_index][map];
+      const uint8_t slot = renderer->texture_of[state_index][map];
       const GX2Texture *texture = &renderer->white;
-      if (index < renderer->texture_count && renderer->textures[index].surface.width != 0) {
-         texture = &renderer->textures[index];
+      if (slot < GX2_RENDERER_TEXTURES && renderer->textures[slot].surface.width != 0) {
+         texture = &renderer->textures[slot];
       } else {
          renderer->missing_textures++;
       }
-      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. Filters as BP TX_SETMODE0
-       * encodes them: mag linear when set, min linear when bit 2 is set. */
+      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. GX's min filter values are
+       * 0 near, 1 linear, 2 near-mip-near, 3 linear-mip-near, 4
+       * near-mip-linear, 5 trilinear: bit 0 is the base filter, bits 1-2
+       * choose the mip filter. */
       static const GX2TexClampMode wrap[4] = {
          GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_CLAMP_MODE_MIRROR,
          GX2_TEX_CLAMP_MODE_CLAMP,
@@ -634,9 +658,14 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       GX2InitSamplerXYFilter(&sampler,
                              m->mag_filter ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                            : GX2_TEX_XY_FILTER_MODE_POINT,
-                             (m->min_filter & 4u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
+                             (m->min_filter & 1u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                                   : GX2_TEX_XY_FILTER_MODE_POINT,
                              GX2_TEX_ANISO_RATIO_NONE);
+      const GX2TexMipFilterMode mip_filter =
+         m->min_filter >= 4u ? GX2_TEX_MIP_FILTER_MODE_LINEAR
+         : m->min_filter >= 2u ? GX2_TEX_MIP_FILTER_MODE_POINT
+                               : GX2_TEX_MIP_FILTER_MODE_NONE;
+      GX2InitSamplerZMFilter(&sampler, GX2_TEX_Z_FILTER_MODE_POINT, mip_filter);
       /* GX's LOD range is fixed point 4.4; GX2's is float. A texture with no
        * mips is sampled at level 0 whatever the range says. */
       const bool mips = texture->surface.mipLevels > 1u;

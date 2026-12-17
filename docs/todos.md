@@ -120,6 +120,8 @@ without a hand-written per-application renderer.
 - [ ] Fixed-point conversion and normalized attribute formats.
       Done for direct components and all six color encodings; byte-dequantize
       and reserved float encodings 5-7 are handled, not hardware-verified.
+      s8 and s16 normals now scale by their fixed 6- and 14-bit fractions
+      (issue #7), direct and indexed.
 - [ ] Indexed triangle, quad, strip, fan, line and point primitives.
 - [ ] Matrix index attributes and transform uniforms.
 - [ ] Primitive winding, culling and vertex-cache invalidation behavior.
@@ -153,12 +155,15 @@ for every supported GX vertex format.
       decode from (`gx_frame_builder_decode_texture`, issue #6). Images are
       decoded once and kept across frames (`gx/texture_cache.h`,
       `gx_frame_textures_build_cached()`), and only new ones are uploaded;
-      mip pyramids are generated on upload. Guest writes to texels are only
-      caught for TLUT reloads, else via `vm_display_invalidate_texture()`.
+      mip level sizes and offsets decode any guest level
+      (`gx_texture_decode_level()`, issue #8), while upload still generates
+      the pyramid from level 0. Guest writes to texels are only caught for
+      TLUT reloads, else via `vm_display_invalidate_texture()`.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
-      Wrap, mag/min filter, LOD clamps and mip generation are applied;
-      anisotropy, the min filter's mip-vs-linear detail and GX's LOD bias are
-      not.
+      Wrap, mag/min filter and LOD clamps are applied; level 0 is uploaded
+      until the GX2 mip arena (surface.mipmaps, per-level pitch/offset) is
+      implemented. Anisotropy, the min filter's mip-vs-linear detail and GX's
+      LOD bias are not.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, blend and alpha test reach GX2; culling is translated
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the
