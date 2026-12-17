@@ -40,6 +40,10 @@ extern "C" {
 #define WII_MEM2_SIZE        (64u * 1024u * 1024u)
 /** @brief Guest base of the uncached MEM2 alias. */
 #define WII_MEM2_UNC_BASE    0xD0000000u
+/** @brief Address of Broadway's locked cache while HID2[LCE] is set. */
+#define WII_LOCKED_CACHE_BASE 0xE0000000u
+/** @brief Size of the locked cache: half the 32 KB L1 data cache. */
+#define WII_LOCKED_CACHE_SIZE 0x4000u
 /** @brief Guest base of the Broadway hardware register block. */
 #define WII_MMIO_BROADWAY    0xCC000000u
 /** @brief Guest base of the Hollywood hardware register block. */
@@ -101,6 +105,12 @@ struct wii_memory
    void *mmio_ctx;
    /** If true, unhandled MMIO reads return 0 and writes are ignored. */
    bool permissive_mmio;
+   /** True while the CPU has the locked cache enabled (HID2[LCE]): then
+    *  ::locked_cache is mapped at ::WII_LOCKED_CACHE_BASE. */
+   bool locked_cache_enabled;
+   /** Locked cache contents. It belongs to the CPU, but every guest access
+    *  (interpreted or recompiled) reaches memory through this map. */
+   uint8_t locked_cache[WII_LOCKED_CACHE_SIZE];
 };
 
 /**

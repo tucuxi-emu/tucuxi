@@ -80,6 +80,10 @@ semantic versioning once there is a release to version.
   invalidate or an eviction, as on hardware. A WiiWare boot program that
   clears its own memory from cached code now reaches the game. Fetches from
   the cache are also faster: about 13% on `console_demo`.
+- Broadway's locked cache: with HID2[LCE] set, 16 KB of scratch memory
+  appears at 0xE0000000 for loads, stores and `dcbz_l`, and the DMA_U/DMA_L
+  registers copy lines between it and main memory. Titles that use the SDK's
+  `LCEnable` no longer fault.
 
 ### Changed
 
