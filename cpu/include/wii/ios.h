@@ -162,6 +162,8 @@ typedef struct wii_ios
     *  because a guest can be owed two at once: one after a reply handshake,
     *  plus one for a deferred request it sent from that reply's callback. */
    unsigned ack_pending;
+   /** An acknowledgement (Y2) is posted and the guest has not cleared it. */
+   bool ack_unread;
    /** True while the guest is inside an interrupt handler. */
    bool irq_active;
    /** True when the current completion IRQ has not been acknowledged. */
