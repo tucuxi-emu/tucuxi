@@ -31,6 +31,11 @@ semantic versioning once there is a release to version.
   two rotating triangles showing the RGB5A3 and CI8/TLUT textures through
   TEV `GX_MODULATE`. It gives a Wii U or Cemu run long enough to see the
   textures and check `fallback_draws=0` in `sd:/vm_shaders.txt`.
+- GamePad buttons drive the guest's Wii Remote. `vm_test` attaches a virtual
+  Wii Remote in slot 0 and passes the GamePad's buttons to it (D-pad, A, B,
+  X as 1, Y as 2, + and -; no HOME, no motion) through
+  `vm_wpad_set_gamepad()`. A real Wii Remote on channel 0 takes the slot
+  instead.
 
 ### Changed
 

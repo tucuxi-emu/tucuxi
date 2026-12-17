@@ -567,12 +567,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
 #endif
 
    while (WHBProcIsRunning()) {
-      /* Read the GamePad every refresh, even though the guest does not use
-       * it yet: Aroma plugins (the screenshot button combo, for one) see
-       * the buttons only through the app's own VPADRead calls. */
+      /* Read the GamePad every refresh: its buttons drive the guest's Wii
+       * Remote in slot 0, and Aroma plugins (the screenshot button combo,
+       * for one) see the buttons only through the app's own VPADRead
+       * calls. A refresh with no new sample keeps the last buttons. */
       VPADStatus vpad;
       VPADReadError vpad_error;
-      (void)VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error);
+      if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
+          vpad_error == VPAD_READ_SUCCESS) {
+         vm_wpad_set_gamepad(true, vpad.hold);
+      } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
+         vm_wpad_set_gamepad(false, 0);
+      }
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
