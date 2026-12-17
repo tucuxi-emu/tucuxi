@@ -326,7 +326,7 @@ bench_result(void *ctx, const gx_shader_entry *entry, uint32_t compile_us)
 }
 
 static void
-bench_start(gx_shader_cache *cache)
+bench_start(gx_shader_cache *cache, unsigned guest_core)
 {
    static gx_shader_entry entries[256];
    static uint32_t queue[64];
@@ -336,7 +336,12 @@ bench_start(gx_shader_cache *cache)
    s_bench.last_present = s_bench.start;
    gx_shader_cache_init(cache, entries, 256, queue, 64);
    s_bench.queued = shader_bench_queue(cache);
-   /* Lower priority (a larger number) than the main thread, same core. */
+   /* Lower priority (a larger number) than the main thread, on the main
+    * core (ADR 0007), unless the guest took it for the recompiler (ADR
+    * 0009): the guest never sleeps, so on core 1 it would starve the compile
+    * thread, which then only starts CafeGLSL at exit and hangs it. Core 2
+    * is free in that layout. */
+   const unsigned compile_core = guest_core == 1u ? 2u : 1u;
    int priority = OSGetThreadPriority(OSGetCurrentThread()) + 8;
    if (priority > 31) {
       priority = 31;
@@ -351,7 +356,7 @@ bench_start(gx_shader_cache *cache)
                                  shader_bench_source,
                                  bench_result,
                                  &s_bench,
-                                 1,
+                                 compile_core,
                                  priority,
                                  store_path)) {
       WHBLogPrint("vm_test: could not start the shader compile thread");
@@ -563,7 +568,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
 
 #ifdef VM_HAVE_CAFEGLSL
    static gx_shader_cache shaders;
-   bench_start(&shaders);
+   bench_start(&shaders, guest_core);
 #endif
 
    while (WHBProcIsRunning()) {
@@ -613,17 +618,24 @@ run_with_graphics(vm_machine *machine, bool loaded)
 
    /* Leaving early stops the guest at its next frame boundary; it still
     * reports, with halt=step-limit. */
+   WHBLogPrint("vm_test: exit: stopping the guest thread");
    vm_runner_join(&runner);
+   WHBLogPrint("vm_test: exit: guest thread joined");
 #ifdef VM_HAVE_CAFEGLSL
+   WHBLogPrintf("vm_test: exit: stopping the shader compiler (initialized=%d)",
+                (int)s_compiler.initialized);
    vm_shader_compiler_stop(&s_compiler);
+   WHBLogPrint("vm_test: exit: shader compiler stopped");
    if (s_bench.reported) {
       bench_report();
       bench_append_presenting();
    }
    bench_append_drawing(&display);
+   WHBLogPrint("vm_test: exit: shader reports written");
 #endif
    /* The display first: it waits for the GPU, which may still use shaders. */
    vm_display_free(&display);
+   WHBLogPrint("vm_test: exit: display freed");
 #ifdef VM_HAVE_CAFEGLSL
    vm_shader_compiler_free_all(&shaders);
    vm_shader_compiler_free_vertex(&s_compiler);
@@ -685,13 +697,17 @@ main(int argc, char **argv)
 #endif
       /* Close the NAND's files before the card goes away. */
       vm_machine_destroy(&machine);
+      WHBLogPrint("vm_test: exit: machine destroyed");
       WHBUnmountSdCard();
+      WHBLogPrint("vm_test: exit: SD card unmounted");
    }
 
 #ifdef WII_HAVE_GXTOGX2
    /* run_with_graphics() returns once the user leaves the app. */
    WHBGfxShutdown();
+   WHBLogPrint("vm_test: exit: graphics shut down");
    WHBProcShutdown();
+   WHBLogPrint("vm_test: exit: ProcUI shut down");
    WHBLogUdpDeinit();
 #else
    while (WHBProcIsRunning()) {
