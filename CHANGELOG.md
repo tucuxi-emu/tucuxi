@@ -47,6 +47,9 @@ semantic versioning once there is a release to version.
   `/shared1/content.map`), and `GetDataDir` names the title's data
   directory. `GetTitleId` reports that title; `wii_ios_set_title()` sets it
   (the default is still the System Menu).
+- `run_guest` runs the guest as the title whose NAND directory holds the
+  program (`.../title/<hi>/<lo>/content/<id>.app`), or as `WII_TITLE_ID`,
+  so ES serves that title's contents.
 
 ### Changed
 
