@@ -1,19 +1,41 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file dsp.h
- * @brief Minimal DSP/ARAM register model.
+ * @brief DSP registers and a high-level model of its mailbox protocol.
  *
  * @defgroup wii_dsp DSP registers
  * @{
  *
- * libogc's `__dsp_bootstrap` polls `DSPCSR` at 0xCC00500A for `ARINT` and
- * checks the DSP status register for readiness. This model stores the 16-bit
- * register file and reports a ready DSP with ARINT set; it does not execute
- * DSP microcode or move ARAM data yet.
+ * libogc's `__dsp_bootstrap` polls `DSPCSR` at 0xCC00500A for `ARINT`, so
+ * the model reports ARINT set. It runs no DSP code. Instead it answers the
+ * mailboxes as the DSP's programs would (as Dolphin's DSP HLE does):
+ *
+ * - Boot ROM, after a reset (DSPCSR RES): greets with 0x8071FEED when HALT is
+ *   released, then takes the microcode upload mails (0x80F3A001 address,
+ *   0x80F3A002 length, 0x80F3C002 IMEM address, 0x80F3B002 DMEM length, each
+ *   followed by its value); 0x80F3D001 and the start PC boot the microcode.
+ * - The init code __OSInitAudioSystem runs (DSPCSR DSPINIT cleared): greets
+ *   with 0x80544348 when HALT is released.
+ * - The booted microcode is taken to be AX, the SDK's audio microcode. It
+ *   greets with DSP_INIT (0xDCD10000), answers resume (0xCDD10000) with
+ *   0xDCD10001, answers a command list (0xBABExxxx, then its address) with
+ *   DSP_YIELD (0xDCD10002) ::WII_DSP_YIELD_DELAY timebase ticks later, and
+ *   returns to the ROM on reset (0xCDD10002). Command lists are not run, so
+ *   there is no sound.
+ *
+ * Audio DMA (0xCC005030/32 address, 0xCC005036 length in 32-byte blocks,
+ * bit 15 enable) moves no data, but raises AIDINT when it starts and again as
+ * each block of 32 kHz stereo samples would finish; AX runs its audio frames
+ * from that interrupt.
+ *
+ * Mail to the DSP is taken at once. Mail from the microcode sets DSPCSR
+ * DSPINT (write 1 to clear). DSPINT and AIDINT raise the PI DSP interrupt
+ * while DSPINTMSK or AIDINTMSK is set.
  */
 
 #pragma once
 
+#include "wii/irq.h"
 #include "wii/types.h"
 
 #ifdef __cplusplus
@@ -30,6 +52,29 @@ extern "C" {
 #define WII_DSP_CSR_ARINT 0x0020u
 /** @brief DSP reset-in-progress bit. */
 #define WII_DSP_CSR_RESET 0x0001u
+/** @brief PI cause bit of the DSP interrupt. */
+#define WII_IRQ_PI_DSP (1u << 6)
+/** @brief Mails the DSP can hold for the CPU. */
+#define WII_DSP_MAILS 8u
+/** @brief Timebase ticks from a command list to AX's yield mail: Dolphin's
+ *  160,000 CPU cycles (some games hang when it comes sooner). */
+#define WII_DSP_YIELD_DELAY 13333u
+
+/** @brief What the DSP is running. */
+typedef enum wii_dsp_program
+{
+   WII_DSP_ROM = 0, /**< Boot ROM: microcode upload protocol. */
+   WII_DSP_INIT,    /**< __OSInitAudioSystem's init code. */
+   WII_DSP_AX       /**< A booted microcode, taken to be AX. */
+} wii_dsp_program;
+
+/** @brief A mail waiting for the CPU. */
+typedef struct wii_dsp_mail
+{
+   uint32_t mail;
+   bool interrupt;   /**< Sets DSPINT when it reaches the mailbox. */
+   uint64_t ready;   /**< Timebase from which the CPU can see it. */
+} wii_dsp_mail;
 
 /** @brief DSP register state. */
 typedef struct wii_dsp
@@ -38,11 +83,39 @@ typedef struct wii_dsp
    uint16_t regs[WII_DSP_SIZE / 2];
    /** True once the guest has asserted HALT. */
    bool halt_seen;
+   /** True while DSPCSR HALT is set. */
+   bool halted;
+   /** The program the DSP is running. */
+   wii_dsp_program program;
+   /** ROM: the upload mail whose value comes next, or 0. */
+   uint32_t rom_parameter;
+   /** AX: the next mail is a command list address. */
+   bool ax_next_is_list;
+   /** Mail for the CPU, oldest first; the first is in the mailbox once
+    *  ready. */
+   wii_dsp_mail mails[WII_DSP_MAILS];
+   unsigned mail_count;
+   /** Interrupt controller; not owned, may be NULL. */
+   wii_irq *irq;
+   /** The CPU's timebase; not owned, may be NULL (mail is then at once). */
+   const uint64_t *tb;
+   /** True while audio DMA runs. */
+   bool audio_dma;
+   /** Timebase at which the current audio DMA block ends. */
+   uint64_t audio_block_end;
 } wii_dsp;
 
 /** @brief Reset the register file. */
 void
 wii_dsp_init(wii_dsp *dsp);
+
+/** @brief Attach the interrupt controller and the CPU's timebase. */
+void
+wii_dsp_attach(wii_dsp *dsp, wii_irq *irq, const uint64_t *tb);
+
+/** @brief Deliver mail whose time has come; IOS calls it at safe points. */
+void
+wii_dsp_tick(wii_dsp *dsp);
 
 /**
  * @brief MMIO hook for the DSP register window.
