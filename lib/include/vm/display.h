@@ -56,6 +56,7 @@
 #include <stdint.h>
 
 #include <coreinit/messagequeue.h>
+#include <coreinit/mutex.h>
 #include <gx2/surface.h>
 
 #include "gx/frame_textures.h"
@@ -121,6 +122,8 @@ typedef struct vm_display
    /** Images the renderer already holds: the guest side skips decoding
     * them, and the renderer confirms each when it takes a frame. */
    gx_texture_cache texture_cache;
+   OSMutex texture_lock;             /**< Serializes the cache between the
+                                      *   guest's frame build and the renderer. */
    uint32_t tlut_loads;              /**< TLUT loads seen, to notice palette changes. */
    gx_frame slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
    gx_frame_textures slot_textures[VM_DISPLAY_SLOTS]; /**< Their decoded textures. */

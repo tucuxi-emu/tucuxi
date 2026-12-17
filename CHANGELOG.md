@@ -50,6 +50,9 @@ semantic versioning once there is a release to version.
   private one that never received entries. Cached images now stay bound
   across frames instead of becoming the white fallback after frame 1, and
   dropping a slot makes the next frame decode it again.
+- That shared texture cache is guarded by a mutex between the guest thread's
+  frame decode and the renderer's upload, so the two cannot change its slots
+  at the same time.
 - The texture arena's bump allocation accepted an aligned offset only when
   it was below the old water mark, so every upload after the first failed,
   evicted the previous image and reused its block. The check now rejects
