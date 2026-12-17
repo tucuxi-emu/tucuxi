@@ -223,6 +223,61 @@ service_bt(wii_ios *ios)
    }
 }
 
+/* ---- /dev/stm --------------------------------------------------------- */
+
+#define STM_EVENTHOOK  0x1000u
+#define STM_RELEASE_EH 0x3002u
+
+/* Complete the waiting event hook with @p result and @p event. */
+static bool
+stm_complete_hook(wii_ios *ios, uint32_t result, uint32_t event)
+{
+   if (!ios->stm_hook_request) {
+      return false;
+   }
+   if (result == 0 && ios->stm_hook_output_length >= 4u) {
+      (void) wii_mem_write(ios->memory, ios->stm_hook_output, 4, event);
+   }
+   write_deferred_result(ios, ios->stm_hook_request, result);
+   queue_reply(ios, ios->stm_hook_request);
+   ios->stm_hook_request = 0;
+   return true;
+}
+
+/* An STM ioctl. Returns true when the request completed now, false when it
+ * waits for an event. */
+static bool
+stm_ioctl(wii_ios *ios, uint32_t request, uint32_t fd, uint32_t ioctl, uint32_t output,
+          uint32_t output_length)
+{
+   if (fd == (uint32_t) ios->stm_eventhook_fd) {
+      if (ioctl != STM_EVENTHOOK || ios->stm_hook_request) {
+         write_request_result(ios, request, IPC_RESULT_INVALID);
+         return true;
+      }
+      ios->stm_hook_request = ios->ppcmsg;
+      ios->stm_hook_output = output;
+      ios->stm_hook_output_length = output_length;
+      return false;
+   }
+
+   if (ioctl == STM_RELEASE_EH) {
+      /* The hook returns with event 0; the SDK unregisters it this way. */
+      write_request_result(ios, request,
+                           stm_complete_hook(ios, 0, 0) ? 0u : IPC_RESULT_NOENT);
+      return true;
+   }
+   /* Idle, shutdown, hot reset, LEDs and dimming: nothing to model yet. */
+   write_request_result(ios, request, 0);
+   return true;
+}
+
+bool
+wii_ios_stm_event(wii_ios *ios, uint32_t event)
+{
+   return ios && stm_complete_hook(ios, 0, event);
+}
+
 /* Fail every read still waiting on an endpoint, e.g. when the device closes. */
 static void
 cancel_endpoint(wii_ios *ios, wii_ios_usb_endpoint *endpoint)
@@ -911,7 +966,8 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
    }
 }
 
-static void
+/* Returns true when the request completed now, false when it was deferred. */
+static bool
 handle_ioctl(wii_ios *ios, uint32_t request)
 {
    uint32_t fd = 0;
@@ -928,19 +984,23 @@ handle_ioctl(wii_ios *ios, uint32_t request)
        !wii_mem_read(ios->memory, request + 24u, 4, &output) ||
        !wii_mem_read(ios->memory, request + 28u, 4, &output_length)) {
       write_request_result(ios, request, IPC_RESULT_INVALID);
-      return;
+      return true;
+   }
+   if ((ios->stm_immediate_fd >= 0 && fd == (uint32_t) ios->stm_immediate_fd) ||
+       (ios->stm_eventhook_fd >= 0 && fd == (uint32_t) ios->stm_eventhook_fd)) {
+      return stm_ioctl(ios, request, fd, ioctl, physical_to_guest(output), output_length);
    }
    const wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
    if (fs && fs->kind == WII_IOS_FS_DEVICE) {
       write_request_result(ios, request, (uint32_t) fs_device_ioctl(
                                             ios, ioctl, input, input_length, output,
                                             output_length));
-      return;
+      return true;
    }
    if (fs) {
       write_request_result(ios, request,
                            (uint32_t) fs_file_ioctl(ios, fs, ioctl, output, output_length));
-      return;
+      return true;
    }
 
    if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
@@ -953,7 +1013,7 @@ handle_ioctl(wii_ios *ios, uint32_t request)
       } else {
          write_request_result(ios, request, IPC_RESULT_INVALID);
       }
-      return;
+      return true;
    }
 
    if (ios->wpad && ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd &&
@@ -967,13 +1027,14 @@ handle_ioctl(wii_ios *ios, uint32_t request)
           !wii_wpad_read(ios->wpad, slot, &report) ||
           !write_wpad_wire(ios, guest, &report)) {
          write_request_result(ios, request, IPC_RESULT_INVALID);
-         return;
+         return true;
       }
       write_request_result(ios, request, 0);
-      return;
+      return true;
    }
 
    write_request_result(ios, request, IPC_RESULT_INVALID);
+   return true;
 }
 
 /* USB control message (6 in, 1 io): bmRequestType, bRequest, wValue, wIndex,
@@ -1508,6 +1569,8 @@ handle_request(wii_ios *ios)
 
       const bool is_bt = strcmp(path, WII_IOS_BT_PATH) == 0 && ios->bt != NULL;
       const bool is_di = strcmp(path, "/dev/di") == 0;
+      const bool is_stm_immediate = strcmp(path, "/dev/stm/immediate") == 0;
+      const bool is_stm_eventhook = strcmp(path, "/dev/stm/eventhook") == 0;
       const bool is_device = strncmp(path, "/dev/", 5) == 0;
       if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
          /* /dev/fs and every path outside /dev/ belong to the FS module. */
@@ -1520,7 +1583,7 @@ handle_request(wii_ios *ios)
          write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||
-          is_di ||
+          is_di || is_stm_immediate || is_stm_eventhook ||
           (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL) ||
           is_bt) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
@@ -1532,6 +1595,12 @@ handle_request(wii_ios *ios)
          }
          if (is_di) {
             ios->di_fd = (int) fd;
+         }
+         if (is_stm_immediate) {
+            ios->stm_immediate_fd = (int) fd;
+         }
+         if (is_stm_eventhook) {
+            ios->stm_eventhook_fd = (int) fd;
          }
          /* An OPEN reply returns the descriptor as the request result; libogc
           * ignores the union/fd word when returning from IOS_Open. */
@@ -1555,7 +1624,21 @@ handle_request(wii_ios *ios)
       if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
          ios->di_fd = -1;
       }
+      if (ios->stm_immediate_fd >= 0 && fd == (uint32_t) ios->stm_immediate_fd) {
+         ios->stm_immediate_fd = -1;
+      }
+      const bool stm_hook_closed =
+         ios->stm_eventhook_fd >= 0 && fd == (uint32_t) ios->stm_eventhook_fd;
+      if (stm_hook_closed) {
+         ios->stm_eventhook_fd = -1;
+      }
       write_request_result(ios, request, 0);
+      if (stm_hook_closed && ios->stm_hook_request) {
+         /* A hook still waiting fails; its reply follows the close reply. */
+         queue_reply(ios, ios->ppcmsg);
+         complete = false;
+         (void) stm_complete_hook(ios, IPC_RESULT_INVALID, 0);
+      }
       if (ios->bt_fd >= 0 && fd == (uint32_t) ios->bt_fd) {
          /* Reads still waiting on the closed device fail; their replies
           * follow the close reply. */
@@ -1573,7 +1656,7 @@ handle_request(wii_ios *ios)
       handle_file_command(ios, request, command);
       break;
    case IPC_CMD_IOCTL:
-      handle_ioctl(ios, request);
+      complete = handle_ioctl(ios, request);
       break;
    case IPC_CMD_IOCTLV:
       complete = handle_ioctlv(ios, request);
@@ -1611,6 +1694,8 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    ios->wpad_fd = -1;
    ios->bt_fd = -1;
    ios->di_fd = -1;
+   ios->stm_immediate_fd = -1;
+   ios->stm_eventhook_fd = -1;
    ios->title_id = WII_IOS_DEFAULT_TITLE;
    for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
       ios->es_contents[i].file = -1;

@@ -106,6 +106,12 @@ typedef struct wii_ios_usb_endpoint
 /** @brief Title ID the guest runs as until ::wii_ios_set_title: the System Menu. */
 #define WII_IOS_DEFAULT_TITLE 0x0000000100000002ull
 
+/** @name /dev/stm/eventhook events (WiiBrew "/dev/stm/eventhook")
+ *  @{ */
+#define WII_STM_EVENT_RESET 0x00020000u /**< Reset button pressed. */
+#define WII_STM_EVENT_POWER 0x00000800u /**< Power button pressed. */
+/** @} */
+
 /** @brief An open ES content: a NAND file read on the guest's behalf. */
 typedef struct wii_ios_es_content
 {
@@ -162,6 +168,15 @@ typedef struct wii_ios
    wii_di *di;
    /** Descriptor returned for `/dev/di`, or -1 when not open. */
    int di_fd;
+   /** Descriptor returned for `/dev/stm/immediate`, or -1 when not open. */
+   int stm_immediate_fd;
+   /** Descriptor returned for `/dev/stm/eventhook`, or -1 when not open. */
+   int stm_eventhook_fd;
+   /** Physical address of the event-hook request waiting for an event, or 0. */
+   uint32_t stm_hook_request;
+   /** Its output buffer (guest address) and length. */
+   uint32_t stm_hook_output;
+   uint32_t stm_hook_output_length;
    /** Optional NAND behind `/dev/fs` and file paths; not owned. */
    wii_nand *nand;
    /** Open `/dev/fs` and NAND file descriptors (used when @ref nand is set). */
@@ -231,6 +246,18 @@ wii_ios_set_title(wii_ios *ios, uint64_t title_id);
  */
 bool
 wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision);
+
+/**
+ * @brief Deliver a power or reset button event to the guest.
+ *
+ * Completes the request waiting on `/dev/stm/eventhook` (the SDK keeps one
+ * there from startup) with @p event (::WII_STM_EVENT_RESET or
+ * ::WII_STM_EVENT_POWER) in its output buffer.
+ *
+ * @return true if a hook was waiting.
+ */
+bool
+wii_ios_stm_event(wii_ios *ios, uint32_t event);
 
 /**
  * @brief Attach an interrupt controller.
