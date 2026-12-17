@@ -261,7 +261,8 @@ vm_display_present(vm_display *display, const float rgb[3])
          const gx_frame *slot = message.message;
          const uint32_t index = (uint32_t) (slot - display->slots);
          const OSTime start = OSGetSystemTime();
-         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index]);
+         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index],
+                             &display->texture_cache);
          const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
          if (us > display->max_upload_us) {
             display->max_upload_us = us;

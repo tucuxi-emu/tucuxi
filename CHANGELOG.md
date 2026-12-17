@@ -46,6 +46,15 @@ semantic versioning once there is a release to version.
   leaked the old arena block. Texture upload now writes level 0 only; the
   previous mip code wrote levels past `surface.imageSize` with
   `surface.mipmaps` unset, which could corrupt or crash sampling.
+- The GX2 renderer uses the frame builder's texture cache instead of a
+  private one that never received entries. Cached images now stay bound
+  across frames instead of becoming the white fallback after frame 1, and
+  dropping a slot makes the next frame decode it again.
+- The texture arena's bump allocation accepted an aligned offset only when
+  it was below the old water mark, so every upload after the first failed,
+  evicted the previous image and reused its block. The check now rejects
+  only overflow and sizes past the arena; `gx_libogc_textured_spin` shows
+  both its RGB5A3 checkerboard and its CI8/TLUT ramp in Cemu.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

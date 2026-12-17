@@ -175,7 +175,6 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    fill_texture(&renderer->white, white_texel);
    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, renderer->white.surface.image,
                  renderer->white.surface.imageSize);
-   gx_texture_cache_reset(&renderer->texture_cache);
    /* Everything the frame loop needs is allocated now, so drawing never
     * waits on the allocator, whose lock the compile thread holds much of
     * the time. */
@@ -285,7 +284,10 @@ align_up(uint32_t value, uint32_t alignment)
 static GX2Texture *
 held_texture(gx2_renderer *renderer, uint32_t slot, const gx_texture_image_key *key)
 {
-   const gx_texture_cache_entry *entry = gx_texture_cache_get(&renderer->texture_cache, slot);
+   if (!renderer->texture_cache) {
+      return NULL;
+   }
+   const gx_texture_cache_entry *entry = gx_texture_cache_get(renderer->texture_cache, slot);
    if (!entry || !entry->used || !gx_texture_image_of_equal(&entry->key, key)) {
       return NULL;
    }
@@ -313,7 +315,8 @@ arena_reserve(gx2_renderer *renderer, uint32_t size, uint32_t alignment)
       }
    }
    const uint32_t offset = align_up(renderer->arena_used, alignment);
-   if (offset > renderer->arena_used || size > GX2_RENDERER_TEXTURE_ARENA - offset) {
+   if (offset < renderer->arena_used || offset > GX2_RENDERER_TEXTURE_ARENA ||
+       size > GX2_RENDERER_TEXTURE_ARENA - offset) {
       return NULL;
    }
    renderer->arena_used = offset + size;
@@ -332,6 +335,21 @@ arena_release(gx2_renderer *renderer, uint8_t *image)
    }
    renderer->arena_free[renderer->arena_free_count++] =
       (uint32_t) (image - renderer->texture_arena);
+}
+
+/* Drop a renderer texture slot: its image, its GX2 state and its cache
+ * entry (so the guest-side build decodes the image again next frame). */
+static void
+release_texture(gx2_renderer *renderer, uint32_t slot)
+{
+   GX2Texture *texture = &renderer->textures[slot];
+   if (texture->surface.image) {
+      arena_release(renderer, texture->surface.image);
+   }
+   memset(texture, 0, sizeof(*texture));
+   if (renderer->texture_cache) {
+      gx_texture_cache_drop(renderer->texture_cache, slot);
+   }
 }
 
 /* Describe the texture in a slot and find it image memory: keep the memory
@@ -386,7 +404,8 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
       const gx_texture_cache_entry *oldest = NULL;
       uint32_t oldest_slot = 0;
       for (uint32_t i = 0; i < GX2_RENDERER_TEXTURES; i++) {
-         const gx_texture_cache_entry *entry = gx_texture_cache_get(&renderer->texture_cache, i);
+         const gx_texture_cache_entry *entry =
+            renderer->texture_cache ? gx_texture_cache_get(renderer->texture_cache, i) : NULL;
          if (i == slot || !entry) {
             continue;
          }
@@ -398,10 +417,7 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
       if (!oldest) {
          break; /* Nothing else to free: too big for the arena. */
       }
-      GX2Texture *victim = &renderer->textures[oldest_slot];
-      arena_release(renderer, victim->surface.image);
-      memset(victim, 0, sizeof(*victim));
-      gx_texture_cache_drop(&renderer->texture_cache, oldest_slot);
+      release_texture(renderer, oldest_slot);
       renderer->texture_evictions++;
       texture = prepare_texture(renderer, slot, source->map.width, source->map.height, wanted);
    }
@@ -415,7 +431,9 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
    if (wanted > 1u) {
       renderer->mip_levels += wanted;
    }
-   gx_texture_cache_set_levels(&renderer->texture_cache, slot, wanted);
+   if (renderer->texture_cache) {
+      gx_texture_cache_set_levels(renderer->texture_cache, slot, wanted);
+   }
    return texture;
 }
 
@@ -449,8 +467,7 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
          } else {
             /* The cache promised it but the slot does not hold it: draw
              * white rather than sample another image. */
-            memset(&renderer->textures[slot], 0, sizeof(renderer->textures[slot]));
-            gx_texture_cache_drop(&renderer->texture_cache, slot);
+            release_texture(renderer, slot);
          }
          continue;
       }
@@ -459,28 +476,24 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
          upload_new_texture(renderer, slot, source, texels);
       } else if (source->decoded) {
          /* Decoded with an empty pool: a caller that built without one. */
-         memset(&renderer->textures[slot], 0, sizeof(renderer->textures[slot]));
-         gx_texture_cache_drop(&renderer->texture_cache, slot);
+         release_texture(renderer, slot);
       } else {
          /* Undecodable, or no room in the guest pool. A held image at
           * another address must not be sampled as this one. */
-         gx_texture_cache_drop(&renderer->texture_cache, slot);
-         GX2Texture *held = &renderer->textures[slot];
-         if (held->surface.image) {
-            arena_release(renderer, held->surface.image);
-            memset(held, 0, sizeof(*held));
-         }
+         release_texture(renderer, slot);
       }
    }
 }
 
+
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
-                    const gx_frame_textures *textures)
+                    const gx_frame_textures *textures, gx_texture_cache *texture_cache)
 {
    if (!renderer || !renderer->ready) {
       return;
    }
+   renderer->texture_cache = texture_cache;
    /* The GPU may still read last frame's buffers and textures. */
    GX2DrawDone();
    renderer->draw_count = 0;
