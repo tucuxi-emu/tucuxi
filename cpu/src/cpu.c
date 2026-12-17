@@ -831,6 +831,45 @@ unsupported(wii_cpu *cpu)
 /* ---- Instruction cache ------------------------------------------------ */
 
 #define SPR_HID0 1008u
+#define SPR_HID2 920u
+#define SPR_DMA_L 923u
+#define DMA_U_SLOT 0x0Au /* DMA_U (0x39A) */
+#define DMA_L_SLOT 0x0Bu /* DMA_L (0x39B) */
+#define HID2_LCE 0x10000000u
+#define DMA_L_LD 0x10u
+#define DMA_L_T 0x02u
+#define DMA_L_F 0x01u
+
+/* A locked-cache DMA (750CL user manual, "Locked cache"): DMA_U holds the
+ * memory address and the high five bits of the line count, DMA_L the cache
+ * address, the low two count bits and the direction. It runs at once, so
+ * the queue (HID2[DMAQL]) always reads empty and T clears. */
+static void
+locked_cache_dma(wii_cpu *cpu)
+{
+   uint32_t *dma_l = &cpu->spr_high[DMA_L_SLOT];
+   const uint32_t dma_u = cpu->spr_high[DMA_U_SLOT];
+
+   if (*dma_l & DMA_L_T) {
+      unsigned lines = ((dma_u & 0x1Fu) << 2) | ((*dma_l >> 2) & 3u);
+      const uint32_t memory_address = dma_u & ~31u;
+      const uint32_t cache_address = *dma_l & ~31u;
+      uint8_t line[32];
+
+      if (lines == 0) {
+         lines = 128;
+      }
+      for (unsigned i = 0; i < lines; i++) {
+         const uint32_t from = (*dma_l & DMA_L_LD) ? memory_address : cache_address;
+         const uint32_t to = (*dma_l & DMA_L_LD) ? cache_address : memory_address;
+         if (!wii_mem_read_bytes(cpu->memory, from + i * 32u, line, sizeof(line)) ||
+             !wii_mem_write_bytes(cpu->memory, to + i * 32u, line, sizeof(line))) {
+            break;
+         }
+      }
+   }
+   *dma_l &= ~(DMA_L_T | DMA_L_F);
+}
 #define HID0_SLOT 0x30u /* spr_high index of HID0 (0x3F0) */
 #define ICACHE_PHYSICAL 0x1FFFFFE0u
 
@@ -2621,6 +2660,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             if (spr == SPR_HID0 && (*slot & WII_HID0_ICFI)) {
                icache_invalidate_all(&cpu->icache);
                *slot &= ~WII_HID0_ICFI;
+            } else if (spr == SPR_HID2) {
+               cpu->memory->locked_cache_enabled = (*slot & HID2_LCE) != 0;
+            } else if (spr == SPR_DMA_L) {
+               locked_cache_dma(cpu);
             }
          } else if ((slot = bat_slot(cpu, spr)) != NULL) {
             *slot = cpu->gpr[rd];
