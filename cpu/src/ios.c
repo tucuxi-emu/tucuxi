@@ -1407,6 +1407,7 @@ wii_ios_tick(wii_ios *ios)
    if (ios->ack_pending > 0) {
       ios->ack_pending--;
       ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x22u;
+      ios->ack_unread = true;
       if (ios->irq) {
          wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
       }
@@ -1482,8 +1483,13 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       case IPC_REG_PPCMSG:
          ios->ppcmsg = *value;
          break;
-      case IPC_REG_PPCCTRL:
-         ios->ppcctrl = *value;
+      case IPC_REG_PPCCTRL: {
+         /* Y2 is cleared by writing 1. The SDK's reply handler writes X2
+          * (0x38) without it; if the acknowledgement was posted before that
+          * write, it stays posted, with its interrupt. */
+         const bool keep_ack = ios->ack_unread && !(*value & 0x02u);
+         ios->ack_unread = keep_ack;
+         ios->ppcctrl = *value | (keep_ack ? 0x02u : 0u);
          if (*value & 0x01u) {
             handle_request(ios);
          }
@@ -1501,9 +1507,13 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
             if ((*value & 0x08u) && ios->completion_latched) {
                break;
             }
+            if (keep_ack) {
+               break;
+            }
             wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);
          }
          break;
+      }
       case IPC_REG_ARMMSG:
          ios->armmsg = *value;
          break;
