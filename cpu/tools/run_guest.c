@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "wii/boot.h"
 #include "wii/bt.h"
 #include "wii/bt_remote.h"
 #include "wii/cpu.h"
@@ -423,6 +424,17 @@ main(int argc, char **argv)
    }
 
    memory.permissive_mmio = true;
+   /* The low-memory boot information the Wii U build writes too (arena and
+    * IPC buffer bounds, IOS version, ...). Retail code reads it: the SDK
+    * takes its MEM2 arena from the IPC buffer bounds at 0x80003130.
+    * WII_GAME_ID sets the four-character game ID (default "TEST"). */
+   if (!wii_init_boot_info(&memory, getenv("WII_GAME_ID"))) {
+      fprintf(stderr, "failed to write the boot information\n");
+      free(file_data);
+      free(mem1);
+      free(mem2);
+      return 2;
+   }
    wii_ios ios;
    wii_irq irq;
    wii_dsp dsp;
