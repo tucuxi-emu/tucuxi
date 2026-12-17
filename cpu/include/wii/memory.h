@@ -49,6 +49,9 @@ extern "C" {
 #define WII_MMIO_BROADWAY_SIZE 0x10000u
 /** @brief Size of the Hollywood MMIO block. */
 #define WII_MMIO_SIZE        0x8000u
+/** @brief Guest base of the Hollywood block's 0x0D800000 alias (IPC, GPIO and
+ * the other Starlet-side registers); WII_MMIO_SIZE long. */
+#define WII_MMIO_HOLLYWOOD_ALT 0xCD800000u
 /** @brief Guest base of the IPC doorbell registers. */
 #define WII_MMIO_IPC         0xCD800000u
 /** @brief Size of the IPC register block. */

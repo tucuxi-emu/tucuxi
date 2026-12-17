@@ -117,6 +117,10 @@ semantic versioning once there is a release to version.
   data section, which zeroing after the copy then erased. A physical entry
   in MEM1 or MEM2 is now accepted, and BSS is cleared before the sections
   are copied.
+- Only the IPC and GPIO registers of the 0xCD800000 Hollywood block were
+  mapped, so any other register there (a channel's boot program sets
+  0xCD800018) took a DSI on the host. The whole block now reaches the MMIO
+  handler, and unmodelled registers read as zero as on the Wii U build.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
