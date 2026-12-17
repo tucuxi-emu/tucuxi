@@ -2298,20 +2298,19 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          break;
       }
       case 459: /* divwu */
-         if (cpu->gpr[rb] == 0) {
-            cpu->halt = WII_HALT_INVALID_INSTRUCTION;
-            return cpu->halt;
-         }
-         cpu->gpr[rd] = cpu->gpr[ra] / cpu->gpr[rb];
+         /* By zero rD is undefined and nothing traps; give 0. */
+         cpu->gpr[rd] = cpu->gpr[rb] ? cpu->gpr[ra] / cpu->gpr[rb] : 0u;
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 491: /* divw */
+         /* By zero rD is undefined and nothing traps; give 0, or -1 for a
+          * negative dividend (the quotient's sign). */
          if (cpu->gpr[rb] == 0) {
-            cpu->halt = WII_HALT_INVALID_INSTRUCTION;
-            return cpu->halt;
+            cpu->gpr[rd] = (cpu->gpr[ra] & 0x80000000u) ? 0xFFFFFFFFu : 0u;
+         } else {
+            cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
+                                       (int32_t) cpu->gpr[rb]);
          }
-         cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
-                                    (int32_t) cpu->gpr[rb]);
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 200: /* subfze */

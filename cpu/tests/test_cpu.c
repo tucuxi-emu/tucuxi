@@ -1512,6 +1512,31 @@ WII_TEST(cpu_update_indexed_loads_and_stores)
    fixture_free(&fixture);
 }
 
+/* A divide by zero is not an exception on the 750CL: the architecture leaves
+ * rD undefined and execution continues. SDK code reaches it (font setup with
+ * an empty font), so it must not stop the guest. XO 491 divw, 459 divwu. */
+WII_TEST(cpu_divide_by_zero_continues)
+{
+   const uint32_t code[] = {
+      0x38600007u, /* li r3, 7 */
+      0x38E0FFF9u, /* li r7, -7 */
+      0x38800000u, /* li r4, 0 */
+      0x7CA323D6u, /* divw r5, r3, r4 */
+      0x7CC723D6u, /* divw r6, r7, r4 */
+      0x7D032396u, /* divwu r8, r3, r4 */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.gpr[5] = fixture.cpu.gpr[6] = fixture.cpu.gpr[8] = 0x12345678u;
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0u);
+   WII_CHECK_U32(fixture.cpu.gpr[6], 0xFFFFFFFFu);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0u);
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_paired_single_arithmetic)
 {
    const uint32_t code[] = {
