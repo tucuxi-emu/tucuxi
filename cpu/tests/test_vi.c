@@ -83,9 +83,16 @@ WII_TEST(vi_display_interrupts_follow_the_beam)
    WII_CHECK_U32(vi_read16(&f.vi, 0x2C), 263u);
    vi_write16(&f.vi, 0x30, vi_read16(&f.vi, 0x30) & ~0x8000u);
 
-   /* Ten frames later: both lines fired again, two interrupts a frame. */
-   f.tb = 10u * frame + di0;
-   wii_vi_tick(&f.vi);
+   /* Ten frames later: both lines fired again, two interrupts a frame. The
+    * VI is ticked at least once a frame, as the CPU loop does; a longer gap
+    * is a timebase write (vi_timebase_jump_does_not_replay_missed_fields). */
+   while (f.tb < 10u * frame + di0) {
+      f.tb += frame / 4u;
+      if (f.tb > 10u * frame + di0) {
+         f.tb = 10u * frame + di0;
+      }
+      wii_vi_tick(&f.vi);
+   }
    WII_CHECK_U32(f.vi.interrupts, 22u);
    WII_CHECK_U32(f.vi.frames, 10u);
 }
@@ -113,6 +120,38 @@ WII_TEST(vi_next_event_is_the_next_display_interrupt)
    WII_CHECK(wii_irq_pending(&f.irq));
 
    WII_CHECK(wii_vi_next_event(NULL) == UINT64_MAX);
+}
+
+/* The VI runs on its own clock, not the timebase. When the guest sets the
+ * timebase forward (the SDK loads it from the RTC at boot), the VI must not
+ * replay every field in between: it carries on from the new time. */
+WII_TEST(vi_timebase_jump_does_not_replay_missed_fields)
+{
+   vi_fixture f;
+   const uint64_t frame = 2u * WII_VI_TB_HZ / 60u;
+
+   setup_ntsc(&f, 0x00100000u);
+   while (f.tb < 3u * frame) {
+      f.tb += frame / 2u;
+      wii_vi_tick(&f.vi);
+   }
+   WII_CHECK_U32(f.vi.frames, 3u);
+   const uint32_t before = f.vi.interrupts;
+
+   f.tb = 0x0028E0129C048000ull;
+   wii_vi_tick(&f.vi);
+   WII_CHECK(f.vi.interrupts - before <= 2u);
+   WII_CHECK(f.vi.frames <= 4u);
+   WII_CHECK(wii_vi_next_event(&f.vi) > f.tb);
+   WII_CHECK(wii_vi_next_event(&f.vi) <= f.tb + frame);
+
+   /* Ordinary time keeps working after the jump. */
+   const uint32_t frames = f.vi.frames;
+   for (unsigned i = 0; i < 20u; i++) {
+      f.tb += frame / 2u;
+      wii_vi_tick(&f.vi);
+   }
+   WII_CHECK_U32(f.vi.frames, frames + 10u);
 }
 
 WII_TEST(vi_disabled_raises_nothing)
