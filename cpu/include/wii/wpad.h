@@ -24,7 +24,12 @@ extern "C" {
 /** @brief Number of Wii Remote slots understood by the model. */
 #define WII_WPAD_MAX_SLOTS 4
 
-/** @brief Canonical Wii Remote button bits, matching the libogc WPAD mask. */
+/**
+ * @brief Canonical Wii Remote button bits, in the Wii U/RVL SDK WPAD layout
+ *        (padscore's WPAD_BUTTON_*). libogc's mask and the remote's HID
+ *        reports put the two bytes the other way round; wii_bt_remote
+ *        converts when it builds a report.
+ */
 #define WII_WPAD_BUTTON_LEFT  0x0001u
 #define WII_WPAD_BUTTON_RIGHT 0x0002u
 #define WII_WPAD_BUTTON_DOWN  0x0004u

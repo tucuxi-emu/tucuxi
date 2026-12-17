@@ -537,6 +537,60 @@ WII_TEST(bt_remote_answers_status_and_reads_calibration)
    WII_CHECK_U32(bt.acl_in.count, 0u);
 }
 
+/* Every core button lands on its wire bit, and the accelerometer's low bits
+ * on theirs. The layout is the Wii Remote's (WiiBrew "Wiimote", core
+ * buttons), not the model's: byte 0 holds the D-pad and +, with X's two low
+ * bits in bits 5-6; byte 1 holds 2, 1, B, A, - and HOME, with Y's and Z's
+ * bit 1 in bits 5 and 6. */
+WII_TEST(bt_remote_core_buttons_use_wire_layout)
+{
+   static const struct
+   {
+      uint32_t model;
+      uint8_t byte0;
+      uint8_t byte1;
+   } cases[] = {
+      {WII_WPAD_BUTTON_LEFT, 0x01u, 0x00u},  {WII_WPAD_BUTTON_RIGHT, 0x02u, 0x00u},
+      {WII_WPAD_BUTTON_DOWN, 0x04u, 0x00u},  {WII_WPAD_BUTTON_UP, 0x08u, 0x00u},
+      {WII_WPAD_BUTTON_PLUS, 0x10u, 0x00u},  {WII_WPAD_BUTTON_2, 0x00u, 0x01u},
+      {WII_WPAD_BUTTON_1, 0x00u, 0x02u},     {WII_WPAD_BUTTON_B, 0x00u, 0x04u},
+      {WII_WPAD_BUTTON_A, 0x00u, 0x08u},     {WII_WPAD_BUTTON_MINUS, 0x00u, 0x10u},
+      {WII_WPAD_BUTTON_HOME, 0x00u, 0x80u},
+   };
+
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   connect_test_remote(&bt, &remote);
+   const uint16_t control = open_hid_channel(&bt, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   const uint8_t set_mode[] = {0xA2, 0x12, 0x06, 0x30, 0x00};
+   WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+   expect_ack(&bt, control, intr, 0x12u);
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+      WII_CHECK(wii_wpad_set_buttons(&wpad, 0, cases[i].model));
+      wii_bt_remote_update(&bt, &remote, &wpad);
+      const uint8_t *report = pop_hid(&bt, intr, packet, &payload_length);
+      WII_CHECK_U32(report[1], 0x30u);
+      WII_CHECK_U32(report[2], cases[i].byte0);
+      WII_CHECK_U32(report[3], cases[i].byte1);
+   }
+
+   /* X = 0x203 (low bits 3), Y = Z = 0x202 (bit 1 set). */
+   WII_CHECK(wii_wpad_set_buttons(&wpad, 0, 0));
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 0x203, 0x202, 0x202));
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   const uint8_t *report = pop_hid(&bt, intr, packet, &payload_length);
+   WII_CHECK_U32(report[2], 0x60u);
+   WII_CHECK_U32(report[3], 0x60u);
+   WII_CHECK_U32(report[4], 0x80u);
+}
+
 WII_TEST(bt_remote_streams_input_reports)
 {
    wii_bt bt;
@@ -561,7 +615,9 @@ WII_TEST(bt_remote_streams_input_reports)
    const uint8_t *report = pop_hid(&bt, intr, packet, &payload_length);
    WII_CHECK_U32(report[0], 0xA1u);
    WII_CHECK_U32(report[1], 0x30u);
-   WII_CHECK_U32((report[2] << 8) | report[3], 0x0A00u); /* A and 1, big-endian */
+   /* Wire layout (WiiBrew, core buttons): A is byte 1 bit 3, 1 is bit 1. */
+   WII_CHECK_U32(report[2], 0x00u);
+   WII_CHECK_U32(report[3], 0x0Au);
    WII_CHECK_U32(report[4], 0x80u); /* accel x MSB */
    WII_CHECK_U32(report[5], 0x80u);
    WII_CHECK_U32(report[6], 0x80u);

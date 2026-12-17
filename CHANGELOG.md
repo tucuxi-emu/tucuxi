@@ -89,6 +89,10 @@ semantic versioning once there is a release to version.
   `-Werror=stringop-overread` rejects it, so the Linux CI build had failed on
   `main` since 2026-12-14. Only the OUI is copied now; the address is
   unchanged.
+- Wii Remote reports put the core button bytes the wrong way round: a
+  guest pressing A saw D-pad up. `cpu/src/bt_remote.c` now converts the
+  model's Wii U/SDK button mask to the remote's wire layout, and places the
+  accelerometer's low bits where the remote does.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
