@@ -171,6 +171,16 @@ wii_vi_tick(wii_vi *vi)
       return;
    }
 
+   /* More than a frame behind means the guest set the timebase forward (the
+    * SDK loads it from the RTC). The VI has its own clock and never saw that
+    * time pass: move the beam by whole frames, keeping its phase, instead of
+    * replaying every field in between. */
+   if (t > vi->cursor && t - vi->cursor > vi->frame_ticks) {
+      const uint64_t skip = (t - vi->cursor) / vi->frame_ticks * vi->frame_ticks;
+      vi->anchor += skip;
+      vi->cursor += skip;
+   }
+
    for (;;) {
       uint64_t earliest = UINT64_MAX;
       unsigned which = 4;

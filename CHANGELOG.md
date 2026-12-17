@@ -128,6 +128,10 @@ semantic versioning once there is a release to version.
   mapped, so any other register there (a channel's boot program sets
   0xCD800018) took a DSI on the host. The whole block now reaches the MMIO
   handler, and unmodelled registers read as zero as on the Wii U build.
+- When a guest set the timebase forward (the SDK loads it from the RTC at
+  boot), the VI replayed every display interrupt of the skipped time, one
+  at a time: billions of loop iterations. The VI now moves its beam by whole
+  frames past such a jump, since its own clock never saw that time.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
