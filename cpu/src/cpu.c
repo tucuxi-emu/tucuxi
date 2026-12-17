@@ -2465,10 +2465,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       case 202: /* addze */
       case 232: /* subfme */
       case 234: { /* addme */
-         /* Add zero or minus one, or subtract them, with XER[CA] as carry in.
-          * Subtraction is computed as ~rd + operand + carry. */
+         /* rD = (rA) or ~(rA), plus zero or minus one, plus XER[CA]. */
          const uint32_t carry = (cpu->xer >> 29) & 1u;
-         const uint32_t a = (xo == 200 || xo == 232) ? ~cpu->gpr[rd] : cpu->gpr[rd];
+         const uint32_t a = (xo == 200 || xo == 232) ? ~cpu->gpr[ra] : cpu->gpr[ra];
          const uint32_t b = (xo == 232 || xo == 234) ? ~0u : 0u;
          const uint64_t sum = (uint64_t)a + b + carry;
          const uint32_t result = (uint32_t)sum;

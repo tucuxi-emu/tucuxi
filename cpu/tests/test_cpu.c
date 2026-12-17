@@ -1471,6 +1471,40 @@ WII_TEST(cpu_addze_extsh_and_stwux)
    fixture_free(&fixture);
 }
 
+/* addze, addme, subfze and subfme take their operand from rA, not rD
+ * (750CL manual, chapter 12): rD = (rA) + CA, (rA) + CA - 1, ~(rA) + CA and
+ * ~(rA) + CA - 1. Encodings: 31 << 26 | rD << 21 | rA << 16 | XO << 1, with
+ * XO 202, 234, 200 and 232. Here rD = r6 holds unrelated data and rA = r8. */
+WII_TEST(cpu_add_extended_zero_forms_read_ra)
+{
+   static const struct
+   {
+      uint32_t instruction;
+      uint32_t result;
+      bool carry;
+   } cases[] = {
+      { 0x7CC80194u, 0x00000029u, false }, /* addze r6, r8 */
+      { 0x7CC801D4u, 0x00000028u, true },  /* addme r6, r8 */
+      { 0x7CC80190u, 0xFFFFFFD8u, false }, /* subfze r6, r8 */
+      { 0x7CC801D0u, 0xFFFFFFD7u, true },  /* subfme r6, r8 */
+   };
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(cases); i++) {
+      const uint32_t code[] = { cases[i].instruction, 0x44000002u };
+      cpu_fixture fixture;
+
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.gpr[6] = 0x04000280u;
+      fixture.cpu.gpr[8] = 0x28u;
+      fixture.cpu.xer = 1u << 29;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK_U32(fixture.cpu.gpr[6], cases[i].result);
+      WII_CHECK_U32(fixture.cpu.gpr[8], 0x28u);
+      WII_CHECK(((fixture.cpu.xer >> 29) & 1u) == (cases[i].carry ? 1u : 0u));
+      fixture_free(&fixture);
+   }
+}
+
 /* The X-form update loads and stores (opcode 31): EA = (rA) + (rB), then
  * rA = EA. Encodings are opcode 31 << 26 | rD/rS << 21 | rA << 16 | rB << 11
  * | XO << 1, with XO 55 lwzux, 119 lbzux, 311 lhzux, 375 lhaux, 247 stbux
