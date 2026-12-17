@@ -268,6 +268,10 @@ without interpreter faults or scheduler stalls.
       `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the remote,
       `WPAD_Probe(0)` returns `WPAD_ERR_NONE` and reports carry the injected
       buttons. Still open: the same run on a retail Wii U.
+- [ ] GamePad as a Wii Remote. `vm_test` attaches the virtual remote and
+      feeds slot 0 the GamePad's buttons when no real remote holds channel 0;
+      build verified, console input unverified. Next: motion, and mixing or
+      switching between the GamePad and real Wii Remotes.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc

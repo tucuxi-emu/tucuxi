@@ -12,6 +12,11 @@ semantic versioning once there is a release to version.
   Menu (`tools/wiiuprogs/meta/icon.png`, 128x128), and the README shows it
   with a link to the project website, <https://dev.tucuxi-emu.app>. The icon
   is adapted from a CC BY 2.0 photograph; `THIRD_PARTY.md` credits it.
+- GamePad buttons drive the guest's Wii Remote. `vm_test` attaches a virtual
+  Wii Remote in slot 0 and passes the GamePad's buttons to it (D-pad, A, B,
+  X as 1, Y as 2, + and -; no HOME, no motion) through
+  `vm_wpad_set_gamepad()`. A real Wii Remote on channel 0 takes the slot
+  instead.
 
 ### Changed
 
