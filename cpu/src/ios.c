@@ -1093,6 +1093,8 @@ handle_bt_ioctlv(wii_ios *ios, uint32_t request, uint32_t ioctl,
 
 #define ES_EINVAL ((int32_t) IPC_RESULT_ES_INVALID)
 
+#define TMD_SYSTEM_VERSION 0x184u
+#define TMD_TITLE_VERSION  0x1DCu
 #define TMD_CONTENT_COUNT  0x1DEu
 #define TMD_CONTENTS       0x1E4u
 #define TMD_CONTENT_SIZE   0x24u
@@ -1695,6 +1697,69 @@ wii_ios_attach_nand(wii_ios *ios, wii_nand *nand)
       ios->es_contents[i].file = -1;
    }
    ios->nand = nand;
+}
+
+/* Read @p size bytes at the start of a title's TMD. */
+static bool
+read_tmd_header(wii_ios *ios, uint64_t title_id, uint8_t *header, size_t size)
+{
+   char path[64];
+   int file = -1;
+
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content/title.tmd",
+            (unsigned) (title_id >> 32), (unsigned) title_id);
+   if (!ios->nand ||
+       wii_nand_open(ios->nand, path, WII_NAND_MODE_READ, &file) != WII_FS_OK) {
+      return false;
+   }
+   const bool ok = nand_read_exact(ios->nand, file, header, size);
+   wii_nand_close(ios->nand, file);
+   return ok;
+}
+
+/* The revision a console reports for an IOS it has installed but the NAND
+ * here lacks: the last non-stub revision WiiBrew's IOS history lists for each
+ * active IOS. IOS55 uses its vWii revision (WiiBrew "IOS55"); the last one
+ * listed there is the Wii mini's. */
+static uint16_t
+default_ios_revision(uint32_t number)
+{
+   static const struct
+   {
+      uint8_t number;
+      uint16_t revision;
+   } k_revisions[] = {
+      { 9, 26890 },  { 12, 26382 }, { 13, 26888 }, { 14, 26888 }, { 15, 26888 },
+      { 17, 26888 }, { 21, 26895 }, { 22, 27150 }, { 28, 27663 }, { 31, 29464 },
+      { 33, 29464 }, { 34, 29464 }, { 35, 29464 }, { 36, 29464 }, { 37, 31519 },
+      { 38, 29980 }, { 41, 29463 }, { 43, 29463 }, { 45, 29463 }, { 46, 29463 },
+      { 48, 29980 }, { 53, 31519 }, { 55, 5919 },  { 56, 31518 }, { 57, 31775 },
+      { 58, 32032 }, { 59, 32801 }, { 61, 31518 }, { 62, 31263 }, { 80, 32800 },
+   };
+
+   for (size_t i = 0; i < sizeof(k_revisions) / sizeof(k_revisions[0]); i++) {
+      if (k_revisions[i].number == number) {
+         return k_revisions[i].revision;
+      }
+   }
+   return 0;
+}
+
+bool
+wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision)
+{
+   uint8_t header[TMD_CONTENTS];
+
+   if (!ios || !number || !revision ||
+       !read_tmd_header(ios, ios->title_id, header, sizeof(header)) ||
+       load_be32(header + TMD_SYSTEM_VERSION) != 1u) {
+      return false;
+   }
+   *number = load_be32(header + TMD_SYSTEM_VERSION + 4);
+   *revision = read_tmd_header(ios, 0x0000000100000000ull | *number, header, sizeof(header))
+      ? load_be16(header + TMD_TITLE_VERSION)
+      : default_ios_revision(*number);
+   return true;
 }
 
 void

@@ -35,6 +35,33 @@ WII_TEST(boot_info_defaults)
    free(mem2);
 }
 
+/* IOS writes its version (number << 16 | revision) to both words when it
+ * starts; the SDK compares them and shows ERROR #002 when they differ. */
+WII_TEST(boot_info_reports_one_running_ios_in_both_words)
+{
+   uint8_t *mem1 = calloc(1, 0x100000);
+   uint8_t *mem2 = calloc(1, 0x100000);
+   wii_memory memory;
+   WII_CHECK(mem1 != NULL && mem2 != NULL);
+   WII_CHECK(wii_memory_init(&memory, mem1, 0x100000, mem2, 0x100000));
+   WII_CHECK(wii_init_boot_info(&memory, "TEST"));
+
+   uint32_t running = 0;
+   uint32_t expected = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80003140u, 4, &running));
+   WII_CHECK(wii_mem_read(&memory, 0x80003188u, 4, &expected));
+   WII_CHECK_U32(expected, running);
+
+   WII_CHECK(wii_boot_set_ios(&memory, 55u, 0x161Eu));
+   WII_CHECK(wii_mem_read(&memory, 0x80003140u, 4, &running));
+   WII_CHECK(wii_mem_read(&memory, 0x80003188u, 4, &expected));
+   WII_CHECK_U32(running, 0x0037161Eu);
+   WII_CHECK_U32(expected, 0x0037161Eu);
+
+   free(mem1);
+   free(mem2);
+}
+
 WII_TEST(boot_info_rejects_truncated_memory)
 {
    uint8_t mem1[16] = { 0 };

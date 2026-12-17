@@ -101,6 +101,8 @@ install_title(es_fixture *f)
    be32(tmd, 0x00010001u);
    be32(tmd + 0x18C, (uint32_t) (TITLE >> 32));
    be32(tmd + 0x190, (uint32_t) TITLE);
+   be32(tmd + 0x184, 0x00000001u); /* system version: IOS 55 */
+   be32(tmd + 0x188, 55u);
    be16(tmd + 0x1DE, 2u); /* content count */
    uint8_t *record = tmd + 0x1E4;
    be32(record, 5u);
@@ -318,6 +320,37 @@ WII_TEST(ios_es_open_content_errors)
    put_host_file(&f, "/shared1/content.map", map, sizeof(map));
    const uint32_t index1[1] = { 1u };
    WII_CHECK(es_call(&f, (uint32_t) fd, ES_OPENCONTENT, 1, index1, 0, 0) == WII_FS_ENOENT);
+
+   fixture_free(&f);
+}
+
+/* The IOS a title runs under is its TMD's system version; the revision is
+ * that IOS's own title version when it is installed, else the latest one
+ * shipped (IOS55 on a vWii: 5919, WiiBrew "IOS55"). */
+WII_TEST(ios_es_title_ios_comes_from_the_tmd)
+{
+   es_fixture f;
+   fixture_init(&f);
+   uint32_t number = 0;
+   uint16_t revision = 0xFFFFu;
+
+   /* No TMD for the default title (the System Menu) in an empty NAND. */
+   WII_CHECK(!wii_ios_title_ios(&f.ios, &number, &revision));
+
+   install_title(&f);
+   wii_ios_set_title(&f.ios, TITLE);
+   WII_CHECK(wii_ios_title_ios(&f.ios, &number, &revision));
+   WII_CHECK_U32(number, 55u);
+   WII_CHECK_U32(revision, 5919u);
+
+   uint8_t ios_tmd[0x1E4] = { 0 };
+   be32(ios_tmd + 0x18C, 1u);
+   be32(ios_tmd + 0x190, 55u);
+   be16(ios_tmd + 0x1DC, 0x161Eu); /* title version */
+   put_host_file(&f, "/title/00000001/00000037/content/title.tmd", ios_tmd, sizeof(ios_tmd));
+   WII_CHECK(wii_ios_title_ios(&f.ios, &number, &revision));
+   WII_CHECK_U32(number, 55u);
+   WII_CHECK_U32(revision, 0x161Eu);
 
    fixture_free(&f);
 }
