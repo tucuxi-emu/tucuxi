@@ -1471,6 +1471,47 @@ WII_TEST(cpu_addze_extsh_and_stwux)
    fixture_free(&fixture);
 }
 
+/* The X-form update loads and stores (opcode 31): EA = (rA) + (rB), then
+ * rA = EA. Encodings are opcode 31 << 26 | rD/rS << 21 | rA << 16 | rB << 11
+ * | XO << 1, with XO 55 lwzux, 119 lbzux, 311 lhzux, 375 lhaux, 247 stbux
+ * and 439 sthux (PowerPC 750CL manual, chapter 12). */
+WII_TEST(cpu_update_indexed_loads_and_stores)
+{
+   const uint32_t code[] = {
+      0x3860005Au, /* li r3, 0x5A */
+      0x38801234u, /* li r4, 0x1234 */
+      0x3CA08000u, /* lis r5, 0x8000 */
+      0x60A50100u, /* ori r5, r5, 0x100 */
+      0x38C00100u, /* li r6, 0x100 */
+      0x7CE5306Eu, /* lwzux r7, r5, r6: 0x80000200 */
+      0x38C00001u, /* li r6, 1 */
+      0x7D0530EEu, /* lbzux r8, r5, r6: 0x80000201 */
+      0x7D25326Eu, /* lhzux r9, r5, r6: 0x80000202 */
+      0x38C0FFFEu, /* li r6, -2 */
+      0x7D4532EEu, /* lhaux r10, r5, r6: 0x80000200 */
+      0x38C00010u, /* li r6, 0x10 */
+      0x7C6531EEu, /* stbux r3, r5, r6: 0x80000210 */
+      0x38C00002u, /* li r6, 2 */
+      0x7C85336Eu, /* sthux r4, r5, r6: 0x80000212 */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u, 4, 0x8081A2B3u));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000210u, 4, 0u));
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[7], 0x8081A2B3u);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0x81u);
+   WII_CHECK_U32(fixture.cpu.gpr[9], 0xA2B3u);
+   WII_CHECK_U32(fixture.cpu.gpr[10], 0xFFFF8081u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000210u, 4, &word));
+   WII_CHECK_U32(word, 0x5A001234u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x80000212u);
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_paired_single_arithmetic)
 {
    const uint32_t code[] = {

@@ -2183,6 +2183,74 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          }
          break;
       }
+      case 55: { /* lwzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 4, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 119: { /* lbzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 1, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 311: { /* lhzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 2, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 375: { /* lhaux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 2, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = (uint32_t) (int32_t) (int16_t) value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 247: { /* stbux: store and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!cpu_mem_write(cpu, address, 1, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 439: { /* sthux: store and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!cpu_mem_write(cpu, address, 2, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
       case 151: { /* stwx */
          const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
          if (!cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
