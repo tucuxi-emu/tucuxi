@@ -11,6 +11,10 @@
  *
  * The counts make a short tap visible after it is released. It never exits:
  * HOME is shown like any other button.
+ *
+ * Only what changed is redrawn (the clock once a second), so the guest spends
+ * most of each frame idle, as a game waiting for the retrace does. That keeps
+ * the measured input latency about input, not about console text drawing.
  */
 
 #include <gccore.h>
@@ -29,15 +33,17 @@ typedef struct button
    u32 mask;
    const char *name;
    unsigned presses;
+   int shown; /* -1 before the first draw, then whether it was shown held */
+   unsigned shown_presses;
 } button;
 
 static button s_buttons[] = {
-   { WPAD_BUTTON_UP, "UP", 0 },       { WPAD_BUTTON_DOWN, "DOWN", 0 },
-   { WPAD_BUTTON_LEFT, "LEFT", 0 },   { WPAD_BUTTON_RIGHT, "RIGHT", 0 },
-   { WPAD_BUTTON_A, "A", 0 },         { WPAD_BUTTON_B, "B", 0 },
-   { WPAD_BUTTON_1, "1", 0 },         { WPAD_BUTTON_2, "2", 0 },
-   { WPAD_BUTTON_PLUS, "+", 0 },      { WPAD_BUTTON_MINUS, "-", 0 },
-   { WPAD_BUTTON_HOME, "HOME", 0 },
+   { WPAD_BUTTON_UP, "UP", 0, -1, 0 },       { WPAD_BUTTON_DOWN, "DOWN", 0, -1, 0 },
+   { WPAD_BUTTON_LEFT, "LEFT", 0, -1, 0 },   { WPAD_BUTTON_RIGHT, "RIGHT", 0, -1, 0 },
+   { WPAD_BUTTON_A, "A", 0, -1, 0 },         { WPAD_BUTTON_B, "B", 0, -1, 0 },
+   { WPAD_BUTTON_1, "1", 0, -1, 0 },         { WPAD_BUTTON_2, "2", 0, -1, 0 },
+   { WPAD_BUTTON_PLUS, "+", 0, -1, 0 },      { WPAD_BUTTON_MINUS, "-", 0, -1, 0 },
+   { WPAD_BUTTON_HOME, "HOME", 0, -1, 0 },
 };
 #define BUTTON_COUNT (sizeof(s_buttons) / sizeof(s_buttons[0]))
 
@@ -94,15 +100,30 @@ draw_static(void)
 static void
 draw_status(unsigned frame, unsigned rate, bool pairing)
 {
+   static unsigned shown_seconds = ~0u;
+   static s32 shown_state = -1;
+   static int shown_pairing = -1;
+   static int shown_slots[4] = { -1, -1, -1, -1 };
+
    const s32 state = WPAD_GetStatus();
-   move_to(5, LEFT);
-   printf("Running: %4us   WPAD: %-8s %s", frame / rate, state_name(state),
-          pairing ? "(searching for remotes)" : "");
-   clear_line();
+   if (frame / rate != shown_seconds || state != shown_state ||
+       (int) pairing != shown_pairing) {
+      shown_seconds = frame / rate;
+      shown_state = state;
+      shown_pairing = pairing;
+      move_to(5, LEFT);
+      printf("Running: %4us   WPAD: %-8s %s", shown_seconds, state_name(state),
+             pairing ? "(searching for remotes)" : "");
+      clear_line();
+   }
 
    for (int chan = 0; chan < 4; chan++) {
       u32 type = 0;
       const bool connected = WPAD_Probe(chan, &type) == WPAD_ERR_NONE;
+      if ((int) connected == shown_slots[chan]) {
+         continue;
+      }
+      shown_slots[chan] = connected;
       move_to(7 + chan, LEFT);
       printf("Slot %d: ", chan + 1);
       colour(connected ? 2 : 1);
@@ -115,6 +136,9 @@ draw_status(unsigned frame, unsigned rate, bool pairing)
 static void
 draw_buttons(u32 held, u32 down, const char **last)
 {
+   static u32 shown_held = ~0u;
+   static const char *shown_last;
+
    for (unsigned i = 0; i < BUTTON_COUNT; i++) {
       button *b = &s_buttons[i];
       if (down & b->mask) {
@@ -122,6 +146,11 @@ draw_buttons(u32 held, u32 down, const char **last)
          *last = b->name;
       }
       const bool on = (held & b->mask) != 0;
+      if ((int) on == b->shown && b->presses == b->shown_presses) {
+         continue;
+      }
+      b->shown = on;
+      b->shown_presses = b->presses;
       move_to(BUTTON_ROW + (int) i, LEFT);
       printf("  %-6s ", b->name);
       colour(on ? 2 : 7);
@@ -129,6 +158,11 @@ draw_buttons(u32 held, u32 down, const char **last)
       colour(7);
       printf("    %s   %5u", on ? "YES" : " no", b->presses);
    }
+   if (held == shown_held && *last == shown_last) {
+      return;
+   }
+   shown_held = held;
+   shown_last = *last;
    move_to(BUTTON_ROW + (int) BUTTON_COUNT + 1, LEFT);
    printf("Held mask: 0x%08X   Last pressed: %-6s", (unsigned) held, *last);
    clear_line();
