@@ -89,6 +89,10 @@ semantic versioning once there is a release to version.
 - `divw` and `divwu` by zero stopped the guest as an invalid instruction.
   The 750CL does not trap there; rD is now 0 (-1 for a negative `divw`
   dividend) and the guest continues.
+- `/dev/di` refused Inquiry without a disc image, and answered it with
+  zeros with one. The drive answers Inquiry either way; vIOS now returns a
+  real drive's revision, device code and date, so channel loaders that
+  check the drive before booting no longer show the disc error screen.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

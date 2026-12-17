@@ -825,25 +825,23 @@ di_transfer(wii_ios *ios, wii_di *di, uint32_t position, uint32_t length,
    return result;
 }
 
-/* Fill an output buffer with a constant byte (Inquiry's reply). */
+/* Inquiry: the drive's revision level (u16), device code (u16) and release
+ * date (u32), zero-padded to 0x20 bytes. The values are a real Wii's drive,
+ * as recorded in Dolphin's DI device. The drive answers without a disc. */
 static uint32_t
-di_write_fill(wii_ios *ios, uint32_t output, uint32_t output_length,
-              uint32_t needed, uint8_t value)
+di_inquiry(wii_ios *ios, uint32_t output, uint32_t output_length)
 {
+   static const uint8_t reply[WII_DI_DISK_ID_SIZE] = { 0x00, 0x00, 0x00, 0x02,
+                                                       0x20, 0x06, 0x05, 0x26 };
    const uint32_t guest = physical_to_guest(output);
-   uint8_t buffer[WII_DI_DISK_ID_SIZE];
 
-   if (needed > sizeof(buffer)) {
-      return WII_DI_BAD_ARGUMENT;
-   }
-   if (output_length < needed) {
+   if (output_length < sizeof(reply)) {
       return WII_DI_READ_TIMED_OUT;
    }
-   if (!guest || !wii_mem_is_mapped(ios->memory, guest, needed)) {
+   if (!guest || !wii_mem_is_mapped(ios->memory, guest, sizeof(reply))) {
       return WII_DI_BAD_ARGUMENT;
    }
-   memset(buffer, value, sizeof(buffer));
-   return wii_mem_write_bytes(ios->memory, guest, buffer, needed)
+   return wii_mem_write_bytes(ios->memory, guest, reply, sizeof(reply))
              ? WII_DI_SUCCESS
              : WII_DI_READ_TIMED_OUT;
 }
@@ -864,7 +862,7 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
 
    switch (ioctl) {
    case WII_DI_INQUIRY:
-      return di_write_fill(ios, output, output_length, WII_DI_DISK_ID_SIZE, 0);
+      return di_inquiry(ios, output, output_length);
    case WII_DI_READ_DISK_ID: {
       const uint32_t guest = physical_to_guest(output);
       uint8_t id[WII_DI_DISK_ID_SIZE];
@@ -945,9 +943,16 @@ handle_ioctl(wii_ios *ios, uint32_t request)
       return;
    }
 
-   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
-      write_request_result(ios, request,
-                           di_ioctl(ios, ioctl, input, input_length, output, output_length));
+   if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      if (ios->di) {
+         write_request_result(ios, request,
+                              di_ioctl(ios, ioctl, input, input_length, output, output_length));
+      } else if (ioctl == WII_DI_INQUIRY && input_length == WII_DI_COMMAND_SIZE) {
+         /* No disc: only the drive itself answers. */
+         write_request_result(ios, request, di_inquiry(ios, output, output_length));
+      } else {
+         write_request_result(ios, request, IPC_RESULT_INVALID);
+      }
       return;
    }
 
@@ -1402,9 +1407,11 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       return true;
    }
 
-   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
-      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets. */
-      write_request_result(ios, request, WII_DI_SECURITY_ERROR);
+   if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets; without
+       * a disc there is nothing to open. */
+      write_request_result(ios, request,
+                           ios->di ? WII_DI_SECURITY_ERROR : IPC_RESULT_INVALID);
       return true;
    }
 
@@ -1521,7 +1528,7 @@ handle_request(wii_ios *ios)
          if (is_bt) {
             ios->bt_fd = (int) fd;
          }
-         if (is_di && ios->di) {
+         if (is_di) {
             ios->di_fd = (int) fd;
          }
          /* An OPEN reply returns the descriptor as the request result; libogc
