@@ -48,6 +48,12 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_vi_init(&machine->vi, &machine->irq, &machine->cpu.tb);
    wii_ios_attach_vi(&machine->ios, &machine->vi);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
+   /* One virtual Wii Remote in slot 0, reachable for pairing, as in
+    * run_guest. It reports whatever the model holds for slot 0: a real
+    * remote on WPAD channel 0, otherwise the GamePad (vm_wpad_set_gamepad). */
+   wii_bt_remote_init(&machine->remote, 0);
+   wii_bt_attach_remote(&machine->bt, &machine->remote);
+   wii_bt_remote_set_enabled(&machine->remote, true);
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);
    vm_wpad_init(&machine->wpad);

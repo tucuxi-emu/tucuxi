@@ -32,6 +32,7 @@
 #include "vm/memory.h"
 #include "vm/recomp.h"
 #include "vm/wpad.h"
+#include "wii/bt_remote.h"
 #include "wii/cpu.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
@@ -56,6 +57,7 @@ typedef struct vm_machine
    wii_dsp dsp;           /**< DSP mailbox and control registers. */
    wii_vi vi;             /**< Video interface: retrace interrupts, XFB. */
    wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
+   wii_bt_remote remote;  /**< Virtual Wii Remote on `bt`, driven by `wpad` slot 0. */
    wii_wpad wpad;         /**< Wii Remote model, fed by vm/wpad.h. */
    wii_ios ios;           /**< vIOS: IPC and its devices. */
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
