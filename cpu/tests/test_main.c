@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#define MAX_TESTS 256
+#define MAX_TESTS 1024
 
 typedef struct test_entry
 {
