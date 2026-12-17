@@ -1794,3 +1794,124 @@ WII_TEST(cpu_mcrf_copies_a_condition_field)
 
    fixture_free(&fixture);
 }
+
+/* Idle skipping (wii_cpu_set_idle). The hook reports the next device event
+ * as an absolute timebase. */
+static uint64_t s_idle_event;
+static unsigned s_idle_calls;
+
+static uint64_t
+idle_event(void *ctx)
+{
+   (void) ctx;
+   s_idle_calls++;
+   return s_idle_event;
+}
+
+static void
+idle_fixture(cpu_fixture *fixture, uint32_t branch, bool hook)
+{
+   const uint32_t code[] = { branch };
+   fixture_init(fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture->cpu, true);
+   fixture->cpu.msr |= WII_MSR_EE;
+   s_idle_calls = 0;
+   if (hook) {
+      wii_cpu_set_idle(&fixture->cpu, idle_event, NULL);
+   }
+}
+
+WII_TEST(cpu_idle_branch_skips_to_the_next_event)
+{
+   cpu_fixture fixture;
+   idle_fixture(&fixture, 0x48000000u /* b . */, true);
+   s_idle_event = 5000u;
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5000u);
+   WII_CHECK_U32(s_idle_calls, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_ticks, 4999u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.instructions, 1u);
+
+   /* At the event nothing is left to skip: one tick per step again. */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5001u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_idle_skip_is_capped)
+{
+   cpu_fixture fixture;
+   idle_fixture(&fixture, 0x48000000u, true);
+   s_idle_event = UINT64_MAX;
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK(fixture.cpu.tb == 1u + WII_CPU_IDLE_MAX_SKIP);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_idle_skip_needs_ee_an_unlinked_self_branch_and_a_hook)
+{
+   cpu_fixture fixture;
+   s_idle_event = 5000u;
+
+   idle_fixture(&fixture, 0x48000000u, true);
+   fixture.cpu.msr &= ~WII_MSR_EE;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   WII_CHECK_U32(s_idle_calls, 0u);
+   fixture_free(&fixture);
+
+   idle_fixture(&fixture, 0x48000001u /* bl . */, true);
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   WII_CHECK_U32(s_idle_calls, 0u);
+   fixture_free(&fixture);
+
+   idle_fixture(&fixture, 0x48000000u, false);
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   fixture_free(&fixture);
+}
+
+/* Run `b .` until the decrementer exception leaves the loop; report the
+ * timebase and SRR0 at that point. */
+static void
+run_to_decrementer(bool hook, uint64_t *tb, uint32_t *srr0, uint32_t *steps)
+{
+   cpu_fixture fixture;
+   idle_fixture(&fixture, 0x48000000u, hook);
+   s_idle_event = UINT64_MAX;
+   fixture.cpu.dec = 3000u;
+   *steps = 0;
+   while (fixture.cpu.pc == 0x80003100u && *steps < 10000u) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+      (*steps)++;
+   }
+   WII_CHECK_U32(fixture.cpu.pc & 0xFFFFu, 0x0900u);
+   *tb = fixture.cpu.tb;
+   *srr0 = fixture.cpu.srr0;
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_idle_skip_delivers_the_decrementer_on_time)
+{
+   uint64_t tb_plain = 0;
+   uint64_t tb_skip = 0;
+   uint32_t srr0_plain = 0;
+   uint32_t srr0_skip = 0;
+   uint32_t steps_plain = 0;
+   uint32_t steps_skip = 0;
+
+   run_to_decrementer(false, &tb_plain, &srr0_plain, &steps_plain);
+   run_to_decrementer(true, &tb_skip, &srr0_skip, &steps_skip);
+   WII_CHECK(tb_skip == tb_plain);
+   WII_CHECK_U32(srr0_skip, srr0_plain);
+   WII_CHECK_U32(steps_plain, 3000u);
+   WII_CHECK(steps_skip <= 3u);
+}
