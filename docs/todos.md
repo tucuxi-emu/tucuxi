@@ -269,9 +269,14 @@ without interpreter faults or scheduler stalls.
       `WPAD_Probe(0)` returns `WPAD_ERR_NONE` and reports carry the injected
       buttons. Still open: the same run on a retail Wii U.
 - [ ] GamePad as a Wii Remote. `vm_test` attaches the virtual remote and
-      feeds slot 0 the GamePad's buttons when no real remote holds channel 0;
-      build verified, console input unverified. Next: motion, and mixing or
-      switching between the GamePad and real Wii Remotes.
+      feeds slot 0 the GamePad's buttons when no real remote holds channel 0.
+      On a retail Wii U (2026-12-17) `wpad_test` pairs and shows the GamePad's
+      buttons; with the interpreter the lag is high, with the recompiler it
+      is usable but still noticeable. The guest clock advances one timebase
+      tick per instruction, so a slow CPU stretches every guest frame. Next:
+      skip the guest's idle time to the next VI event, poll padscore once per
+      frame off the guest thread, then motion and mixing or switching
+      between the GamePad and real Wii Remotes.
 - [ ] ES titles, tickets and signature handling.
 
 Exit criterion: the test corpus can open its normal files, read its disc
