@@ -29,6 +29,19 @@ is_ram(const wii_memory *memory, uint32_t address, uint32_t size)
            end <= (uint64_t) WII_MEM2_UNC_BASE + memory->mem2_size);
 }
 
+/* The low physical aliases of MEM1 and MEM2. A boot program that starts in
+ * real mode (address translation off, e.g. a channel's NAND loader) names a
+ * physical entry point even though its sections are linked at cached
+ * addresses. */
+static bool
+is_physical_ram(const wii_memory *memory, uint32_t address, uint32_t size)
+{
+   const uint64_t end = (uint64_t) address + size;
+
+   return end <= memory->mem1_size ||
+          (address >= 0x10000000u && end <= 0x10000000u + (uint64_t) memory->mem2_size);
+}
+
 static bool
 validate_section(const wii_memory *memory,
                  size_t file_size,
@@ -155,9 +168,18 @@ wii_load_dol(wii_memory *memory,
       set_error(error, error_size, "BSS outside guest RAM");
       return false;
    }
-   if (!is_ram(memory, entry, 4)) {
+   if (!is_ram(memory, entry, 4) && !is_physical_ram(memory, entry, 4)) {
       set_error(error, error_size, "entry point outside guest RAM");
       return false;
+   }
+
+   /* BSS first, so a section it overlaps wins: some boot programs (channel
+    * NAND loaders) declare a BSS inside their own data section. */
+   if (bss_size) {
+      if (!wii_mem_zero(memory, bss_address, bss_size)) {
+         set_error(error, error_size, "failed to zero BSS");
+         return false;
+      }
    }
 
    for (unsigned i = 0; i < 7; i++) {
@@ -172,13 +194,6 @@ wii_load_dol(wii_memory *memory,
       if (!copy_section(memory, file, size, data_offset[i], data_address[i],
                         data_size[i], &info->data_min, &info->data_max,
                         error, error_size)) {
-         return false;
-      }
-   }
-
-   if (bss_size) {
-      if (!wii_mem_zero(memory, bss_address, bss_size)) {
-         set_error(error, error_size, "failed to zero BSS");
          return false;
       }
    }

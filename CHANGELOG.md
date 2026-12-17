@@ -117,6 +117,11 @@ semantic versioning once there is a release to version.
   starved it, so the compile thread only began loading CafeGLSL at exit and
   never finished. The compile thread now runs on core 2 when the guest is on
   core 1.
+- The DOL loader rejected a channel's NAND boot program: its entry point is
+  physical (it starts with translation off) and its BSS overlaps its own
+  data section, which zeroing after the copy then erased. A physical entry
+  in MEM1 or MEM2 is now accepted, and BSS is cleared before the sections
+  are copied.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
