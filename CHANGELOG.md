@@ -23,6 +23,13 @@ semantic versioning once there is a release to version.
 - `vm_test.wuhb` appears in the Wii U Menu as **Tucuxi** instead of
   `vm_test`. The file name is unchanged.
 
+### Fixed
+
+- Wii Remote reports put the core button bytes the wrong way round: a
+  guest pressing A saw D-pad up. `cpu/src/bt_remote.c` now converts the
+  model's Wii U/SDK button mask to the remote's wire layout, and places the
+  accelerometer's low bits where the remote does.
+
 ## [0.1.0] - 2026-12-16 (preview)
 
 The first preview. Unmodified libogc console homebrew runs on a retail Wii U
