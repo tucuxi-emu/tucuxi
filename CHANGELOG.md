@@ -183,6 +183,10 @@ semantic versioning once there is a release to version.
   0x80003188, as IOS does when it starts. `run_guest` takes the IOS from the
   title's TMD and its revision from the installed IOS, or the latest one
   shipped. Titles no longer stop with ERROR #002.
+- The IPC control register clears the reply (Y1) and acknowledge (Y2) bits
+  only when they are written with 1, so a reply posted just before the
+  guest clears Y2 or sends its next request is no longer lost. The Nintendo
+  SDK's Bluetooth stack now gets past its first command.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

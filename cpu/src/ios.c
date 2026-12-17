@@ -1677,8 +1677,9 @@ handle_request(wii_ios *ios)
    }
    /* A command may have produced data for reads that were waiting. */
    service_bt(ios);
-   /* Acknowledge now; replies are published at later safe points. */
-   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u;
+   /* Acknowledge now; replies are published at later safe points. A reply
+    * already waiting (Y1) stays. */
+   ios->ppcctrl |= 0x02u;
 }
 
 bool
@@ -1886,7 +1887,7 @@ wii_ios_tick(wii_ios *ios)
 
    if (ios->ack_pending > 0) {
       ios->ack_pending--;
-      ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x22u;
+      ios->ppcctrl |= 0x22u;
       ios->ack_unread = true;
       if (ios->irq) {
          wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
@@ -1949,7 +1950,8 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
    }
 
    if (ios && value && size == 4 && address == 0xCD000030u) {
-      if (write && *value == 0x40000000u && (ios->ppcctrl & 0x04u)) {
+      if (write && *value == 0x40000000u &&
+          ((ios->ppcctrl | ios->ppcctrl_written) & 0x04u)) {
          /* libogc writes ACR after the reply phase. Hardware schedules a
           * second mailbox interrupt; the guest's ack handler then releases
           * the request slot and sends the next queued request. */
@@ -1968,12 +1970,17 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
          ios->ppcmsg = *value;
          break;
       case IPC_REG_PPCCTRL: {
-         /* Y2 is cleared by writing 1. The SDK's reply handler writes X2
-          * (0x38) without it; if the acknowledgement was posted before that
-          * write, it stays posted, with its interrupt. */
+         /* Y1 (0x04) and Y2 (0x02) clear only when written with 1; the
+          * interrupt enables (0x30) take the written value; X1 and X2 act and
+          * read back as 0. The SDK's reply handler writes X2 (0x38) without
+          * Y2, and clears Y2 with (ctrl & 0x30) | 2: a reply or an
+          * acknowledgement posted before such a write stays posted, with its
+          * interrupt. */
+         ios->ppcctrl_written = *value;
          const bool keep_ack = ios->ack_unread && !(*value & 0x02u);
+         const uint32_t flags = ios->ppcctrl & 0x06u & ~(*value & 0x06u);
          ios->ack_unread = keep_ack;
-         ios->ppcctrl = *value | (keep_ack ? 0x02u : 0u);
+         ios->ppcctrl = (*value & 0x30u) | flags | (keep_ack ? 0x02u : 0u);
          if (*value & 0x01u) {
             handle_request(ios);
          }
@@ -1991,7 +1998,7 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
             if ((*value & 0x08u) && ios->completion_latched) {
                break;
             }
-            if (keep_ack) {
+            if (keep_ack || (ios->ppcctrl & 0x04u)) {
                break;
             }
             wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);

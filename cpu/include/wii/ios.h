@@ -202,6 +202,9 @@ typedef struct wii_ios
    unsigned ack_pending;
    /** An acknowledgement (Y2) is posted and the guest has not cleared it. */
    bool ack_unread;
+   /** The value the guest last wrote to PPCCTRL: Y1 there means it has just
+    *  accepted a reply. */
+   uint32_t ppcctrl_written;
    /** True while the guest is inside an interrupt handler. */
    bool irq_active;
    /** True when the current completion IRQ has not been acknowledged. */
