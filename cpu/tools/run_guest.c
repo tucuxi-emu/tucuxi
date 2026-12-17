@@ -772,6 +772,15 @@ main(int argc, char **argv)
       printf("\n");
    }
    print_gx_draws(frame, &gpu.builder);
+   printf("gx copies=%u dropped=%u\n", frame->copy_count, frame->dropped_copies);
+   for (uint32_t i = 0; i < frame->copy_count; i++) {
+      const gx_efb_copy *copy = &frame->copies[i];
+      printf("gx copy %u draw=%u src=%u,%u %ux%u dest=0x%08X stride=%u fmt=%u xfb=%u "
+             "clear=%u half=%u\n",
+             i, copy->draw_index, copy->src_x, copy->src_y, copy->width, copy->height,
+             copy->dest_address, copy->dest_stride, copy->pixel_format, copy->to_xfb,
+             copy->clear, copy->half_scale);
+   }
    printf("gx tlut loads=%u copied=%u failed=%u\n", gpu.builder.bp.tlut_loads,
           gpu.builder.tlut_copies, gpu.builder.tlut_failures);
    const char *packet_path = getenv("WII_GX_PACKET");

@@ -79,6 +79,8 @@
 #define GX_FRAME_MAX_VERTICES 16384u
 /** Distinct draw states one frame can hold: one per draw at most. */
 #define GX_FRAME_MAX_STATES GX_FRAME_MAX_DRAWS
+/** EFB copies one frame can record. */
+#define GX_FRAME_MAX_COPIES 8u
 /** Texture coordinates per vertex (GX generates up to eight). */
 #define GX_FRAME_TEXCOORDS 8u
 
@@ -128,6 +130,8 @@ typedef struct gx_frame
    uint32_t draw_count;
    uint32_t vertex_count;
    uint32_t state_count;
+   uint32_t copy_count;      /**< EFB copies in `copies`. */
+   uint32_t dropped_copies;  /**< Copies skipped: the frame was full. */
    uint32_t flags;          /**< GX_FRAME_FLAG_* bits. */
    uint32_t dropped_draws;  /**< Draws skipped: unsupported or no room. */
    gx_frame_draw draws[GX_FRAME_MAX_DRAWS];
@@ -135,6 +139,8 @@ typedef struct gx_frame
    /** Each state in its serialized form: how the builder tells states apart
     *  without comparing struct padding, and what gx_frame_serialize() writes. */
    uint8_t state_records[GX_FRAME_MAX_STATES][GX_PACKET_STATE_SIZE];
+   /** EFB copies in command order, with the draw index they followed. */
+   gx_efb_copy copies[GX_FRAME_MAX_COPIES];
    gx_frame_vertex vertices[GX_FRAME_MAX_VERTICES];
 } gx_frame;
 

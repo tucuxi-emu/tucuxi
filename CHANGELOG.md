@@ -8,6 +8,15 @@ semantic versioning once there is a release to version.
 
 ### Added
 
+- `gx_efb_copy`: a libogc fixture that copies a 64x64 EFB region to a texture
+  mid-frame, then copies the full EFB to the XFB, emitting both copy types in
+  one frame.
+
+- EFB copy capture: `gx_bp_efb_copy()` decodes BP 0x49-0x52 (source
+  rectangle, destination address/stride, format, clear colour and flags), and
+  `gx_frame.copies` records each copy with the draw index it followed.
+  `run_guest` prints them. ADR 0010 chooses an offscreen 640x528 EFB and
+  texture aliases for the renderer follow-up.
 - An application icon. `vm_test.wuhb` and `launcher.wuhb` show it in the Wii U
   Menu (`tools/wiiuprogs/meta/icon.png`, 128x128), and the README shows it
   with a link to the project website, <https://dev.tucuxi-emu.app>. The icon

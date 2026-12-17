@@ -811,10 +811,15 @@ GX_TEST(frame_copy_copies_used_entries_only)
    static gx_frame copy;
    fill_round_trip_frame(&s_frame);
    s_frame.dropped_draws = 4;
+   s_frame.copy_count = 1;
+   memset(&s_frame.copies[0], 0, sizeof(s_frame.copies[0]));
+   s_frame.copies[0].src_x = 40;
+   s_frame.copies[0].draw_index = 2;
    memset(&copy, 0xA5, sizeof(copy));
 
    GX_CHECK(gx_frame_copy(&copy, &s_frame));
    GX_CHECK(copy.draw_count == 2u && copy.vertex_count == 4u && copy.state_count == 2u);
+   GX_CHECK(copy.copy_count == 1u && copy.copies[0].src_x == 40u);
    GX_CHECK(copy.flags == GX_FRAME_FLAG_UNTRANSFORMED);
    GX_CHECK(copy.dropped_draws == 4u);
    GX_CHECK(memcmp(copy.draws, s_frame.draws, 2 * sizeof(copy.draws[0])) == 0);
@@ -827,4 +832,32 @@ GX_TEST(frame_copy_copies_used_entries_only)
    s_frame.vertex_count = GX_FRAME_MAX_VERTICES + 1u;
    GX_CHECK(!gx_frame_copy(&copy, &s_frame));
    GX_CHECK(!gx_frame_copy(NULL, &s_frame));
+}
+
+GX_TEST(frame_builder_records_efb_copies_in_draw_order)
+{
+   static gx_frame frame;
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+
+   GX_CHECK(gx_fifo_decoder_init(&decoder, NULL));
+   GX_CHECK(gx_frame_builder_init(&builder, &decoder, &frame));
+   frame.draw_count = 3;
+   gx_frame_builder_on_bp(&builder, GX_BP_EFB_TOP_LEFT, 8u | (12u << 10));
+   gx_frame_builder_on_bp(&builder, GX_BP_EFB_SIZE, 63u | (31u << 10));
+   gx_frame_builder_on_bp(&builder, GX_BP_EFB_DEST, 0x1000u >> 5);
+   gx_frame_builder_on_bp(&builder, GX_BP_COPY_EXECUTE, 1u << 14);
+
+   GX_CHECK(frame.copy_count == 1u);
+   GX_CHECK(frame.copies[0].draw_index == 3u);
+   GX_CHECK(frame.copies[0].src_x == 8u && frame.copies[0].src_y == 12u);
+   GX_CHECK(frame.copies[0].width == 64u && frame.copies[0].height == 32u);
+   GX_CHECK(frame.copies[0].dest_address == 0x1000u && frame.copies[0].to_xfb);
+
+   /* A frame holds eight copies; later ones are counted, not recorded. */
+   for (unsigned i = 1; i < 10; i++) {
+      gx_frame_builder_on_bp(&builder, GX_BP_COPY_EXECUTE, (uint32_t) i);
+   }
+   GX_CHECK(frame.copy_count == GX_FRAME_MAX_COPIES);
+   GX_CHECK(frame.dropped_copies == 2u);
 }

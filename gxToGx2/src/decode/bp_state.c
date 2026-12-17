@@ -85,6 +85,9 @@ gx_bp_load(gx_bp_state *state, uint8_t address, uint32_t value)
       }
       return true;
    }
+   if (address == GX_BP_COPY_EXECUTE) {
+      return true;
+   }
    return false;
 }
 
@@ -219,6 +222,40 @@ gx_bp_tlut_load(const gx_bp_state *state, gx_tlut_load *out)
    out->source = field(state->regs[GX_BP_TLUT_SOURCE], 0, 24) << 5;
    out->tmem_offset = field(load, 0, 10) << 9;
    out->size = field(load, 10, 11) << 5;
+   return true;
+}
+
+bool
+gx_bp_efb_copy(const gx_bp_state *state, gx_efb_copy *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t top_left = state->regs[GX_BP_EFB_TOP_LEFT];
+   const uint32_t size = state->regs[GX_BP_EFB_SIZE];
+   const uint32_t trigger = state->regs[GX_BP_COPY_EXECUTE];
+
+   memset(out, 0, sizeof(*out));
+   out->src_x = (uint16_t) field(top_left, 0, 10);
+   out->src_y = (uint16_t) field(top_left, 10, 10);
+   out->width = (uint16_t) (field(size, 0, 10) + 1u);
+   out->height = (uint16_t) (field(size, 10, 10) + 1u);
+   out->dest_address = field(state->regs[GX_BP_EFB_DEST], 0, 24) << 5;
+   out->dest_stride = field(state->regs[GX_BP_EFB_STRIDE], 0, 24);
+   out->clear_ar = state->regs[GX_BP_EFB_CLEAR_AR];
+   out->clear_gb = state->regs[GX_BP_EFB_CLEAR_GB];
+   out->clear_z = state->regs[GX_BP_EFB_CLEAR_Z];
+   out->pixel_format = (uint8_t) field(trigger, 3, 4);
+   out->gamma = (uint8_t) field(trigger, 7, 2);
+   out->half_scale = field(trigger, 9, 1) != 0;
+   out->scale_invert = field(trigger, 10, 1) != 0;
+   out->clear = field(trigger, 11, 1) != 0;
+   out->frame_to_field = (uint8_t) field(trigger, 12, 2);
+   out->to_xfb = field(trigger, 14, 1) != 0;
+   out->intensity_fmt = field(trigger, 15, 1) != 0;
+   out->auto_conv = field(trigger, 16, 1) != 0;
+   out->clamp_top = field(trigger, 0, 1) != 0;
+   out->clamp_bottom = field(trigger, 1, 1) != 0;
    return true;
 }
 

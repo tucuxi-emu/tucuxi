@@ -194,6 +194,39 @@ GX_TEST(bp_tlut_load_reports_source_destination_and_size)
    GX_CHECK(load.size == 512u);
 }
 
+GX_TEST(bp_efb_copy_decodes_source_destination_and_format)
+{
+   gx_bp_state bp;
+   gx_efb_copy copy;
+
+   gx_bp_reset(&bp);
+   gx_bp_load(&bp, GX_BP_EFB_TOP_LEFT, 10u | (20u << 10));
+   gx_bp_load(&bp, GX_BP_EFB_SIZE, 319u | (239u << 10));
+   gx_bp_load(&bp, GX_BP_EFB_DEST, 0x12345000u >> 5);
+   gx_bp_load(&bp, GX_BP_EFB_STRIDE, 1280u);
+   gx_bp_load(&bp, GX_BP_EFB_CLEAR_AR, 0x112233u);
+   gx_bp_load(&bp, GX_BP_EFB_CLEAR_GB, 0x445566u);
+   gx_bp_load(&bp, GX_BP_EFB_CLEAR_Z, 0x00FFFFFFu);
+   /* clamp top/bottom, format 6, gamma 2, half scale, vertical scale,
+    * clear, progressive, XFB copy, intensity, automatic conversion. */
+   const uint32_t trigger = 0x3u | (6u << 3) | (2u << 7) | (1u << 9) | (1u << 10) |
+                            (1u << 11) | (1u << 14) | (1u << 15) | (1u << 16);
+   GX_CHECK(gx_bp_load(&bp, GX_BP_COPY_EXECUTE, trigger));
+
+   GX_CHECK(gx_bp_efb_copy(&bp, &copy));
+   GX_CHECK(copy.src_x == 10u && copy.src_y == 20u);
+   GX_CHECK(copy.width == 320u && copy.height == 240u);
+   GX_CHECK(copy.dest_address == 0x12345000u);
+   GX_CHECK(copy.dest_stride == 1280u);
+   GX_CHECK(copy.pixel_format == 6u && copy.gamma == 2u);
+   GX_CHECK(copy.clamp_top && copy.clamp_bottom && copy.half_scale && copy.scale_invert);
+   GX_CHECK(copy.clear && copy.to_xfb && copy.intensity_fmt && copy.auto_conv);
+   GX_CHECK(copy.clear_ar == 0x112233u && copy.clear_gb == 0x445566u);
+   GX_CHECK(copy.clear_z == 0x00FFFFFFu);
+   GX_CHECK(copy.draw_index == 0u);
+   GX_CHECK(!gx_bp_efb_copy(NULL, &copy) && !gx_bp_efb_copy(&bp, NULL));
+}
+
 GX_TEST(bp_blend_z_and_alpha_test)
 {
    gx_bp_state bp;
