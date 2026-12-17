@@ -219,6 +219,20 @@ void
 wii_ios_set_title(wii_ios *ios, uint64_t title_id);
 
 /**
+ * @brief The IOS the running title is launched under.
+ *
+ * @p number is the IOS named by the system version in the title's TMD
+ * (`00000001-<number>`). @p revision is that IOS's title version from its
+ * own installed TMD. When it is not installed, it is the latest revision
+ * Nintendo shipped (WiiBrew's IOS history; the vWii one for IOS55), as a
+ * console would have, or 0 for an IOS not in that list.
+ *
+ * @return false without a NAND, a readable TMD or an IOS system version.
+ */
+bool
+wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision);
+
+/**
  * @brief Attach an interrupt controller.
  *
  * When set, a completed request raises `WII_IRQ_PI_ACR`. The IRQ registers are

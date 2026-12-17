@@ -30,6 +30,19 @@ extern "C" {
 bool
 wii_init_boot_info(wii_memory *memory, const char *game_id);
 
+/**
+ * @brief Report the IOS the guest runs under.
+ *
+ * IOS writes its version, `number << 16 | revision`, to 0x80003140 (running
+ * IOS) and 0x80003188 (the IOS the title was launched for) when it starts.
+ * The SDK compares the two and stops with ERROR #002 when the numbers
+ * differ or the running revision is older.
+ *
+ * @return false if low memory cannot be written.
+ */
+bool
+wii_boot_set_ios(wii_memory *memory, uint32_t number, uint16_t revision);
+
 #ifdef __cplusplus
 }
 #endif
