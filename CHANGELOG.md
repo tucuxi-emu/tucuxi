@@ -60,6 +60,12 @@ semantic versioning once there is a release to version.
 - `run_guest` delivers `sc` to the guest as a system call with
   `WII_SC_HALT=0`. Retail titles use `sc` for the SDK's hardware sync; the
   test fixtures still exit through it by default.
+- vIOS serves the ES content calls for the title the guest runs as:
+  `OpenContent`, `ReadContent`, `SeekContent` and `CloseContent` read the
+  installed contents from the NAND (shared ones through
+  `/shared1/content.map`), and `GetDataDir` names the title's data
+  directory. `GetTitleId` reports that title; `wii_ios_set_title()` sets it
+  (the default is still the System Menu).
 
 ### Changed
 

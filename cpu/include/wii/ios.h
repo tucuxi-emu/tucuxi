@@ -99,6 +99,21 @@ typedef struct wii_ios_usb_endpoint
    unsigned count;
 } wii_ios_usb_endpoint;
 
+/** @brief ES content descriptors open at once (ES_OpenContent). */
+#define WII_IOS_ES_CONTENTS 16u
+
+/** @brief Title ID the guest runs as until ::wii_ios_set_title: the System Menu. */
+#define WII_IOS_DEFAULT_TITLE 0x0000000100000002ull
+
+/** @brief An open ES content: a NAND file read on the guest's behalf. */
+typedef struct wii_ios_es_content
+{
+   /** NAND file slot, or -1 when the descriptor is free. */
+   int file;
+   /** The `/dev/es` descriptor that opened it; closing that closes it. */
+   uint32_t owner;
+} wii_ios_es_content;
+
 /** @brief IPC mailbox state. */
 typedef struct wii_ios
 {
@@ -148,6 +163,11 @@ typedef struct wii_ios
    wii_nand *nand;
    /** Open `/dev/fs` and NAND file descriptors (used when @ref nand is set). */
    wii_ios_fs_handle fs_handles[WII_IOS_FS_HANDLES];
+   /** The title the guest runs as: ES_GetTitleId reports it and
+    *  ES_OpenContent reads its installed contents. */
+   uint64_t title_id;
+   /** ES content descriptors, by number. */
+   wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
    /** Physical request addresses whose replies are waiting to be published. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
    /** Index of the oldest queued reply. */
@@ -183,6 +203,17 @@ typedef struct wii_ios
  */
 bool
 wii_ios_init(wii_ios *ios, wii_memory *memory);
+
+/**
+ * @brief Set the title the guest runs as.
+ *
+ * ES_GetTitleId reports it, and ES_OpenContent opens the contents of its
+ * installed copy in the attached NAND (`/title/<hi>/<lo>/content/title.tmd`
+ * and the files it lists, shared ones through `/shared1/content.map`).
+ * The default is ::WII_IOS_DEFAULT_TITLE.
+ */
+void
+wii_ios_set_title(wii_ios *ios, uint64_t title_id);
 
 /**
  * @brief Attach an interrupt controller.
