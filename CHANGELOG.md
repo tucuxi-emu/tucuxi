@@ -36,6 +36,8 @@ semantic versioning once there is a release to version.
   against the TMD's SHA-1 before anything is written. The Wii common key is
   read at run time from the user's own `otp.bin`, BootMii `keys.bin` or a
   16-byte file; the repository contains no key.
+- The interpreter runs the X-form load and store with update instructions
+  it lacked: `lwzux`, `lbzux`, `lhzux`, `lhaux`, `stbux` and `sthux`.
 
 ### Changed
 
