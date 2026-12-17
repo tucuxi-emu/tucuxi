@@ -18,6 +18,10 @@ semantic versioning once there is a release to version.
   layout, with the offsets each padded level takes. Host tests cover an
   RGBA8 chain's sizes, offsets and level-1 texels (issue #8). Texture upload
   still generates its pyramid from level 0.
+- `gx_libogc_textured_spin`: the textured fixture as a 600-frame animation,
+  two rotating triangles showing the RGB5A3 and CI8/TLUT textures through
+  TEV `GX_MODULATE`. It gives a Wii U or Cemu run long enough to see the
+  textures and check `fallback_draws=0` in `sd:/vm_shaders.txt`.
 
 ### Changed
 
