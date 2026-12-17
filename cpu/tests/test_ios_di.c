@@ -253,6 +253,33 @@ WII_TEST(di_open_without_image_fails_ioctls)
    fixture_free(&f);
 }
 
+/* Inquiry asks the drive itself, so it answers with or without a disc. The
+ * reply starts with the revision level (u16), the device code (u16) and the
+ * release date (u32); the values are a real Wii's drive, as recorded in
+ * Dolphin's DI device. Channel loaders read the device code before booting
+ * and refuse to start when Inquiry fails. */
+static void
+check_inquiry(di_fixture *f, int32_t fd)
+{
+   set_command(f, 0, 0);
+   WII_CHECK_U32((uint32_t) send_ioctl(f, (uint32_t) fd, DI_INQUIRY, 0x20, OUTPUT, 0x20),
+                 DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(f, OUTPUT), 0x00000002u);
+   WII_CHECK_U32(read_guest_u32(f, OUTPUT + 4u), 0x20060526u);
+}
+
+WII_TEST(di_inquiry_answers_with_and_without_a_disc)
+{
+   di_fixture f;
+   fixture_init(&f, false);
+   check_inquiry(&f, open_di(&f));
+   fixture_free(&f);
+
+   fixture_init(&f, true);
+   check_inquiry(&f, open_di(&f));
+   fixture_free(&f);
+}
+
 WII_TEST(di_reads_disk_id)
 {
    di_fixture f;
