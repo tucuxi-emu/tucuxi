@@ -152,6 +152,46 @@ ios_tick(void *ctx)
    wii_ios_tick(state->ios);
 }
 
+/* The title the guest runs as, for ES: WII_TITLE_ID (16 hex digits, a dash
+ * between the halves allowed), else the title whose NAND directory holds the
+ * program (".../title/<hi>/<lo>/content/<id>.app"). False keeps the default,
+ * the System Menu. */
+static bool
+guest_title_id(const char *program, uint64_t *title_id)
+{
+   const char *env = getenv("WII_TITLE_ID");
+   char digits[17];
+   size_t count = 0;
+
+   if (env && env[0] != '\0') {
+      for (const char *p = env; *p && count < 16; p++) {
+         if (*p != '-') {
+            digits[count++] = *p;
+         }
+      }
+   } else {
+      const char *at = strstr(program, "/title/");
+      unsigned high = 0;
+      unsigned low = 0;
+      int used = 0;
+      if (!at || sscanf(at, "/title/%8x/%8x/content/%n", &high, &low, &used) != 2 ||
+          used == 0) {
+         return false;
+      }
+      *title_id = ((uint64_t) high << 32) | low;
+      return true;
+   }
+   digits[count] = '\0';
+   char *end = NULL;
+   const unsigned long long value = strtoull(digits, &end, 16);
+   if (count != 16 || !end || *end != '\0') {
+      fprintf(stderr, "WII_TITLE_ID: expected 16 hex digits\n");
+      return false;
+   }
+   *title_id = value;
+   return true;
+}
+
 /* The guest NAND. WII_NAND_ROOT selects it:
  *   unset    a fresh temporary directory, deleted when the run ends;
  *   "off"    no NAND: /dev/fs opens but its ioctls fail, as before FS existed;
@@ -486,6 +526,11 @@ main(int argc, char **argv)
    }
    if (nand.enabled) {
       wii_ios_attach_nand(&ios, &nand.nand);
+   }
+   uint64_t title_id = 0;
+   if (guest_title_id(argv[1], &title_id)) {
+      wii_ios_set_title(&ios, title_id);
+      printf("title: %08X-%08X\n", (unsigned) (title_id >> 32), (unsigned) title_id);
    }
    const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
    if (wpad_buttons) {
