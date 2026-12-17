@@ -47,6 +47,12 @@ find_ram(wii_memory *memory,
       return true;
    }
 
+   if (memory->locked_cache_enabled && address >= WII_LOCKED_CACHE_BASE &&
+       end <= (uint64_t) WII_LOCKED_CACHE_BASE + WII_LOCKED_CACHE_SIZE) {
+      *out = memory->locked_cache + (address - WII_LOCKED_CACHE_BASE);
+      return true;
+   }
+
    return false;
 }
 
@@ -87,6 +93,8 @@ wii_memory_init(wii_memory *memory,
    memory->mmio = NULL;
    memory->mmio_ctx = NULL;
    memory->permissive_mmio = false;
+   memory->locked_cache_enabled = false;
+   memset(memory->locked_cache, 0, sizeof(memory->locked_cache));
    return true;
 }
 
