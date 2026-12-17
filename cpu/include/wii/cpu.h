@@ -99,6 +99,14 @@ typedef struct wii_cpu
    void (*tick)(void *ctx);
    /** Context for ::tick. */
    void *tick_ctx;
+   /** Optional idle hook, see wii_cpu_set_idle(). */
+   uint64_t (*idle)(void *ctx);
+   /** Context for ::idle. */
+   void *idle_ctx;
+   /** Times the guest idled and the timebase was moved forward. */
+   uint64_t idle_skips;
+   /** Timebase ticks skipped while idle, in total. */
+   uint64_t idle_ticks;
    /** True while the guest is inside an external-interrupt handler. */
    bool in_irq;
    /** True if sc halts instead of raising a guest syscall. */
@@ -181,6 +189,33 @@ wii_cpu_attach_irq(wii_cpu *cpu, wii_irq *irq);
  */
 void
 wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
+
+/** @brief The most timebase ticks one idle skip moves forward: one 60 Hz
+ *         field at Broadway's 60.75 MHz timebase. */
+#define WII_CPU_IDLE_MAX_SKIP 1012500u
+
+/**
+ * @brief Install an idle hook, so time a guest spends waiting is skipped.
+ *
+ * The timebase advances once per instruction, so a guest waiting for an
+ * interrupt in a branch-to-self loop (`b .`, libogc's idle thread) spends a
+ * real instruction per tick. When the CPU executes `b .` in guest mode with
+ * MSR[EE] set, nothing can change until an interrupt, so it asks @p idle for
+ * the timebase at which a device next raises one on its own (the VI's next
+ * retrace) and moves the timebase, and the decrementer with it, straight
+ * there. The jump stops one tick short of the decrementer reaching zero, so
+ * its exception is taken on the same timebase as without skipping, and is at
+ * most ::WII_CPU_IDLE_MAX_SKIP. Devices that act in the tick (IOS replies,
+ * Bluetooth, the GPU) have already run by then: anything they raised was
+ * delivered before the branch.
+ *
+ * @param cpu  CPU.
+ * @param idle Returns the timebase of the next device event, or UINT64_MAX
+ *             for none; NULL disables skipping.
+ * @param ctx  Passed to @p idle.
+ */
+void
+wii_cpu_set_idle(wii_cpu *cpu, uint64_t (*idle)(void *ctx), void *ctx);
 
 /**
  * @brief Read guest memory with the CPU's fault rules.
