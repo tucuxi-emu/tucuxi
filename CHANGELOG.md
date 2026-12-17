@@ -12,6 +12,12 @@ semantic versioning once there is a release to version.
   Menu (`tools/wiiuprogs/meta/icon.png`, 128x128), and the README shows it
   with a link to the project website, <https://dev.tucuxi-emu.app>. The icon
   is adapted from a CC BY 2.0 photograph; `THIRD_PARTY.md` credits it.
+- GX texture mip levels: `gx_texture_level_size()`,
+  `gx_texture_level_bytes()`, `gx_texture_level_offset()` and
+  `gx_texture_decode_level()` decode any level from a GX image's tiled
+  layout, with the offsets each padded level takes. Host tests cover an
+  RGBA8 chain's sizes, offsets and level-1 texels (issue #8). Texture upload
+  still generates its pyramid from level 0.
 
 ### Changed
 

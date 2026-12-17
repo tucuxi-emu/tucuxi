@@ -253,6 +253,53 @@ gx_texture_uses_tlut(unsigned format)
 }
 
 bool
+gx_texture_level_size(unsigned width, unsigned height, unsigned level,
+                      unsigned *level_width, unsigned *level_height)
+{
+   if (!level_width || !level_height || width == 0 || height == 0 ||
+       width > GX_TEXTURE_MAX_SIDE || height > GX_TEXTURE_MAX_SIDE || level > 15u) {
+      return false;
+   }
+   *level_width = width >> level;
+   *level_height = height >> level;
+   if (*level_width == 0) {
+      *level_width = 1;
+   }
+   if (*level_height == 0) {
+      *level_height = 1;
+   }
+   return true;
+}
+
+uint32_t
+gx_texture_level_bytes(unsigned format, unsigned width, unsigned height, unsigned level)
+{
+   unsigned level_width;
+   unsigned level_height;
+   if (!gx_texture_level_size(width, height, level, &level_width, &level_height)) {
+      return 0;
+   }
+   return gx_texture_size(format, level_width, level_height);
+}
+
+uint32_t
+gx_texture_level_offset(unsigned format, unsigned width, unsigned height, unsigned level)
+{
+   if (level > 15u) {
+      return 0;
+   }
+   uint32_t offset = 0;
+   for (unsigned i = 0; i < level; i++) {
+      const uint32_t bytes = gx_texture_level_bytes(format, width, height, i);
+      if (bytes == 0 || offset > UINT32_MAX - bytes) {
+         return 0;
+      }
+      offset += bytes;
+   }
+   return offset;
+}
+
+bool
 gx_texture_decode(unsigned format,
                   unsigned width,
                   unsigned height,
@@ -262,13 +309,34 @@ gx_texture_decode(unsigned format,
                   uint8_t *rgba,
                   size_t rgba_size)
 {
+   return gx_texture_decode_level(format, width, height, 0, source, source_size, tlut, rgba,
+                                  rgba_size);
+}
+
+bool
+gx_texture_decode_level(unsigned format,
+                        unsigned width,
+                        unsigned height,
+                        unsigned level,
+                        const uint8_t *source,
+                        size_t source_size,
+                        const gx_tlut *tlut,
+                        uint8_t *rgba,
+                        size_t rgba_size)
+{
    unsigned block_width;
    unsigned block_height;
    unsigned block_bytes;
-   const uint32_t size = gx_texture_size(format, width, height);
+   unsigned level_width;
+   unsigned level_height;
+   if (!gx_texture_level_size(width, height, level, &level_width, &level_height)) {
+      return false;
+   }
+   const uint32_t offset = gx_texture_level_offset(format, width, height, level);
+   const uint32_t size = gx_texture_size(format, level_width, level_height);
 
-   if (size == 0 || !source || !rgba || source_size < size ||
-       rgba_size < (size_t) width * height * 4u ||
+   if (size == 0 || !source || !rgba || source_size < (size_t) offset + size ||
+       rgba_size < (size_t) level_width * level_height * 4u ||
        !gx_texture_block(format, &block_width, &block_height, &block_bytes)) {
       return false;
    }
@@ -277,8 +345,9 @@ gx_texture_decode(unsigned format,
       return false;
    }
 
-   const unsigned blocks_x = (width + block_width - 1u) / block_width;
-   const unsigned blocks_y = (height + block_height - 1u) / block_height;
+   source += offset;
+   const unsigned blocks_x = (level_width + block_width - 1u) / block_width;
+   const unsigned blocks_y = (level_height + block_height - 1u) / block_height;
    for (unsigned by = 0; by < blocks_y; by++) {
       for (unsigned bx = 0; bx < blocks_x; bx++) {
          const uint8_t *block = source + ((size_t) by * blocks_x + bx) * block_bytes;
@@ -287,11 +356,11 @@ gx_texture_decode(unsigned format,
             for (unsigned x = 0; x < block_width; x++) {
                const unsigned column = bx * block_width + x;
                /* Padding texels past the image edge are skipped. */
-               if (row >= height || column >= width) {
+               if (row >= level_height || column >= level_width) {
                   continue;
                }
                const texel t = block_texel(format, block, x, y, tlut);
-               memcpy(rgba + ((size_t) row * width + column) * 4u, t.c, 4);
+               memcpy(rgba + ((size_t) row * level_width + column) * 4u, t.c, 4);
             }
          }
       }

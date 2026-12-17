@@ -155,8 +155,10 @@ for every supported GX vertex format.
       decode from (`gx_frame_builder_decode_texture`, issue #6). Images are
       decoded once and kept across frames (`gx/texture_cache.h`,
       `gx_frame_textures_build_cached()`), and only new ones are uploaded;
-      mip pyramids are generated on upload. Guest writes to texels are only
-      caught for TLUT reloads, else via `vm_display_invalidate_texture()`.
+      mip level sizes and offsets decode any guest level
+      (`gx_texture_decode_level()`, issue #8), while upload still generates
+      the pyramid from level 0. Guest writes to texels are only caught for
+      TLUT reloads, else via `vm_display_invalidate_texture()`.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
       Wrap, mag/min filter, LOD clamps and mip generation are applied;
       anisotropy, the min filter's mip-vs-linear detail and GX's LOD bias are

@@ -221,6 +221,42 @@ GX_TEST(texture_color_indexed_formats_look_up_the_tlut)
    GX_CHECK(is_rgba(pixel(8, 0, 0), 0x11, 0x22, 0x33, 0xFF));
 }
 
+GX_TEST(texture_mip_level_offsets_and_decode)
+{
+   unsigned width;
+   unsigned height;
+
+   /* Each level is the level above halved, never below 1. */
+   GX_CHECK(gx_texture_level_size(16, 8, 0, &width, &height) && width == 16 && height == 8);
+   GX_CHECK(gx_texture_level_size(16, 8, 1, &width, &height) && width == 8 && height == 4);
+   GX_CHECK(gx_texture_level_size(16, 8, 4, &width, &height) && width == 1 && height == 1);
+   GX_CHECK(!gx_texture_level_size(16, 8, 16, &width, &height));
+
+   /* RGBA8 16x16: 1024 + 256 + 64 + 64 + 64 bytes, whole 4x4 blocks. */
+   GX_CHECK(gx_texture_level_bytes(GX_TEXFMT_RGBA8, 16, 16, 0) == 1024u);
+   GX_CHECK(gx_texture_level_bytes(GX_TEXFMT_RGBA8, 16, 16, 1) == 256u);
+   GX_CHECK(gx_texture_level_bytes(GX_TEXFMT_RGBA8, 16, 16, 2) == 64u);
+   GX_CHECK(gx_texture_level_bytes(GX_TEXFMT_RGBA8, 16, 16, 3) == 64u);
+   GX_CHECK(gx_texture_level_bytes(GX_TEXFMT_RGBA8, 16, 16, 4) == 64u);
+   GX_CHECK(gx_texture_level_offset(GX_TEXFMT_RGBA8, 16, 16, 0) == 0u);
+   GX_CHECK(gx_texture_level_offset(GX_TEXFMT_RGBA8, 16, 16, 1) == 1024u);
+   GX_CHECK(gx_texture_level_offset(GX_TEXFMT_RGBA8, 16, 16, 2) == 1280u);
+   GX_CHECK(gx_texture_level_offset(GX_TEXFMT_RGBA8, 16, 16, 3) == 1344u);
+   GX_CHECK(gx_texture_level_offset(GX_TEXFMT_RGBA8, 16, 16, 4) == 1408u);
+
+   /* Level 1's first block starts at 1024: make its (0,0) texel red. */
+   uint8_t source[1472] = {0};
+   source[1024 + 0] = 0xFF;
+   source[1024 + 1] = 0xFF;
+   memset(s_rgba, 0xCD, sizeof(s_rgba));
+   GX_CHECK(gx_texture_decode_level(GX_TEXFMT_RGBA8, 16, 16, 1, source, sizeof(source),
+                                    NULL, s_rgba, sizeof(s_rgba)));
+   GX_CHECK(is_rgba(pixel(8, 0, 0), 0xFF, 0, 0, 0xFF));
+   /* A short image cannot decode a later level. */
+   GX_CHECK(!gx_texture_decode_level(GX_TEXFMT_RGBA8, 16, 16, 1, source, 1024, NULL,
+                                     s_rgba, sizeof(s_rgba)));
+}
+
 GX_TEST(texture_decode_rejects_bad_arguments_without_writing)
 {
    uint8_t source[64] = {0};
