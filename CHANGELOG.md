@@ -33,6 +33,11 @@ semantic versioning once there is a release to version.
   guest pressing A saw D-pad up. `cpu/src/bt_remote.c` now converts the
   model's Wii U/SDK button mask to the remote's wire layout, and places the
   accelerometer's low bits where the remote does.
+- `vm_test` built with the recompiler froze the console on exit. The guest
+  thread shares core 1 with the shader compile thread in that layout and
+  starved it, so the compile thread only began loading CafeGLSL at exit and
+  never finished. The compile thread now runs on core 2 when the guest is on
+  core 1.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

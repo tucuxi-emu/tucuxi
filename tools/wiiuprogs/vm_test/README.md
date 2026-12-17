@@ -61,7 +61,8 @@ table: two dialect probes (a trivial GLSL 3.30 shader, and a GLSL 4.50 one
 with explicit bindings), every libogc `GX_SetTevOp` preset alone and in four
 two-stage pairs, and chains of 1 to 16 textured stages, three variants each
 (`source/shader_bench.c`). They compile on the compile thread, on core 1
-below the main thread, while the guest runs. At exit, `sd:/vm_shaders.txt`
+below the main thread, while the guest runs; with the recompiler the guest
+takes core 1, so the compile thread moves to core 2. At exit, `sd:/vm_shaders.txt`
 records the compiler version, its init time, each probe's result, the
 average and longest compile for 1, 2, 4 and 8 stages, the totals, malloc's
 memory use, both thread priorities, how presenting fared during and after

@@ -241,6 +241,12 @@ that contention. A future layout could compile and execute on the codegen
 core while keeping the guest scheduler elsewhere only if the hardware allows
 it; the probe does not.
 
+The guest thread never sleeps, so nothing below its priority on core 1 runs
+while it does. The shader compile thread (ADR 0007 puts it on core 1, below
+the main thread) therefore moves to core 2, idle in this layout. Left on
+core 1 it never started, and the main thread hung at exit waiting for it,
+freezing the console (found on a retail Wii U, 2026-12-17).
+
 ## Alternatives considered
 
 - **Tune the interpreter only.** The measured 3.98 MIPS is already a
