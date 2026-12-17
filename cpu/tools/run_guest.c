@@ -535,6 +535,12 @@ main(int argc, char **argv)
       wii_ios_set_title(&ios, title_id);
       printf("title: %08X-%08X\n", (unsigned) (title_id >> 32), (unsigned) title_id);
    }
+   uint32_t ios_number = 0;
+   uint16_t ios_revision = 0;
+   if (wii_ios_title_ios(&ios, &ios_number, &ios_revision) &&
+       wii_boot_set_ios(&memory, ios_number, ios_revision)) {
+      printf("ios: %u revision %u\n", (unsigned) ios_number, (unsigned) ios_revision);
+   }
    const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
    if (wpad_buttons) {
       const unsigned long buttons = strtoul(wpad_buttons, NULL, 16);

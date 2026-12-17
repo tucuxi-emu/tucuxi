@@ -107,6 +107,10 @@ semantic versioning once there is a release to version.
   zeros with one. The drive answers Inquiry either way; vIOS now returns a
   real drive's revision, device code and date, so channel loaders that
   check the drive before booting no longer show the disc error screen.
+- Low memory reports the IOS the title runs under at both 0x80003140 and
+  0x80003188, as IOS does when it starts. `run_guest` takes the IOS from the
+  title's TMD and its revision from the installed IOS, or the latest one
+  shipped. Titles no longer stop with ERROR #002.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

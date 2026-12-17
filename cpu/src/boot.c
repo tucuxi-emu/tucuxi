@@ -54,6 +54,7 @@ wii_init_boot_info(wii_memory *memory, const char *game_id)
       { 0x80003134u, 0x93400000u },
       { 0x80003138u, 0x11u },       /* Hollywood version */
       { 0x80003140u, 0x00090204u }, /* IOS version */
+      { 0x80003188u, 0x00090204u }, /* IOS the title was launched for */
       { 0x80003144u, 0u },          /* IOS build date */
       { 0x80003148u, 0x93600000u },
       { 0x8000314Cu, 0x93620000u },
@@ -90,4 +91,13 @@ wii_init_boot_info(wii_memory *memory, const char *game_id)
    }
 
    return true;
+}
+
+bool
+wii_boot_set_ios(wii_memory *memory, uint32_t number, uint16_t revision)
+{
+   const uint32_t version = (number << 16) | revision;
+
+   return memory && write32(memory, 0x80003140u, version) &&
+          write32(memory, 0x80003188u, version);
 }
