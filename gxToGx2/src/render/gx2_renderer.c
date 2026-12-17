@@ -341,15 +341,18 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
                 uint8_t levels)
 {
    GX2Texture *texture = &renderer->textures[slot];
-   const bool reuse = texture->surface.image && texture->surface.width == width &&
+   void *const image = texture->surface.image;
+   const bool reuse = image && texture->surface.width == width &&
                       texture->surface.height == height &&
                       texture->surface.mipLevels == levels;
    describe_texture(texture, width, height, levels);
    if (reuse) {
+      /* describe_texture() cleared the struct; keep the allocation. */
+      texture->surface.image = image;
       return texture;
    }
-   if (texture->surface.image) {
-      arena_release(renderer, texture->surface.image);
+   if (image) {
+      arena_release(renderer, image);
    }
    uint32_t alignment = texture->surface.alignment;
    if (renderer->arena_used) {
@@ -372,12 +375,10 @@ static GX2Texture *
 upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture *source,
                    const uint8_t *texels)
 {
-   gx_texture_level levels[GX_TEXTURE_MAX_LEVELS];
-   const unsigned chain =
-      gx_texture_mip_chain(source->map.width, source->map.height, levels,
-                           GX_TEXTURE_MAX_LEVELS);
-   const unsigned lods = gx_texture_image_lods(&source->map);
-   const uint8_t wanted = (uint8_t) (lods < chain ? lods : chain);
+   /* Mip levels need the GX2 surface's mip arena and per-level pitch/offset;
+    * until that upload lands, sample level 0 rather than write a chain the
+    * surface does not describe. */
+   const uint8_t wanted = 1;
    GX2Texture *texture = prepare_texture(renderer, slot, source->map.width,
                                          source->map.height, wanted);
    while (!texture) {

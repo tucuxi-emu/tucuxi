@@ -143,8 +143,9 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
 /**
  * Copy a frame's vertices, draws and states into the renderer, look up (and
  * request) each state's shader, write its uniforms, and take its textures:
- * images marked cached are kept from earlier frames, new ones uploaded with
- * their mips. Textures the frame does not sample stay held for later frames.
+ * images marked cached are kept from earlier frames, new ones uploaded at
+ * level 0 (mip upload awaits the GX2 mip arena layout). Textures the frame
+ * does not sample stay held for later frames.
  * NULL clears the frame. `textures` may be NULL (draws then sample white).
  */
 void

@@ -160,9 +160,10 @@ for every supported GX vertex format.
       the pyramid from level 0. Guest writes to texels are only caught for
       TLUT reloads, else via `vm_display_invalidate_texture()`.
 - [ ] Sampler translation: wrap, filter, mipmaps, LOD and anisotropy.
-      Wrap, mag/min filter, LOD clamps and mip generation are applied;
-      anisotropy, the min filter's mip-vs-linear detail and GX's LOD bias are
-      not.
+      Wrap, mag/min filter and LOD clamps are applied; level 0 is uploaded
+      until the GX2 mip arena (surface.mipmaps, per-level pitch/offset) is
+      implemented. Anisotropy, the min filter's mip-vs-linear detail and GX's
+      LOD bias are not.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, blend and alpha test reach GX2; culling is translated
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the

@@ -40,6 +40,12 @@ semantic versioning once there is a release to version.
   draw bind another image or the white fallback. `held_texture()` also
   compares the cache entry's key, so a slot reused for a different image is
   never mistaken for the sampled one.
+- `prepare_texture()` keeps the old GX2 image when it reuses a slot:
+  `describe_texture()` cleared the texture struct first, so the reuse path
+  returned a NULL image (a crash in `fill_rows()`) and the replace path
+  leaked the old arena block. Texture upload now writes level 0 only; the
+  previous mip code wrote levels past `surface.imageSize` with
+  `surface.mipmaps` unset, which could corrupt or crash sampling.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
