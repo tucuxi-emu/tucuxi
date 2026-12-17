@@ -611,6 +611,7 @@ main(int argc, char **argv)
    static wii_vi vi;
    wii_vi_init(&vi, &irq, &cpu.tb);
    wii_ios_attach_vi(&ios, &vi);
+   wii_dsp_attach(&dsp, &irq, &cpu.tb);
    wii_ai ai;
    wii_ai_init(&ai, &cpu.tb);
    wii_ios_attach_ai(&ios, &ai);

@@ -1889,6 +1889,8 @@ wii_ios_tick(wii_ios *ios)
    }
    /* Display interrupts follow the beam even inside a handler. */
    wii_vi_tick(ios->vi);
+   /* So does mail the DSP has scheduled. */
+   wii_dsp_tick(ios->dsp);
    if (ios->irq_active) {
       return;
    }

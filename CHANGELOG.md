@@ -73,6 +73,11 @@ semantic versioning once there is a release to version.
   0xCD006C00 and a sample counter that runs from the timebase while playback
   is on (48 or 32 kHz). No sound and no AI interrupt yet; it lets the SDK's
   audio start-up finish.
+- DSP high-level emulation of the mailbox protocol (`cpu/src/dsp.c`): the
+  boot ROM's greeting and microcode upload, the init code's greeting, and an
+  AX-style microcode that greets, answers resume and yields after each command
+  list, with DSP interrupts. Audio DMA raises its block interrupt every frame
+  at 32 kHz. No command list is run, so there is no sound yet.
 
 ### Changed
 
