@@ -195,6 +195,10 @@ semantic versioning once there is a release to version.
   exception, as on hardware where DEC signals when its top bit turns on. The
   SDK writes 0 for an alarm that is already due; such alarms never fired, and
   every later alarm waited behind them.
+- `addze`, `addme`, `subfze` and `subfme` read their operand from rA instead
+  of rD. Code compiled from a signed divide by a power of two (`srawi` then
+  `addze`) gave garbage whenever the two registers differed; the SDK's
+  `VIConfigure` computed a zero picture width and stride this way.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
