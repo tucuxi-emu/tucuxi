@@ -153,6 +153,44 @@ WII_TEST(recomp_emit_addi_block)
    fixture_free(&fixture);
 }
 
+/* The idle branch is left to the interpreter, which can skip the wait: the
+ * block stops before it and exits to its address. */
+WII_TEST(recomp_block_stops_before_the_idle_branch)
+{
+   const uint32_t program[] = {
+      0x38600029u, /* addi r3, r0, 41 */
+      0x38630001u, /* addi r3, r3, 1 */
+      0x48000000u, /* b . */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+   load_guest(&fixture, program, WII_ARRAY_SIZE(program));
+   mirror_reset(&fixture);
+
+   wii_recomp_block block = discover_guest(&fixture);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_IDLE);
+   WII_CHECK_U32(block.count, 2u);
+   WII_CHECK_U32(block.next_pc, GUEST_ADDR + 8u);
+
+   (void) emit_and_run(&fixture, &block);
+   WII_CHECK_U32(mirror_get_gpr(&fixture, 3), 42u);
+   WII_CHECK_U32(mirror_read32(&fixture, (uint32_t) offsetof(wii_cpu, pc)),
+                 GUEST_ADDR + 8u);
+
+   /* A block starting at the branch is empty: nothing to compile. */
+   wii_recomp_block idle;
+   WII_CHECK(!wii_recomp_discover(&fixture.memory, GUEST_ADDR + 8u, &idle));
+   WII_CHECK_U32((uint32_t) idle.end, (uint32_t) WII_RECOMP_END_IDLE);
+   WII_CHECK_U32(idle.count, 0u);
+
+   /* bl . is a call, not an idle loop. */
+   WII_CHECK(wii_mem_write(&fixture.memory, GUEST_ADDR + 8u, 4, 0x48000001u));
+   WII_CHECK(wii_recomp_discover(&fixture.memory, GUEST_ADDR + 8u, &idle));
+   WII_CHECK_U32((uint32_t) idle.end, (uint32_t) WII_RECOMP_END_BRANCH);
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(recomp_emit_logical_and_rotate)
 {
    const uint32_t program[] = {
