@@ -826,6 +826,21 @@ main(int argc, char **argv)
           wii_halt_reason_name(reason), (unsigned long long) cpu.instructions,
           cpu.pc);
 
+   {
+      const char *dump_env = getenv("WII_DUMP");
+      unsigned dump_start = 0;
+      unsigned dump_length = 0;
+      if (dump_env != NULL && sscanf(dump_env, "%x,%x", &dump_start, &dump_length) == 2) {
+         for (unsigned offset = 0; offset < dump_length; offset += 4) {
+            uint32_t word = 0;
+            if (!wii_mem_read(&memory, dump_start + offset, 4, &word)) {
+               break;
+            }
+            printf("dump %08X %08X\n", dump_start + offset, word);
+         }
+      }
+   }
+
    for (unsigned i = 3; i <= 10; i++) {
       printf("r%u = 0x%08X%s", i, cpu.gpr[i], (i % 4 == 2) ? "\n" : "  ");
    }

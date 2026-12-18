@@ -143,6 +143,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_TRACE_IGNORE=<lo>,<hi>` | Leave an address range (e.g. an idle loop) out of the trace. |
 | `WII_TRACE_CALLS=<addr>` | Print the caller's LR each time addr is entered. |
 | `WII_WATCH=<addr>[,<value>]` | Report the first time a memory word differs from value. |
+| `WII_DUMP=<addr>,<len>` | Dump a guest memory range, one word per line, when the run halts. |
 | `WII_BT_TRACE=1` | Print HCI commands and ACL/L2CAP traffic while the guest runs. |
 | `WII_RECOMP_STATS=1` | Estimate how the recompiler would run each executed instruction (native, helper, interpreted) and list the top helper operations. |
 | `WII_RECOMP_SIM=1` | Run the guest through recompiled blocks, executed by a second interpreter acting as the Wii U host; must give the same result as a plain run. |

@@ -6,6 +6,12 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Added
+
+- `WII_DUMP=<addr>,<len>` dumps a guest memory range when `run_guest` halts,
+  which is how the thread stacks behind a block were read back while reversing
+  the 240p Test Suite.
+
 ## [0.2.0] - 2026-12-18 (preview)
 
 The second preview: GamePad input reaches Wii programs on the Wii U,
