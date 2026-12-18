@@ -271,8 +271,9 @@ without interpreter faults or scheduler stalls.
 - [ ] GamePad as a Wii Remote. `vm_test` attaches the virtual remote and
       feeds slot 0 the GamePad's buttons when no real remote holds channel 0.
       On a retail Wii U (2026-12-17) `wpad_test` pairs and shows the GamePad's
-      buttons. The guest clock advances one timebase tick per instruction,
-      so at first every guest frame was as slow as the CPU and input lagged.
+      buttons. The guest clock then advanced one timebase tick per
+      instruction (now one per `WII_CPU_INSTRUCTIONS_PER_TICK`, 8), so at
+      first every guest frame was as slow as the CPU and input lagged.
       With idle skipping (the CPU jumps `b .` to the next retrace) and
       real-time pacing in `vm_runner`, input feels instant with the
       recompiler (2026-12-17): over 26 s the guest CPU was busy 8.4% of the

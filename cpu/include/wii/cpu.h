@@ -121,11 +121,12 @@ typedef struct wii_cpu
    uint32_t dsisr;
    /** Data address register. */
    uint32_t dar;
-   /** Decrementer, using the current instruction-count timing model. */
+   /** Decrementer; counts timebase ticks. */
    uint32_t dec;
    /** A zero decrementer is waiting for MSR[EE] to allow delivery. */
    bool dec_pending;
-   /** Virtual timebase, incremented once per instruction. */
+   /** Virtual timebase: one tick per ::WII_CPU_INSTRUCTIONS_PER_TICK
+    *  instructions. */
    uint64_t tb;
    /** Optional interrupt controller. */
    wii_irq *irq;
@@ -182,6 +183,9 @@ typedef struct wii_cpu
    int32_t recomp_budget;
    /** Current halt state. */
    wii_halt_reason halt;
+   /** Instructions run since the timebase last ticked, below
+    *  ::WII_CPU_INSTRUCTIONS_PER_TICK. */
+   uint32_t tb_phase;
    /** L1 instruction cache. Last, so the recompiler's field offsets stay
     *  small. */
    wii_icache icache;
@@ -227,6 +231,40 @@ wii_cpu_attach_irq(wii_cpu *cpu, wii_irq *irq);
 void
 wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
 
+/**
+ * @brief Instructions the CPU runs per timebase tick.
+ *
+ * Broadway's timebase (and decrementer) counts at a quarter of the 243 MHz
+ * bus, once per 12 cycles of the 729 MHz core. The interpreter runs one
+ * instruction per step and models no cycles, so it takes 8 instructions per
+ * tick, a typical rate for SDK code (about 0.7 instructions per cycle). A
+ * ratio of 1 gave the guest a twelfth of the CPU time hardware has between
+ * timer and video events; titles with millisecond alarms then spent all of
+ * it in interrupts.
+ */
+#define WII_CPU_INSTRUCTIONS_PER_TICK 8u
+
+/**
+ * @brief Account for @p instructions run: advance the timebase by whole
+ *        ticks, and in guest mode count the decrementer down with it,
+ *        marking its exception pending when it reaches 0.
+ *
+ * The interpreter calls this once per step; the recompiler once per run of
+ * blocks.
+ */
+void
+wii_cpu_advance(wii_cpu *cpu, uint32_t instructions);
+
+/**
+ * @brief Instructions left before the decrementer reaches 0, at least 1;
+ *        UINT32_MAX when it is not counting (0, or outside guest mode).
+ *
+ * The recompiler limits a run of blocks to this, so the exception is taken
+ * no later than at block granularity.
+ */
+uint32_t
+wii_cpu_instructions_to_decrementer(const wii_cpu *cpu);
+
 /** @brief The most timebase ticks one idle skip moves forward: one 60 Hz
  *         field at Broadway's 60.75 MHz timebase. */
 #define WII_CPU_IDLE_MAX_SKIP 1012500u
@@ -234,9 +272,9 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
 /**
  * @brief Install an idle hook, so time a guest spends waiting is skipped.
  *
- * The timebase advances once per instruction, so a guest waiting for an
- * interrupt in a branch-to-self loop (`b .`, libogc's idle thread) spends a
- * real instruction per tick. When the CPU executes `b .` in guest mode with
+ * The timebase advances with the instructions run, so a guest waiting for
+ * an interrupt in a branch-to-self loop (`b .`, libogc's idle thread) spends
+ * ::WII_CPU_INSTRUCTIONS_PER_TICK real instructions per tick. When the CPU executes `b .` in guest mode with
  * MSR[EE] set, nothing can change until an interrupt, so it asks @p idle for
  * the timebase at which a device next raises one on its own (the VI's next
  * retrace) and moves the timebase, and the decrementer with it, straight

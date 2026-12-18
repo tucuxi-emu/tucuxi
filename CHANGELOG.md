@@ -83,6 +83,13 @@ semantic versioning once there is a release to version.
 
 - `vm_test.wuhb` appears in the Wii U Menu as **Tucuxi** instead of
   `vm_test`. The file name is unchanged.
+- The timebase and decrementer advance once per 8 instructions
+  (`WII_CPU_INSTRUCTIONS_PER_TICK`) instead of once per instruction, closer to
+  Broadway's one tick per 12 core cycles. The interpreter, the Wii U
+  recompiler and the recompiler simulator share `wii_cpu_advance()`. Guests
+  get about 8 times more instructions between timer and video events; a
+  WiiWare title with a 1 ms alarm no longer spends all its time in interrupts.
+  Fixtures run 8 times as many instructions per VI frame.
 
 ### Fixed
 

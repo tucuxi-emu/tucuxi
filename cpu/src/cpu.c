@@ -1091,9 +1091,40 @@ wii_cpu_set_idle(wii_cpu *cpu, uint64_t (*idle)(void *ctx), void *ctx)
    }
 }
 
+void
+wii_cpu_advance(wii_cpu *cpu, uint32_t instructions)
+{
+   const uint64_t total = (uint64_t) cpu->tb_phase + instructions;
+   const uint64_t ticks = total / WII_CPU_INSTRUCTIONS_PER_TICK;
+
+   cpu->tb_phase = (uint32_t) (total % WII_CPU_INSTRUCTIONS_PER_TICK);
+   if (ticks == 0) {
+      return;
+   }
+   cpu->tb += ticks;
+   if (cpu->guest_mode && cpu->dec > 0) {
+      if (cpu->dec > ticks) {
+         cpu->dec -= (uint32_t) ticks;
+      } else {
+         cpu->dec = 0;
+         cpu->dec_pending = true;
+      }
+   }
+}
+
+uint32_t
+wii_cpu_instructions_to_decrementer(const wii_cpu *cpu)
+{
+   if (!cpu->guest_mode || cpu->dec == 0) {
+      return UINT32_MAX;
+   }
+   const uint64_t left =
+      (uint64_t) cpu->dec * WII_CPU_INSTRUCTIONS_PER_TICK - cpu->tb_phase;
+   return left > UINT32_MAX ? UINT32_MAX : (uint32_t) left;
+}
+
 /* `b .` with external interrupts on: move the timebase to the next event.
- * The step that executes the branch has already advanced tb by one; the next
- * step's tick then sees tb at the event and raises it. */
+ * The device tick in a later step then sees tb at the event and raises it. */
 static void
 idle_skip(wii_cpu *cpu)
 {
@@ -1216,20 +1247,12 @@ wii_cpu_step(wii_cpu *cpu)
       return cpu->halt;
    }
 
-   cpu->tb++;
+   wii_cpu_advance(cpu, 1);
 
-   if (cpu->guest_mode) {
-      if (cpu->dec > 0) {
-         cpu->dec--;
-         if (cpu->dec == 0) {
-            cpu->dec_pending = true;
-         }
-      }
-      if (cpu->dec_pending && (cpu->msr & WII_MSR_EE)) {
-         cpu->dec_pending = false;
-         enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
-         return cpu->halt;
-      }
+   if (cpu->guest_mode && cpu->dec_pending && (cpu->msr & WII_MSR_EE)) {
+      cpu->dec_pending = false;
+      enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
+      return cpu->halt;
    }
 
    if (!fetch_instruction(cpu, cpu->pc, &instruction)) {
