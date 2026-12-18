@@ -79,6 +79,11 @@ semantic versioning once there is a release to version.
   the base filter, and GX's min-filter values 2/3/4/5 map to point/linear mip
   filtering through `GX2InitSamplerZMFilter()`. `GX_LINEAR` no longer
   minifies as nearest.
+- `wii_bt_remote_init()` copied 6 bytes from the 3-byte Nintendo OUI when
+  setting the virtual remote's address, reading past the array. GCC's
+  `-Werror=stringop-overread` rejects it, so the Linux CI build had failed on
+  `main` since 2026-12-14. Only the OUI is copied now; the address is
+  unchanged.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

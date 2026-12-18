@@ -79,7 +79,7 @@ wii_bt_remote_init(wii_bt_remote *remote, unsigned slot)
       return;
    }
    memset(remote, 0, sizeof(*remote));
-   memcpy(remote->bdaddr, s_nintendo_oui, sizeof(remote->bdaddr));
+   memcpy(remote->bdaddr, s_nintendo_oui, sizeof(s_nintendo_oui));
    /* Device part: slot + 1 so the printed address ends in 01..04. */
    remote->bdaddr[3] = (uint8_t) (slot & 0x03u);
    remote->bdaddr[4] = 0x5Au;
