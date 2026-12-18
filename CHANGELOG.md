@@ -36,6 +36,10 @@ semantic versioning once there is a release to version.
 
 - `vm_test.wuhb` appears in the Wii U Menu as **Tucuxi** instead of
   `vm_test`. The file name is unchanged.
+- GX frames render into an offscreen 640x528 EFB with a depth buffer. The TV
+  image is presented with `GX2CopyColorBufferToScanBuffer()` after both
+  screens' render blocks; the GamePad keeps the direct target path until its
+  EFB-sized scan copy is supported.
 
 ### Fixed
 

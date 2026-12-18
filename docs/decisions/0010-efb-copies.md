@@ -1,7 +1,7 @@
 # ADR 0010 — EFB copies: one offscreen EFB, texture aliases and presentation
 
 Date: 2026-12-17
-Status: proposed
+Status: accepted (2026-12-17); TV presentation implemented, GamePad direct path for now
 
 ## Context
 
@@ -76,9 +76,9 @@ Take **B**, in stages:
    texture copy and one display copy.
 2. **Offscreen EFB:** `gx2_renderer` owns 640x528 colour and depth buffers.
    Draws set the EFB viewport; presentation copies the region named by the
-   last XFB copy to each scan buffer. Until a shader blit exists, the copy can
-   be a `GX2CopySurface` when the scan buffer is 640x528, or a CPU-scaled
-   linear blit like the existing XFB path.
+   last XFB copy to each scan buffer. **Implemented for the TV** with
+   `GX2CopyColorBufferToScanBuffer()`; the GamePad keeps the direct target
+   path because the EFB-sized copy is not accepted there yet.
 3. **Texture copies:** on a copy-to-texture, copy the source rectangle into a
    GX2 texture and store `(guest address -> GX2Texture)` in the renderer.
    `bind_textures()` checks that alias table before decoding guest memory.
