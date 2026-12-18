@@ -178,7 +178,11 @@ for every supported GX vertex format.
       interrupts and XFB decoding work on the host (`WII_XFB_DUMP`); libogc
       console programs show their text. On the Wii U (2026-12-16) the
       threading demo's console shows on the TV and GamePad at 1x through
-      the shader-free XFB path. Next: EFB-to-XFB copies for GX programs,
+      the shader-free XFB path. On 2026-12-18 `console_demo` kept 60 Hz
+      guest time but the XFB path showed only about 23 pictures a second
+      (as before). The GamePad clips the picture at its wider aspect
+      ratio; TV/GamePad parity on a 16:9 TV is not checked yet (the TV was
+      tested on a 4:3 CRT). Next: EFB-to-XFB copies for GX programs,
       and leaving CPU time for system threads (FTP stalls while vm_test
       runs).
 
