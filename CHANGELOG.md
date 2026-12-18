@@ -272,6 +272,12 @@ Release notes:
 - Wii Remote acknowledgements: output on the interrupt channel gets only a
   0x22 report (no HIDP handshake), memory writes are always acknowledged and
   other reports when their acknowledge bit is set.
+- On a Wii U the TV showed no GX graphics, only the GamePad did. The
+  offscreen EFB path cleared its buffers with `GX2ClearColor()` and
+  `GX2ClearDepthStencilEx()`, which overwrite the GPU state on hardware (Cemu
+  does not model this), then drew with that state. The renderer now keeps its
+  own context state and sets it again after the clears, as
+  `WHBGfxClearColor()` does.
 
 ## [0.1.0] - 2026-12-16 (preview)
 
