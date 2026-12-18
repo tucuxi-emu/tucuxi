@@ -3,57 +3,97 @@
 
 #include <string.h>
 
+/* True when [address, address + size) lies inside `region` bytes of RAM at
+ * `base`, which points at the first byte. The subtraction wraps for addresses
+ * below the base, so a single compare rejects them. */
+static inline bool
+ram_span(uint8_t *at, uint32_t base, size_t region, uint32_t address,
+         size_t size, uint8_t **out)
+{
+   const uint32_t offset = address - base;
+
+   if (offset > region || size > region - offset) {
+      return false;
+   }
+   *out = at + offset;
+   return true;
+}
+
 static bool
 find_ram(wii_memory *memory,
          uint32_t address,
          size_t size,
          uint8_t **out)
 {
-   const uint64_t end = (uint64_t) address + size;
+   /* Guest code and data live in MEM1, so test that one first. */
+   if (ram_span(memory->mem1, WII_MEM1_BASE, memory->mem1_size, address, size,
+                out)) {
+      return true;
+   }
 
    /* Low physical aliases used during early boot and by exception vectors. */
-   if (end <= memory->mem1_size) {
-      *out = memory->mem1 + address;
+   if (ram_span(memory->mem1, 0u, memory->mem1_size, address, size, out)) {
       return true;
    }
 
-   if (address >= 0x10000000u &&
-       end <= 0x10000000u + memory->mem2_size) {
-      *out = memory->mem2 + (address - 0x10000000u);
+   if (ram_span(memory->mem2, WII_MEM2_BASE, memory->mem2_size, address, size,
+                out)) {
       return true;
    }
 
-   if (address >= WII_MEM1_BASE &&
-       end <= (uint64_t) WII_MEM1_BASE + memory->mem1_size) {
-      *out = memory->mem1 + (address - WII_MEM1_BASE);
+   if (ram_span(memory->mem2, 0x10000000u, memory->mem2_size, address, size,
+                out)) {
       return true;
    }
 
-   if (address >= WII_MEM1_UNC_BASE &&
-       end <= (uint64_t) WII_MEM1_UNC_BASE + memory->mem1_size) {
-      *out = memory->mem1 + (address - WII_MEM1_UNC_BASE);
+   if (ram_span(memory->mem1, WII_MEM1_UNC_BASE, memory->mem1_size, address,
+                size, out)) {
       return true;
    }
 
-   if (address >= WII_MEM2_BASE &&
-       end <= (uint64_t) WII_MEM2_BASE + memory->mem2_size) {
-      *out = memory->mem2 + (address - WII_MEM2_BASE);
+   if (ram_span(memory->mem2, WII_MEM2_UNC_BASE, memory->mem2_size, address,
+                size, out)) {
       return true;
    }
 
-   if (address >= WII_MEM2_UNC_BASE &&
-       end <= (uint64_t) WII_MEM2_UNC_BASE + memory->mem2_size) {
-      *out = memory->mem2 + (address - WII_MEM2_UNC_BASE);
-      return true;
-   }
-
-   if (memory->locked_cache_enabled && address >= WII_LOCKED_CACHE_BASE &&
-       end <= (uint64_t) WII_LOCKED_CACHE_BASE + WII_LOCKED_CACHE_SIZE) {
-      *out = memory->locked_cache + (address - WII_LOCKED_CACHE_BASE);
+   if (memory->locked_cache_enabled &&
+       ram_span(memory->locked_cache, WII_LOCKED_CACHE_BASE,
+                WII_LOCKED_CACHE_SIZE, address, size, out)) {
       return true;
    }
 
    return false;
+}
+
+/* Big-endian access to host memory. The helpers in wii/types.h are one load or
+ * store plus a byte swap, and unaligned addresses stay legal. */
+static inline uint32_t
+load_be(const uint8_t *ptr, unsigned size)
+{
+   switch (size) {
+   case 1:
+      return *ptr;
+   case 2:
+      return wii_load_be16(ptr);
+   default:
+      return wii_load_be32(ptr);
+   }
+}
+
+static inline void
+store_be(uint8_t *ptr, unsigned size, uint32_t value)
+{
+   switch (size) {
+   case 1:
+      *ptr = (uint8_t) value;
+      return;
+   case 2:
+      wii_store_be16(ptr, (uint16_t) value);
+      return;
+   default:
+      wii_store_be32(ptr, value);
+      return;
+   }
 }
 
 static bool
@@ -109,10 +149,7 @@ wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *valu
    }
 
    if (find_ram(memory, address, size, &ptr)) {
-      for (unsigned i = 0; i < size; i++) {
-         result = (result << 8) | ptr[i];
-      }
-      *value = result;
+      *value = load_be(ptr, size);
       return true;
    }
 
@@ -142,9 +179,7 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
    }
 
    if (find_ram(memory, address, size, &ptr)) {
-      for (unsigned i = 0; i < size; i++) {
-         ptr[size - 1 - i] = (uint8_t) (value >> (i * 8));
-      }
+      store_be(ptr, size, value);
       return true;
    }
 
@@ -162,9 +197,16 @@ bool
 wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size)
 {
    uint8_t *out = dst;
+   uint8_t *ptr;
 
    if (!memory || (!dst && size != 0)) {
       return false;
+   }
+
+   /* The whole span in one region: one copy instead of one call per byte. */
+   if (size != 0 && find_ram(memory, address, size, &ptr)) {
+      memcpy(out, ptr, size);
+      return true;
    }
 
    for (size_t i = 0; i < size; i++) {
@@ -181,9 +223,15 @@ bool
 wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_t size)
 {
    const uint8_t *in = src;
+   uint8_t *ptr;
 
    if (!memory || (!src && size != 0)) {
       return false;
+   }
+
+   if (size != 0 && find_ram(memory, address, size, &ptr)) {
+      memcpy(ptr, in, size);
+      return true;
    }
 
    for (size_t i = 0; i < size; i++) {
@@ -197,8 +245,15 @@ wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_
 bool
 wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
 {
+   uint8_t *ptr;
+
    if (!memory) {
       return false;
+   }
+
+   if (size != 0 && find_ram(memory, address, size, &ptr)) {
+      memset(ptr, 0, size);
+      return true;
    }
 
    for (size_t i = 0; i < size; i++) {

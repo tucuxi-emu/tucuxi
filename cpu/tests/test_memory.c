@@ -233,3 +233,80 @@ WII_TEST(memory_mapping_status_requires_mmio_handler)
 
    test_memory_teardown(&setup);
 }
+
+/* The fast path treats a region as [base, base + size); an access that starts
+ * inside it but ends past the end must fault, not read the next region. */
+WII_TEST(memory_access_at_region_end)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   uint32_t value = 0;
+
+   const uint32_t last_word = WII_MEM1_BASE + 0x100000u - 4u;
+   WII_CHECK(wii_mem_write(&setup.memory, last_word, 4, 0x11223344u));
+   WII_CHECK(wii_mem_read(&setup.memory, last_word, 4, &value));
+   WII_CHECK_U32(value, 0x11223344u);
+
+   /* One byte further is outside MEM1, and MEM2 starts at another base. */
+   WII_CHECK(!wii_mem_read(&setup.memory, last_word + 1u, 4, &value));
+   WII_CHECK(!wii_mem_write(&setup.memory, last_word + 2u, 4, 0));
+
+   /* A four-byte load at the last byte cannot be satisfied by the next byte. */
+   WII_CHECK(wii_mem_read(&setup.memory, last_word + 3u, 1, &value));
+   WII_CHECK(!wii_mem_read(&setup.memory, last_word + 3u, 2, &value));
+
+   test_memory_teardown(&setup);
+}
+
+WII_TEST(memory_unaligned_word_access)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   uint32_t value = 0;
+
+   WII_CHECK(wii_mem_write(&setup.memory, WII_MEM1_BASE + 3u, 4, 0xDEADBEEFu));
+   WII_CHECK(wii_mem_read(&setup.memory, WII_MEM1_BASE + 3u, 4, &value));
+   WII_CHECK_U32(value, 0xDEADBEEFu);
+
+   /* Big-endian: the first byte sits at the lowest address. */
+   WII_CHECK_U32(setup.mem1[3], 0xDEu);
+   WII_CHECK_U32(setup.mem1[6], 0xEFu);
+
+   WII_CHECK(wii_mem_write(&setup.memory, WII_MEM1_BASE + 1u, 2, 0xABCDu));
+   WII_CHECK(wii_mem_read(&setup.memory, WII_MEM1_BASE + 1u, 2, &value));
+   WII_CHECK_U32(value, 0xABCDu);
+
+   test_memory_teardown(&setup);
+}
+
+WII_TEST(memory_bulk_span_inside_ram)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   uint8_t in[16];
+   uint8_t out[16];
+
+   for (unsigned i = 0; i < sizeof(in); i++) {
+      in[i] = (uint8_t) (i + 1u);
+   }
+
+   /* Unaligned start, still inside MEM1. */
+   WII_CHECK(wii_mem_write_bytes(&setup.memory, WII_MEM1_BASE + 5u, in, sizeof(in)));
+   memset(out, 0, sizeof(out));
+   WII_CHECK(wii_mem_read_bytes(&setup.memory, WII_MEM1_BASE + 5u, out, sizeof(out)));
+   WII_CHECK(memcmp(in, out, sizeof(in)) == 0);
+
+   WII_CHECK(wii_mem_zero(&setup.memory, WII_MEM1_BASE + 5u, sizeof(in)));
+   WII_CHECK(wii_mem_read_bytes(&setup.memory, WII_MEM1_BASE + 5u, out, sizeof(out)));
+   for (unsigned i = 0; i < sizeof(out); i++) {
+      WII_CHECK_U32(out[i], 0u);
+   }
+
+   /* A span that runs off the end of MEM1 is refused as a whole. */
+   WII_CHECK(!wii_mem_write_bytes(&setup.memory, WII_MEM1_BASE + 0x100000u - 4u,
+                                  in, sizeof(in)));
+   WII_CHECK(!wii_mem_read_bytes(&setup.memory, WII_MEM1_BASE + 0x100000u - 4u,
+                                 out, sizeof(out)));
+
+   test_memory_teardown(&setup);
+}

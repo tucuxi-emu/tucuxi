@@ -90,6 +90,13 @@ semantic versioning once there is a release to version.
   get about 8 times more instructions between timer and video events; a
   WiiWare title with a 1 ms alarm no longer spends all its time in interrupts.
   Fixtures run 8 times as many instructions per VI frame.
+- Guest memory translation tests MEM1, where guest code and data live, with one
+  range check instead of a chain of six, and 16- and 32-bit values move as one
+  load or store plus a byte swap instead of a byte loop, so every load, store
+  and instruction fetch costs less. Bulk copies (`wii_mem_read_bytes`,
+  `wii_mem_write_bytes`, `wii_mem_zero`) become a single `memcpy` or `memset`
+  when the span stays inside one region, which is the path NAND, disc and EXI
+  transfers take.
 
 ### Fixed
 
