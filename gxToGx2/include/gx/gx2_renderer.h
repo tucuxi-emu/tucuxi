@@ -35,8 +35,10 @@
  * (gx/cull.h); until then it stays off. Logic op blending is not translated
  * (drawn unblended).
  *
- * The 640x528 EFB is shown 4:3, pillarboxed in the middle of each render
- * target.
+ * TV frames render into an offscreen 640x528 EFB (colour and depth), which
+ * gx2_renderer_present() copies to the scan buffer. The GamePad keeps the
+ * direct target path for now: a 640x528 EFB copy to its scan target is not
+ * accepted yet. EFB copies use the same offscreen target.
  *
  * Use between WHBGfxInit() and WHBGfxShutdown(), on the thread that owns
  * GX2 and the shader table:
@@ -45,8 +47,9 @@
  *     gx2_renderer_set_tev(&renderer, &cache, vertex_shaders);  // when compiled
  *     gx2_renderer_upload(&renderer, frame, textures, &cache);  // per new frame
  *     WHBGfxBeginRender();
- *     WHBGfxBeginRenderTV();  ... gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer()); ...
- *     WHBGfxBeginRenderDRC(); ... gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer()); ...
+ *     WHBGfxBeginRenderTV();  ... gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer(), GX2_SCAN_TARGET_TV, clear); ...
+ *     WHBGfxBeginRenderDRC(); ... gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC, clear); ...
+ *     gx2_renderer_present(&renderer, GX2_SCAN_TARGET_TV);
  *     WHBGfxFinishRender();
  */
 
@@ -69,6 +72,9 @@
 
 /** Vertex shaders, one per texture coordinate count (0-8). */
 #define GX2_RENDERER_VERTEX_SHADERS 9u
+/** The GX embedded framebuffer's size. */
+#define GX2_RENDERER_EFB_WIDTH 640u
+#define GX2_RENDERER_EFB_HEIGHT 528u
 /** Bytes for a frame's uploaded textures (pitch padding included). */
 #define GX2_RENDERER_TEXTURE_ARENA (6u * 1024u * 1024u)
 /** Textures the renderer can hold across frames: the cache's slots. */
@@ -107,6 +113,9 @@ typedef struct gx2_renderer
    uint32_t arena_free_count;
    uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
+   GX2ColorBuffer efb;      /**< 640x528 offscreen colour target. */
+   GX2DepthBuffer efb_depth;/**< Its depth buffer. */
+   bool efb_ready;          /**< The EFB colour and depth surfaces exist. */
    /** The frame builder's texture cache: the images held and their slots.
     *  Shared with the guest-side build, so dropping an entry here makes the
     *  next frame decode the image again. NULL without a cache. */
@@ -161,7 +170,15 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
  * @param target The colour buffer being drawn, for the 4:3 viewport.
  */
 void
-gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target);
+gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
+                  GX2ScanTarget scan_target, const float clear[3]);
+
+/**
+ * Copy the offscreen EFB to a scan buffer. Call after the frame's render
+ * blocks, when the scan buffer is no longer being redrawn.
+ */
+void
+gx2_renderer_present(gx2_renderer *renderer, GX2ScanTarget scan_target);
 
 /** Release the shader group, buffers, fetch shaders and textures. */
 void

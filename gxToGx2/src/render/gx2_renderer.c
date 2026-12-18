@@ -12,15 +12,19 @@
 #include <string.h>
 
 #include <gx2/draw.h>
+#include <gx2/clear.h>
 #include <gx2/enum.h>
 #include <gx2/event.h>
 #include <gx2/mem.h>
 #include <gx2/registers.h>
 #include <gx2/sampler.h>
+#include <gx2/swap.h>
 #include <gx2/shaders.h>
 #include <gx2/state.h>
 #include <gx2/texture.h>
 #include <gx2/utils.h>
+
+#include <coreinit/memdefaultheap.h>
 #include <gx2r/draw.h>
 
 #include "gx/cull.h"
@@ -96,6 +100,80 @@ describe_texture(GX2Texture *texture, uint32_t width, uint32_t height, uint32_t 
    texture->compMap = 0x00010203u; /* R, G, B, A */
    GX2CalcSurfaceSizeAndAlignment(&texture->surface);
    GX2InitTextureRegs(texture);
+}
+
+/* Allocate a surface's image and mips from the default heap. */
+static bool
+alloc_surface(GX2Surface *surface)
+{
+   const uint32_t size = surface->imageSize + surface->mipmapSize;
+   if (size == 0) {
+      return false;
+   }
+   surface->image = MEMAllocFromDefaultHeapEx(size, (int32_t) surface->alignment);
+   if (!surface->image) {
+      return false;
+   }
+   if (surface->mipmapSize) {
+      surface->mipmaps = (uint8_t *) surface->image + surface->imageSize;
+   }
+   return true;
+}
+
+static void
+free_surface(GX2Surface *surface)
+{
+   if (surface->image) {
+      MEMFreeToDefaultHeap(surface->image);
+      surface->image = NULL;
+      surface->mipmaps = NULL;
+   }
+}
+
+/* The offscreen 640x528 EFB colour and depth targets. */
+static bool
+efb_init(gx2_renderer *renderer)
+{
+   memset(&renderer->efb, 0, sizeof(renderer->efb));
+   GX2Surface *color = &renderer->efb.surface;
+   color->dim = GX2_SURFACE_DIM_TEXTURE_2D;
+   color->width = GX2_RENDERER_EFB_WIDTH;
+   color->height = GX2_RENDERER_EFB_HEIGHT;
+   color->depth = 1;
+   color->mipLevels = 1;
+   color->format = GX2_SURFACE_FORMAT_UNORM_R8_G8_B8_A8;
+   color->aa = GX2_AA_MODE1X;
+   color->use = (GX2SurfaceUse) (GX2_SURFACE_USE_COLOR_BUFFER | GX2_SURFACE_USE_TEXTURE);
+   color->tileMode = GX2_TILE_MODE_DEFAULT;
+   GX2CalcSurfaceSizeAndAlignment(color);
+   if (!alloc_surface(color)) {
+      return false;
+   }
+   renderer->efb.viewNumSlices = 1;
+   GX2InitColorBufferRegs(&renderer->efb);
+
+   memset(&renderer->efb_depth, 0, sizeof(renderer->efb_depth));
+   GX2Surface *depth = &renderer->efb_depth.surface;
+   depth->dim = GX2_SURFACE_DIM_TEXTURE_2D;
+   depth->width = GX2_RENDERER_EFB_WIDTH;
+   depth->height = GX2_RENDERER_EFB_HEIGHT;
+   depth->depth = 1;
+   depth->mipLevels = 1;
+   depth->format = GX2_SURFACE_FORMAT_FLOAT_D24_S8;
+   depth->aa = GX2_AA_MODE1X;
+   depth->use = GX2_SURFACE_USE_DEPTH_BUFFER;
+   depth->tileMode = GX2_TILE_MODE_DEFAULT;
+   GX2CalcSurfaceSizeAndAlignment(depth);
+   if (!alloc_surface(depth)) {
+      free_surface(color);
+      return false;
+   }
+   renderer->efb_depth.viewNumSlices = 1;
+   renderer->efb_depth.depthClear = 1.0f;
+   GX2InitDepthBufferRegs(&renderer->efb_depth);
+
+   renderer->efb_ready = true;
+   return true;
 }
 
 /* Copy linear RGBA8 rows into the texture's pitched image. */
@@ -189,7 +267,8 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
          memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
       fetch_ok = fetch_ok && renderer->fetch_programs[n];
    }
-   if (!renderer->uniforms || !renderer->texture_arena || !fetch_ok) {
+   if (!renderer->uniforms || !renderer->texture_arena || !fetch_ok ||
+       !efb_init(renderer)) {
       gx2_renderer_free(renderer);
       return false;
    }
@@ -676,31 +755,10 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
    }
 }
 
-void
-gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target)
+/* Bind the frame's vertex pools and emit its draws into the current target. */
+static void
+draw_draws(gx2_renderer *renderer)
 {
-   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !target) {
-      return;
-   }
-
-   /* Show the EFB 4:3, centred. */
-   const float width = (float) target->surface.width;
-   const float height = (float) target->surface.height;
-   float view_w = height * 4.0f / 3.0f;
-   float view_h = height;
-   if (view_w > width) {
-      view_w = width;
-      view_h = width * 3.0f / 4.0f;
-   }
-   const float view_x = (width - view_w) * 0.5f;
-   const float view_y = (height - view_h) * 0.5f;
-   GX2SetViewport(view_x, view_y, view_w, view_h, 0.0f, 1.0f);
-   GX2SetScissor((uint32_t) view_x, (uint32_t) view_y, (uint32_t) view_w, (uint32_t) view_h);
-
-   /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
-   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
-   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-
    GX2RSetAttributeBuffer(&renderer->positions, 0, renderer->positions.elemSize, 0);
    GX2RSetAttributeBuffer(&renderer->colours, 1, renderer->colours.elemSize, 0);
    GX2RSetAttributeBuffer(&renderer->coords, 2, renderer->coords.elemSize, 0);
@@ -744,6 +802,67 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target)
 }
 
 void
+gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
+                  GX2ScanTarget scan_target, const float clear[3])
+{
+   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !target || !clear) {
+      return;
+   }
+
+   /* The GamePad keeps the direct path: a 640x528 EFB copy to its scan
+    * target is not accepted yet. */
+   if (scan_target == GX2_SCAN_TARGET_DRC) {
+      GX2SetColorBuffer((GX2ColorBuffer *) target, GX2_RENDER_TARGET_0);
+      GX2SetDepthBuffer(WHBGfxGetDRCDepthBuffer());
+      const float width = (float) target->surface.width;
+      const float height = (float) target->surface.height;
+      float view_w = height * 4.0f / 3.0f;
+      float view_h = height;
+      if (view_w > width) {
+         view_w = width;
+         view_h = width * 3.0f / 4.0f;
+      }
+      const float view_x = (width - view_w) * 0.5f;
+      const float view_y = (height - view_h) * 0.5f;
+      GX2SetViewport(view_x, view_y, view_w, view_h, 0.0f, 1.0f);
+      GX2SetScissor((uint32_t) view_x, (uint32_t) view_y, (uint32_t) view_w,
+                    (uint32_t) view_h);
+      GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
+      GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+      draw_draws(renderer);
+      return;
+   }
+
+   if (!renderer->efb_ready) {
+      return;
+   }
+
+   /* The guest's coordinates are defined against the 640x528 EFB. */
+   GX2SetColorBuffer(&renderer->efb, GX2_RENDER_TARGET_0);
+   GX2SetDepthBuffer(&renderer->efb_depth);
+   GX2ClearColor(&renderer->efb, clear[0], clear[1], clear[2], 1.0f);
+   GX2ClearDepthStencilEx(&renderer->efb_depth, 1.0f, 0, GX2_CLEAR_FLAGS_BOTH);
+   GX2SetViewport(0.0f, 0.0f, (float) GX2_RENDERER_EFB_WIDTH,
+                  (float) GX2_RENDERER_EFB_HEIGHT, 0.0f, 1.0f);
+   GX2SetScissor(0, 0, GX2_RENDERER_EFB_WIDTH, GX2_RENDERER_EFB_HEIGHT);
+
+   /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
+   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
+   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   draw_draws(renderer);
+}
+
+void
+gx2_renderer_present(gx2_renderer *renderer, GX2ScanTarget scan_target)
+{
+   if (!renderer || !renderer->efb_ready || scan_target != GX2_SCAN_TARGET_TV) {
+      return;
+   }
+   /* The TV scan buffer scales the fixed 640x528 EFB. */
+   GX2CopyColorBufferToScanBuffer(&renderer->efb, scan_target);
+}
+
+void
 gx2_renderer_free(gx2_renderer *renderer)
 {
    if (!renderer) {
@@ -764,6 +883,8 @@ gx2_renderer_free(gx2_renderer *renderer)
    free(renderer->texture_arena);
    free(renderer->white.surface.image);
    free(renderer->uniforms);
+   free_surface(&renderer->efb.surface);
+   free_surface(&renderer->efb_depth.surface);
    memset(renderer->textures, 0, sizeof(renderer->textures));
    WHBGfxFreeShaderGroup(&renderer->group);
    memset(renderer, 0, sizeof(*renderer));

@@ -297,23 +297,28 @@ vm_display_present(vm_display *display, const float rgb[3])
    OSTime marks[5];
    marks[0] = OSGetSystemTime();
    WHBGfxBeginRender();
-   WHBGfxBeginRenderTV();
-   WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
-   if (show_xfb) {
-      shown |= present_xfb(display, &display->xfb_targets[0], WHBGfxGetTVColourBuffer());
-   } else if (display->have_renderer) {
-      gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer());
-   }
-   WHBGfxFinishRenderTV();
-   marks[1] = OSGetSystemTime();
+   /* The GamePad first: the TV's EFB copy is the last scan-out of the
+    * refresh, so the GamePad's direct path cannot replace it. */
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (show_xfb) {
       shown |= present_xfb(display, &display->xfb_targets[1], WHBGfxGetDRCColourBuffer());
    } else if (display->have_renderer) {
-      gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer());
+      gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC, rgb);
    }
    WHBGfxFinishRenderDRC();
+   marks[1] = OSGetSystemTime();
+   WHBGfxBeginRenderTV();
+   WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
+   if (show_xfb) {
+      shown |= present_xfb(display, &display->xfb_targets[0], WHBGfxGetTVColourBuffer());
+   } else if (display->have_renderer) {
+      gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer(), GX2_SCAN_TARGET_TV, rgb);
+   }
+   WHBGfxFinishRenderTV();
+   if (display->have_renderer) {
+      gx2_renderer_present(&display->renderer, GX2_SCAN_TARGET_TV);
+   }
    marks[2] = OSGetSystemTime();
    /* How long the GPU takes to run this refresh's commands. */
    GX2Flush();
