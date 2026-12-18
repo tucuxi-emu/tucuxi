@@ -122,6 +122,13 @@ semantic versioning once there is a release to version.
   per-millisecond update records; GameCube AX lists are recognised but not
   executed yet. A WiiWare title runs 236 lists and 22,656 parameter blocks
   with no unknown commands.
+- `tools/wbfs.py`: inspect a Wii disc in a WBFS container without a key
+  (header, sparse map, system area, partition table, ticket/TMD and the H3
+  check), and with the user's own common key decrypt the game partition and
+  extract `boot.bin`, `bi2.bin`, `apploader.img`, `main.dol` and `fst.bin`.
+  Tests build a synthetic WBFS with a made-up key. `docs/disc-images.md`
+  documents the format, the retail boot path, the current `/dev/di` gap and
+  the procedure for booting a disc image.
 
 ### Changed
 
