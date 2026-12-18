@@ -480,6 +480,7 @@ main(int argc, char **argv)
    wii_dsp dsp;
    wii_irq_init(&irq);
    wii_dsp_init(&dsp);
+   wii_dsp_attach_memory(&dsp, &memory);
    wii_ios_init(&ios, &memory);
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
@@ -775,6 +776,13 @@ main(int argc, char **argv)
                 picture.stride);
       }
       printf("\n");
+      printf("dsp: crc=%08X lists=%u voices=%u outputs=%u unknown=%u peak=%u\n",
+             dsp.ucode_crc, dsp.ax.lists, dsp.ax.voices, dsp.ax.outputs,
+             dsp.ax.unknown_commands, dsp.ax.peak);
+      printf("dsp: running=%u mixed=%u input_peak=%u nonzero=%u addr=%08X fmt=%04X\n",
+             dsp.ax.running_voices, dsp.ax.mixed_voices, dsp.ax.input_peak,
+             dsp.ax.nonzero_inputs, dsp.ax.sample_address,
+             dsp.ax.sample_format_seen);
       const char *xfb_path = getenv("WII_XFB_DUMP");
       if (xfb_path && have_picture) {
          uint8_t *rgba = malloc((size_t) picture.width * picture.height * 4u);

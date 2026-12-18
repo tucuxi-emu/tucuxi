@@ -96,7 +96,7 @@ semantic versioning once there is a release to version.
   boot ROM's greeting and microcode upload, the init code's greeting, and an
   AX-style microcode that greets, answers resume and yields after each command
   list, with DSP interrupts. Audio DMA raises its block interrupt every frame
-  at 32 kHz. No command list is run, so there is no sound yet.
+  at 32 kHz.
 - `wii_nand_register_remote()` pairs a remote with the emulated console the
   way a sync does: it adds the remote to SYSCONF `BT.DINF` (the registered
   list and the active slot) in the emulator's own NAND, so SDK titles accept
@@ -113,6 +113,15 @@ semantic versioning once there is a release to version.
   object is 0xFF), and continuous mode reports every 10 ms of guest time.
   Memory reads come back in 16-byte 0x21 reports, with error 8 past the end
   of EEPROM and error 7 for a missing extension.
+- DSP AX command lists run. `cpu/src/ax.c` reads the list and its parameter
+  blocks from guest memory, decodes PCM16, PCM8 and ADPCM voices, applies
+  volume ramps, linear sample-rate conversion, low-pass and biquad filters,
+  and mixes the main, auxiliary and Wiimote buses. An OUTPUT command writes
+  the interleaved 3 ms frame and sends DSP_SYNC. The uploaded microcode's
+  Ector hash selects the AXWii parameter-block layout, including the older
+  per-millisecond update records; GameCube AX lists are recognised but not
+  executed yet. A WiiWare title runs 236 lists and 22,656 parameter blocks
+  with no unknown commands.
 
 ### Changed
 

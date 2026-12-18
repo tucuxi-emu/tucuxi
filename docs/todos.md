@@ -262,7 +262,9 @@ without interpreter faults or scheduler stalls.
       opening, AES/ticket decryption and WBFS containers.
 - [ ] SDIO and USB storage.
 - [ ] Network sockets.
-- [ ] AI, VI and DSP services.
+- [ ] AI, VI and DSP services. AXWii command lists run and mix PCM16, PCM8 and
+      ADPCM voices (`cpu/src/ax.c`); AI DMA playback and GameCube AX lists are
+      still open.
 - [x] Host-side WPAD input model with four slots, button edges, accelerometer,
       IR pointer, extensions and battery state.
 - [x] Internal `/dev/wpad` vIOS probe plus a libogc guest fixture. This tests
