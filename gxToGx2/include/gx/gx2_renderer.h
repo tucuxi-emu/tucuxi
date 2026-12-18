@@ -58,6 +58,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <gx2/context.h>
 #include <gx2/sampler.h>
 #include <gx2/shaders.h>
 #include <gx2/surface.h>
@@ -116,6 +117,10 @@ typedef struct gx2_renderer
    GX2ColorBuffer efb;      /**< 640x528 offscreen colour target. */
    GX2DepthBuffer efb_depth;/**< Its depth buffer. */
    bool efb_ready;          /**< The EFB colour and depth surfaces exist. */
+   /** The renderer's own GPU context for EFB drawing. GX2ClearColor and
+    *  GX2ClearDepthStencilEx overwrite the GPU state on hardware (Cemu does
+    *  not model it), so the EFB path sets this context again after them. */
+   GX2ContextState *efb_context;
    /** The frame builder's texture cache: the images held and their slots.
     *  Shared with the guest-side build, so dropping an entry here makes the
     *  next frame decode the image again. NULL without a cache. */

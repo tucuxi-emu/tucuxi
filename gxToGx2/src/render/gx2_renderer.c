@@ -172,6 +172,16 @@ efb_init(gx2_renderer *renderer)
    renderer->efb_depth.depthClear = 1.0f;
    GX2InitDepthBufferRegs(&renderer->efb_depth);
 
+   /* Set up here, outside any render block; it becomes current only in
+    * gx2_renderer_draw(), and the caller's next Begin call sets its own. */
+   renderer->efb_context = memalign(GX2_CONTEXT_STATE_ALIGNMENT, sizeof(GX2ContextState));
+   if (!renderer->efb_context) {
+      free_surface(depth);
+      free_surface(color);
+      return false;
+   }
+   GX2SetupContextStateEx(renderer->efb_context, TRUE);
+
    renderer->efb_ready = true;
    return true;
 }
@@ -837,11 +847,15 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
       return;
    }
 
-   /* The guest's coordinates are defined against the 640x528 EFB. */
-   GX2SetColorBuffer(&renderer->efb, GX2_RENDER_TARGET_0);
-   GX2SetDepthBuffer(&renderer->efb_depth);
+   /* The guest's coordinates are defined against the 640x528 EFB. The
+    * clears overwrite the GPU state on hardware, so the renderer's own
+    * context is set again after them, as WHBGfxClearColor does. */
+   GX2SetContextState(renderer->efb_context);
    GX2ClearColor(&renderer->efb, clear[0], clear[1], clear[2], 1.0f);
    GX2ClearDepthStencilEx(&renderer->efb_depth, 1.0f, 0, GX2_CLEAR_FLAGS_BOTH);
+   GX2SetContextState(renderer->efb_context);
+   GX2SetColorBuffer(&renderer->efb, GX2_RENDER_TARGET_0);
+   GX2SetDepthBuffer(&renderer->efb_depth);
    GX2SetViewport(0.0f, 0.0f, (float) GX2_RENDERER_EFB_WIDTH,
                   (float) GX2_RENDERER_EFB_HEIGHT, 0.0f, 1.0f);
    GX2SetScissor(0, 0, GX2_RENDERER_EFB_WIDTH, GX2_RENDERER_EFB_HEIGHT);
@@ -885,6 +899,7 @@ gx2_renderer_free(gx2_renderer *renderer)
    free(renderer->uniforms);
    free_surface(&renderer->efb.surface);
    free_surface(&renderer->efb_depth.surface);
+   free(renderer->efb_context);
    memset(renderer->textures, 0, sizeof(renderer->textures));
    WHBGfxFreeShaderGroup(&renderer->group);
    memset(renderer, 0, sizeof(*renderer));
