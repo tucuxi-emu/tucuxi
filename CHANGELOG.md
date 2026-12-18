@@ -138,6 +138,12 @@ semantic versioning once there is a release to version.
   get about 8 times more instructions between timer and video events; a
   WiiWare title with a 1 ms alarm no longer spends all its time in interrupts.
   Fixtures run 8 times as many instructions per VI frame.
+- Idle skipping also recognises the SDK's idle loop, which polls a word in
+  RAM until an interrupt handler sets it (`lwz`, compare with 0, branch back;
+  `wii_cpu_idle_poll_loop()`), not only libogc's `b .`. The recompiler leaves
+  that loop to the interpreter. A WiiWare title idles about two thirds of the
+  time: over 3 billion instructions it now covers about 18 guest seconds
+  instead of 6, drawing 1066 frames instead of 331.
 
 ### Fixed
 

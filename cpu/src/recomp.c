@@ -11,6 +11,8 @@
 
 #include "wii/recomp.h"
 
+#include "wii/cpu.h"
+
 #include <string.h>
 
 /** @brief Sign-extend the 16-bit field in the low half of @p value. */
@@ -365,6 +367,17 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       if (instruction == 0x48000000u) { /* b . */
          block->end = WII_RECOMP_END_IDLE;
          break;
+      }
+      /* A polling idle loop (wii_cpu_idle_poll_loop) starts here. */
+      const unsigned op = instruction >> 26;
+      if (op == 32u || op == 34u || op == 40u) {
+         uint32_t loop[3] = {instruction, 0, 0};
+         if (wii_mem_read(memory, pc + count * 4u + 4u, 4, &loop[1]) &&
+             wii_mem_read(memory, pc + count * 4u + 8u, 4, &loop[2]) &&
+             wii_cpu_idle_poll_loop(loop)) {
+            block->end = WII_RECOMP_END_IDLE;
+            break;
+         }
       }
       kind = wii_recomp_classify(instruction);
       if (kind == WII_RECOMP_KIND_UNKNOWN) {
