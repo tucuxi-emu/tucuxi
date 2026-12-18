@@ -58,6 +58,7 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
     * remote on WPAD channel 0, otherwise the GamePad (vm_wpad_set_gamepad). */
    wii_bt_remote_init(&machine->remote, 0);
    wii_bt_attach_remote(&machine->bt, &machine->remote);
+   wii_bt_set_timebase(&machine->bt, &machine->cpu.tb);
    wii_bt_remote_set_enabled(&machine->remote, true);
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);
@@ -88,6 +89,9 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
    }
    wii_ios_attach_nand(&machine->ios, &machine->nand);
    machine->have_nand = true;
+   /* The virtual remote is paired with this console, as after a sync, so
+    * SDK titles accept it when it reconnects. */
+   wii_nand_register_remote(&machine->nand, machine->remote.slot, machine->remote.bdaddr);
    return true;
 }
 

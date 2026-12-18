@@ -277,7 +277,12 @@ without interpreter faults or scheduler stalls.
       from the `wii_wpad` model. The host path works: `wpad_pair` reaches
       `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the remote,
       `WPAD_Probe(0)` returns `WPAD_ERR_NONE` and reports carry the injected
-      buttons. Still open: the same run on a retail Wii U.
+      buttons. The virtual remote is paired (SYSCONF `BT.DINF` and the
+      controller's link key) and reconnects as a real one does: it pages the
+      console and opens its HID channels. A WiiWare title (SDK WPAD) keeps it
+      connected, sets report mode 0x31 and sets up the speaker (2026-12-17,
+      host). Still open: the same run on a retail Wii U, and checking that
+      the title reacts to buttons.
 - [ ] GamePad as a Wii Remote. `vm_test` attaches the virtual remote and
       feeds slot 0 the GamePad's buttons when no real remote holds channel 0.
       On a retail Wii U (2026-12-17) `wpad_test` pairs and shows the GamePad's
