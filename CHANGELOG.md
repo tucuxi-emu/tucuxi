@@ -129,6 +129,11 @@ semantic versioning once there is a release to version.
   Tests build a synthetic WBFS with a made-up key. `docs/disc-images.md`
   documents the format, the retail boot path, the current `/dev/di` gap and
   the procedure for booting a disc image.
+- `tools/wbfs.py extract` reads the boot header's FST size in 4-byte words,
+  so the extracted `fst.bin` is complete. The Skyward Sword case study now
+  records the decrypted DOL, FST and apploader, the one movie file that
+  overlaps the image's zero region, and the host VM's arena and `sc` boot
+  failures.
 
 ### Changed
 

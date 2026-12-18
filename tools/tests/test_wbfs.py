@@ -34,7 +34,7 @@ def make_plain():
     struct.pack_into(">I", boot, 0x18, 0x5D1C9EA3)
     struct.pack_into(">I", boot, 0x420, 0x3000 >> 2)  # DOL
     struct.pack_into(">I", boot, 0x424, 0x4000 >> 2)  # FST
-    struct.pack_into(">I", boot, 0x428, 0x100)        # FST size
+    struct.pack_into(">I", boot, 0x428, 0x100 >> 2)   # FST size, in words
     plain[0:0x440] = boot
 
     apploader = bytearray(0x40)
@@ -218,7 +218,7 @@ class WbfsTest(unittest.TestCase):
         self.assertEqual(boot[0:6], GAME_ID)
         self.assertEqual(wbfs.be32(boot, 0x420) << 2, 0x3000)
         self.assertEqual(wbfs.be32(boot, 0x424) << 2, 0x4000)
-        self.assertEqual(wbfs.be32(boot, 0x428), 0x100)
+        self.assertEqual(wbfs.be32(boot, 0x428) << 2, 0x100)
         with open(os.path.join(out, "apploader.img"), "rb") as file:
             apploader = file.read()
         self.assertEqual(len(apploader), 0x40)
@@ -229,7 +229,9 @@ class WbfsTest(unittest.TestCase):
         self.assertEqual(wbfs.be32(dol, 0xE0), 0x80004000)
         self.assertIn("text0", text)
         with open(os.path.join(out, "fst.bin"), "rb") as file:
-            self.assertEqual(file.read(4), b"TEST")
+            fst = file.read()
+        self.assertEqual(len(fst), 0x100)
+        self.assertEqual(fst[:4], b"TEST")
 
     def test_verify_hashes(self):
         code, text, err = self.run_tool("verify", self.image, "--key", self.key,

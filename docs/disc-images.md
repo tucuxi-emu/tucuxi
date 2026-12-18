@@ -203,8 +203,8 @@ Once the data is decrypted, the partition follows the GameCube layout:
 | `0x000` | `0x440` | Boot header: game ID, DOL/FST pointers |
 | `0x420` | 4 | DOL offset `>> 2` |
 | `0x424` | 4 | FST offset `>> 2` |
-| `0x428` | 4 | FST size |
-| `0x42C` | 4 | Maximum FST size |
+| `0x428` | 4 | FST size `>> 2` (the size is in 4-byte words) |
+| `0x42C` | 4 | Maximum FST size `>> 2` |
 | `0x440` | `0x2000` | `bi2.bin` |
 | `0x2440` | `0x20` | Apploader header |
 | `0x2460` | varies | Apploader code |
@@ -322,23 +322,65 @@ and matches the TMD, so those zero blocks cannot be the original ciphertext
 rebuilt, or the dump is incomplete; the H3 entries still describe the original
 data.
 
-Consequences:
+The zero region is mostly unused space. Hash verification (if enabled) fails
+for every cluster in it; an implementation that skips hashes hands the guest
+zeros. Only one file overlaps it, as the next section shows.
 
-- The boot files must fit in the first **5.97 MiB** for this image to boot:
-  boot header, `bi2.bin`, apploader, DOL and FST. A large DOL or a late FST
-  would cross into the zero region and fail.
-- Any file whose data lies in the zero region reads as zeros. If the game
-  loads it during boot, the boot fails; if it never reads it, the image can
-  still start.
-- Hash verification (if enabled) fails on every cluster in that range. A
-  first implementation may skip hash checks, but then the zeros are handed to
-  the guest as garbage.
+### 4.2 The decrypted boot files
 
-Run `tools/wbfs.py extract --key <your key>` and read the reported DOL and FST
-offsets before treating this image as bootable. A full, unscrubbed dump is the
-safer test image.
+Decrypting the partition with the user's OTP dump
+(`tools/wbfs.py extract --key ~/.tucuxi/keys/otp.bin`) gives:
 
-### 4.2 What the title needs
+| File | Offset | Size | Notes |
+|---|---|---|---|
+| Boot header | `0x0` | `0x440` | DOL pointer `0x3FF00`, FST pointer `0x5BBF00` |
+| `bi2.bin` | `0x440` | `0x2000` | |
+| Apploader | `0x2440` | 252,580 | Entry `0x812004D0`; init/main/final `0x81200470`/`0x490`/`0x4B0` |
+| `main.dol` | `0x3FF00` | 5,750,720 | Entry `0x80004050`; ends at `0x5BBF00` |
+| `fst.bin` | `0x5BBF00` | 35,180 | 1,126 entries: 980 files, 145 directories |
+
+The DOL sections are `text0` at `0x80004000` (10,016 bytes), `text1` at
+`0x80006C20` (5,068,128), `data0` at `0x80006720` (512), `data1` at
+`0x80006920` (768), `data2` at `0x804DC180` (928), `data3` at `0x804DC520`
+(32), `data4` at `0x804DC540` (137,728), `data5` at `0x804FDF40` (478,752),
+`data6` at `0x80572D60` (15,232) and `data7` at `0x80578300` (38,368). BSS is
+at `0x805768E0` (0x103360), ending at `0x80679C40`. The FST ends at
+`0x5C486C`, before the zero region at `0x5F8000`: **the whole boot chain is
+present**.
+
+The FST lists 980 files totalling 4,229,100,328 bytes. The lowest file offset
+is `movie1_en.dat` at `0x368E800` (54.56 MiB), size 21,143,424: it starts
+inside the zero region's tail, so its first 1,843,200 bytes (1.76 MiB) read as
+zeros. Every other file starts at or after `0x4AB8780` (74.7 MiB), beyond the
+zero region. The opening movie is therefore damaged; the rest of the game's
+data is present.
+
+The DOL is a retail RVL_SDK build. Its strings name the OS, DVD, GX, WPAD,
+KPAD, AX, AI, THP, HBM, KPR, EXI, SI, VI, NAND, SC and DSP libraries, and
+include the SDK's "This firmware is an improper version for this SDK" and
+"ERROR #002" strings. IOS 56 is not optional.
+
+### 4.3 Host boot experiment
+
+Loading `main.dol` directly on the host VM (`WII_GAME_ID=SOUP`) reaches the
+SDK's `OSInit` and stops at the first `sc`, a `dcbf` cache flush at
+`0x803A4F3C`, after 2,003,341 instructions. With `WII_SC_HALT=0` it does not
+get further: the guest's exception vector is not installed because the
+apploader did not run.
+
+There is an earlier failure in the boot information. `wii_init_boot_info`
+leaves arena-low at `0x80004000`, the start of the DOL's text. `OSInit`
+computes `arena_high - arena_low` and clears it with `dcbz` from
+`0x80004000`, zeroing the DOL's own code at `0x803A2CA0`. A temporary
+experiment that set `0x80000030` and `0x8000310C` to the end of the loaded
+image's BSS (`0x80679C40`) preserved the code and reached the `sc` above.
+
+The conclusion is the same for both failures: a direct DOL load needs the
+apploader's boot-information setup (arena low/high, FST pointer, BI2,
+exception vectors), or the real apploader. The fixed values in
+`wii_init_boot_info` are for the test fixtures, not for a retail DOL.
+
+### 4.4 What the title needs
 
 - **IOS 56.** The TMD's system version is `0x0000000100000038`; the low word is
   56. The boot information's running/title IOS words must both report IOS 56
@@ -384,6 +426,11 @@ before writing anything, so a wrong key fails early. It writes:
 - `apploader.img` — the real apploader (header + body + trailer);
 - `main.dol` — the DOL, ready for disassembly;
 - `fst.bin` — the file system table.
+
+The boot header stores the DOL/FST offsets and the **FST size** in 4-byte
+words; `extract` shifts all three. Reading the FST size as bytes truncates the
+table (the first version of the tool produced 8,795 bytes instead of 35,180
+for this image). The tool also prints the DOL section map from the header.
 
 Check that the DOL and FST extents fall inside the populated part of the
 partition. A DOL is not an ELF: each section has its own file offset and
@@ -457,6 +504,12 @@ from the TMD, and a read from an unmapped or zero cluster must be an explicit
 decision (zeros with a warning is the current Dolphin-like behaviour when
 hashes are off).
 
+The first `sc` a retail title executes is usually a cache flush (`dcbf`, as in
+this title at `0x803A4F3C`), not an IOS request. With `WII_SC_HALT=0` the VM
+delivers it to the guest's exception vector, which the apploader or loader
+must have installed; otherwise the guest loops in the vector. Halting at the
+first `sc` is useful while the vector setup is missing.
+
 Add guest tests for: open/close, a read from the system area, a read from the
 game partition that returns known plaintext, a seek, and a read past the end.
 The synthetic WBFS/ISO fixture can reuse the Python builder's layout.
@@ -480,7 +533,13 @@ Either way:
   environment variables (`WII_GAME_ID` is a test hook);
 - set `0x80003140` and `0x80003188` to the TMD's IOS with
   `wii_boot_set_ios()`;
-- write the real DOL/FST pointers and arena bounds into the boot information;
+- set arena-low (`0x80000030` and `0x8000310C`) to the end of the loaded
+  image and BSS, not the fixture value `0x80004000`; `OSInit` clears the arena
+  and will otherwise zero the DOL's own text (observed at `0x803A2CA0`);
+- install the low-memory exception vectors and write the real DOL/FST
+  pointers into the boot information; a direct DOL load that only sets the
+  fixed `wii_init_boot_info` values reaches the first `sc` and then loops in
+  an uninitialised vector;
 - keep `WII_GAME_ID`/`WII_DISC_IMAGE` as explicit test overrides.
 
 ### Step 6 — ES, NAND and identity
@@ -564,7 +623,7 @@ Key offsets used by the tool:
 | TMD IOS / title ID / contents | TMD `0x184` / `0x18C` / `0x1E4` |
 | Cluster hash / data | cluster `0x000` / `0x400` |
 | Data IV | encrypted hash block `0x3D0..0x3DF` |
-| Boot DOL / FST / FST size | decrypted data `0x420` / `0x424` / `0x428`, each `<< 2` (except size) |
+| Boot DOL / FST / FST size | decrypted data `0x420` / `0x424` / `0x428`, each `<< 2` |
 | Apploader entry / body / trailer | decrypted data `0x2440 + 0x10` / `+0x14` / `+0x18` |
 
 ## References

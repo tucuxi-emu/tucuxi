@@ -498,7 +498,8 @@ def command_extract(args):
         bi2 = part.read(0x440, 0x2000, title_key, pure=args.pure)
         dol_offset = be32(boot, 0x420) << 2
         fst_offset = be32(boot, 0x424) << 2
-        fst_size = be32(boot, 0x428)
+        # The boot header stores both offsets and the FST size in 4-byte words.
+        fst_size = be32(boot, 0x428) << 2
         if dol_offset >= size:
             raise WbfsError(f"DOL offset 0x{dol_offset:x} is outside the content")
         dol_header = part.read(dol_offset, 0x100, title_key, pure=args.pure)
