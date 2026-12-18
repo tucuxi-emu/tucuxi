@@ -132,6 +132,29 @@ wii_sysconf_find(const uint8_t *image, size_t image_size, const char *name,
                  wii_sysconf_type *type, const uint8_t **data, size_t *length);
 
 /**
+ * @brief Register a Wii Remote as paired, as the System Menu does after
+ *        syncing one.
+ *
+ * `BT.DINF` holds a count, 10 registered (address, name) records and the
+ * remotes active in player slots 1-4. The remote is added to the registered
+ * list unless it is there already, and becomes the active remote of
+ * @p slot. Names are "Nintendo RVL-CNT-01".
+ *
+ * @param image       SYSCONF image to change in place.
+ * @param image_size  Size of @p image.
+ * @param slot        Player slot 0-3.
+ * @param bdaddr      Address in Bluetooth wire order (least significant
+ *                    byte first); SYSCONF stores it reversed.
+ *
+ * @return true if the image changed; false if it already described the
+ *         remote, or has no `BT.DINF`, or the slot or registered list is
+ *         full.
+ */
+bool
+wii_sysconf_register_remote(uint8_t *image, size_t image_size, unsigned slot,
+                            const uint8_t bdaddr[6]);
+
+/**
  * @brief Build an encrypted setting.txt for a USA NTSC console.
  *
  * Plain text: `AREA=USA`, `MODEL=RVL-001(USA)`, `DVD=0`, `MPCH=0x7FFE`,
