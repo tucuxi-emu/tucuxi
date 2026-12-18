@@ -181,6 +181,42 @@ wii_wpad_set_battery(wii_wpad *wpad, unsigned slot, int8_t percent);
 bool
 wii_wpad_read(wii_wpad *wpad, unsigned slot, wii_wpad_report *report);
 
+/** @brief Most presses a button schedule holds. */
+#define WII_WPAD_SCHEDULE_MAX 32
+
+/** @brief Button masks to apply at given instruction counts (a diagnostic). */
+typedef struct wii_wpad_schedule
+{
+   unsigned count;
+   /** Next entry to apply. */
+   unsigned next;
+   struct
+   {
+      uint32_t buttons;
+      uint64_t at;
+   } entry[WII_WPAD_SCHEDULE_MAX];
+} wii_wpad_schedule;
+
+/**
+ * @brief Parse "<hexmask>@<instructions>[,<hexmask>@<instructions>...]".
+ *
+ * Entries must be in ascending instruction order. Masks are hex, counts
+ * decimal.
+ *
+ * @return true when the whole text is a valid schedule.
+ */
+bool
+wii_wpad_schedule_parse(wii_wpad_schedule *schedule, const char *text);
+
+/**
+ * @brief Apply every entry that is due at an instruction count to a slot.
+ *
+ * @return true when a button mask was applied.
+ */
+bool
+wii_wpad_schedule_apply(wii_wpad_schedule *schedule, wii_wpad *wpad,
+                        unsigned slot, uint64_t instructions);
+
 #ifdef __cplusplus
 }
 #endif

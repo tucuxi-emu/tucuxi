@@ -150,6 +150,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_SC_HALT=0` | Deliver `sc` to the guest as a system call instead of ending the run (the fixtures exit through `sc`; real titles use it for the SDK's hardware sync). |
 | `WII_GAME_ID=<ID4>` | Game ID written to low memory with the rest of the boot information (default `TEST`). |
 | `WII_TITLE_ID=<16 hex>` | Title the guest runs as for ES (`GetTitleId`, `OpenContent`); default: the title whose NAND `content/` directory holds the program, else the System Menu. |
+| `WII_WPAD_BUTTONS=<hex>` / `WII_WPAD_PRESS=<hex>@<n>[,<hex>@<n>...]` | Connect Wii Remote slot 0 (`WII_WPAD_SLOT`) holding a button mask from the start, or set the mask to each value once n steps (the unit of `max-steps`) have run, e.g. `800@3000000000,0@3100000000` presses A then releases it. Masks use `cpu/include/wii/wpad.h`. |
 | `WII_XFB_DUMP=<file.ppm>` | Write the picture the VI is scanning out (the guest's XFB, as RGB) at the halt; the `vi:` line reports interrupts and the picture size. |
 
 Map addresses to source with the fixture's `.elf`:
