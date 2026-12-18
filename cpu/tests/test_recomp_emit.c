@@ -191,6 +191,38 @@ WII_TEST(recomp_block_stops_before_the_idle_branch)
    fixture_free(&fixture);
 }
 
+/* The SDK's polling idle loop is left to the interpreter too. */
+WII_TEST(recomp_block_stops_before_the_idle_poll_loop)
+{
+   const uint32_t program[] = {
+      0x38600029u, /* addi r3, r0, 41 */
+      0x38630001u, /* addi r3, r3, 1 */
+      0x80850000u, /* lwz r4, 0(r5) */
+      0x2C040000u, /* cmpwi r4, 0 */
+      0x4182FFF8u, /* beq -8 */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+   load_guest(&fixture, program, WII_ARRAY_SIZE(program));
+
+   wii_recomp_block block = discover_guest(&fixture);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_IDLE);
+   WII_CHECK_U32(block.count, 2u);
+   WII_CHECK_U32(block.next_pc, GUEST_ADDR + 8u);
+
+   wii_recomp_block idle;
+   WII_CHECK(!wii_recomp_discover(&fixture.memory, GUEST_ADDR + 8u, &idle));
+   WII_CHECK_U32((uint32_t) idle.end, (uint32_t) WII_RECOMP_END_IDLE);
+   WII_CHECK_U32(idle.count, 0u);
+
+   /* With a different compare it is an ordinary loop. */
+   WII_CHECK(wii_mem_write(&fixture.memory, GUEST_ADDR + 12u, 4, 0x2C040001u));
+   WII_CHECK(wii_recomp_discover(&fixture.memory, GUEST_ADDR + 8u, &idle));
+   WII_CHECK_U32((uint32_t) idle.end, (uint32_t) WII_RECOMP_END_CONDITIONAL);
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(recomp_emit_logical_and_rotate)
 {
    const uint32_t program[] = {

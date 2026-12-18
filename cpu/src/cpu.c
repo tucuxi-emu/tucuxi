@@ -1123,6 +1123,49 @@ wii_cpu_instructions_to_decrementer(const wii_cpu *cpu)
    return left > UINT32_MAX ? UINT32_MAX : (uint32_t) left;
 }
 
+bool
+wii_cpu_idle_poll_loop(const uint32_t words[3])
+{
+   if (!words) {
+      return false;
+   }
+   const uint32_t load = words[0];
+   const uint32_t compare = words[1];
+   const uint32_t branch = words[2];
+
+   /* lwz (32), lbz (34) or lhz (40) rD, d(rA), with rA != rD. */
+   const unsigned load_op = load >> 26;
+   const unsigned rd = (load >> 21) & 31u;
+   if ((load_op != 32u && load_op != 34u && load_op != 40u) || ((load >> 16) & 31u) == rd) {
+      return false;
+   }
+   /* cmpwi (11) or cmplwi (10) crfD, rD, 0, word compare (L = 0). */
+   const unsigned compare_op = compare >> 26;
+   const unsigned crf = (compare >> 23) & 7u;
+   if ((compare_op != 10u && compare_op != 11u) || ((compare >> 21) & 1u) ||
+       ((compare >> 16) & 31u) != rd || (compare & 0xFFFFu) != 0) {
+      return false;
+   }
+   /* bc to the load (BD -8, relative, no link) on crfD's EQ bit, branching
+    * if true (BO 0b0110y) or false (BO 0b0010y). */
+   const unsigned bo = (branch >> 21) & 0x1Eu;
+   return (branch >> 26) == 16u && (bo == 12u || bo == 4u) &&
+          ((branch >> 16) & 31u) == crf * 4u + 2u && (branch & 0xFFFFu) == 0xFFF8u;
+}
+
+/* Whether a polled address is RAM, MEM1 or MEM2 through the default BATs,
+ * cached or not. A device register can change without an interrupt. */
+static bool
+idle_poll_address_is_ram(uint32_t address)
+{
+   const uint32_t segment = address & 0xE0000000u;
+   if (segment != 0x80000000u && segment != 0xC0000000u) {
+      return false;
+   }
+   const uint32_t physical = address & 0x1FFFFFFFu;
+   return physical < 0x01800000u || (physical >= 0x10000000u && physical < 0x14000000u);
+}
+
 /* `b .` with external interrupts on: move the timebase to the next event.
  * The device tick in a later step then sees tb at the event and raises it. */
 static void
@@ -2069,6 +2112,20 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       }
       if (taken) {
          next_pc = (absolute ? 0u : cpu->pc) + bd;
+         /* Going round a polling idle loop again: skip like `b .`. */
+         if (bd == 0xFFFFFFF8u && !absolute && !link && cpu->idle && cpu->guest_mode &&
+             (cpu->msr & WII_MSR_EE) && !cpu->dec_pending) {
+            uint32_t loop[3] = {0, 0, instruction};
+            if (fetch_instruction(cpu, cpu->pc - 8u, &loop[0]) &&
+                fetch_instruction(cpu, cpu->pc - 4u, &loop[1]) && wii_cpu_idle_poll_loop(loop)) {
+               const unsigned ra = (loop[0] >> 16) & 31u;
+               const uint32_t address =
+                  (ra ? cpu->gpr[ra] : 0u) + sign_extend16(loop[0] & 0xFFFFu);
+               if (idle_poll_address_is_ram(address)) {
+                  idle_skip(cpu);
+               }
+            }
+         }
       }
       break;
    }

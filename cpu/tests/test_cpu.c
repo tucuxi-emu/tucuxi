@@ -1982,6 +1982,97 @@ WII_TEST(cpu_idle_skip_needs_ee_an_unlinked_self_branch_and_a_hook)
    fixture_free(&fixture);
 }
 
+/* The SDK's idle loop polls a word an interrupt handler sets:
+ *    lwz r4, 0(r5); cmpwi r4, 0; beq -8
+ * With external interrupts on and the word in RAM, nothing but an
+ * interrupt can end it, so its branch skips like `b .`. */
+static void
+poll_fixture(cpu_fixture *fixture, const uint32_t loop[3], uint32_t address, uint32_t value)
+{
+   fixture_init(fixture, loop, 3);
+   wii_cpu_set_guest_mode(&fixture->cpu, true);
+   fixture->cpu.msr |= WII_MSR_EE;
+   fixture->cpu.gpr[5] = address;
+   WII_CHECK(wii_mem_write(&fixture->memory, address, 4, value));
+   s_idle_calls = 0;
+   wii_cpu_set_idle(&fixture->cpu, idle_event, NULL);
+}
+
+static const uint32_t s_poll_beq[3] = {
+   0x80850000u, /* lwz r4, 0(r5) */
+   0x2C040000u, /* cmpwi r4, 0 */
+   0x4182FFF8u, /* beq -8 */
+};
+
+WII_TEST(cpu_idle_poll_loop_skips_to_the_next_event)
+{
+   cpu_fixture fixture;
+   s_idle_event = 5000u;
+
+   poll_fixture(&fixture, s_poll_beq, 0x80004000u, 0);
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5000u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   WII_CHECK_U32(s_idle_calls, 1u);
+   fixture_free(&fixture);
+
+   /* Waiting for a word to clear, through MEM1's uncached mirror. */
+   const uint32_t poll_bne[3] = {0x80850000u, 0x2C040000u, 0x4082FFF8u /* bne -8 */};
+   poll_fixture(&fixture, poll_bne, 0xC0004000u, 1u);
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   fixture_free(&fixture);
+}
+
+/* Only the loop that will go round again, unchanged, is idle. */
+WII_TEST(cpu_idle_poll_loop_needs_the_exact_loop)
+{
+   cpu_fixture fixture;
+   s_idle_event = 5000u;
+
+   /* The word is already set: the branch falls through. */
+   poll_fixture(&fixture, s_poll_beq, 0x80004000u, 1u);
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(fixture.cpu.pc, 0x8000310Cu);
+   WII_CHECK_U32(s_idle_calls, 0u);
+   fixture_free(&fixture);
+
+   /* External interrupts off: nothing will set the word. */
+   poll_fixture(&fixture, s_poll_beq, 0x80004000u, 0);
+   fixture.cpu.msr &= ~WII_MSR_EE;
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(s_idle_calls, 0u);
+   fixture_free(&fixture);
+
+   static const uint32_t not_idle[][3] = {
+      {0x80A50000u, 0x2C050000u, 0x4182FFF8u}, /* lwz r5, 0(r5): the address moves */
+      {0x80850000u, 0x2C040001u, 0x4182FFF8u}, /* cmpwi r4, 1 */
+      {0x80850000u, 0x2C030000u, 0x4182FFF8u}, /* cmpwi r3, 0: not the loaded register */
+      {0x80850000u, 0x2C040000u, 0x4180FFF8u}, /* blt -8: not the EQ bit */
+      {0x80850000u, 0x2C040000u, 0x4182FFF9u}, /* beql -8: a call */
+   };
+   for (size_t i = 0; i < WII_ARRAY_SIZE(not_idle); i++) {
+      poll_fixture(&fixture, not_idle[i], 0x80004000u, 0);
+      for (unsigned step = 0; step < 3; step++) {
+         WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+      }
+      WII_CHECK_U32(s_idle_calls, 0u);
+      WII_CHECK(!wii_cpu_idle_poll_loop(not_idle[i]));
+      fixture_free(&fixture);
+   }
+   WII_CHECK(wii_cpu_idle_poll_loop(s_poll_beq));
+}
+
 /* Run `b .` until the decrementer exception leaves the loop; report the
  * timebase and SRR0 at that point. */
 static void
