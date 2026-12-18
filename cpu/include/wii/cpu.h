@@ -280,7 +280,9 @@ wii_cpu_instructions_to_decrementer(const wii_cpu *cpu);
  * retrace) and moves the timebase, and the decrementer with it, straight
  * there. The jump stops one tick short of the decrementer reaching zero, so
  * its exception is taken on the same timebase as without skipping, and is at
- * most ::WII_CPU_IDLE_MAX_SKIP. Devices that act in the tick (IOS replies,
+ * most ::WII_CPU_IDLE_MAX_SKIP. The SDK's polling idle loop
+ * (wii_cpu_idle_poll_loop()) skips the same way when its branch is about to
+ * go round again. Devices that act in the tick (IOS replies,
  * Bluetooth, the GPU) have already run by then: anything they raised was
  * delivered before the branch.
  *
@@ -291,6 +293,23 @@ wii_cpu_instructions_to_decrementer(const wii_cpu *cpu);
  */
 void
 wii_cpu_set_idle(wii_cpu *cpu, uint64_t (*idle)(void *ctx), void *ctx);
+
+/**
+ * @brief Whether three instruction words are a polling idle loop.
+ *
+ * The SDK waits for its scheduler in a loop that loads a word an interrupt
+ * handler sets, compares it with 0 and branches back to the load while it is
+ * unchanged: `lwz rD, d(rA); cmpwi rD, 0; beq -8` (also `lbz`/`lhz`,
+ * `cmplwi`, and `bne` to wait for a word to clear). The load must not change
+ * its own address register (rA != rD), the compare must test the loaded
+ * register, and the branch must test that field's EQ bit without linking.
+ * The interpreter skips such a loop like `b .` when its word is in RAM and
+ * external interrupts are on; the recompiler leaves it to the interpreter.
+ *
+ * @param words The load, the compare and the branch, in order.
+ */
+bool
+wii_cpu_idle_poll_loop(const uint32_t words[3]);
 
 /**
  * @brief Read guest memory with the CPU's fault rules.
