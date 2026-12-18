@@ -312,6 +312,23 @@ bool
 wii_cpu_idle_poll_loop(const uint32_t words[3]);
 
 /**
+ * @brief Whether three instruction words are libogc2's power-idle sequence.
+ *
+ * libogc2's idle thread puts the CPU into its power-management state and
+ * waits for an interrupt in a four-instruction loop:
+ *
+ *     sync; mtmsr r9; isync; b -12
+ *
+ * with MSR[POW] set in r9 and MSR[EE] already on. On hardware the `mtmsr`
+ * nap ends at the next interrupt; nothing but an interrupt can end the loop,
+ * so the interpreter skips it like `b .`.
+ *
+ * @param words The `sync`, `mtmsr` and `isync`, in order.
+ */
+bool
+wii_cpu_idle_pow_loop(const uint32_t words[3]);
+
+/**
  * @brief Read guest memory with the CPU's fault rules.
  *
  * Unlike @ref wii_mem_read, a fault is delivered as a guest exception in guest

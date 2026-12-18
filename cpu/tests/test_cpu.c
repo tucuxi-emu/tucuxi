@@ -1982,6 +1982,58 @@ WII_TEST(cpu_idle_skip_needs_ee_an_unlinked_self_branch_and_a_hook)
    fixture_free(&fixture);
 }
 
+/* libogc2's idle thread naps in `sync; mtmsr r9; isync; b -12`, with MSR[POW]
+ * set and external interrupts on. Nothing but an interrupt ends it, so its
+ * branch skips like `b .`. */
+static const uint32_t s_pow_idle[4] = {
+   0x7C0004ACu, /* sync */
+   0x7D200124u, /* mtmsr r9 */
+   0x4C00012Cu, /* isync */
+   0x4BFFFFF4u, /* b -12 */
+};
+
+WII_TEST(cpu_idle_pow_loop_skips_to_the_next_event)
+{
+   cpu_fixture fixture;
+   fixture_init(&fixture, s_pow_idle, WII_ARRAY_SIZE(s_pow_idle));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   fixture.cpu.msr |= WII_MSR_EE;
+   /* The loop's own mtmsr keeps external interrupts enabled and naps. */
+   fixture.cpu.gpr[9] = WII_MSR_EE | 0x00040000u;
+   s_idle_calls = 0;
+   wii_cpu_set_idle(&fixture.cpu, idle_event, NULL);
+   s_idle_event = 5000u;
+
+   for (unsigned i = 0; i < 3; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5000u);
+   WII_CHECK_U32(s_idle_calls, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_idle_pow_loop_needs_the_exact_sequence)
+{
+   WII_CHECK(wii_cpu_idle_pow_loop(s_pow_idle));
+   WII_CHECK(!wii_cpu_idle_pow_loop(NULL));
+
+   uint32_t words[3] = { s_pow_idle[0], s_pow_idle[1], s_pow_idle[2] };
+   WII_CHECK(wii_cpu_idle_pow_loop(words));
+   words[0] = 0x7C0004ADu; /* not sync */
+   WII_CHECK(!wii_cpu_idle_pow_loop(words));
+   words[0] = s_pow_idle[0];
+   words[1] = 0x7D204A14u; /* add r9, r9, r9 */
+   WII_CHECK(!wii_cpu_idle_pow_loop(words));
+   words[1] = s_pow_idle[1];
+   words[2] = 0x4C00012Du; /* not isync */
+   WII_CHECK(!wii_cpu_idle_pow_loop(words));
+}
+
 /* The SDK's idle loop polls a word an interrupt handler sets:
  *    lwz r4, 0(r5); cmpwi r4, 0; beq -8
  * With external interrupts on and the word in RAM, nothing but an

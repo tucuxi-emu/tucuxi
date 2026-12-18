@@ -21,6 +21,11 @@ semantic versioning once there is a release to version.
   `.text` at `0x800040EC`, the same failure recorded for Skyward Sword at
   `0x803A2CA0`. `run_guest` and `lib/source/machine.c` set arena low to the
   end of the image and BSS, 32-byte aligned.
+- libogc2's idle thread naps in `sync; mtmsr r9; isync; b -12`, not `b .`.
+  `wii_cpu_idle_pow_loop()` recognises the sequence and the interpreter skips
+  it like a branch-to-self loop, so a guest waiting ten seconds for a device
+  no longer costs billions of instructions. The 240p Test Suite spends that
+  time in `InitUSB`'s poll loop before it configures video.
 
 ## [0.2.0] - 2026-12-18 (preview)
 

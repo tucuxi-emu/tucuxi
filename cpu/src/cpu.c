@@ -1166,6 +1166,20 @@ idle_poll_address_is_ram(uint32_t address)
    return physical < 0x01800000u || (physical >= 0x10000000u && physical < 0x14000000u);
 }
 
+bool
+wii_cpu_idle_pow_loop(const uint32_t words[3])
+{
+   if (!words) {
+      return false;
+   }
+   /* sync (31/598) and isync (19/150) around an mtmsr (31/146). */
+   if (words[0] != 0x7C0004ACu || words[2] != 0x4C00012Cu) {
+      return false;
+   }
+   const uint32_t mtmsr = words[1];
+   return (mtmsr >> 26) == 31u && ((mtmsr >> 1) & 0x3FFu) == 146u;
+}
+
 /* `b .` with external interrupts on: move the timebase to the next event.
  * The device tick in a later step then sees tb at the event and raises it. */
 static void
@@ -2091,6 +2105,17 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       if (instruction == 0x48000000u && cpu->idle && cpu->guest_mode &&
           (cpu->msr & WII_MSR_EE) && !cpu->dec_pending) {
          idle_skip(cpu);
+      } else if (instruction == 0x4BFFFFF4u && cpu->idle && cpu->guest_mode &&
+                 (cpu->msr & WII_MSR_EE) && !cpu->dec_pending) {
+         /* Going round libogc2's power-idle loop (`sync; mtmsr; isync`): the
+          * nap ends at the next interrupt, so skip like `b .`. */
+         uint32_t loop[3] = {0, 0, 0};
+         if (fetch_instruction(cpu, cpu->pc - 12u, &loop[0]) &&
+             fetch_instruction(cpu, cpu->pc - 8u, &loop[1]) &&
+             fetch_instruction(cpu, cpu->pc - 4u, &loop[2]) &&
+             wii_cpu_idle_pow_loop(loop)) {
+            idle_skip(cpu);
+         }
       }
       cpu->pc = (absolute ? 0u : cpu->pc) + li;
       return cpu->halt;
