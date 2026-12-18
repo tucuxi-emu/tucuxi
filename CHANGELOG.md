@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18 (preview)
+
+The second preview: GamePad input reaches Wii programs on the Wii U,
+textures and TEV reach the screen, and a WiiWare title boots on the host VM.
+Release notes:
+[docs/releases/0.2.0.md](docs/releases/0.2.0.md).
+
 ### Added
 
 - `gx_efb_copy`: a libogc fixture that copies a 64x64 EFB region to a texture
