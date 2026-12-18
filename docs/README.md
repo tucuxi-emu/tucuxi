@@ -29,6 +29,12 @@ from it.
   core, GX2 worker on another.
 - [All decisions](decisions/README.md) — the ADR index.
 
+## Titles
+
+- [240p Test Suite](titles/240p-test-suite.md) — reversing the Wii build of
+  the 240p Test Suite: boot path, what it needs from IOS, GX and VI, and the
+  issues it exposed when booted on the host VM.
+
 ## Process
 
 - [Code standards](code-standards.md) — style, Doxygen, tests, commits,

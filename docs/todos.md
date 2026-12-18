@@ -25,6 +25,11 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
+- The 240p Test Suite's Wii `boot.dol` boots on the host VM to its menu:
+  libogc2's `SYS_Init`, WPAD over the virtual Bluetooth stack, a 640x240p VI
+  mode, 15.7 MB of inflated textures and ~200k decoded GX primitives. It needs
+  `WII_SC_HALT=0` (libogc uses `sc` as a cache flush) and `WII_IDLE_SKIP=1`.
+  See [titles/240p-test-suite.md](titles/240p-test-suite.md).
 - 80 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
 
 ### Integrated since the previous status snapshot

@@ -11,6 +11,9 @@ semantic versioning once there is a release to version.
 - `WII_DUMP=<addr>,<len>` dumps a guest memory range when `run_guest` halts,
   which is how the thread stacks behind a block were read back while reversing
   the 240p Test Suite.
+- [The 240p Test Suite under Tucuxi](docs/titles/240p-test-suite.md): the
+  image map and build fingerprint of the Wii `boot.dol`, its libogc2 boot path,
+  what it reads from IOS, and the issues it exposed on the host VM.
 
 ### Fixed
 
