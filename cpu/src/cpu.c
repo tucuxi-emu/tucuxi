@@ -934,6 +934,44 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx)
    }
 }
 
+void
+wii_cpu_set_idle(wii_cpu *cpu, uint64_t (*idle)(void *ctx), void *ctx)
+{
+   if (cpu) {
+      cpu->idle = idle;
+      cpu->idle_ctx = ctx;
+   }
+}
+
+/* `b .` with external interrupts on: move the timebase to the next event.
+ * The step that executes the branch has already advanced tb by one; the next
+ * step's tick then sees tb at the event and raises it. */
+static void
+idle_skip(wii_cpu *cpu)
+{
+   uint64_t target = cpu->idle(cpu->idle_ctx);
+   if (target > cpu->tb + WII_CPU_IDLE_MAX_SKIP) {
+      target = cpu->tb + WII_CPU_IDLE_MAX_SKIP;
+   }
+   if (target <= cpu->tb) {
+      return;
+   }
+   uint64_t skip = target - cpu->tb;
+   if (cpu->dec > 0 && skip >= cpu->dec) {
+      /* Leave the last tick to the step that delivers the decrementer. */
+      skip = cpu->dec - 1u;
+      if (skip == 0) {
+         return;
+      }
+   }
+   cpu->tb += skip;
+   if (cpu->dec > 0) {
+      cpu->dec -= (uint32_t) skip;
+   }
+   cpu->idle_skips++;
+   cpu->idle_ticks += skip;
+}
+
 bool
 wii_cpu_read_memory(wii_cpu *cpu,
                     uint32_t address,
@@ -1835,6 +1873,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       const bool link = (instruction & 1u) != 0;
       if (link) {
          cpu->lr = next_pc;
+      }
+      if (instruction == 0x48000000u && cpu->idle && cpu->guest_mode &&
+          (cpu->msr & WII_MSR_EE) && !cpu->dec_pending) {
+         idle_skip(cpu);
       }
       cpu->pc = (absolute ? 0u : cpu->pc) + li;
       return cpu->halt;

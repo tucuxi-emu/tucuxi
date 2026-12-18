@@ -90,6 +90,31 @@ WII_TEST(vi_display_interrupts_follow_the_beam)
    WII_CHECK_U32(f.vi.frames, 10u);
 }
 
+/* The idle hook's answer is exactly when the next interrupt fires. */
+WII_TEST(vi_next_event_is_the_next_display_interrupt)
+{
+   vi_fixture f;
+   const uint64_t frame = 2u * WII_VI_TB_HZ / 60u;
+   const uint64_t di0 = (524u * frame + 1049u) / 1050u;
+
+   setup_ntsc(&f, 0x00100000u);
+   /* Right after a register write the time is not known yet. */
+   WII_CHECK(wii_vi_next_event(&f.vi) <= f.tb);
+   wii_vi_tick(&f.vi); /* DI1 (line 1) fires at once */
+   vi_write16(&f.vi, 0x34, vi_read16(&f.vi, 0x34) & ~0x8000u);
+   wii_vi_tick(&f.vi);
+   WII_CHECK(wii_vi_next_event(&f.vi) == di0);
+
+   f.tb = wii_vi_next_event(&f.vi) - 1u;
+   wii_vi_tick(&f.vi);
+   WII_CHECK(!wii_irq_pending(&f.irq));
+   f.tb = wii_vi_next_event(&f.vi);
+   wii_vi_tick(&f.vi);
+   WII_CHECK(wii_irq_pending(&f.irq));
+
+   WII_CHECK(wii_vi_next_event(NULL) == UINT64_MAX);
+}
+
 WII_TEST(vi_disabled_raises_nothing)
 {
    vi_fixture f;

@@ -31,6 +31,23 @@ semantic versioning once there is a release to version.
   two rotating triangles showing the RGB5A3 and CI8/TLUT textures through
   TEV `GX_MODULATE`. It gives a Wii U or Cemu run long enough to see the
   textures and check `fallback_draws=0` in `sd:/vm_shaders.txt`.
+- GamePad buttons drive the guest's Wii Remote. `vm_test` attaches a virtual
+  Wii Remote in slot 0 and passes the GamePad's buttons to it (D-pad, A, B,
+  X as 1, Y as 2, + and -; no HOME, no motion) through
+  `vm_wpad_set_gamepad()`. A real Wii Remote on channel 0 takes the slot
+  instead.
+- `wpad_test`, a libogc guest that pairs with a Wii Remote and shows each
+  button of remote 1 lit while held, with press counts and the raw mask
+  (`tools/wiiprogs/wpad_test`). Copy it to `sd:/wiiu/vm/test.dol` to check
+  GamePad input on the Wii U.
+- Idle skipping. When a guest waits for an interrupt in a branch-to-self
+  loop (libogc's idle thread), the CPU moves the timebase straight to the
+  next retrace instead of running one instruction per tick
+  (`wii_cpu_set_idle()`, `wii_vi_next_event()`); recompiled blocks stop
+  before that branch so the interpreter can skip it. On the Wii U the guest
+  thread then sleeps to stay in step with real time, so a light guest uses
+  little CPU and input reaches it within a frame. `run_guest` skips with
+  `WII_IDLE_SKIP=1`.
 
 ### Changed
 
@@ -84,6 +101,15 @@ semantic versioning once there is a release to version.
   `-Werror=stringop-overread` rejects it, so the Linux CI build had failed on
   `main` since 2026-12-14. Only the OUI is copied now; the address is
   unchanged.
+- Wii Remote reports put the core button bytes the wrong way round: a
+  guest pressing A saw D-pad up. `cpu/src/bt_remote.c` now converts the
+  model's Wii U/SDK button mask to the remote's wire layout, and places the
+  accelerometer's low bits where the remote does.
+- `vm_test` built with the recompiler froze the console on exit. The guest
+  thread shares core 1 with the shader compile thread in that layout and
+  starved it, so the compile thread only began loading CafeGLSL at exit and
+  never finished. The compile thread now runs on core 2 when the guest is on
+  core 1.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

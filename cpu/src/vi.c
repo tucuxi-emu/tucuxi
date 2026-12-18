@@ -149,6 +149,13 @@ wii_vi_init(wii_vi *vi, wii_irq *irq, const uint64_t *tb)
    vi->next_event = UINT64_MAX;
 }
 
+uint64_t
+wii_vi_next_event(void *ctx)
+{
+   const wii_vi *vi = ctx;
+   return vi ? vi->next_event : UINT64_MAX;
+}
+
 void
 wii_vi_tick(wii_vi *vi)
 {

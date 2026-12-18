@@ -32,6 +32,7 @@
 #include "vm/memory.h"
 #include "vm/recomp.h"
 #include "vm/wpad.h"
+#include "wii/bt_remote.h"
 #include "wii/cpu.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
@@ -56,6 +57,7 @@ typedef struct vm_machine
    wii_dsp dsp;           /**< DSP mailbox and control registers. */
    wii_vi vi;             /**< Video interface: retrace interrupts, XFB. */
    wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
+   wii_bt_remote remote;  /**< Virtual Wii Remote on `bt`, driven by `wpad` slot 0. */
    wii_wpad wpad;         /**< Wii Remote model, fed by vm/wpad.h. */
    wii_ios ios;           /**< vIOS: IPC and its devices. */
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
@@ -171,9 +173,12 @@ wii_halt_reason
 vm_machine_run(vm_machine *machine, uint32_t max_instructions);
 
 /**
- * @brief Stop the WPAD backend, close NAND files and release guest RAM.
+ * @brief Stop the WPAD backend, hand back the code area, close NAND files
+ *        and release guest RAM.
  *
- * Call before unmounting the SD card. Safe on a cleared or failed machine.
+ * Call before unmounting the SD card, after the guest thread has stopped,
+ * and, with the recompiler, from the codegen core. Safe on a cleared or
+ * failed machine.
  *
  * @param machine Machine to tear down; cleared afterwards.
  */

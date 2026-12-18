@@ -1183,6 +1183,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    case WII_RECOMP_END_LIMIT:
    case WII_RECOMP_END_EXTERNAL:
    case WII_RECOMP_END_UNREADABLE:
+   case WII_RECOMP_END_IDLE:
       last_is_exit = false;
       break;
    case WII_RECOMP_END_BRANCH:

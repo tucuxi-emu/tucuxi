@@ -88,6 +88,10 @@ typedef enum wii_recomp_end
    WII_RECOMP_END_UNREADABLE,
    /** The starting address is not 4-byte aligned. */
    WII_RECOMP_END_UNALIGNED,
+   /** The next instruction is the idle branch `b .`; it was not included,
+    *  so the interpreter runs it and can skip the idle time
+    *  (wii_cpu_set_idle()). */
+   WII_RECOMP_END_IDLE,
 } wii_recomp_end;
 
 /** @brief One discovered basic block. */

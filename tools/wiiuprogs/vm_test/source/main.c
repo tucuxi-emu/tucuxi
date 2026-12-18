@@ -26,8 +26,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include <coreinit/thread.h>
 #include <coreinit/codegen.h>
+#include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <vpad/input.h>
 #include <whb/log.h>
@@ -62,13 +62,13 @@ static void
 fallback_program(wii_memory *memory)
 {
    static const uint32_t code[] = {
-      0x3860002Au, /* addi r3, r0, 42 */
-      0x3C808000u, /* lis r4, 0x8000 */
-      0x90641000u, /* stw r3, 0x1000(r4) */
-      0x44000002u, /* sc */
+       0x3860002Au, /* addi r3, r0, 42 */
+       0x3C808000u, /* lis r4, 0x8000 */
+       0x90641000u, /* stw r3, 0x1000(r4) */
+       0x44000002u, /* sc */
    };
    for (size_t i = 0; i < sizeof(code) / sizeof(code[0]); i++) {
-      wii_mem_write(memory, 0x80003100u + (uint32_t) i * 4, 4, code[i]);
+      wii_mem_write(memory, 0x80003100u + (uint32_t)i * 4, 4, code[i]);
    }
 }
 
@@ -83,7 +83,7 @@ attach_nand(vm_machine *machine)
       return;
    }
    if (installed != WII_FS_OK) {
-      WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int) installed);
+      WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int)installed);
    }
    WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
 }
@@ -94,7 +94,7 @@ load_test_dol(vm_machine *machine, uint32_t *entry)
 {
    char path[256];
    snprintf(path, sizeof(path), "%s/wiiu/vm/test.dol", WHBGetSdCardMountPath());
-   char error[128] = { 0 };
+   char error[128] = {0};
    switch (vm_machine_load_dol(machine, path, entry, error, sizeof(error))) {
    case VM_LOAD_OK:
       WHBLogPrint("vm_test: loaded sd:/wiiu/vm/test.dol");
@@ -109,8 +109,13 @@ load_test_dol(vm_machine *machine, uint32_t *entry)
 }
 
 static void
-write_result(bool mapped, bool loaded, const char *halt, uint32_t pc,
-             uint32_t r3, const uint32_t words[4], const char *extra)
+write_result(bool mapped,
+             bool loaded,
+             const char *halt,
+             uint32_t pc,
+             uint32_t r3,
+             const uint32_t words[4],
+             const char *extra)
 {
    if (!WHBMountSdCard()) {
       return;
@@ -145,27 +150,34 @@ append_recomp(const vm_machine *machine, char *extra, size_t size)
    const size_t used = strlen(extra);
 
    if (machine->recompiler && used < size) {
-      (void) vm_recomp_summary(&machine->recomp, 12, extra + used, size - used);
+      (void)vm_recomp_summary(&machine->recomp, 12, extra + used, size - used);
    }
 }
 
 /* Read the result words, log the halt and write sd:/vm_test.txt. */
 static void
-report(const wii_cpu *cpu, wii_memory *guest, bool mapped, bool loaded,
-       wii_halt_reason reason, const char *extra)
+report(const wii_cpu *cpu,
+       wii_memory *guest,
+       bool mapped,
+       bool loaded,
+       wii_halt_reason reason,
+       const char *extra)
 {
-   uint32_t words[4] = { 0, 0, 0, 0 };
+   uint32_t words[4] = {0, 0, 0, 0};
    for (unsigned i = 0; i < 4; i++) {
       wii_mem_read(guest, 0x80001000u + i * 4u, 4, &words[i]);
    }
    WHBLogPrintf("vm_test: halt=%s pc=%08X", wii_halt_reason_name(reason), cpu->pc);
    WHBLogPrintf("vm_test: r3=%08X mem=%08X %08X %08X %08X",
-                cpu->gpr[3], words[0], words[1], words[2], words[3]);
+                cpu->gpr[3],
+                words[0],
+                words[1],
+                words[2],
+                words[3]);
    if (extra) {
       WHBLogPrint(extra);
    }
-   write_result(mapped, loaded, wii_halt_reason_name(reason), cpu->pc, cpu->gpr[3],
-                words, extra);
+   write_result(mapped, loaded, wii_halt_reason_name(reason), cpu->pc, cpu->gpr[3], words, extra);
 }
 
 #ifdef WII_HAVE_GXTOGX2
@@ -193,8 +205,7 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
  * (vm/runner.h). */
 #define VM_GUEST_CORE 2u
 
-typedef struct graphics_run
-{
+typedef struct graphics_run {
    vm_machine *machine;
    vm_display *display;
    vm_runner *runner;
@@ -205,7 +216,7 @@ typedef struct graphics_run
 static void
 log_interval(void *ctx, const char *text)
 {
-   (void) ctx;
+   (void)ctx;
    WHBLogPrintf("vm_test: %s", text);
 }
 
@@ -216,29 +227,40 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
    graphics_run *run = ctx;
    static char extra[2048];
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
-   vm_perf_summary(perf, &run->machine->cpu, run->display->gpu.frames_completed,
-                   extra + used, sizeof(extra) - (size_t) used);
+   vm_perf_summary(perf,
+                   &run->machine->cpu,
+                   run->display->gpu.frames_completed,
+                   extra + used,
+                   sizeof(extra) - (size_t)used);
    /* Where the guest thread's time outside the interpreter went. */
    const size_t perf_used = strlen(extra);
-   snprintf(extra + perf_used, sizeof(extra) - perf_used,
+   snprintf(extra + perf_used,
+            sizeof(extra) - perf_used,
             "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
-            "callback_ms=%llu published=%u\n",
-            (unsigned long long) OSTicksToMilliseconds(run->runner->frame_time),
-            (unsigned long long) OSTicksToMilliseconds(run->display->publish_wait),
-            (unsigned long long) OSTicksToMicroseconds(run->display->publish_copy),
-            (unsigned long long) OSTicksToMilliseconds(run->runner->callback_time),
-            run->display->published);
+            "callback_ms=%llu published=%u pace_sleep_ms=%llu\n"
+            "idle skips=%llu ticks=%llu\n",
+            (unsigned long long)OSTicksToMilliseconds(run->runner->frame_time),
+            (unsigned long long)OSTicksToMilliseconds(run->display->publish_wait),
+            (unsigned long long)OSTicksToMicroseconds(run->display->publish_copy),
+            (unsigned long long)OSTicksToMilliseconds(run->runner->callback_time),
+            run->display->published,
+            (unsigned long long)OSTicksToMilliseconds(run->runner->pace_sleep),
+            (unsigned long long)run->machine->cpu.idle_skips,
+            (unsigned long long)run->machine->cpu.idle_ticks);
    append_recomp(run->machine, extra, sizeof(extra));
-   report(&run->machine->cpu, &run->machine->guest, run->machine->memory.mapped,
-          run->loaded, reason, extra);
+   report(&run->machine->cpu,
+          &run->machine->guest,
+          run->machine->memory.mapped,
+          run->loaded,
+          reason,
+          extra);
 }
 
 #ifdef VM_HAVE_CAFEGLSL
 /* The shader compile benchmark (issue #3): preset shaders compiled on the
  * compile thread (core 1, below the main thread) while the guest runs, with
  * the results written to sd:/vm_shaders.txt once all are back. */
-typedef struct shader_bench_stats
-{
+typedef struct shader_bench_stats {
    uint32_t count[SHADER_BENCH_SIZES];
    uint64_t total_us[SHADER_BENCH_SIZES];
    uint32_t max_us[SHADER_BENCH_SIZES];
@@ -248,23 +270,23 @@ typedef struct shader_bench_stats
    bool reported;
    int main_priority;
    int compile_priority;
-   size_t malloc_before;      /* mallinfo().uordblks: bytes malloc has handed out */
+   size_t malloc_before; /* mallinfo().uordblks: bytes malloc has handed out */
    size_t malloc_after;
    OSTime start;
-   OSTime done;               /* when the last shader came back */
+   OSTime done; /* when the last shader came back */
    char failure[VM_SHADER_LOG_SIZE + 64];
    /* Main thread timing, to see whether compiles delay presenting. */
    OSTime last_present;
    uint32_t max_gap_us;
-   uint32_t max_gap_at_ms;    /* since the compiler started */
-   uint32_t late_during;      /* refresh gaps over 25 ms while compiling */
+   uint32_t max_gap_at_ms;     /* since the compiler started */
+   uint32_t late_during;       /* refresh gaps over 25 ms while compiling */
    uint32_t max_gap_during_us; /* longest refresh gap while compiling */
-   uint32_t late_after;       /* ... and afterwards */
+   uint32_t late_after;        /* ... and afterwards */
    uint32_t refreshes_during;
    uint32_t refreshes_after;
    uint32_t max_pump_us;
-   bool tev_set;              /* vm_display_set_shaders() was called */
-   bool tev_ok;               /* ... and succeeded */
+   bool tev_set; /* vm_display_set_shaders() was called */
+   bool tev_ok;  /* ... and succeeded */
 } shader_bench_stats;
 
 static shader_bench_stats s_bench;
@@ -282,14 +304,17 @@ bench_result(void *ctx, const gx_shader_entry *entry, uint32_t compile_us)
    }
    const bool ok = entry->status == GX_SHADER_READY;
    if (!ok && bench->failure[0] == '\0') {
-      snprintf(bench->failure, sizeof(bench->failure), "probe=%d stages=%u log=%s", probe,
-               stages, s_compiler.log);
+      snprintf(bench->failure,
+               sizeof(bench->failure),
+               "probe=%d stages=%u log=%s",
+               probe,
+               stages,
+               s_compiler.log);
    }
    if (probe >= 0) {
       bench->probe_us[probe] = compile_us;
       bench->probe_ok[probe] = ok;
-      WHBLogPrintf("vm_test: shader probe %d %s %u us", probe, ok ? "ok" : "failed",
-                   compile_us);
+      WHBLogPrintf("vm_test: shader probe %d %s %u us", probe, ok ? "ok" : "failed", compile_us);
       return;
    }
    for (unsigned n = 0; n < SHADER_BENCH_SIZES; n++) {
@@ -301,12 +326,11 @@ bench_result(void *ctx, const gx_shader_entry *entry, uint32_t compile_us)
          }
       }
    }
-   WHBLogPrintf("vm_test: shader stages=%u %s %u us", stages, ok ? "ok" : "failed",
-                compile_us);
+   WHBLogPrintf("vm_test: shader stages=%u %s %u us", stages, ok ? "ok" : "failed", compile_us);
 }
 
 static void
-bench_start(gx_shader_cache *cache)
+bench_start(gx_shader_cache *cache, unsigned guest_core)
 {
    static gx_shader_entry entries[256];
    static uint32_t queue[64];
@@ -316,7 +340,12 @@ bench_start(gx_shader_cache *cache)
    s_bench.last_present = s_bench.start;
    gx_shader_cache_init(cache, entries, 256, queue, 64);
    s_bench.queued = shader_bench_queue(cache);
-   /* Lower priority (a larger number) than the main thread, same core. */
+   /* Lower priority (a larger number) than the main thread, on the main
+    * core (ADR 0007), unless the guest took it for the recompiler (ADR
+    * 0009): the guest never sleeps, so on core 1 it would starve the compile
+    * thread, which then only starts CafeGLSL at exit and hangs it. Core 2
+    * is free in that layout. */
+   const unsigned compile_core = guest_core == 1u ? 2u : 1u;
    int priority = OSGetThreadPriority(OSGetCurrentThread()) + 8;
    if (priority > 31) {
       priority = 31;
@@ -325,10 +354,15 @@ bench_start(gx_shader_cache *cache)
    s_bench.compile_priority = priority;
    /* The shader store, next to the guest NAND (sd:/wiiu/vm exists by now). */
    static char store_path[256];
-   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store.bin",
-            WHBGetSdCardMountPath());
-   if (!vm_shader_compiler_start(&s_compiler, cache, shader_bench_source, bench_result,
-                                 &s_bench, 1, priority, store_path)) {
+   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store.bin", WHBGetSdCardMountPath());
+   if (!vm_shader_compiler_start(&s_compiler,
+                                 cache,
+                                 shader_bench_source,
+                                 bench_result,
+                                 &s_bench,
+                                 compile_core,
+                                 priority,
+                                 store_path)) {
       WHBLogPrint("vm_test: could not start the shader compile thread");
    }
 }
@@ -338,11 +372,11 @@ static void
 bench_present(void)
 {
    const OSTime now = OSGetSystemTime();
-   const uint32_t gap_us = (uint32_t) OSTicksToMicroseconds(now - s_bench.last_present);
+   const uint32_t gap_us = (uint32_t)OSTicksToMicroseconds(now - s_bench.last_present);
    s_bench.last_present = now;
    if (gap_us > s_bench.max_gap_us) {
       s_bench.max_gap_us = gap_us;
-      s_bench.max_gap_at_ms = (uint32_t) OSTicksToMilliseconds(now - s_bench.start);
+      s_bench.max_gap_at_ms = (uint32_t)OSTicksToMilliseconds(now - s_bench.start);
    }
    const bool late = gap_us > 25000u;
    if (s_bench.reported) {
@@ -367,12 +401,18 @@ bench_append_presenting(void)
    if (!file) {
       return;
    }
-   fprintf(file, "present refreshes_during=%u late_during=%u max_gap_during_us=%u "
-                 "refreshes_after=%u late_after=%u max_gap_us=%u max_gap_at_ms=%u "
-                 "max_pump_us=%u\n",
-           s_bench.refreshes_during, s_bench.late_during, s_bench.max_gap_during_us,
-           s_bench.refreshes_after, s_bench.late_after, s_bench.max_gap_us,
-           s_bench.max_gap_at_ms, s_bench.max_pump_us);
+   fprintf(file,
+           "present refreshes_during=%u late_during=%u max_gap_during_us=%u "
+           "refreshes_after=%u late_after=%u max_gap_us=%u max_gap_at_ms=%u "
+           "max_pump_us=%u\n",
+           s_bench.refreshes_during,
+           s_bench.late_during,
+           s_bench.max_gap_during_us,
+           s_bench.refreshes_after,
+           s_bench.late_after,
+           s_bench.max_gap_us,
+           s_bench.max_gap_at_ms,
+           s_bench.max_pump_us);
    fclose(file);
 }
 
@@ -392,20 +432,38 @@ bench_append_drawing(vm_display *display)
    for (unsigned n = 0; n < 9u; n++) {
       vertex_ok += s_compiler.vertex[n] != NULL;
    }
-   fprintf(file, "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
-                 "missing_textures=%u texture_failures=%u textures_ms=%llu "
-                 "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
-                 "mips=%u evictions=%u\n",
-           s_bench.tev_ok ? "on" : "off", vertex_ok, s_compiler.vertex_us / 1000u, r->tev_draws,
-           r->fallback_draws, r->missing_textures, display->texture_failures,
-           (unsigned long long) OSTicksToMilliseconds(display->publish_textures),
-           display->set_shaders_us, display->max_upload_us, display->texture_hits,
-           r->texture_uploads, r->texture_reuses, r->mip_levels, r->texture_evictions);
-   fprintf(file, "phases first_tev_refresh=%u tv_us=%u@%u drc_us=%u@%u gpu_us=%u@%u "
-                 "finish_us=%u@%u\n",
-           display->first_tev_refresh, display->phase_max_us[0], display->phase_max_at[0],
-           display->phase_max_us[1], display->phase_max_at[1], display->phase_max_us[2],
-           display->phase_max_at[2], display->phase_max_us[3], display->phase_max_at[3]);
+   fprintf(file,
+           "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
+           "missing_textures=%u texture_failures=%u textures_ms=%llu "
+           "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
+           "mips=%u evictions=%u\n",
+           s_bench.tev_ok ? "on" : "off",
+           vertex_ok,
+           s_compiler.vertex_us / 1000u,
+           r->tev_draws,
+           r->fallback_draws,
+           r->missing_textures,
+           display->texture_failures,
+           (unsigned long long)OSTicksToMilliseconds(display->publish_textures),
+           display->set_shaders_us,
+           display->max_upload_us,
+           display->texture_hits,
+           r->texture_uploads,
+           r->texture_reuses,
+           r->mip_levels,
+           r->texture_evictions);
+   fprintf(file,
+           "phases first_tev_refresh=%u tv_us=%u@%u drc_us=%u@%u gpu_us=%u@%u "
+           "finish_us=%u@%u\n",
+           display->first_tev_refresh,
+           display->phase_max_us[0],
+           display->phase_max_at[0],
+           display->phase_max_us[1],
+           display->phase_max_at[1],
+           display->phase_max_us[2],
+           display->phase_max_at[2],
+           display->phase_max_us[3],
+           display->phase_max_at[3]);
    fclose(file);
 }
 
@@ -424,31 +482,48 @@ bench_report(void)
    }
    fprintf(file, "compiler=%s\n", GetGLSLCompilerVersion());
    fprintf(file, "init_ms=%u\n", s_compiler.init_us / 1000u);
-   fprintf(file, "probe_glsl330=%s us=%u\n", s_bench.probe_ok[0] ? "ok" : "failed",
+   fprintf(file,
+           "probe_glsl330=%s us=%u\n",
+           s_bench.probe_ok[0] ? "ok" : "failed",
            s_bench.probe_us[0]);
-   fprintf(file, "probe_glsl450=%s us=%u\n", s_bench.probe_ok[1] ? "ok" : "failed",
+   fprintf(file,
+           "probe_glsl450=%s us=%u\n",
+           s_bench.probe_ok[1] ? "ok" : "failed",
            s_bench.probe_us[1]);
    for (unsigned n = 0; n < SHADER_BENCH_SIZES; n++) {
-      const uint32_t avg = s_bench.count[n] ? (uint32_t) (s_bench.total_us[n] / s_bench.count[n]) : 0;
-      fprintf(file, "stages%u compiled=%u avg_us=%u max_us=%u\n", shader_bench_stages(n),
-              s_bench.count[n], avg, s_bench.max_us[n]);
+      const uint32_t avg =
+          s_bench.count[n] ? (uint32_t)(s_bench.total_us[n] / s_bench.count[n]) : 0;
+      fprintf(file,
+              "stages%u compiled=%u avg_us=%u max_us=%u\n",
+              shader_bench_stages(n),
+              s_bench.count[n],
+              avg,
+              s_bench.max_us[n]);
    }
    /* malloc's own count: MEM2 heap free space does not move, since wut's
     * allocator reserves its memory up front. */
-   fprintf(file, "queued=%u compiled=%u failed=%u wall_ms=%llu malloc_used_kb=%d\n",
-           s_bench.queued, s_compiler.compiled, s_compiler.failed, (unsigned long long) wall_ms,
-           (int) (((int64_t) s_bench.malloc_after - (int64_t) s_bench.malloc_before) / 1024));
-   fprintf(file, "priority main=%d compile=%d\n", s_bench.main_priority,
-           s_bench.compile_priority);
-   static const char *const store_states[5] = { "none", "new", "loaded", "repaired",
-                                                "replaced" };
+   fprintf(file,
+           "queued=%u compiled=%u failed=%u wall_ms=%llu malloc_used_kb=%d\n",
+           s_bench.queued,
+           s_compiler.compiled,
+           s_compiler.failed,
+           (unsigned long long)wall_ms,
+           (int)(((int64_t)s_bench.malloc_after - (int64_t)s_bench.malloc_before) / 1024));
+   fprintf(file, "priority main=%d compile=%d\n", s_bench.main_priority, s_bench.compile_priority);
+   static const char *const store_states[5] = {"none", "new", "loaded", "repaired", "replaced"};
    char store_line[256];
-   snprintf(store_line, sizeof(store_line),
+   snprintf(store_line,
+            sizeof(store_line),
             "store status=%s file_kb=%u load_ms=%u loaded=%u ready=%u compiled=%u "
             "appended=%u append_failed=%u append_ms=%u\n",
-            store_states[s_compiler.store_status % 5u], s_compiler.store_kb,
-            s_compiler.load_us / 1000u, s_compiler.loaded_count, s_compiler.loaded_ready,
-            s_compiler.compiled, s_compiler.appended, s_compiler.append_failed,
+            store_states[s_compiler.store_status % 5u],
+            s_compiler.store_kb,
+            s_compiler.load_us / 1000u,
+            s_compiler.loaded_count,
+            s_compiler.loaded_ready,
+            s_compiler.compiled,
+            s_compiler.appended,
+            s_compiler.append_failed,
             s_compiler.append_us / 1000u);
    fputs(store_line, file);
    /* One line per run, so consecutive runs can be compared. */
@@ -489,26 +564,30 @@ run_with_graphics(vm_machine *machine, bool loaded)
    if (machine->recompiler) {
       guest_core = OSGetCodegenCore();
    }
-   WHBLogPrintf("vm_test: guest core %u%s", guest_core,
-                machine->recompiler ? " (codegen)" : "");
-   if (!vm_runner_start(&runner, machine, &display, guest_core, VM_MAX_STEPS,
-                        log_interval, report_run, &run)) {
-      WHBLogPrintf("vm_test: could not start the guest thread on core %u",
-                   guest_core);
+   WHBLogPrintf("vm_test: guest core %u%s", guest_core, machine->recompiler ? " (codegen)" : "");
+   if (!vm_runner_start(
+           &runner, machine, &display, guest_core, VM_MAX_STEPS, log_interval, report_run, &run)) {
+      WHBLogPrintf("vm_test: could not start the guest thread on core %u", guest_core);
    }
 
 #ifdef VM_HAVE_CAFEGLSL
    static gx_shader_cache shaders;
-   bench_start(&shaders);
+   bench_start(&shaders, guest_core);
 #endif
 
    while (WHBProcIsRunning()) {
-      /* Read the GamePad every refresh, even though the guest does not use
-       * it yet: Aroma plugins (the screenshot button combo, for one) see
-       * the buttons only through the app's own VPADRead calls. */
+      /* Read the GamePad every refresh: its buttons drive the guest's Wii
+       * Remote in slot 0, and Aroma plugins (the screenshot button combo,
+       * for one) see the buttons only through the app's own VPADRead
+       * calls. A refresh with no new sample keeps the last buttons. */
       VPADStatus vpad;
       VPADReadError vpad_error;
-      (void) VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error);
+      if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
+          vpad_error == VPAD_READ_SUCCESS) {
+         vm_wpad_set_gamepad(true, vpad.hold);
+      } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
+         vm_wpad_set_gamepad(false, 0);
+      }
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
       vm_display_present(&display, rgb);
@@ -523,7 +602,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
          s_bench.tev_ok = vm_display_set_shaders(&display, &shaders, s_compiler.vertex);
          WHBLogPrintf("vm_test: TEV shaders %s", s_bench.tev_ok ? "on" : "unavailable");
       }
-      const uint32_t pump_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - pump_start);
+      const uint32_t pump_us = (uint32_t)OSTicksToMicroseconds(OSGetSystemTime() - pump_start);
       if (pump_us > s_bench.max_pump_us) {
          s_bench.max_pump_us = pump_us;
       }
@@ -535,25 +614,32 @@ run_with_graphics(vm_machine *machine, bool loaded)
          s_bench.reported = true;
          s_bench.done = OSGetSystemTime();
          s_bench.malloc_after = mallinfo().uordblks;
-         WHBLogPrintf("vm_test: shaders compiled=%u failed=%u", s_compiler.compiled,
-                      s_compiler.failed);
+         WHBLogPrintf(
+             "vm_test: shaders compiled=%u failed=%u", s_compiler.compiled, s_compiler.failed);
       }
 #endif
    }
 
    /* Leaving early stops the guest at its next frame boundary; it still
     * reports, with halt=step-limit. */
+   WHBLogPrint("vm_test: exit: stopping the guest thread");
    vm_runner_join(&runner);
+   WHBLogPrint("vm_test: exit: guest thread joined");
 #ifdef VM_HAVE_CAFEGLSL
+   WHBLogPrintf("vm_test: exit: stopping the shader compiler (initialized=%d)",
+                (int)s_compiler.initialized);
    vm_shader_compiler_stop(&s_compiler);
+   WHBLogPrint("vm_test: exit: shader compiler stopped");
    if (s_bench.reported) {
       bench_report();
       bench_append_presenting();
    }
    bench_append_drawing(&display);
+   WHBLogPrint("vm_test: exit: shader reports written");
 #endif
    /* The display first: it waits for the GPU, which may still use shaders. */
    vm_display_free(&display);
+   WHBLogPrint("vm_test: exit: display freed");
 #ifdef VM_HAVE_CAFEGLSL
    vm_shader_compiler_free_all(&shaders);
    vm_shader_compiler_free_vertex(&s_compiler);
@@ -564,8 +650,8 @@ run_with_graphics(vm_machine *machine, bool loaded)
 int
 main(int argc, char **argv)
 {
-   (void) argc;
-   (void) argv;
+   (void)argc;
+   (void)argv;
    WHBProcInit();
 #ifdef WII_HAVE_GXTOGX2
    WHBLogUdpInit();
@@ -576,7 +662,7 @@ main(int argc, char **argv)
 
    /* Static: the machine holds the NAND's file tables and must not move. */
    static vm_machine machine;
-   char error[128] = { 0 };
+   char error[128] = {0};
    if (!vm_machine_init(&machine, "TEST", error, sizeof(error))) {
       WHBLogPrintf("vm_test: %s", error);
    } else {
@@ -615,13 +701,17 @@ main(int argc, char **argv)
 #endif
       /* Close the NAND's files before the card goes away. */
       vm_machine_destroy(&machine);
+      WHBLogPrint("vm_test: exit: machine destroyed");
       WHBUnmountSdCard();
+      WHBLogPrint("vm_test: exit: SD card unmounted");
    }
 
 #ifdef WII_HAVE_GXTOGX2
    /* run_with_graphics() returns once the user leaves the app. */
    WHBGfxShutdown();
+   WHBLogPrint("vm_test: exit: graphics shut down");
    WHBProcShutdown();
+   WHBLogPrint("vm_test: exit: ProcUI shut down");
    WHBLogUdpDeinit();
 #else
    while (WHBProcIsRunning()) {

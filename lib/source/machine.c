@@ -48,6 +48,12 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_vi_init(&machine->vi, &machine->irq, &machine->cpu.tb);
    wii_ios_attach_vi(&machine->ios, &machine->vi);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
+   /* One virtual Wii Remote in slot 0, reachable for pairing, as in
+    * run_guest. It reports whatever the model holds for slot 0: a real
+    * remote on WPAD channel 0, otherwise the GamePad (vm_wpad_set_gamepad). */
+   wii_bt_remote_init(&machine->remote, 0);
+   wii_bt_attach_remote(&machine->bt, &machine->remote);
+   wii_bt_remote_set_enabled(&machine->remote, true);
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);
    vm_wpad_init(&machine->wpad);
@@ -120,6 +126,9 @@ vm_machine_start(vm_machine *machine, uint32_t entry)
    wii_cpu_attach_irq(&machine->cpu, &machine->irq);
    machine->poll_counter = 0;
    wii_cpu_set_tick(&machine->cpu, machine_tick, machine);
+   /* Skip the guest's idle time to the next retrace; the runner keeps the
+    * guest from running ahead of real time (vm_runner). */
+   wii_cpu_set_idle(&machine->cpu, wii_vi_next_event, &machine->vi);
 }
 
 bool
@@ -175,6 +184,10 @@ vm_machine_destroy(vm_machine *machine)
       return;
    }
    vm_wpad_shutdown();
+   if (machine->recompiler) {
+      /* The guest thread has stopped, so no block runs from the area. */
+      (void) vm_codegen_release(&machine->codegen);
+   }
    if (machine->have_nand) {
       wii_nand_close_all(&machine->nand);
    }

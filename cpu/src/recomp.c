@@ -362,6 +362,10 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
          break;
       }
 
+      if (instruction == 0x48000000u) { /* b . */
+         block->end = WII_RECOMP_END_IDLE;
+         break;
+      }
       kind = wii_recomp_classify(instruction);
       if (kind == WII_RECOMP_KIND_UNKNOWN) {
          block->end = WII_RECOMP_END_EXTERNAL;
@@ -422,6 +426,8 @@ wii_recomp_end_name(wii_recomp_end end)
       return "unreadable";
    case WII_RECOMP_END_UNALIGNED:
       return "unaligned";
+   case WII_RECOMP_END_IDLE:
+      return "idle";
    default:
       return "unknown";
    }
