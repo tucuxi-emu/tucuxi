@@ -23,11 +23,16 @@
 #define ROM_GREETING  0x8071FEEDu
 #define INIT_GREETING 0x80544348u
 #define ROM_UPLOAD    0x80F30000u
+#define ROM_ADDRESS   0x80F3A001u
+#define ROM_LENGTH    0x80F3A002u
+#define ROM_IMEM      0x80F3C002u
+#define ROM_DMEM      0x80F3B002u
 #define ROM_BOOT      0x80F3D001u
 
 #define AX_INIT       0xDCD10000u
 #define AX_RESUMED    0xDCD10001u
 #define AX_YIELD      0xDCD10002u
+#define AX_SYNC       0xDCD10004u
 #define AX_RESUME     0xCDD10000u
 #define AX_RESET      0xCDD10002u
 #define AX_LIST       0xBABE0000u
@@ -124,6 +129,40 @@ enter_rom(wii_dsp *dsp)
    dsp->program = WII_DSP_ROM;
    dsp->rom_parameter = 0;
    dsp->ax_next_is_list = false;
+   wii_ax_reset(&dsp->ax);
+}
+
+/* Dolphin's Ector hash identifies the uploaded microcode. */
+static uint32_t
+ector_crc(wii_memory *memory, uint32_t address, uint32_t length)
+{
+   uint32_t crc = 0;
+   for (uint32_t i = 0; i < length; i++) {
+      uint32_t byte = 0;
+      if (!wii_mem_read(memory, address + i, 1, &byte)) {
+         return 0;
+      }
+      crc ^= byte;
+      crc = (crc << 3) | (crc >> 29);
+   }
+   return crc;
+}
+
+static bool
+wii_ax_ucode(uint32_t crc)
+{
+   switch (crc) {
+   /* GameCube AX ucodes, including Metroid Prime Trilogy's Wii port. */
+   case 0x3ad3b7acu:
+   case 0x3daf59b9u:
+   case 0x4e8a8b21u:
+   case 0x07f88145u:
+   case 0xe2136399u:
+   case 0x3389a79eu:
+      return false;
+   default:
+      return true;
+   }
 }
 
 static void
@@ -135,13 +174,29 @@ rom_mail(wii_dsp *dsp, uint32_t mail)
       }
       return;
    }
-   /* The address, lengths and IMEM address need no action: nothing runs. */
+
    const uint32_t parameter = dsp->rom_parameter;
    dsp->rom_parameter = 0;
-   if (parameter == ROM_BOOT) {
+   switch (parameter) {
+   case ROM_ADDRESS:
+      dsp->rom_address = mail;
+      break;
+   case ROM_LENGTH:
+      dsp->rom_length = mail;
+      break;
+   case ROM_IMEM:
+   case ROM_DMEM:
+      break;
+   case ROM_BOOT:
+      dsp->ucode_crc = dsp->memory ? ector_crc(dsp->memory, dsp->rom_address, dsp->rom_length) : 0;
+      wii_ax_set_crc(&dsp->ax, dsp->ucode_crc, wii_ax_ucode(dsp->ucode_crc));
+      wii_ax_reset(&dsp->ax);
       dsp->program = WII_DSP_AX;
       dsp->ax_next_is_list = false;
       push_mail(dsp, AX_INIT, true, 0);
+      break;
+   default:
+      break;
    }
 }
 
@@ -150,6 +205,9 @@ ax_mail(wii_dsp *dsp, uint32_t mail)
 {
    if (dsp->ax_next_is_list) {
       dsp->ax_next_is_list = false;
+      if (wii_ax_run(&dsp->ax, dsp->memory, mail, dsp->ax_cmdlist_words)) {
+         push_mail(dsp, AX_SYNC, true, 0);
+      }
       push_mail(dsp, AX_YIELD, true, WII_DSP_YIELD_DELAY);
    } else if (mail == AX_RESUME) {
       push_mail(dsp, AX_RESUMED, true, 0);
@@ -158,6 +216,7 @@ ax_mail(wii_dsp *dsp, uint32_t mail)
       push_mail(dsp, ROM_GREETING, false, 0);
    } else if ((mail & 0xFFFF0000u) == AX_LIST) {
       dsp->ax_next_is_list = true;
+      dsp->ax_cmdlist_words = mail & 0xFFFFu;
    }
 }
 
@@ -190,6 +249,9 @@ write_csr(wii_dsp *dsp, uint16_t value)
       dsp->audio_dma = false;
       dsp->regs[REG_AUDIO_DMA_LENGTH] = 0;
       dsp->regs[REG_TO_CPU_H] &= 0x7FFFu;
+      dsp->ucode_crc = 0;
+      dsp->rom_address = 0;
+      dsp->rom_length = 0;
    } else if ((old & CSR_DSPINIT) && !(value & CSR_DSPINIT)) {
       dsp->program = WII_DSP_INIT;
    }
@@ -243,6 +305,15 @@ wii_dsp_init(wii_dsp *dsp)
 {
    if (dsp) {
       memset(dsp, 0, sizeof(*dsp));
+      wii_ax_init(&dsp->ax);
+   }
+}
+
+void
+wii_dsp_attach_memory(wii_dsp *dsp, wii_memory *memory)
+{
+   if (dsp) {
+      dsp->memory = memory;
    }
 }
 

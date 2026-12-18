@@ -40,6 +40,7 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
 
    wii_irq_init(&machine->irq);
    wii_dsp_init(&machine->dsp);
+   wii_dsp_attach_memory(&machine->dsp, &machine->guest);
    wii_bt_init(&machine->bt);
    wii_ios_init(&machine->ios, &machine->guest);
    wii_ios_attach_irq(&machine->ios, &machine->irq);

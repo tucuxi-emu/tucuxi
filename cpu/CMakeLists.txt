@@ -21,6 +21,7 @@ add_library(wii_cpu STATIC
 	src/pqueue.c
 	src/irq.c
 	src/dsp.c
+	src/ax.c
 	src/si.c
 	src/ai.c
 	src/vi.c

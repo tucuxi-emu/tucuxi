@@ -20,8 +20,10 @@
  *   greets with DSP_INIT (0xDCD10000), answers resume (0xCDD10000) with
  *   0xDCD10001, answers a command list (0xBABExxxx, then its address) with
  *   DSP_YIELD (0xDCD10002) ::WII_DSP_YIELD_DELAY timebase ticks later, and
- *   returns to the ROM on reset (0xCDD10002). Command lists are not run, so
- *   there is no sound.
+ *   returns to the ROM on reset (0xCDD10002). The uploaded microcode's Ector
+ *   hash selects the AXWii parameter-block layout; command lists then mix
+ *   their voices (see ::wii_ax) and an OUTPUT command sends DSP_SYNC
+ *   (0xDCD10004). GameCube AX lists are recognised but not executed yet.
  *
  * Audio DMA (0xCC005030/32 address, 0xCC005036 length in 32-byte blocks,
  * bit 15 enable) moves no data, but raises AIDINT when it starts and again as
@@ -35,7 +37,9 @@
 
 #pragma once
 
+#include "wii/ax.h"
 #include "wii/irq.h"
+#include "wii/memory.h"
 #include "wii/types.h"
 
 #ifdef __cplusplus
@@ -91,6 +95,12 @@ typedef struct wii_dsp
    uint32_t rom_parameter;
    /** AX: the next mail is a command list address. */
    bool ax_next_is_list;
+   /** AX: the command list's length, in 16-bit words. */
+   unsigned ax_cmdlist_words;
+   /** The uploaded microcode's Ector hash, or 0 if it was not read. */
+   uint32_t ucode_crc;
+   /** AX mixer state and the selected parameter-block layout. */
+   wii_ax ax;
    /** Mail for the CPU, oldest first; the first is in the mailbox once
     *  ready. */
    wii_dsp_mail mails[WII_DSP_MAILS];
@@ -103,6 +113,11 @@ typedef struct wii_dsp
    bool audio_dma;
    /** Timebase at which the current audio DMA block ends. */
    uint64_t audio_block_end;
+   /** ROM: the microcode upload's source address and length. */
+   uint32_t rom_address;
+   uint32_t rom_length;
+   /** Guest address space for AX command lists; not owned, may be NULL. */
+   wii_memory *memory;
 } wii_dsp;
 
 /** @brief Reset the register file. */
@@ -112,6 +127,15 @@ wii_dsp_init(wii_dsp *dsp);
 /** @brief Attach the interrupt controller and the CPU's timebase. */
 void
 wii_dsp_attach(wii_dsp *dsp, wii_irq *irq, const uint64_t *tb);
+
+/**
+ * @brief Attach the guest address space AX command lists are read from.
+ *
+ * Without it the mailbox still answers the protocol, but command lists are
+ * not executed.
+ */
+void
+wii_dsp_attach_memory(wii_dsp *dsp, wii_memory *memory);
 
 /** @brief Deliver mail whose time has come; IOS calls it at safe points. */
 void
