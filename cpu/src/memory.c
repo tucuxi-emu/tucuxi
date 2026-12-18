@@ -133,6 +133,7 @@ wii_memory_init(wii_memory *memory,
    memory->mmio = NULL;
    memory->mmio_ctx = NULL;
    memory->permissive_mmio = false;
+   memory->mmio_pending = false;
    memory->locked_cache_enabled = false;
    memset(memory->locked_cache, 0, sizeof(memory->locked_cache));
    return true;
@@ -162,6 +163,9 @@ wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *valu
          }
          return false;
       }
+      /* A device register was touched; the device tick wants to run before
+       * the next instruction retires. */
+      memory->mmio_pending = true;
       *value = result;
       return true;
    }
@@ -185,6 +189,7 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
 
    if (find_mmio(address, size) && memory->mmio) {
       if (memory->mmio(memory->mmio_ctx, address, size, true, &value)) {
+         memory->mmio_pending = true;
          return true;
       }
       return memory->permissive_mmio;
@@ -261,6 +266,16 @@ wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
          return false;
       }
    }
+   return true;
+}
+
+bool
+wii_memory_take_mmio_event(wii_memory *memory)
+{
+   if (!memory || !memory->mmio_pending) {
+      return false;
+   }
+   memory->mmio_pending = false;
    return true;
 }
 

@@ -97,6 +97,13 @@ semantic versioning once there is a release to version.
   `wii_mem_write_bytes`, `wii_mem_zero`) become a single `memcpy` or `memset`
   when the span stays inside one region, which is the path NAND, disc and EXI
   transfers take.
+- Devices are serviced on a schedule instead of once per instruction. The CPU
+  calls the tick callback every `WII_CPU_TICK_INTERVAL` (16) steps, and on the
+  step after any device register access, so IOS replies, the video beam and the
+  GX FIFO are still serviced within a few microseconds
+  (`wii_cpu_set_tick_interval()`; 1 restores the old behaviour). The callback
+  used to sit in the interpreter's inner loop: this is the largest single cost
+  the benchmark showed.
 
 ### Fixed
 

@@ -134,6 +134,10 @@ typedef struct wii_cpu
    void (*tick)(void *ctx);
    /** Context for ::tick. */
    void *tick_ctx;
+   /** Instructions between two ::tick calls; 1 runs it every step. */
+   uint32_t tick_interval;
+   /** Steps since the last ::tick call. */
+   uint32_t tick_phase;
    /** Optional idle hook, see wii_cpu_set_idle(). */
    uint64_t (*idle)(void *ctx);
    /** Context for ::idle. */
@@ -225,11 +229,26 @@ wii_cpu_attach_irq(wii_cpu *cpu, wii_irq *irq);
 /**
  * @brief Install a safe-point callback.
  *
- * The callback runs once per instruction, before IRQ delivery. IOS uses it to
- * publish completed replies without running on another thread.
+ * The callback runs before IRQ delivery, at most once per
+ * ::wii_cpu_set_tick_interval() steps and always on the step after a device
+ * register access. IOS uses it to publish completed replies without running on
+ * another thread.
  */
 void
 wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
+
+/**
+ * @brief Steps between two ::tick calls.
+ *
+ * Devices do not need to be serviced once per instruction: the timebase and
+ * the video beam advance once per ::WII_CPU_INSTRUCTIONS_PER_TICK, and a guest
+ * FIFO write already forces a tick on the next step. The default
+ * ::WII_CPU_TICK_INTERVAL keeps the callback out of the inner loop while
+ * leaving device latency at a few microseconds. Pass 1 for the old
+ * once-per-instruction behaviour.
+ */
+void
+wii_cpu_set_tick_interval(wii_cpu *cpu, uint32_t instructions);
 
 /**
  * @brief Instructions the CPU runs per timebase tick.
@@ -243,6 +262,16 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx);
  * it in interrupts.
  */
 #define WII_CPU_INSTRUCTIONS_PER_TICK 8u
+
+/**
+ * @brief Default steps between two device tick calls.
+ *
+ * One instruction per tick put the whole device chain (IOS, video interface,
+ * GX FIFO) in the interpreter's inner loop. Sixteen steps is two timebase
+ * ticks, so the beam and the decrementer still see every tick, while devices
+ * are serviced once per 16 instructions. See ::wii_cpu_set_tick_interval().
+ */
+#define WII_CPU_TICK_INTERVAL 16u
 
 /**
  * @brief Account for @p instructions run: advance the timebase by whole

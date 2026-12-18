@@ -1046,6 +1046,7 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry)
    cpu->pc = entry;
    cpu->halt = WII_HALT_NONE;
    cpu->sc_halts = true;
+   cpu->tick_interval = WII_CPU_TICK_INTERVAL;
 }
 
 void
@@ -1079,6 +1080,14 @@ wii_cpu_set_tick(wii_cpu *cpu, void (*tick)(void *ctx), void *ctx)
    if (cpu) {
       cpu->tick = tick;
       cpu->tick_ctx = ctx;
+   }
+}
+
+void
+wii_cpu_set_tick_interval(wii_cpu *cpu, uint32_t instructions)
+{
+   if (cpu) {
+      cpu->tick_interval = instructions > 0 ? instructions : 1u;
    }
 }
 
@@ -1237,7 +1246,20 @@ wii_cpu_step(wii_cpu *cpu)
    }
 
    if (cpu->tick) {
-      cpu->tick(cpu->tick_ctx);
+      /* Devices are serviced on a schedule, not every instruction: the step
+       * after a device register was touched, and otherwise every
+       * ::wii_cpu_set_tick_interval() steps. */
+      bool tick_due = ++cpu->tick_phase >= cpu->tick_interval;
+
+      if (tick_due) {
+         cpu->tick_phase = 0;
+      }
+      if (wii_memory_take_mmio_event(cpu->memory)) {
+         tick_due = true;
+      }
+      if (tick_due) {
+         cpu->tick(cpu->tick_ctx);
+      }
    }
 
    if (cpu->guest_mode && !cpu->in_irq && cpu->irq &&

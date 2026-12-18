@@ -2078,3 +2078,110 @@ WII_TEST(cpu_advance_matches_single_steps)
    WII_CHECK(cpu.tb == 20u);
    WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), UINT32_MAX);
 }
+
+/* Device tick scheduling (wii_cpu_set_tick_interval). Devices are serviced on
+ * a schedule instead of every instruction, but never more than one instruction
+ * after the guest touches a device register. */
+static unsigned s_tick_calls;
+
+static void
+count_tick(void *ctx)
+{
+   (void) ctx;
+   s_tick_calls++;
+}
+
+static bool
+tick_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
+{
+   (void) ctx;
+   (void) address;
+   (void) size;
+   if (write) {
+      return true;
+   }
+   *value = 0;
+   return true;
+}
+
+/* A hundred instructions' worth of `ori r0,r0,0`, so a stepping test never
+ * runs off the end of its code and into an unimplemented opcode. */
+static uint32_t
+fill_nops(uint32_t *code, size_t count)
+{
+   for (size_t i = 0; i < count; i++) {
+      code[i] = 0x60000000u;
+   }
+   return 0;
+}
+
+WII_TEST(cpu_tick_runs_once_per_interval)
+{
+   uint32_t code[128];
+   cpu_fixture fixture;
+
+   fill_nops(code, WII_ARRAY_SIZE(code));
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   s_tick_calls = 0;
+   wii_cpu_set_tick(&fixture.cpu, count_tick, NULL);
+   wii_cpu_set_tick_interval(&fixture.cpu, 8u);
+
+   /* Steps 8, 16, ... 96 run the callback: twelve times in a hundred steps. */
+   for (unsigned i = 0; i < 100; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(s_tick_calls, 12u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_tick_interval_one_runs_every_step)
+{
+   uint32_t code[128];
+   cpu_fixture fixture;
+
+   fill_nops(code, WII_ARRAY_SIZE(code));
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   s_tick_calls = 0;
+   wii_cpu_set_tick(&fixture.cpu, count_tick, NULL);
+   wii_cpu_set_tick_interval(&fixture.cpu, 1u);
+
+   for (unsigned i = 0; i < 10; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK_U32(s_tick_calls, 10u);
+
+   /* Zero is treated as one, so a caller cannot disable devices by accident. */
+   wii_cpu_set_tick_interval(&fixture.cpu, 0u);
+   WII_CHECK_U32(fixture.cpu.tick_interval, 1u);
+
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_tick_runs_after_a_device_access)
+{
+   uint32_t code[128];
+   cpu_fixture fixture;
+
+   fill_nops(code, WII_ARRAY_SIZE(code));
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   s_tick_calls = 0;
+   wii_cpu_set_tick(&fixture.cpu, count_tick, NULL);
+   /* A long interval, so only the device access can cause a tick here. */
+   wii_cpu_set_tick_interval(&fixture.cpu, 1000u);
+   fixture.memory.mmio = tick_mmio;
+
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(s_tick_calls, 0u);
+
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_MMIO_IPC, 4, 0u));
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(s_tick_calls, 1u);
+
+   /* The flag is consumed: the next step is an ordinary one again. */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(s_tick_calls, 1u);
+
+   fixture.memory.mmio = NULL;
+   fixture_free(&fixture);
+}

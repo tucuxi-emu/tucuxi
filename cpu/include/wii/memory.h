@@ -105,6 +105,9 @@ struct wii_memory
    void *mmio_ctx;
    /** If true, unhandled MMIO reads return 0 and writes are ignored. */
    bool permissive_mmio;
+   /** True after a device register was read or written and before the device
+    *  tick has run, see ::wii_memory_take_mmio_event. */
+   bool mmio_pending;
    /** True while the CPU has the locked cache enabled (HID2[LCE]): then
     *  ::locked_cache is mapped at ::WII_LOCKED_CACHE_BASE. */
    bool locked_cache_enabled;
@@ -167,6 +170,16 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
  *
  * @return true if the whole range was readable.
  */
+/** @brief Consume the pending-MMIO event flag.
+ *
+ * A read or write that reached the device hook raises the flag; the CPU takes
+ * it once per step so the device tick runs before the next instruction. Taking
+ * it clears it, so the tick runs once per group of device accesses.
+ *
+ * @return true if a device access happened since the last take.
+ */
+bool wii_memory_take_mmio_event(wii_memory *memory);
+
 bool
 wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size);
 
