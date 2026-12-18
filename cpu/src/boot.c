@@ -3,6 +3,9 @@
 
 #include <string.h>
 
+/* Top of the fixture arena: MEM1 end minus the IPC/EXI scratch area. */
+#define WII_ARENA_HIGH 0x817FEC60u
+
 static bool
 write8(wii_memory *memory, uint32_t address, uint8_t value)
 {
@@ -36,15 +39,15 @@ wii_init_boot_info(wii_memory *memory, const char *game_id)
       { 0x80000028u, WII_MEM1_SIZE },
       { 0x8000002Cu, 0x23u },       /* Board model */
       { 0x80000030u, 0x80004000u }, /* Arena low */
-      { 0x80000034u, 0x817FEC60u }, /* Arena high */
-      { 0x80000038u, 0x817FEC60u }, /* FST start */
+      { 0x80000034u, WII_ARENA_HIGH }, /* Arena high */
+      { 0x80000038u, WII_ARENA_HIGH }, /* FST start */
       { 0x8000003Cu, 0x1394u },     /* FST size */
       { 0x800000F8u, 0x0E7BE2C0u }, /* 243 MHz bus clock */
       { 0x800000FCu, 0x2B73A840u }, /* 729 MHz core clock */
       { 0x80003100u, WII_MEM1_SIZE },
       { 0x80003104u, WII_MEM1_SIZE },
       { 0x8000310Cu, 0x80004000u },
-      { 0x80003110u, 0x817FEC60u },
+      { 0x80003110u, WII_ARENA_HIGH },
       { 0x80003118u, WII_MEM2_SIZE },
       { 0x8000311Cu, WII_MEM2_SIZE },
       { 0x80003120u, 0x93400000u },
@@ -100,4 +103,36 @@ wii_boot_set_ios(wii_memory *memory, uint32_t number, uint16_t revision)
 
    return memory && write32(memory, 0x80003140u, version) &&
           write32(memory, 0x80003188u, version);
+}
+
+bool
+wii_boot_set_arena(wii_memory *memory, uint32_t low, uint32_t high)
+{
+   return memory && write32(memory, 0x80000030u, low) &&
+          write32(memory, 0x80000034u, high) && write32(memory, 0x8000310Cu, low) &&
+          write32(memory, 0x80003110u, high);
+}
+
+bool
+wii_boot_set_arena_above_image(wii_memory *memory, const wii_image_info *info)
+{
+   if (memory == NULL || info == NULL) {
+      return false;
+   }
+
+   uint32_t low = info->text_max;
+   if (info->data_max > low) {
+      low = info->data_max;
+   }
+   if (info->bss_address != 0u && info->bss_size != 0u) {
+      const uint32_t bss_end = info->bss_address + info->bss_size;
+      if (bss_end > low) {
+         low = bss_end;
+      }
+   }
+
+   /* libogc's heaps and stacks are 32-byte aligned. */
+   low = (low + 31u) & ~31u;
+
+   return wii_boot_set_arena(memory, low, WII_ARENA_HIGH);
 }

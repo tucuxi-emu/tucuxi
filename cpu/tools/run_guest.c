@@ -612,6 +612,17 @@ main(int argc, char **argv)
    printf("loaded %s: entry 0x%08X text 0x%08X..0x%08X\n",
           is_elf ? "ELF" : "DOL", info.entry, info.text_min, info.text_max);
 
+   /* A direct load has to replace the apploader's arena setup: libogc2's heap
+    * starts at arena-low, and the fixture value 0x80004000 sits inside this
+    * image. */
+   if (!wii_boot_set_arena_above_image(&memory, &info)) {
+      fprintf(stderr, "arena setup failed\n");
+      free(file_data);
+      free(mem1);
+      free(mem2);
+      return 1;
+   }
+
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
    wii_bt_set_timebase(&bt, &cpu.tb);

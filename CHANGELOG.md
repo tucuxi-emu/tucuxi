@@ -12,6 +12,16 @@ semantic versioning once there is a release to version.
   which is how the thread stacks behind a block were read back while reversing
   the 240p Test Suite.
 
+### Fixed
+
+- A direct DOL/ELF load now moves the arena past the image
+  (`wii_boot_set_arena_above_image()`). libogc2's newlib heap starts at
+  arena-low, and the fixture value `0x80004000` sits inside a title loaded at
+  its own addresses: the 240p Test Suite's first heap block zeroed its own
+  `.text` at `0x800040EC`, the same failure recorded for Skyward Sword at
+  `0x803A2CA0`. `run_guest` and `lib/source/machine.c` set arena low to the
+  end of the image and BSS, 32-byte aligned.
+
 ## [0.2.0] - 2026-12-18 (preview)
 
 The second preview: GamePad input reaches Wii programs on the Wii U,

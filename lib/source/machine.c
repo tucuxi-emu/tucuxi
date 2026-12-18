@@ -114,6 +114,12 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
       set_error(error, error_size, reason);
       return VM_LOAD_INVALID;
    }
+   /* libogc2's heap starts at arena-low, so a direct DOL load has to move it
+    * past the image; the fixture value sits inside a real title's text. */
+   if (!wii_boot_set_arena_above_image(&machine->guest, &info)) {
+      set_error(error, error_size, "arena setup failed");
+      return VM_LOAD_INVALID;
+   }
    *entry = info.entry;
    return VM_LOAD_OK;
 }

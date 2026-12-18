@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include "wii/dol.h"
 #include "wii/memory.h"
 
 #ifdef __cplusplus
@@ -42,6 +43,35 @@ wii_init_boot_info(wii_memory *memory, const char *game_id);
  */
 bool
 wii_boot_set_ios(wii_memory *memory, uint32_t number, uint16_t revision);
+
+/**
+ * @brief Set the arena bounds in low memory.
+ *
+ * Writes both copies: 0x80000030/0x80000034 (the boot information the SDK
+ * reads) and 0x8000310C/0x80003110 (the libogc view).
+ *
+ * @return false if low memory cannot be written.
+ */
+bool
+wii_boot_set_arena(wii_memory *memory, uint32_t low, uint32_t high);
+
+/**
+ * @brief Move the arena low bound past a directly loaded image.
+ *
+ * A disc boot gets the arena from the apploader, which knows where the image
+ * ends. A direct DOL/ELF load must do the same: libogc2 takes its newlib heap
+ * from the arena low bound, so leaving the fixture value `0x80004000` there
+ * hands out memory inside the image and zeroes its own `.text` (`OSInit`'s
+ * arena clear, observed with Skyward Sword at `0x803A2CA0` and with the 240p
+ * Test Suite at `0x800040EC`).
+ *
+ * @param memory Guest address space.
+ * @param info   Image the arena must not overlap.
+ *
+ * @return false if the image information or low memory is unusable.
+ */
+bool
+wii_boot_set_arena_above_image(wii_memory *memory, const wii_image_info *info);
 
 #ifdef __cplusplus
 }
