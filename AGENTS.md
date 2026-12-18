@@ -147,6 +147,9 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_RECOMP_STATS=1` | Estimate how the recompiler would run each executed instruction (native, helper, interpreted) and list the top helper operations. |
 | `WII_RECOMP_SIM=1` | Run the guest through recompiled blocks, executed by a second interpreter acting as the Wii U host; must give the same result as a plain run. |
 | `WII_IDLE_SKIP=1` | Skip the time the guest spends in its idle loop (`b .`) to the next retrace, as the Wii U build does; the `idle:` line reports skips and ticks. Off by default so instruction counts stay comparable. |
+| `WII_SC_HALT=0` | Deliver `sc` to the guest as a system call instead of ending the run (the fixtures exit through `sc`; real titles use it for the SDK's hardware sync). |
+| `WII_GAME_ID=<ID4>` | Game ID written to low memory with the rest of the boot information (default `TEST`). |
+| `WII_TITLE_ID=<16 hex>` | Title the guest runs as for ES (`GetTitleId`, `OpenContent`); default: the title whose NAND `content/` directory holds the program, else the System Menu. |
 | `WII_XFB_DUMP=<file.ppm>` | Write the picture the VI is scanning out (the guest's XFB, as RGB) at the halt; the `vi:` line reports interrupts and the picture size. |
 
 Map addresses to source with the fixture's `.elf`:

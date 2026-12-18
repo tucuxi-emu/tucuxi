@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "wii/boot.h"
 #include "wii/bt.h"
 #include "wii/bt_remote.h"
 #include "wii/cpu.h"
@@ -149,6 +150,46 @@ ios_tick(void *ctx)
     * clear throughout the dispatcher; the external-entry latch does not. */
    wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
    wii_ios_tick(state->ios);
+}
+
+/* The title the guest runs as, for ES: WII_TITLE_ID (16 hex digits, a dash
+ * between the halves allowed), else the title whose NAND directory holds the
+ * program (".../title/<hi>/<lo>/content/<id>.app"). False keeps the default,
+ * the System Menu. */
+static bool
+guest_title_id(const char *program, uint64_t *title_id)
+{
+   const char *env = getenv("WII_TITLE_ID");
+   char digits[17];
+   size_t count = 0;
+
+   if (env && env[0] != '\0') {
+      for (const char *p = env; *p && count < 16; p++) {
+         if (*p != '-') {
+            digits[count++] = *p;
+         }
+      }
+   } else {
+      const char *at = strstr(program, "/title/");
+      unsigned high = 0;
+      unsigned low = 0;
+      int used = 0;
+      if (!at || sscanf(at, "/title/%8x/%8x/content/%n", &high, &low, &used) != 2 ||
+          used == 0) {
+         return false;
+      }
+      *title_id = ((uint64_t) high << 32) | low;
+      return true;
+   }
+   digits[count] = '\0';
+   char *end = NULL;
+   const unsigned long long value = strtoull(digits, &end, 16);
+   if (count != 16 || !end || *end != '\0') {
+      fprintf(stderr, "WII_TITLE_ID: expected 16 hex digits\n");
+      return false;
+   }
+   *title_id = value;
+   return true;
 }
 
 /* The guest NAND. WII_NAND_ROOT selects it:
@@ -423,6 +464,17 @@ main(int argc, char **argv)
    }
 
    memory.permissive_mmio = true;
+   /* The low-memory boot information the Wii U build writes too (arena and
+    * IPC buffer bounds, IOS version, ...). Retail code reads it: the SDK
+    * takes its MEM2 arena from the IPC buffer bounds at 0x80003130.
+    * WII_GAME_ID sets the four-character game ID (default "TEST"). */
+   if (!wii_init_boot_info(&memory, getenv("WII_GAME_ID"))) {
+      fprintf(stderr, "failed to write the boot information\n");
+      free(file_data);
+      free(mem1);
+      free(mem2);
+      return 2;
+   }
    wii_ios ios;
    wii_irq irq;
    wii_dsp dsp;
@@ -431,6 +483,9 @@ main(int argc, char **argv)
    wii_ios_init(&ios, &memory);
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
+   wii_si si;
+   wii_si_init(&si, &irq);
+   wii_ios_attach_si(&ios, &si);
 
    wii_wpad wpad;
    wii_wpad_init(&wpad);
@@ -474,6 +529,23 @@ main(int argc, char **argv)
    }
    if (nand.enabled) {
       wii_ios_attach_nand(&ios, &nand.nand);
+      /* The virtual remote is paired with this console, as after a sync. */
+      const int32_t registered = wii_nand_register_remote(&nand.nand, bt_remote.slot,
+                                                          bt_remote.bdaddr);
+      if (registered != WII_FS_OK) {
+         fprintf(stderr, "nand: could not register the remote (%d)\n", (int) registered);
+      }
+   }
+   uint64_t title_id = 0;
+   if (guest_title_id(argv[1], &title_id)) {
+      wii_ios_set_title(&ios, title_id);
+      printf("title: %08X-%08X\n", (unsigned) (title_id >> 32), (unsigned) title_id);
+   }
+   uint32_t ios_number = 0;
+   uint16_t ios_revision = 0;
+   if (wii_ios_title_ios(&ios, &ios_number, &ios_revision) &&
+       wii_boot_set_ios(&memory, ios_number, ios_revision)) {
+      printf("ios: %u revision %u\n", (unsigned) ios_number, (unsigned) ios_revision);
    }
    const char *wpad_buttons = getenv("WII_WPAD_BUTTONS");
    if (wpad_buttons) {
@@ -527,8 +599,13 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   wii_bt_set_timebase(&bt, &cpu.tb);
    wii_cpu_set_guest_mode(&cpu, true);
-   wii_cpu_set_sc_halt(&cpu, true);
+   /* sc ends the run by default: the test fixtures exit through it. Real
+    * titles use it as a system call (the SDK syncs the hardware through the
+    * handler at 0xC00), so WII_SC_HALT=0 delivers it to the guest instead. */
+   const char *sc_halt = getenv("WII_SC_HALT");
+   wii_cpu_set_sc_halt(&cpu, !(sc_halt && strcmp(sc_halt, "0") == 0));
    wii_cpu_attach_irq(&cpu, &irq);
    /* The GX fields exist only when gxToGx2 is built in (WII_HAVE_GXTOGX2). */
    ios_tick_ctx tick_ctx = { 0 };
@@ -541,6 +618,10 @@ main(int argc, char **argv)
    static wii_vi vi;
    wii_vi_init(&vi, &irq, &cpu.tb);
    wii_ios_attach_vi(&ios, &vi);
+   wii_dsp_attach(&dsp, &irq, &cpu.tb);
+   wii_ai ai;
+   wii_ai_init(&ai, &cpu.tb);
+   wii_ios_attach_ai(&ios, &ai);
    /* WII_IDLE_SKIP=1 skips the time the guest spends in `b .` waiting for
     * the next retrace (wii_cpu_set_idle). Off by default, so instruction
     * counts in the fixtures' notes stay comparable. */

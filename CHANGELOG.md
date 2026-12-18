@@ -48,6 +48,71 @@ semantic versioning once there is a release to version.
   thread then sleeps to stay in step with real time, so a light guest uses
   little CPU and input reaches it within a frame. `run_guest` skips with
   `WII_IDLE_SKIP=1`.
+- `tools/wad.py` shows a WAD's title, IOS and contents, and installs it into
+  a host NAND directory the way ES does: decrypted contents under
+  `title/<hi>/<lo>/content/`, shared contents in `shared1/` with
+  `content.map`, the ticket and a `data/` directory. Every content is checked
+  against the TMD's SHA-1 before anything is written. The Wii common key is
+  read at run time from the user's own `otp.bin`, BootMii `keys.bin` or a
+  16-byte file; the repository contains no key.
+- The interpreter runs the X-form load and store with update instructions
+  it lacked: `lwzux`, `lbzux`, `lhzux`, `lhaux`, `stbux` and `sthux`.
+- `run_guest` delivers `sc` to the guest as a system call with
+  `WII_SC_HALT=0`. Retail titles use `sc` for the SDK's hardware sync; the
+  test fixtures still exit through it by default.
+- vIOS serves the ES content calls for the title the guest runs as:
+  `OpenContent`, `ReadContent`, `SeekContent` and `CloseContent` read the
+  installed contents from the NAND (shared ones through
+  `/shared1/content.map`), and `GetDataDir` names the title's data
+  directory. `GetTitleId` reports that title; `wii_ios_set_title()` sets it
+  (the default is still the System Menu).
+- `run_guest` runs the guest as the title whose NAND directory holds the
+  program (`.../title/<hi>/<lo>/content/<id>.app`), or as `WII_TITLE_ID`,
+  so ES serves that title's contents.
+- A serial interface (SI) model with nothing connected to the GameCube
+  controller ports (`cpu/src/si.c`), as on a vWii. Every transfer completes
+  at once with "no response" and raises the SI interrupt, so the SDK's
+  controller-port setup (`PADReset`/`PADSync`) finishes instead of
+  waiting forever. `run_guest` and the Wii U machine attach it.
+- Broadway's instruction cache in the interpreter (32 KB, 8 ways of 32-byte
+  lines, pseudo-LRU, physically tagged). With HID0[ICE] set, fetches go
+  through it, and code stored to memory runs only after `icbi`, a flash
+  invalidate or an eviction, as on hardware. A WiiWare boot program that
+  clears its own memory from cached code now reaches the game. Fetches from
+  the cache are also faster: about 13% on `console_demo`.
+- Broadway's locked cache: with HID2[LCE] set, 16 KB of scratch memory
+  appears at 0xE0000000 for loads, stores and `dcbz_l`, and the DMA_U/DMA_L
+  registers copy lines between it and main memory. Titles that use the SDK's
+  `LCEnable` no longer fault.
+- `/dev/stm/immediate` and `/dev/stm/eventhook`. The SDK's event hook waits
+  until a power or reset event (`wii_ios_stm_event`) or until it is released,
+  instead of failing at once, which made SDK titles panic in
+  `OSStateTM.c`. Other immediate calls (LEDs, dimming, idle) succeed.
+- An audio interface placeholder (`cpu/src/ai.c`): the AI registers at
+  0xCD006C00 and a sample counter that runs from the timebase while playback
+  is on (48 or 32 kHz). No sound and no AI interrupt yet; it lets the SDK's
+  audio start-up finish.
+- DSP high-level emulation of the mailbox protocol (`cpu/src/dsp.c`): the
+  boot ROM's greeting and microcode upload, the init code's greeting, and an
+  AX-style microcode that greets, answers resume and yields after each command
+  list, with DSP interrupts. Audio DMA raises its block interrupt every frame
+  at 32 kHz. No command list is run, so there is no sound yet.
+- `wii_nand_register_remote()` pairs a remote with the emulated console the
+  way a sync does: it adds the remote to SYSCONF `BT.DINF` (the registered
+  list and the active slot) in the emulator's own NAND, so SDK titles accept
+  it when it reconnects.
+- The virtual Wii Remote reconnects as a paired remote does, which SDK titles
+  expect: once the host turns page scan on, it pages the console (HCI
+  Connection Request), then opens HID control and interrupt itself. A refusal
+  stops it paging until it is re-enabled. `run_guest` and the Wii U build
+  register it in SYSCONF, and the controller holds its link key.
+- The controller answers Read Remote Version Information, Read Remote
+  Supported Features, Sniff Mode and Change Connection Packet Type, and Reject
+  Connection Request.
+- Wii Remote reports follow the report mode exactly (0x30 to 0x37, no IR
+  object is 0xFF), and continuous mode reports every 10 ms of guest time.
+  Memory reads come back in 16-byte 0x21 reports, with error 8 past the end
+  of EEPROM and error 7 for a missing extension.
 
 ### Changed
 
@@ -57,6 +122,13 @@ semantic versioning once there is a release to version.
   image is presented with `GX2CopyColorBufferToScanBuffer()` after both
   screens' render blocks; the GamePad keeps the direct target path until its
   EFB-sized scan copy is supported.
+- The timebase and decrementer advance once per 8 instructions
+  (`WII_CPU_INSTRUCTIONS_PER_TICK`) instead of once per instruction, closer to
+  Broadway's one tick per 12 core cycles. The interpreter, the Wii U
+  recompiler and the recompiler simulator share `wii_cpu_advance()`. Guests
+  get about 8 times more instructions between timer and video events; a
+  WiiWare title with a 1 ms alarm no longer spends all its time in interrupts.
+  Fixtures run 8 times as many instructions per VI frame.
 
 ### Fixed
 
@@ -110,6 +182,59 @@ semantic versioning once there is a release to version.
   starved it, so the compile thread only began loading CafeGLSL at exit and
   never finished. The compile thread now runs on core 2 when the guest is on
   core 1.
+- The DOL loader rejected a channel's NAND boot program: its entry point is
+  physical (it starts with translation off) and its BSS overlaps its own
+  data section, which zeroing after the copy then erased. A physical entry
+  in MEM1 or MEM2 is now accepted, and BSS is cleared before the sections
+  are copied.
+- Only the IPC and GPIO registers of the 0xCD800000 Hollywood block were
+  mapped, so any other register there (a channel's boot program sets
+  0xCD800018) took a DSI on the host. The whole block now reaches the MMIO
+  handler, and unmodelled registers read as zero as on the Wii U build.
+- When a guest set the timebase forward (the SDK loads it from the RTC at
+  boot), the VI replayed every display interrupt of the skipped time, one
+  at a time: billions of loop iterations. The VI now moves its beam by whole
+  frames past such a jump, since its own clock never saw that time.
+- `run_guest` started guests without the low-memory boot information the
+  Wii U build writes (arena bounds, IPC buffer, IOS version). Retail SDK
+  code takes its MEM2 arena from it, so a WiiWare boot program failed its
+  first allocation and hung. `run_guest` now writes it too; `WII_GAME_ID`
+  sets the game ID.
+- An IOS acknowledgement posted while the guest was still in its reply
+  handler was lost: the handler's next PPCCTRL write (X2) overwrote Y2 and
+  cleared the interrupt. Retail SDK code then never sent its next request.
+  Y2 now stays set, with its interrupt, until the guest clears it.
+- `divw` and `divwu` by zero stopped the guest as an invalid instruction.
+  The 750CL does not trap there; rD is now 0 (-1 for a negative `divw`
+  dividend) and the guest continues.
+- `/dev/di` refused Inquiry without a disc image, and answered it with
+  zeros with one. The drive answers Inquiry either way; vIOS now returns a
+  real drive's revision, device code and date, so channel loaders that
+  check the drive before booting no longer show the disc error screen.
+- Low memory reports the IOS the title runs under at both 0x80003140 and
+  0x80003188, as IOS does when it starts. `run_guest` takes the IOS from the
+  title's TMD and its revision from the installed IOS, or the latest one
+  shipped. Titles no longer stop with ERROR #002.
+- The IPC control register clears the reply (Y1) and acknowledge (Y2) bits
+  only when they are written with 1, so a reply posted just before the
+  guest clears Y2 or sends its next request is no longer lost. The Nintendo
+  SDK's Bluetooth stack now gets past its first command.
+- Writing 0 or a negative value to the decrementer raises the decrementer
+  exception, as on hardware where DEC signals when its top bit turns on. The
+  SDK writes 0 for an alarm that is already due; such alarms never fired, and
+  every later alarm waited behind them.
+- `addze`, `addme`, `subfze` and `subfme` read their operand from rA instead
+  of rD. Code compiled from a signed divide by a power of two (`srawi` then
+  `addze`) gave garbage whenever the two registers differed; the SDK's
+  `VIConfigure` computed a zero picture width and stride this way.
+- The Bluetooth controller never returned ACL buffers (Number Of Completed
+  Packets), so a host stalled after 10 packets; SDK titles then dropped the
+  remote after its LED report.
+- The virtual remote addressed HID packets to its own L2CAP channel instead
+  of the host's; it only worked when both sides picked the same identifiers.
+- Wii Remote acknowledgements: output on the interrupt channel gets only a
+  0x22 report (no HIDP handshake), memory writes are always acknowledged and
+  other reports when their acknowledge bit is set.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

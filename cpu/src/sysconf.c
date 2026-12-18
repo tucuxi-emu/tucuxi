@@ -339,3 +339,62 @@ wii_setting_txt_build(uint8_t *image, size_t image_size)
    wii_setting_txt_crypt(image, WII_SETTING_TXT_SIZE);
    return true;
 }
+
+/* BT.DINF records: 6-byte address, 64-byte name. */
+#define BT_DINF_RECORD 70u
+#define BT_DINF_REGISTERED 10u
+#define BT_DINF_ACTIVE 4u
+
+static bool
+write_device(uint8_t *record, const uint8_t stored[6])
+{
+   uint8_t wanted[BT_DINF_RECORD];
+   memset(wanted, 0, sizeof(wanted));
+   memcpy(wanted, stored, 6);
+   memcpy(wanted + 6, BT_REMOTE_NAME, strlen(BT_REMOTE_NAME));
+   if (memcmp(record, wanted, sizeof(wanted)) == 0) {
+      return false;
+   }
+   memcpy(record, wanted, sizeof(wanted));
+   return true;
+}
+
+bool
+wii_sysconf_register_remote(uint8_t *image, size_t image_size, unsigned slot,
+                            const uint8_t bdaddr[6])
+{
+   wii_sysconf_type type;
+   const uint8_t *found = NULL;
+   size_t length = 0;
+   uint8_t stored[6];
+
+   if (!image || !bdaddr || slot >= BT_DINF_ACTIVE ||
+       !wii_sysconf_find(image, image_size, "BT.DINF", &type, &found, &length) ||
+       type != WII_SYSCONF_BIGARRAY || length < WII_SYSCONF_BT_DINF_SIZE) {
+      return false;
+   }
+   for (unsigned i = 0; i < 6u; i++) {
+      stored[i] = bdaddr[5u - i];
+   }
+   uint8_t *devices = image + (found - image);
+   unsigned count = devices[0];
+   if (count > BT_DINF_REGISTERED) {
+      count = BT_DINF_REGISTERED;
+   }
+
+   bool changed = false;
+   bool registered = false;
+   for (unsigned i = 0; i < count; i++) {
+      registered = registered || memcmp(devices + 1 + i * BT_DINF_RECORD, stored, 6) == 0;
+   }
+   if (!registered) {
+      if (count == BT_DINF_REGISTERED) {
+         return false;
+      }
+      write_device(devices + 1 + count * BT_DINF_RECORD, stored);
+      devices[0] = (uint8_t) (count + 1u);
+      changed = true;
+   }
+   uint8_t *active = devices + 1 + (BT_DINF_REGISTERED + slot) * BT_DINF_RECORD;
+   return write_device(active, stored) || changed;
+}

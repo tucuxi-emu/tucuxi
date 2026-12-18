@@ -73,12 +73,17 @@ extern "C" {
 #define WII_BT_OP_CREATE_CONNECTION       0x0405u
 #define WII_BT_OP_DISCONNECT              0x0406u
 #define WII_BT_OP_ACCEPT_CONNECTION       0x0409u
+#define WII_BT_OP_REJECT_CONNECTION       0x040Au
 #define WII_BT_OP_LINK_KEY_REPLY          0x040Bu
 #define WII_BT_OP_LINK_KEY_NEGATIVE_REPLY 0x040Cu
 #define WII_BT_OP_AUTHENTICATION_REQUESTED 0x0411u
 #define WII_BT_OP_SET_CONNECTION_ENCRYPTION 0x0413u
 #define WII_BT_OP_REMOTE_NAME_REQUEST     0x0419u
 #define WII_BT_OP_READ_CLOCK_OFFSET       0x041Fu
+#define WII_BT_OP_CHANGE_PACKET_TYPE      0x040Fu
+#define WII_BT_OP_READ_REMOTE_FEATURES    0x041Bu
+#define WII_BT_OP_READ_REMOTE_VERSION     0x041Du
+#define WII_BT_OP_SNIFF_MODE              0x0803u
 #define WII_BT_OP_WRITE_LINK_POLICY       0x080Du
 /** @brief OGF of vendor-specific commands (Broadcom patch upload, ...). */
 #define WII_BT_OGF_VENDOR                 0x3Fu
@@ -94,13 +99,18 @@ extern "C" {
 #define WII_BT_EVT_AUTHENTICATION_COMPLETE 0x06u
 #define WII_BT_EVT_REMOTE_NAME_COMPLETE 0x07u
 #define WII_BT_EVT_ENCRYPTION_CHANGE 0x08u
+#define WII_BT_EVT_READ_REMOTE_FEATURES_COMPLETE 0x0Bu
+#define WII_BT_EVT_READ_REMOTE_VERSION_COMPLETE 0x0Cu
 #define WII_BT_EVT_ROLE_CHANGE      0x12u
+#define WII_BT_EVT_MODE_CHANGE      0x14u
 #define WII_BT_EVT_READ_CLOCK_OFFSET_COMPLETE 0x1Cu
+#define WII_BT_EVT_PACKET_TYPE_CHANGED 0x1Du
 
 /** @brief Link type ACL in Connection Complete. */
 #define WII_BT_LINK_ACL 0x01u
 /** @brief Status "connection timeout" for a page that nobody answered. */
 #define WII_BT_STATUS_CONNECTION_TIMEOUT 0x08u
+#define WII_BT_EVT_NUMBER_OF_COMPLETED_PACKETS 0x13u
 #define WII_BT_EVT_RETURN_LINK_KEYS 0x15u
 
 /** @brief HCI status codes used by the controller. */
@@ -178,6 +188,9 @@ typedef struct wii_bt
    uint32_t acl_out_count;
    /** Virtual remote beyond the controller, or NULL when there is none. */
    struct wii_bt_remote *remote;
+   /** The CPU's timebase, for remotes that report at their own pace; not
+    *  owned, may be NULL. */
+   const uint64_t *tb;
 } wii_bt;
 
 /**
@@ -189,10 +202,19 @@ void
 wii_bt_init(wii_bt *bt);
 
 /**
+ * @brief Give the controller the CPU's timebase (60.75 MHz), which paces
+ *        continuous input reports. The pointer is not owned.
+ */
+void
+wii_bt_set_timebase(wii_bt *bt, const uint64_t *tb);
+
+/**
  * @brief Attach the virtual remote the controller serves.
  *
  * One remote for now; the pointer is not owned and must outlive the
- * controller, or be cleared with NULL.
+ * controller, or be cleared with NULL. The remote counts as paired: its
+ * link key is stored in the controller, as a module keeps the keys of the
+ * remotes synced with the console.
  */
 void
 wii_bt_attach_remote(wii_bt *bt, struct wii_bt_remote *remote);

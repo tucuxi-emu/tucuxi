@@ -25,6 +25,8 @@
 #include "wii/bt.h"
 #include "wii/di.h"
 #include "wii/dsp.h"
+#include "wii/ai.h"
+#include "wii/si.h"
 #include "wii/vi.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
@@ -99,6 +101,27 @@ typedef struct wii_ios_usb_endpoint
    unsigned count;
 } wii_ios_usb_endpoint;
 
+/** @brief ES content descriptors open at once (ES_OpenContent). */
+#define WII_IOS_ES_CONTENTS 16u
+
+/** @brief Title ID the guest runs as until ::wii_ios_set_title: the System Menu. */
+#define WII_IOS_DEFAULT_TITLE 0x0000000100000002ull
+
+/** @name /dev/stm/eventhook events (WiiBrew "/dev/stm/eventhook")
+ *  @{ */
+#define WII_STM_EVENT_RESET 0x00020000u /**< Reset button pressed. */
+#define WII_STM_EVENT_POWER 0x00000800u /**< Power button pressed. */
+/** @} */
+
+/** @brief An open ES content: a NAND file read on the guest's behalf. */
+typedef struct wii_ios_es_content
+{
+   /** NAND file slot, or -1 when the descriptor is free. */
+   int file;
+   /** The `/dev/es` descriptor that opened it; closing that closes it. */
+   uint32_t owner;
+} wii_ios_es_content;
+
 /** @brief IPC mailbox state. */
 typedef struct wii_ios
 {
@@ -122,6 +145,10 @@ typedef struct wii_ios
    wii_irq *irq;
    /** Optional DSP register model. */
    wii_dsp *dsp;
+   /** Optional serial interface (controller ports). */
+   wii_si *si;
+   /** Optional audio interface placeholder. */
+   wii_ai *ai;
    /** Optional video interface (and the GPIO block its encoder uses). */
    wii_vi *vi;
    /** Optional WPAD input model, exposed through the vIOS probe path. */
@@ -144,10 +171,24 @@ typedef struct wii_ios
    wii_di *di;
    /** Descriptor returned for `/dev/di`, or -1 when not open. */
    int di_fd;
+   /** Descriptor returned for `/dev/stm/immediate`, or -1 when not open. */
+   int stm_immediate_fd;
+   /** Descriptor returned for `/dev/stm/eventhook`, or -1 when not open. */
+   int stm_eventhook_fd;
+   /** Physical address of the event-hook request waiting for an event, or 0. */
+   uint32_t stm_hook_request;
+   /** Its output buffer (guest address) and length. */
+   uint32_t stm_hook_output;
+   uint32_t stm_hook_output_length;
    /** Optional NAND behind `/dev/fs` and file paths; not owned. */
    wii_nand *nand;
    /** Open `/dev/fs` and NAND file descriptors (used when @ref nand is set). */
    wii_ios_fs_handle fs_handles[WII_IOS_FS_HANDLES];
+   /** The title the guest runs as: ES_GetTitleId reports it and
+    *  ES_OpenContent reads its installed contents. */
+   uint64_t title_id;
+   /** ES content descriptors, by number. */
+   wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
    /** Physical request addresses whose replies are waiting to be published. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
    /** Index of the oldest queued reply. */
@@ -162,6 +203,11 @@ typedef struct wii_ios
     *  because a guest can be owed two at once: one after a reply handshake,
     *  plus one for a deferred request it sent from that reply's callback. */
    unsigned ack_pending;
+   /** An acknowledgement (Y2) is posted and the guest has not cleared it. */
+   bool ack_unread;
+   /** The value the guest last wrote to PPCCTRL: Y1 there means it has just
+    *  accepted a reply. */
+   uint32_t ppcctrl_written;
    /** True while the guest is inside an interrupt handler. */
    bool irq_active;
    /** True when the current completion IRQ has not been acknowledged. */
@@ -183,6 +229,43 @@ bool
 wii_ios_init(wii_ios *ios, wii_memory *memory);
 
 /**
+ * @brief Set the title the guest runs as.
+ *
+ * ES_GetTitleId reports it, and ES_OpenContent opens the contents of its
+ * installed copy in the attached NAND (`/title/<hi>/<lo>/content/title.tmd`
+ * and the files it lists, shared ones through `/shared1/content.map`).
+ * The default is ::WII_IOS_DEFAULT_TITLE.
+ */
+void
+wii_ios_set_title(wii_ios *ios, uint64_t title_id);
+
+/**
+ * @brief The IOS the running title is launched under.
+ *
+ * @p number is the IOS named by the system version in the title's TMD
+ * (`00000001-<number>`). @p revision is that IOS's title version from its
+ * own installed TMD. When it is not installed, it is the latest revision
+ * Nintendo shipped (WiiBrew's IOS history; the vWii one for IOS55), as a
+ * console would have, or 0 for an IOS not in that list.
+ *
+ * @return false without a NAND, a readable TMD or an IOS system version.
+ */
+bool
+wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision);
+
+/**
+ * @brief Deliver a power or reset button event to the guest.
+ *
+ * Completes the request waiting on `/dev/stm/eventhook` (the SDK keeps one
+ * there from startup) with @p event (::WII_STM_EVENT_RESET or
+ * ::WII_STM_EVENT_POWER) in its output buffer.
+ *
+ * @return true if a hook was waiting.
+ */
+bool
+wii_ios_stm_event(wii_ios *ios, uint32_t event);
+
+/**
  * @brief Attach an interrupt controller.
  *
  * When set, a completed request raises `WII_IRQ_PI_ACR`. The IRQ registers are
@@ -194,6 +277,14 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq);
 /** @brief Attach a DSP register model, handled through the IOS MMIO hook. */
 void
 wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp);
+
+/** @brief Attach the serial interface behind 0xCD006400. */
+void
+wii_ios_attach_si(wii_ios *ios, wii_si *si);
+
+/** @brief Attach the audio interface behind 0xCD006C00. */
+void
+wii_ios_attach_ai(wii_ios *ios, wii_ai *ai);
 
 /**
  * @brief Attach the video interface, handled through the IOS MMIO hook.

@@ -44,15 +44,21 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_ios_init(&machine->ios, &machine->guest);
    wii_ios_attach_irq(&machine->ios, &machine->irq);
    wii_ios_attach_dsp(&machine->ios, &machine->dsp);
+   wii_si_init(&machine->si, &machine->irq);
+   wii_ios_attach_si(&machine->ios, &machine->si);
    /* The CPU is initialised later, in place, so its timebase stays here. */
    wii_vi_init(&machine->vi, &machine->irq, &machine->cpu.tb);
+   wii_dsp_attach(&machine->dsp, &machine->irq, &machine->cpu.tb);
    wii_ios_attach_vi(&machine->ios, &machine->vi);
+   wii_ai_init(&machine->ai, &machine->cpu.tb);
+   wii_ios_attach_ai(&machine->ios, &machine->ai);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
    /* One virtual Wii Remote in slot 0, reachable for pairing, as in
     * run_guest. It reports whatever the model holds for slot 0: a real
     * remote on WPAD channel 0, otherwise the GamePad (vm_wpad_set_gamepad). */
    wii_bt_remote_init(&machine->remote, 0);
    wii_bt_attach_remote(&machine->bt, &machine->remote);
+   wii_bt_set_timebase(&machine->bt, &machine->cpu.tb);
    wii_bt_remote_set_enabled(&machine->remote, true);
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);
@@ -83,6 +89,9 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
    }
    wii_ios_attach_nand(&machine->ios, &machine->nand);
    machine->have_nand = true;
+   /* The virtual remote is paired with this console, as after a sync, so
+    * SDK titles accept it when it reconnects. */
+   wii_nand_register_remote(&machine->nand, machine->remote.slot, machine->remote.bdaddr);
    return true;
 }
 

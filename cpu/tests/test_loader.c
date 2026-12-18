@@ -112,6 +112,70 @@ WII_TEST(dol_rejects_bad_input)
    free(mem2);
 }
 
+/* A boot program that starts in real mode (translation off, as a channel's
+ * NAND loader does) names a physical entry; its sections are still linked at
+ * cached addresses. The low physical aliases are guest RAM. */
+WII_TEST(dol_accepts_a_physical_entry_point)
+{
+   uint8_t dol[DOL_SIZE];
+   const size_t size = make_test_dol(dol);
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   char error[128] = { 0 };
+
+   setup_image(&memory, &mem1, &mem2);
+
+   write_be32(dol, 0xE0, 0x00003100u);
+   WII_CHECK(wii_load_dol(&memory, dol, size, &info, error, sizeof(error)));
+   WII_CHECK_U32(info.entry, 0x00003100u);
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, info.entry, 4, &value));
+   WII_CHECK_U32(value, 0x3860002Au);
+
+   write_be32(dol, 0xE0, 0x10000100u); /* MEM2, physical */
+   WII_CHECK(wii_load_dol(&memory, dol, size, &info, error, sizeof(error)));
+
+   write_be32(dol, 0xE0, 0x00200000u); /* past MEM1 (1 MiB here) */
+   WII_CHECK(!wii_load_dol(&memory, dol, size, &info, error, sizeof(error)));
+
+   free(mem1);
+   free(mem2);
+}
+
+/* A BSS range that overlaps a loaded section must not erase it: the section
+ * wins. Channel NAND loaders ship such headers (BSS inside their data). */
+WII_TEST(dol_bss_does_not_erase_overlapping_sections)
+{
+   uint8_t dol[DOL_SIZE];
+   const size_t size = make_test_dol(dol);
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   char error[128] = { 0 };
+
+   setup_image(&memory, &mem1, &mem2);
+   WII_CHECK(wii_mem_write_bytes(&memory, 0x80003208, "\xFF\xFF\xFF\xFF", 4));
+
+   /* BSS 0x80003100..0x80003210 covers text, data and 8 bytes past them. */
+   write_be32(dol, 0xD8, 0x80003100u);
+   write_be32(dol, 0xDC, 0x110u);
+   WII_CHECK(wii_load_dol(&memory, dol, size, &info, error, sizeof(error)));
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80003100, 4, &value));
+   WII_CHECK_U32(value, 0x3860002Au);
+   WII_CHECK(wii_mem_read(&memory, 0x80003200, 4, &value));
+   WII_CHECK_U32(value, 0xDEADBEEFu);
+   WII_CHECK(wii_mem_read(&memory, 0x80003208, 4, &value));
+   WII_CHECK_U32(value, 0u);
+
+   free(mem1);
+   free(mem2);
+}
+
 WII_TEST(dol_invalid_later_section_does_not_modify_ram)
 {
    uint8_t dol[DOL_SIZE];

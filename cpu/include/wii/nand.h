@@ -138,6 +138,22 @@ typedef struct wii_nand
 } wii_nand;
 
 /**
+ * @brief Register a Wii Remote as paired in the NAND's SYSCONF.
+ *
+ * Rewrites `/shared2/sys/SYSCONF` when wii_sysconf_register_remote() changes
+ * it, so the guest's Bluetooth stack accepts the remote when it connects.
+ *
+ * @param slot    Player slot 0-3.
+ * @param bdaddr  Address in Bluetooth wire order.
+ *
+ * @return WII_FS_OK, also when the remote was registered already;
+ *         WII_FS_ENOENT without a SYSCONF; WII_FS_EUNKNOWN on a host error
+ *         or a SYSCONF it cannot register the remote in.
+ */
+int32_t
+wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6]);
+
+/**
  * @brief Initialise the NAND on a host directory.
  *
  * The directory must exist. Nothing is created; see

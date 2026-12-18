@@ -828,6 +828,154 @@ unsupported(wii_cpu *cpu)
    return cpu->halt;
 }
 
+/* ---- Instruction cache ------------------------------------------------ */
+
+#define SPR_HID0 1008u
+#define SPR_HID2 920u
+#define SPR_DMA_L 923u
+#define DMA_U_SLOT 0x0Au /* DMA_U (0x39A) */
+#define DMA_L_SLOT 0x0Bu /* DMA_L (0x39B) */
+#define HID2_LCE 0x10000000u
+#define DMA_L_LD 0x10u
+#define DMA_L_T 0x02u
+#define DMA_L_F 0x01u
+
+/* A locked-cache DMA (750CL user manual, "Locked cache"): DMA_U holds the
+ * memory address and the high five bits of the line count, DMA_L the cache
+ * address, the low two count bits and the direction. It runs at once, so
+ * the queue (HID2[DMAQL]) always reads empty and T clears. */
+static void
+locked_cache_dma(wii_cpu *cpu)
+{
+   uint32_t *dma_l = &cpu->spr_high[DMA_L_SLOT];
+   const uint32_t dma_u = cpu->spr_high[DMA_U_SLOT];
+
+   if (*dma_l & DMA_L_T) {
+      unsigned lines = ((dma_u & 0x1Fu) << 2) | ((*dma_l >> 2) & 3u);
+      const uint32_t memory_address = dma_u & ~31u;
+      const uint32_t cache_address = *dma_l & ~31u;
+      uint8_t line[32];
+
+      if (lines == 0) {
+         lines = 128;
+      }
+      for (unsigned i = 0; i < lines; i++) {
+         const uint32_t from = (*dma_l & DMA_L_LD) ? memory_address : cache_address;
+         const uint32_t to = (*dma_l & DMA_L_LD) ? cache_address : memory_address;
+         if (!wii_mem_read_bytes(cpu->memory, from + i * 32u, line, sizeof(line)) ||
+             !wii_mem_write_bytes(cpu->memory, to + i * 32u, line, sizeof(line))) {
+            break;
+         }
+      }
+   }
+   *dma_l &= ~(DMA_L_T | DMA_L_F);
+}
+#define HID0_SLOT 0x30u /* spr_high index of HID0 (0x3F0) */
+#define ICACHE_PHYSICAL 0x1FFFFFE0u
+
+static void
+icache_touch(wii_icache *ic, unsigned set, unsigned way)
+{
+   /* Each node names the half that was used least recently: point it
+    * away from the way just used. Bit 0 is the root, bits 1-2 the halves,
+    * bits 3-6 the pairs. */
+   uint8_t bits = ic->plru[set];
+   const unsigned half = way >> 2;
+   const unsigned pair = way >> 1;
+
+   bits = (uint8_t) ((bits & ~1u) | (half ^ 1u));
+   bits = (uint8_t) ((bits & ~(2u << half)) | (((pair & 1u) ^ 1u) << (1u + half)));
+   bits = (uint8_t) ((bits & ~(8u << pair)) | (((way & 1u) ^ 1u) << (3u + pair)));
+   ic->plru[set] = bits;
+}
+
+static unsigned
+icache_victim(const wii_icache *ic, unsigned set)
+{
+   const uint8_t bits = ic->plru[set];
+   const unsigned half = bits & 1u;
+   const unsigned pair = half * 2u + ((bits >> (1u + half)) & 1u);
+
+   for (unsigned way = 0; way < WII_ICACHE_WAYS; way++) {
+      if ((ic->tag[set][way] & 1u) == 0) {
+         return way;
+      }
+   }
+   return pair * 2u + ((bits >> (3u + pair)) & 1u);
+}
+
+static void
+icache_invalidate_all(wii_icache *ic)
+{
+   memset(ic->tag, 0, sizeof(ic->tag));
+   memset(ic->plru, 0, sizeof(ic->plru));
+   ic->last_data = NULL;
+}
+
+static void
+icache_invalidate_line(wii_icache *ic, uint32_t address)
+{
+   const uint32_t tag = (address & ICACHE_PHYSICAL) | 1u;
+   const unsigned set = (address >> 5) & (WII_ICACHE_SETS - 1u);
+
+   for (unsigned way = 0; way < WII_ICACHE_WAYS; way++) {
+      if (ic->tag[set][way] == tag) {
+         ic->tag[set][way] = 0;
+      }
+   }
+   ic->last_data = NULL;
+}
+
+/* Fetch through the cache: find the line, or fill a way from memory. A
+ * line that cannot be read whole is not cached. */
+static bool
+icache_fetch(wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
+{
+   wii_icache *ic = &cpu->icache;
+   const uint32_t tag = (pc & ICACHE_PHYSICAL) | 1u;
+   const unsigned word = (pc >> 2) & (WII_ICACHE_LINE_WORDS - 1u);
+
+   if (ic->last_data && ic->last_tag == tag) {
+      *instruction = ic->last_data[word];
+      return true;
+   }
+
+   const unsigned set = (pc >> 5) & (WII_ICACHE_SETS - 1u);
+   unsigned way;
+   for (way = 0; way < WII_ICACHE_WAYS; way++) {
+      if (ic->tag[set][way] == tag) {
+         break;
+      }
+   }
+   if (way == WII_ICACHE_WAYS) {
+      uint32_t line[WII_ICACHE_LINE_WORDS];
+      const uint32_t base = pc & ~31u;
+      for (unsigned i = 0; i < WII_ICACHE_LINE_WORDS; i++) {
+         if (!wii_mem_read(cpu->memory, base + i * 4u, 4, &line[i])) {
+            return wii_mem_read(cpu->memory, pc, 4, instruction);
+         }
+      }
+      way = icache_victim(ic, set);
+      ic->tag[set][way] = tag;
+      memcpy(ic->data[set][way], line, sizeof(line));
+   }
+
+   icache_touch(ic, set, way);
+   ic->last_tag = tag;
+   ic->last_data = ic->data[set][way];
+   *instruction = ic->last_data[word];
+   return true;
+}
+
+static bool
+fetch_instruction(wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
+{
+   if ((cpu->spr_high[HID0_SLOT] & WII_HID0_ICE) && pc < 0xC0000000u) {
+      return icache_fetch(cpu, pc, instruction);
+   }
+   return wii_mem_read(cpu->memory, pc, 4, instruction);
+}
+
 static uint32_t *
 high_spr_slot(wii_cpu *cpu, unsigned spr)
 {
@@ -943,9 +1091,40 @@ wii_cpu_set_idle(wii_cpu *cpu, uint64_t (*idle)(void *ctx), void *ctx)
    }
 }
 
+void
+wii_cpu_advance(wii_cpu *cpu, uint32_t instructions)
+{
+   const uint64_t total = (uint64_t) cpu->tb_phase + instructions;
+   const uint64_t ticks = total / WII_CPU_INSTRUCTIONS_PER_TICK;
+
+   cpu->tb_phase = (uint32_t) (total % WII_CPU_INSTRUCTIONS_PER_TICK);
+   if (ticks == 0) {
+      return;
+   }
+   cpu->tb += ticks;
+   if (cpu->guest_mode && cpu->dec > 0) {
+      if (cpu->dec > ticks) {
+         cpu->dec -= (uint32_t) ticks;
+      } else {
+         cpu->dec = 0;
+         cpu->dec_pending = true;
+      }
+   }
+}
+
+uint32_t
+wii_cpu_instructions_to_decrementer(const wii_cpu *cpu)
+{
+   if (!cpu->guest_mode || cpu->dec == 0) {
+      return UINT32_MAX;
+   }
+   const uint64_t left =
+      (uint64_t) cpu->dec * WII_CPU_INSTRUCTIONS_PER_TICK - cpu->tb_phase;
+   return left > UINT32_MAX ? UINT32_MAX : (uint32_t) left;
+}
+
 /* `b .` with external interrupts on: move the timebase to the next event.
- * The step that executes the branch has already advanced tb by one; the next
- * step's tick then sees tb at the event and raises it. */
+ * The device tick in a later step then sees tb at the event and raises it. */
 static void
 idle_skip(wii_cpu *cpu)
 {
@@ -1068,23 +1247,15 @@ wii_cpu_step(wii_cpu *cpu)
       return cpu->halt;
    }
 
-   cpu->tb++;
+   wii_cpu_advance(cpu, 1);
 
-   if (cpu->guest_mode) {
-      if (cpu->dec > 0) {
-         cpu->dec--;
-         if (cpu->dec == 0) {
-            cpu->dec_pending = true;
-         }
-      }
-      if (cpu->dec_pending && (cpu->msr & WII_MSR_EE)) {
-         cpu->dec_pending = false;
-         enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
-         return cpu->halt;
-      }
+   if (cpu->guest_mode && cpu->dec_pending && (cpu->msr & WII_MSR_EE)) {
+      cpu->dec_pending = false;
+      enter_exception(cpu, VECTOR_DECREMENTER, cpu->pc, cpu->msr);
+      return cpu->halt;
    }
 
-   if (!wii_mem_read(cpu->memory, cpu->pc, 4, &instruction)) {
+   if (!fetch_instruction(cpu, cpu->pc, &instruction)) {
       if (cpu->guest_mode) {
          enter_exception(cpu, VECTOR_ISI, cpu->pc, cpu->msr);
          return cpu->halt;
@@ -2183,6 +2354,74 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          }
          break;
       }
+      case 55: { /* lwzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 4, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 119: { /* lbzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 1, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 311: { /* lhzux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 2, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 375: { /* lhaux: load and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         uint32_t value;
+         if (!cpu_mem_read(cpu, address, 2, &value)) {
+            return cpu->halt;
+         }
+         cpu->gpr[rd] = (uint32_t) (int32_t) (int16_t) value;
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 247: { /* stbux: store and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!cpu_mem_write(cpu, address, 1, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
+      case 439: { /* sthux: store and update the base register */
+         const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
+         if (!cpu_mem_write(cpu, address, 2, cpu->gpr[rd])) {
+            return cpu->halt;
+         }
+         if (ra != 0) {
+            cpu->gpr[ra] = address;
+         }
+         break;
+      }
       case 151: { /* stwx */
          const uint32_t address = (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb];
          if (!cpu_mem_write(cpu, address, 4, cpu->gpr[rd])) {
@@ -2230,30 +2469,28 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          break;
       }
       case 459: /* divwu */
-         if (cpu->gpr[rb] == 0) {
-            cpu->halt = WII_HALT_INVALID_INSTRUCTION;
-            return cpu->halt;
-         }
-         cpu->gpr[rd] = cpu->gpr[ra] / cpu->gpr[rb];
+         /* By zero rD is undefined and nothing traps; give 0. */
+         cpu->gpr[rd] = cpu->gpr[rb] ? cpu->gpr[ra] / cpu->gpr[rb] : 0u;
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 491: /* divw */
+         /* By zero rD is undefined and nothing traps; give 0, or -1 for a
+          * negative dividend (the quotient's sign). */
          if (cpu->gpr[rb] == 0) {
-            cpu->halt = WII_HALT_INVALID_INSTRUCTION;
-            return cpu->halt;
+            cpu->gpr[rd] = (cpu->gpr[ra] & 0x80000000u) ? 0xFFFFFFFFu : 0u;
+         } else {
+            cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
+                                       (int32_t) cpu->gpr[rb]);
          }
-         cpu->gpr[rd] = (uint32_t) ((int64_t) (int32_t) cpu->gpr[ra] /
-                                    (int32_t) cpu->gpr[rb]);
          if (instruction & 1u) cr_set0(cpu, cpu->gpr[rd]);
          break;
       case 200: /* subfze */
       case 202: /* addze */
       case 232: /* subfme */
       case 234: { /* addme */
-         /* Add zero or minus one, or subtract them, with XER[CA] as carry in.
-          * Subtraction is computed as ~rd + operand + carry. */
+         /* rD = (rA) or ~(rA), plus zero or minus one, plus XER[CA]. */
          const uint32_t carry = (cpu->xer >> 29) & 1u;
-         const uint32_t a = (xo == 200 || xo == 232) ? ~cpu->gpr[rd] : cpu->gpr[rd];
+         const uint32_t a = (xo == 200 || xo == 232) ? ~cpu->gpr[ra] : cpu->gpr[ra];
          const uint32_t b = (xo == 232 || xo == 234) ? ~0u : 0u;
          const uint64_t sum = (uint64_t)a + b + carry;
          const uint32_t result = (uint32_t)sum;
@@ -2428,8 +2665,14 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          } else if (spr == SPR_DAR) {
             cpu->dar = cpu->gpr[rd];
          } else if (spr == SPR_DEC) {
-            cpu->dec = cpu->gpr[rd];
-            cpu->dec_pending = false;
+            /* DEC signals when bit 0 goes from 0 to 1. The model counts down
+             * to 0 and signals there, so a written 0 (which hardware takes
+             * to -1 on the next tick) or a negative value signals now; the
+             * SDK writes 0 for an alarm that is already due. */
+            const uint32_t value = cpu->gpr[rd];
+            const bool fires = value == 0 || (value & 0x80000000u);
+            cpu->dec = fires ? 0u : value;
+            cpu->dec_pending = fires;
          } else if (spr == SPR_TBL_WRITE) {
             cpu->tb = (cpu->tb & 0xFFFFFFFF00000000ULL) | cpu->gpr[rd];
          } else if (spr == SPR_TBU_WRITE) {
@@ -2442,6 +2685,14 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             cpu->sprg[spr - 272u] = cpu->gpr[rd];
          } else if ((slot = high_spr_slot(cpu, spr)) != NULL) {
             *slot = cpu->gpr[rd];
+            if (spr == SPR_HID0 && (*slot & WII_HID0_ICFI)) {
+               icache_invalidate_all(&cpu->icache);
+               *slot &= ~WII_HID0_ICFI;
+            } else if (spr == SPR_HID2) {
+               cpu->memory->locked_cache_enabled = (*slot & HID2_LCE) != 0;
+            } else if (spr == SPR_DMA_L) {
+               locked_cache_dma(cpu);
+            }
          } else if ((slot = bat_slot(cpu, spr)) != NULL) {
             *slot = cpu->gpr[rd];
          } else {
@@ -2449,10 +2700,13 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          }
          break;
       }
+      case 982: /* icbi */
+         icache_invalidate_line(&cpu->icache,
+                                (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]);
+         break;
       case 54:   /* dcbst */
       case 86:   /* dcbf */
       case 470:  /* dcbi */
-      case 982:  /* icbi */
       case 278:  /* dcbt */
       case 246:  /* dcbtst */
       case 598:  /* sync */

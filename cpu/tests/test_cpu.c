@@ -1471,6 +1471,106 @@ WII_TEST(cpu_addze_extsh_and_stwux)
    fixture_free(&fixture);
 }
 
+/* addze, addme, subfze and subfme take their operand from rA, not rD
+ * (750CL manual, chapter 12): rD = (rA) + CA, (rA) + CA - 1, ~(rA) + CA and
+ * ~(rA) + CA - 1. Encodings: 31 << 26 | rD << 21 | rA << 16 | XO << 1, with
+ * XO 202, 234, 200 and 232. Here rD = r6 holds unrelated data and rA = r8. */
+WII_TEST(cpu_add_extended_zero_forms_read_ra)
+{
+   static const struct
+   {
+      uint32_t instruction;
+      uint32_t result;
+      bool carry;
+   } cases[] = {
+      { 0x7CC80194u, 0x00000029u, false }, /* addze r6, r8 */
+      { 0x7CC801D4u, 0x00000028u, true },  /* addme r6, r8 */
+      { 0x7CC80190u, 0xFFFFFFD8u, false }, /* subfze r6, r8 */
+      { 0x7CC801D0u, 0xFFFFFFD7u, true },  /* subfme r6, r8 */
+   };
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(cases); i++) {
+      const uint32_t code[] = { cases[i].instruction, 0x44000002u };
+      cpu_fixture fixture;
+
+      fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+      fixture.cpu.gpr[6] = 0x04000280u;
+      fixture.cpu.gpr[8] = 0x28u;
+      fixture.cpu.xer = 1u << 29;
+      WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+      WII_CHECK_U32(fixture.cpu.gpr[6], cases[i].result);
+      WII_CHECK_U32(fixture.cpu.gpr[8], 0x28u);
+      WII_CHECK(((fixture.cpu.xer >> 29) & 1u) == (cases[i].carry ? 1u : 0u));
+      fixture_free(&fixture);
+   }
+}
+
+/* The X-form update loads and stores (opcode 31): EA = (rA) + (rB), then
+ * rA = EA. Encodings are opcode 31 << 26 | rD/rS << 21 | rA << 16 | rB << 11
+ * | XO << 1, with XO 55 lwzux, 119 lbzux, 311 lhzux, 375 lhaux, 247 stbux
+ * and 439 sthux (PowerPC 750CL manual, chapter 12). */
+WII_TEST(cpu_update_indexed_loads_and_stores)
+{
+   const uint32_t code[] = {
+      0x3860005Au, /* li r3, 0x5A */
+      0x38801234u, /* li r4, 0x1234 */
+      0x3CA08000u, /* lis r5, 0x8000 */
+      0x60A50100u, /* ori r5, r5, 0x100 */
+      0x38C00100u, /* li r6, 0x100 */
+      0x7CE5306Eu, /* lwzux r7, r5, r6: 0x80000200 */
+      0x38C00001u, /* li r6, 1 */
+      0x7D0530EEu, /* lbzux r8, r5, r6: 0x80000201 */
+      0x7D25326Eu, /* lhzux r9, r5, r6: 0x80000202 */
+      0x38C0FFFEu, /* li r6, -2 */
+      0x7D4532EEu, /* lhaux r10, r5, r6: 0x80000200 */
+      0x38C00010u, /* li r6, 0x10 */
+      0x7C6531EEu, /* stbux r3, r5, r6: 0x80000210 */
+      0x38C00002u, /* li r6, 2 */
+      0x7C85336Eu, /* sthux r4, r5, r6: 0x80000212 */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u, 4, 0x8081A2B3u));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000210u, 4, 0u));
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[7], 0x8081A2B3u);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0x81u);
+   WII_CHECK_U32(fixture.cpu.gpr[9], 0xA2B3u);
+   WII_CHECK_U32(fixture.cpu.gpr[10], 0xFFFF8081u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000210u, 4, &word));
+   WII_CHECK_U32(word, 0x5A001234u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0x80000212u);
+   fixture_free(&fixture);
+}
+
+/* A divide by zero is not an exception on the 750CL: the architecture leaves
+ * rD undefined and execution continues. SDK code reaches it (font setup with
+ * an empty font), so it must not stop the guest. XO 491 divw, 459 divwu. */
+WII_TEST(cpu_divide_by_zero_continues)
+{
+   const uint32_t code[] = {
+      0x38600007u, /* li r3, 7 */
+      0x38E0FFF9u, /* li r7, -7 */
+      0x38800000u, /* li r4, 0 */
+      0x7CA323D6u, /* divw r5, r3, r4 */
+      0x7CC723D6u, /* divw r6, r7, r4 */
+      0x7D032396u, /* divwu r8, r3, r4 */
+      0x44000002u,
+   };
+   cpu_fixture fixture;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.gpr[5] = fixture.cpu.gpr[6] = fixture.cpu.gpr[8] = 0x12345678u;
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 0u);
+   WII_CHECK_U32(fixture.cpu.gpr[6], 0xFFFFFFFFu);
+   WII_CHECK_U32(fixture.cpu.gpr[8], 0u);
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_paired_single_arithmetic)
 {
    const uint32_t code[] = {
@@ -1832,11 +1932,14 @@ WII_TEST(cpu_idle_branch_skips_to_the_next_event)
    WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5000u);
    WII_CHECK_U32(s_idle_calls, 1u);
    WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
-   WII_CHECK_U32((uint32_t) fixture.cpu.idle_ticks, 4999u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_ticks, 5000u);
    WII_CHECK_U32((uint32_t) fixture.cpu.instructions, 1u);
 
-   /* At the event nothing is left to skip: one tick per step again. */
-   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   /* At the event nothing is left to skip: the timebase follows the
+    * instructions again, one tick per WII_CPU_INSTRUCTIONS_PER_TICK. */
+   for (unsigned i = 1; i < WII_CPU_INSTRUCTIONS_PER_TICK; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
    WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5001u);
    WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
 
@@ -1850,7 +1953,7 @@ WII_TEST(cpu_idle_skip_is_capped)
    s_idle_event = UINT64_MAX;
 
    WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
-   WII_CHECK(fixture.cpu.tb == 1u + WII_CPU_IDLE_MAX_SKIP);
+   WII_CHECK(fixture.cpu.tb == WII_CPU_IDLE_MAX_SKIP);
 
    fixture_free(&fixture);
 }
@@ -1863,19 +1966,19 @@ WII_TEST(cpu_idle_skip_needs_ee_an_unlinked_self_branch_and_a_hook)
    idle_fixture(&fixture, 0x48000000u, true);
    fixture.cpu.msr &= ~WII_MSR_EE;
    WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
-   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
    WII_CHECK_U32(s_idle_calls, 0u);
    fixture_free(&fixture);
 
    idle_fixture(&fixture, 0x48000001u /* bl . */, true);
    WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
-   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
    WII_CHECK_U32(s_idle_calls, 0u);
    fixture_free(&fixture);
 
    idle_fixture(&fixture, 0x48000000u, false);
    WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
-   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 1u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
    fixture_free(&fixture);
 }
 
@@ -1889,7 +1992,7 @@ run_to_decrementer(bool hook, uint64_t *tb, uint32_t *srr0, uint32_t *steps)
    s_idle_event = UINT64_MAX;
    fixture.cpu.dec = 3000u;
    *steps = 0;
-   while (fixture.cpu.pc == 0x80003100u && *steps < 10000u) {
+   while (fixture.cpu.pc == 0x80003100u && *steps < 30000u) {
       WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
       (*steps)++;
    }
@@ -1911,7 +2014,67 @@ WII_TEST(cpu_idle_skip_delivers_the_decrementer_on_time)
    run_to_decrementer(false, &tb_plain, &srr0_plain, &steps_plain);
    run_to_decrementer(true, &tb_skip, &srr0_skip, &steps_skip);
    WII_CHECK(tb_skip == tb_plain);
+   WII_CHECK(tb_plain == 3000u);
    WII_CHECK_U32(srr0_skip, srr0_plain);
-   WII_CHECK_U32(steps_plain, 3000u);
-   WII_CHECK(steps_skip <= 3u);
+   WII_CHECK_U32(steps_plain, 3000u * WII_CPU_INSTRUCTIONS_PER_TICK);
+   WII_CHECK(steps_skip <= WII_CPU_INSTRUCTIONS_PER_TICK + 1u);
+}
+
+/* The timebase and decrementer count at a quarter of the bus clock, once per
+ * 12 core cycles; the model takes WII_CPU_INSTRUCTIONS_PER_TICK (8)
+ * instructions per tick. */
+WII_TEST(cpu_timebase_ticks_once_per_eight_instructions)
+{
+   const uint32_t code[] = { 0x60000000u, 0x4BFFFFFCu }; /* nop; b -4 */
+   cpu_fixture fixture;
+
+   WII_CHECK_U32(WII_CPU_INSTRUCTIONS_PER_TICK, 8u);
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   fixture.cpu.dec = 3u;
+   for (unsigned i = 0; i < 7u; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK(fixture.cpu.tb == 0u);
+   WII_CHECK_U32(fixture.cpu.dec, 3u);
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK(fixture.cpu.tb == 1u);
+   WII_CHECK_U32(fixture.cpu.dec, 2u);
+   for (unsigned i = 0; i < 16u; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
+   WII_CHECK(fixture.cpu.tb == 3u);
+   WII_CHECK_U32(fixture.cpu.dec, 0u);
+   WII_CHECK(fixture.cpu.dec_pending); /* MSR[EE] is off */
+   fixture_free(&fixture);
+}
+
+/* The recompiler accounts for a run of blocks at once, and limits the run
+ * to the instructions left before the decrementer reaches 0. */
+WII_TEST(cpu_advance_matches_single_steps)
+{
+   wii_cpu cpu;
+   wii_cpu_init(&cpu, NULL, 0u);
+   wii_cpu_set_guest_mode(&cpu, true);
+   cpu.dec = 10u;
+
+   WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), 80u);
+   wii_cpu_advance(&cpu, 21u);
+   WII_CHECK(cpu.tb == 2u);
+   WII_CHECK_U32(cpu.tb_phase, 5u);
+   WII_CHECK_U32(cpu.dec, 8u);
+   WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), 59u);
+   wii_cpu_advance(&cpu, 59u);
+   WII_CHECK_U32(cpu.dec, 0u);
+   WII_CHECK(cpu.dec_pending);
+   WII_CHECK(cpu.tb == 10u);
+   WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), UINT32_MAX);
+
+   /* Outside guest mode the decrementer does not count. */
+   wii_cpu_set_guest_mode(&cpu, false);
+   cpu.dec = 5u;
+   wii_cpu_advance(&cpu, 80u);
+   WII_CHECK_U32(cpu.dec, 5u);
+   WII_CHECK(cpu.tb == 20u);
+   WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), UINT32_MAX);
 }

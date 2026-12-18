@@ -223,6 +223,61 @@ service_bt(wii_ios *ios)
    }
 }
 
+/* ---- /dev/stm --------------------------------------------------------- */
+
+#define STM_EVENTHOOK  0x1000u
+#define STM_RELEASE_EH 0x3002u
+
+/* Complete the waiting event hook with @p result and @p event. */
+static bool
+stm_complete_hook(wii_ios *ios, uint32_t result, uint32_t event)
+{
+   if (!ios->stm_hook_request) {
+      return false;
+   }
+   if (result == 0 && ios->stm_hook_output_length >= 4u) {
+      (void) wii_mem_write(ios->memory, ios->stm_hook_output, 4, event);
+   }
+   write_deferred_result(ios, ios->stm_hook_request, result);
+   queue_reply(ios, ios->stm_hook_request);
+   ios->stm_hook_request = 0;
+   return true;
+}
+
+/* An STM ioctl. Returns true when the request completed now, false when it
+ * waits for an event. */
+static bool
+stm_ioctl(wii_ios *ios, uint32_t request, uint32_t fd, uint32_t ioctl, uint32_t output,
+          uint32_t output_length)
+{
+   if (fd == (uint32_t) ios->stm_eventhook_fd) {
+      if (ioctl != STM_EVENTHOOK || ios->stm_hook_request) {
+         write_request_result(ios, request, IPC_RESULT_INVALID);
+         return true;
+      }
+      ios->stm_hook_request = ios->ppcmsg;
+      ios->stm_hook_output = output;
+      ios->stm_hook_output_length = output_length;
+      return false;
+   }
+
+   if (ioctl == STM_RELEASE_EH) {
+      /* The hook returns with event 0; the SDK unregisters it this way. */
+      write_request_result(ios, request,
+                           stm_complete_hook(ios, 0, 0) ? 0u : IPC_RESULT_NOENT);
+      return true;
+   }
+   /* Idle, shutdown, hot reset, LEDs and dimming: nothing to model yet. */
+   write_request_result(ios, request, 0);
+   return true;
+}
+
+bool
+wii_ios_stm_event(wii_ios *ios, uint32_t event)
+{
+   return ios && stm_complete_hook(ios, 0, event);
+}
+
 /* Fail every read still waiting on an endpoint, e.g. when the device closes. */
 static void
 cancel_endpoint(wii_ios *ios, wii_ios_usb_endpoint *endpoint)
@@ -825,25 +880,23 @@ di_transfer(wii_ios *ios, wii_di *di, uint32_t position, uint32_t length,
    return result;
 }
 
-/* Fill an output buffer with a constant byte (Inquiry's reply). */
+/* Inquiry: the drive's revision level (u16), device code (u16) and release
+ * date (u32), zero-padded to 0x20 bytes. The values are a real Wii's drive,
+ * as recorded in Dolphin's DI device. The drive answers without a disc. */
 static uint32_t
-di_write_fill(wii_ios *ios, uint32_t output, uint32_t output_length,
-              uint32_t needed, uint8_t value)
+di_inquiry(wii_ios *ios, uint32_t output, uint32_t output_length)
 {
+   static const uint8_t reply[WII_DI_DISK_ID_SIZE] = { 0x00, 0x00, 0x00, 0x02,
+                                                       0x20, 0x06, 0x05, 0x26 };
    const uint32_t guest = physical_to_guest(output);
-   uint8_t buffer[WII_DI_DISK_ID_SIZE];
 
-   if (needed > sizeof(buffer)) {
-      return WII_DI_BAD_ARGUMENT;
-   }
-   if (output_length < needed) {
+   if (output_length < sizeof(reply)) {
       return WII_DI_READ_TIMED_OUT;
    }
-   if (!guest || !wii_mem_is_mapped(ios->memory, guest, needed)) {
+   if (!guest || !wii_mem_is_mapped(ios->memory, guest, sizeof(reply))) {
       return WII_DI_BAD_ARGUMENT;
    }
-   memset(buffer, value, sizeof(buffer));
-   return wii_mem_write_bytes(ios->memory, guest, buffer, needed)
+   return wii_mem_write_bytes(ios->memory, guest, reply, sizeof(reply))
              ? WII_DI_SUCCESS
              : WII_DI_READ_TIMED_OUT;
 }
@@ -864,7 +917,7 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
 
    switch (ioctl) {
    case WII_DI_INQUIRY:
-      return di_write_fill(ios, output, output_length, WII_DI_DISK_ID_SIZE, 0);
+      return di_inquiry(ios, output, output_length);
    case WII_DI_READ_DISK_ID: {
       const uint32_t guest = physical_to_guest(output);
       uint8_t id[WII_DI_DISK_ID_SIZE];
@@ -913,7 +966,8 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
    }
 }
 
-static void
+/* Returns true when the request completed now, false when it was deferred. */
+static bool
 handle_ioctl(wii_ios *ios, uint32_t request)
 {
    uint32_t fd = 0;
@@ -930,25 +984,36 @@ handle_ioctl(wii_ios *ios, uint32_t request)
        !wii_mem_read(ios->memory, request + 24u, 4, &output) ||
        !wii_mem_read(ios->memory, request + 28u, 4, &output_length)) {
       write_request_result(ios, request, IPC_RESULT_INVALID);
-      return;
+      return true;
+   }
+   if ((ios->stm_immediate_fd >= 0 && fd == (uint32_t) ios->stm_immediate_fd) ||
+       (ios->stm_eventhook_fd >= 0 && fd == (uint32_t) ios->stm_eventhook_fd)) {
+      return stm_ioctl(ios, request, fd, ioctl, physical_to_guest(output), output_length);
    }
    const wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
    if (fs && fs->kind == WII_IOS_FS_DEVICE) {
       write_request_result(ios, request, (uint32_t) fs_device_ioctl(
                                             ios, ioctl, input, input_length, output,
                                             output_length));
-      return;
+      return true;
    }
    if (fs) {
       write_request_result(ios, request,
                            (uint32_t) fs_file_ioctl(ios, fs, ioctl, output, output_length));
-      return;
+      return true;
    }
 
-   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
-      write_request_result(ios, request,
-                           di_ioctl(ios, ioctl, input, input_length, output, output_length));
-      return;
+   if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      if (ios->di) {
+         write_request_result(ios, request,
+                              di_ioctl(ios, ioctl, input, input_length, output, output_length));
+      } else if (ioctl == WII_DI_INQUIRY && input_length == WII_DI_COMMAND_SIZE) {
+         /* No disc: only the drive itself answers. */
+         write_request_result(ios, request, di_inquiry(ios, output, output_length));
+      } else {
+         write_request_result(ios, request, IPC_RESULT_INVALID);
+      }
+      return true;
    }
 
    if (ios->wpad && ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd &&
@@ -962,13 +1027,14 @@ handle_ioctl(wii_ios *ios, uint32_t request)
           !wii_wpad_read(ios->wpad, slot, &report) ||
           !write_wpad_wire(ios, guest, &report)) {
          write_request_result(ios, request, IPC_RESULT_INVALID);
-         return;
+         return true;
       }
       write_request_result(ios, request, 0);
-      return;
+      return true;
    }
 
    write_request_result(ios, request, IPC_RESULT_INVALID);
+   return true;
 }
 
 /* USB control message (6 in, 1 io): bmRequestType, bRequest, wValue, wIndex,
@@ -1072,6 +1138,301 @@ handle_bt_ioctlv(wii_ios *ios, uint32_t request, uint32_t ioctl,
 }
 
 /* Returns true when the request completed now, false when it was deferred. */
+/* ---- /dev/es: the running title and its contents ----------------------- *
+ *
+ * Argument layouts follow libogc es.c (IOCTL_ES_* and its IOS_IoctlvFormat
+ * strings); the installed-title layout follows WiiBrew ("Title database",
+ * "/shared1/content.map"), as tools/wad.py writes it. A result is returned
+ * as the request result.
+ */
+
+#define ES_IOCTLV_OPENCONTENT  0x09u /* "i:"   index -> cfd */
+#define ES_IOCTLV_READCONTENT  0x0Au /* "i:d"  cfd, buffer -> bytes */
+#define ES_IOCTLV_CLOSECONTENT 0x0Bu /* "i:"   cfd */
+#define ES_IOCTLV_GETDATADIR   0x1Du /* "q:d"  title, path[30] */
+#define ES_IOCTLV_SEEKCONTENT  0x23u /* "iii:" cfd, offset, whence -> position */
+
+#define ES_EINVAL ((int32_t) IPC_RESULT_ES_INVALID)
+
+#define TMD_SYSTEM_VERSION 0x184u
+#define TMD_TITLE_VERSION  0x1DCu
+#define TMD_CONTENT_COUNT  0x1DEu
+#define TMD_CONTENTS       0x1E4u
+#define TMD_CONTENT_SIZE   0x24u
+#define TMD_CONTENT_SHARED 0x8000u
+#define CONTENT_MAP_ENTRY  28u
+
+static uint32_t
+load_be32(const uint8_t *p)
+{
+   return ((uint32_t) p[0] << 24) | ((uint32_t) p[1] << 16) | ((uint32_t) p[2] << 8) | p[3];
+}
+
+static uint16_t
+load_be16(const uint8_t *p)
+{
+   return (uint16_t) ((p[0] << 8) | p[1]);
+}
+
+/* Read exactly @p length bytes from an open NAND file. */
+static bool
+nand_read_exact(wii_nand *nand, int file, void *buffer, uint32_t length)
+{
+   return wii_nand_read(nand, file, buffer, length) == (int32_t) length;
+}
+
+/* The shared1 file holding the content with this hash, from content.map:
+ * 28-byte entries of an 8-character name and a SHA-1. */
+static int32_t
+es_shared_path(wii_ios *ios, const uint8_t *sha1, char *path, size_t size)
+{
+   int file = -1;
+   int32_t result = wii_nand_open(ios->nand, "/shared1/content.map", WII_NAND_MODE_READ, &file);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   uint8_t entry[CONTENT_MAP_ENTRY];
+   result = WII_FS_ENOENT;
+   while (nand_read_exact(ios->nand, file, entry, sizeof(entry))) {
+      if (memcmp(entry + 8, sha1, 20) == 0) {
+         snprintf(path, size, "/shared1/%.8s.app", (const char *) entry);
+         result = WII_FS_OK;
+         break;
+      }
+   }
+   wii_nand_close(ios->nand, file);
+   return result;
+}
+
+/* The NAND file of the running title's content @p index, from its TMD. */
+static int32_t
+es_content_path(wii_ios *ios, uint32_t index, char *path, size_t size)
+{
+   const uint32_t high = (uint32_t) (ios->title_id >> 32);
+   const uint32_t low = (uint32_t) ios->title_id;
+   char tmd_path[64];
+   int file = -1;
+
+   snprintf(tmd_path, sizeof(tmd_path), "/title/%08x/%08x/content/title.tmd", high, low);
+   int32_t result = wii_nand_open(ios->nand, tmd_path, WII_NAND_MODE_READ, &file);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+
+   uint8_t header[TMD_CONTENTS];
+   uint8_t record[TMD_CONTENT_SIZE];
+   result = ES_EINVAL;
+   if (nand_read_exact(ios->nand, file, header, sizeof(header))) {
+      const uint16_t count = load_be16(header + TMD_CONTENT_COUNT);
+      for (uint32_t i = 0; i < count; i++) {
+         if (!nand_read_exact(ios->nand, file, record, sizeof(record))) {
+            break;
+         }
+         if (load_be16(record + 4) != index) {
+            continue;
+         }
+         if (load_be16(record + 6) & TMD_CONTENT_SHARED) {
+            result = es_shared_path(ios, record + 16, path, size);
+         } else {
+            snprintf(path, size, "/title/%08x/%08x/content/%08x.app", high, low,
+                     load_be32(record));
+            result = WII_FS_OK;
+         }
+         break;
+      }
+   }
+   wii_nand_close(ios->nand, file);
+   return result;
+}
+
+/* Input vector @p index as a 32-bit word. */
+static bool
+es_input_u32(wii_ios *ios, uint32_t vectors, uint32_t index, uint32_t *value)
+{
+   uint32_t guest = 0;
+   uint32_t length = 0;
+   return read_mapped_vector(ios->memory, vectors, index, &guest, &length) && length == 4 &&
+          wii_mem_read(ios->memory, guest, 4, value);
+}
+
+static wii_ios_es_content *
+es_find_content(wii_ios *ios, uint32_t owner, uint32_t cfd)
+{
+   if (cfd >= WII_IOS_ES_CONTENTS || ios->es_contents[cfd].file < 0 ||
+       ios->es_contents[cfd].owner != owner) {
+      return NULL;
+   }
+   return &ios->es_contents[cfd];
+}
+
+static void
+es_close_owned(wii_ios *ios, uint32_t owner)
+{
+   for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
+      wii_ios_es_content *content = &ios->es_contents[i];
+      if (content->file >= 0 && content->owner == owner) {
+         if (ios->nand) {
+            wii_nand_close(ios->nand, content->file);
+         }
+         content->file = -1;
+      }
+   }
+}
+
+static int32_t
+es_open_content(wii_ios *ios, uint32_t fd, uint32_t count_in, uint32_t count_io,
+                uint32_t vectors)
+{
+   uint32_t index = 0;
+   char path[64];
+   if (count_in != 1 || count_io != 0 || !es_input_u32(ios, vectors, 0, &index)) {
+      return ES_EINVAL;
+   }
+   if (!ios->nand) {
+      return WII_FS_ENOENT;
+   }
+   unsigned slot = 0;
+   while (slot < WII_IOS_ES_CONTENTS && ios->es_contents[slot].file >= 0) {
+      slot++;
+   }
+   if (slot == WII_IOS_ES_CONTENTS) {
+      return ES_EINVAL;
+   }
+   int32_t result = es_content_path(ios, index, path, sizeof(path));
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   int file = -1;
+   result = wii_nand_open(ios->nand, path, WII_NAND_MODE_READ, &file);
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   ios->es_contents[slot].file = file;
+   ios->es_contents[slot].owner = fd;
+   return (int32_t) slot;
+}
+
+static int32_t
+es_read_content(wii_ios *ios, uint32_t fd, uint32_t count_in, uint32_t count_io,
+                uint32_t vectors)
+{
+   uint32_t cfd = 0;
+   uint32_t guest = 0;
+   uint32_t length = 0;
+   uint8_t chunk[FS_TRANSFER_CHUNK];
+
+   if (count_in != 1 || count_io != 1 || !es_input_u32(ios, vectors, 0, &cfd) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &guest, &length) || length > INT32_MAX) {
+      return ES_EINVAL;
+   }
+   const wii_ios_es_content *content = es_find_content(ios, fd, cfd);
+   if (!content || !ios->nand) {
+      return ES_EINVAL;
+   }
+   uint32_t done = 0;
+   while (done < length) {
+      const uint32_t step = length - done < sizeof(chunk) ? length - done
+                                                          : (uint32_t) sizeof(chunk);
+      const int32_t moved = wii_nand_read(ios->nand, content->file, chunk, step);
+      if (moved < 0) {
+         return done > 0 ? (int32_t) done : moved;
+      }
+      if (moved > 0 && !wii_mem_write_bytes(ios->memory, guest + done, chunk, (size_t) moved)) {
+         return ES_EINVAL;
+      }
+      done += (uint32_t) moved;
+      if ((uint32_t) moved < step) {
+         break;
+      }
+   }
+   return (int32_t) done;
+}
+
+static int32_t
+es_seek_content(wii_ios *ios, uint32_t fd, uint32_t count_in, uint32_t count_io,
+                uint32_t vectors)
+{
+   uint32_t cfd = 0;
+   uint32_t offset = 0;
+   uint32_t whence = 0;
+   if (count_in != 3 || count_io != 0 || !es_input_u32(ios, vectors, 0, &cfd) ||
+       !es_input_u32(ios, vectors, 1, &offset) || !es_input_u32(ios, vectors, 2, &whence)) {
+      return ES_EINVAL;
+   }
+   const wii_ios_es_content *content = es_find_content(ios, fd, cfd);
+   if (!content || !ios->nand) {
+      return ES_EINVAL;
+   }
+   return wii_nand_seek(ios->nand, content->file, (int32_t) offset, whence);
+}
+
+static int32_t
+es_close_content(wii_ios *ios, uint32_t fd, uint32_t count_in, uint32_t count_io,
+                 uint32_t vectors)
+{
+   uint32_t cfd = 0;
+   if (count_in != 1 || count_io != 0 || !es_input_u32(ios, vectors, 0, &cfd)) {
+      return ES_EINVAL;
+   }
+   wii_ios_es_content *content = es_find_content(ios, fd, cfd);
+   if (!content) {
+      return ES_EINVAL;
+   }
+   if (ios->nand) {
+      wii_nand_close(ios->nand, content->file);
+   }
+   content->file = -1;
+   return 0;
+}
+
+static int32_t
+es_get_data_dir(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t in = 0;
+   uint32_t in_length = 0;
+   uint32_t out = 0;
+   uint32_t out_length = 0;
+   uint32_t high = 0;
+   uint32_t low = 0;
+   char path[30] = { 0 };
+
+   if (count_in != 1 || count_io != 1 ||
+       !read_mapped_vector(ios->memory, vectors, 0, &in, &in_length) || in_length != 8 ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &out_length) ||
+       out_length < sizeof(path) || !wii_mem_read(ios->memory, in, 4, &high) ||
+       !wii_mem_read(ios->memory, in + 4u, 4, &low)) {
+      return ES_EINVAL;
+   }
+   snprintf(path, sizeof(path), "/title/%08x/%08x/data", high, low);
+   return wii_mem_write_bytes(ios->memory, out, path, sizeof(path)) ? 0 : ES_EINVAL;
+}
+
+/* The ES ioctlvs above, or false for one they do not cover. */
+static bool
+es_ioctlv(wii_ios *ios, uint32_t fd, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
+          uint32_t vectors, int32_t *result)
+{
+   switch (ioctl) {
+   case ES_IOCTLV_OPENCONTENT:
+      *result = es_open_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_READCONTENT:
+      *result = es_read_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_SEEKCONTENT:
+      *result = es_seek_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_CLOSECONTENT:
+      *result = es_close_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETDATADIR:
+      *result = es_get_data_dir(ios, count_in, count_io, vectors);
+      return true;
+   default:
+      return false;
+   }
+}
+
 static bool
 handle_ioctlv(wii_ios *ios, uint32_t request)
 {
@@ -1109,9 +1470,17 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       return true;
    }
 
-   if (ios->di && ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
-      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets. */
-      write_request_result(ios, request, WII_DI_SECURITY_ERROR);
+   if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
+      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets; without
+       * a disc there is nothing to open. */
+      write_request_result(ios, request,
+                           ios->di ? WII_DI_SECURITY_ERROR : IPC_RESULT_INVALID);
+      return true;
+   }
+
+   int32_t es_result = 0;
+   if (es_ioctlv(ios, fd, ioctl, count_in, count_io, vectors, &es_result)) {
+      write_request_result(ios, request, (uint32_t) es_result);
       return true;
    }
 
@@ -1133,8 +1502,8 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       }
       const uint32_t guest = physical_to_guest(data);
       if (!guest || !wii_mem_is_mapped(ios->memory, guest, 8) ||
-          !wii_mem_write(ios->memory, guest, 4, 0x00000001u) ||
-          !wii_mem_write(ios->memory, guest + 4u, 4, 0x00000002u)) {
+          !wii_mem_write(ios->memory, guest, 4, (uint32_t) (ios->title_id >> 32)) ||
+          !wii_mem_write(ios->memory, guest + 4u, 4, (uint32_t) ios->title_id)) {
          write_request_result(ios, request, IPC_RESULT_ES_INVALID);
          return true;
       }
@@ -1200,6 +1569,8 @@ handle_request(wii_ios *ios)
 
       const bool is_bt = strcmp(path, WII_IOS_BT_PATH) == 0 && ios->bt != NULL;
       const bool is_di = strcmp(path, "/dev/di") == 0;
+      const bool is_stm_immediate = strcmp(path, "/dev/stm/immediate") == 0;
+      const bool is_stm_eventhook = strcmp(path, "/dev/stm/eventhook") == 0;
       const bool is_device = strncmp(path, "/dev/", 5) == 0;
       if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
          /* /dev/fs and every path outside /dev/ belong to the FS module. */
@@ -1212,7 +1583,7 @@ handle_request(wii_ios *ios)
          write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||
-          is_di ||
+          is_di || is_stm_immediate || is_stm_eventhook ||
           (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL) ||
           is_bt) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
@@ -1222,8 +1593,14 @@ handle_request(wii_ios *ios)
          if (is_bt) {
             ios->bt_fd = (int) fd;
          }
-         if (is_di && ios->di) {
+         if (is_di) {
             ios->di_fd = (int) fd;
+         }
+         if (is_stm_immediate) {
+            ios->stm_immediate_fd = (int) fd;
+         }
+         if (is_stm_eventhook) {
+            ios->stm_eventhook_fd = (int) fd;
          }
          /* An OPEN reply returns the descriptor as the request result; libogc
           * ignores the union/fd word when returning from IOS_Open. */
@@ -1243,10 +1620,25 @@ handle_request(wii_ios *ios)
       if (fs) {
          fs_close(ios, fs);
       }
+      es_close_owned(ios, fd);
       if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
          ios->di_fd = -1;
       }
+      if (ios->stm_immediate_fd >= 0 && fd == (uint32_t) ios->stm_immediate_fd) {
+         ios->stm_immediate_fd = -1;
+      }
+      const bool stm_hook_closed =
+         ios->stm_eventhook_fd >= 0 && fd == (uint32_t) ios->stm_eventhook_fd;
+      if (stm_hook_closed) {
+         ios->stm_eventhook_fd = -1;
+      }
       write_request_result(ios, request, 0);
+      if (stm_hook_closed && ios->stm_hook_request) {
+         /* A hook still waiting fails; its reply follows the close reply. */
+         queue_reply(ios, ios->ppcmsg);
+         complete = false;
+         (void) stm_complete_hook(ios, IPC_RESULT_INVALID, 0);
+      }
       if (ios->bt_fd >= 0 && fd == (uint32_t) ios->bt_fd) {
          /* Reads still waiting on the closed device fail; their replies
           * follow the close reply. */
@@ -1264,7 +1656,7 @@ handle_request(wii_ios *ios)
       handle_file_command(ios, request, command);
       break;
    case IPC_CMD_IOCTL:
-      handle_ioctl(ios, request);
+      complete = handle_ioctl(ios, request);
       break;
    case IPC_CMD_IOCTLV:
       complete = handle_ioctlv(ios, request);
@@ -1285,8 +1677,9 @@ handle_request(wii_ios *ios)
    }
    /* A command may have produced data for reads that were waiting. */
    service_bt(ios);
-   /* Acknowledge now; replies are published at later safe points. */
-   ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x02u;
+   /* Acknowledge now; replies are published at later safe points. A reply
+    * already waiting (Y1) stays. */
+   ios->ppcctrl |= 0x02u;
 }
 
 bool
@@ -1302,6 +1695,12 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    ios->wpad_fd = -1;
    ios->bt_fd = -1;
    ios->di_fd = -1;
+   ios->stm_immediate_fd = -1;
+   ios->stm_eventhook_fd = -1;
+   ios->title_id = WII_IOS_DEFAULT_TITLE;
+   for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
+      ios->es_contents[i].file = -1;
+   }
    memory->mmio = wii_ios_mmio;
    memory->mmio_ctx = ios;
    return true;
@@ -1312,6 +1711,22 @@ wii_ios_attach_irq(wii_ios *ios, wii_irq *irq)
 {
    if (ios) {
       ios->irq = irq;
+   }
+}
+
+void
+wii_ios_attach_ai(wii_ios *ios, wii_ai *ai)
+{
+   if (ios) {
+      ios->ai = ai;
+   }
+}
+
+void
+wii_ios_attach_si(wii_ios *ios, wii_si *si)
+{
+   if (ios) {
+      ios->si = si;
    }
 }
 
@@ -1372,7 +1787,81 @@ wii_ios_attach_nand(wii_ios *ios, wii_nand *nand)
    }
    /* Descriptors from a previous NAND mean nothing to the new one. */
    memset(ios->fs_handles, 0, sizeof(ios->fs_handles));
+   for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
+      ios->es_contents[i].file = -1;
+   }
    ios->nand = nand;
+}
+
+/* Read @p size bytes at the start of a title's TMD. */
+static bool
+read_tmd_header(wii_ios *ios, uint64_t title_id, uint8_t *header, size_t size)
+{
+   char path[64];
+   int file = -1;
+
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content/title.tmd",
+            (unsigned) (title_id >> 32), (unsigned) title_id);
+   if (!ios->nand ||
+       wii_nand_open(ios->nand, path, WII_NAND_MODE_READ, &file) != WII_FS_OK) {
+      return false;
+   }
+   const bool ok = nand_read_exact(ios->nand, file, header, size);
+   wii_nand_close(ios->nand, file);
+   return ok;
+}
+
+/* The revision a console reports for an IOS it has installed but the NAND
+ * here lacks: the last non-stub revision WiiBrew's IOS history lists for each
+ * active IOS. IOS55 uses its vWii revision (WiiBrew "IOS55"); the last one
+ * listed there is the Wii mini's. */
+static uint16_t
+default_ios_revision(uint32_t number)
+{
+   static const struct
+   {
+      uint8_t number;
+      uint16_t revision;
+   } k_revisions[] = {
+      { 9, 26890 },  { 12, 26382 }, { 13, 26888 }, { 14, 26888 }, { 15, 26888 },
+      { 17, 26888 }, { 21, 26895 }, { 22, 27150 }, { 28, 27663 }, { 31, 29464 },
+      { 33, 29464 }, { 34, 29464 }, { 35, 29464 }, { 36, 29464 }, { 37, 31519 },
+      { 38, 29980 }, { 41, 29463 }, { 43, 29463 }, { 45, 29463 }, { 46, 29463 },
+      { 48, 29980 }, { 53, 31519 }, { 55, 5919 },  { 56, 31518 }, { 57, 31775 },
+      { 58, 32032 }, { 59, 32801 }, { 61, 31518 }, { 62, 31263 }, { 80, 32800 },
+   };
+
+   for (size_t i = 0; i < sizeof(k_revisions) / sizeof(k_revisions[0]); i++) {
+      if (k_revisions[i].number == number) {
+         return k_revisions[i].revision;
+      }
+   }
+   return 0;
+}
+
+bool
+wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision)
+{
+   uint8_t header[TMD_CONTENTS];
+
+   if (!ios || !number || !revision ||
+       !read_tmd_header(ios, ios->title_id, header, sizeof(header)) ||
+       load_be32(header + TMD_SYSTEM_VERSION) != 1u) {
+      return false;
+   }
+   *number = load_be32(header + TMD_SYSTEM_VERSION + 4);
+   *revision = read_tmd_header(ios, 0x0000000100000000ull | *number, header, sizeof(header))
+      ? load_be16(header + TMD_TITLE_VERSION)
+      : default_ios_revision(*number);
+   return true;
+}
+
+void
+wii_ios_set_title(wii_ios *ios, uint64_t title_id)
+{
+   if (ios) {
+      ios->title_id = title_id;
+   }
 }
 
 void
@@ -1400,13 +1889,16 @@ wii_ios_tick(wii_ios *ios)
    }
    /* Display interrupts follow the beam even inside a handler. */
    wii_vi_tick(ios->vi);
+   /* So does mail the DSP has scheduled. */
+   wii_dsp_tick(ios->dsp);
    if (ios->irq_active) {
       return;
    }
 
    if (ios->ack_pending > 0) {
       ios->ack_pending--;
-      ios->ppcctrl = (ios->ppcctrl & 0x30u) | 0x22u;
+      ios->ppcctrl |= 0x22u;
+      ios->ack_unread = true;
       if (ios->irq) {
          wii_irq_raise(ios->irq, WII_IRQ_PI_ACR);
       }
@@ -1463,8 +1955,17 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       return wii_vi_mmio(ios->vi, address, size, write, value);
    }
 
+   if (ios && ios->si && address >= WII_SI_BASE && address < WII_SI_BASE + WII_SI_SIZE) {
+      return wii_si_mmio(ios->si, address, size, write, value);
+   }
+
+   if (ios && ios->ai && address >= WII_AI_BASE && address < WII_AI_BASE + WII_AI_SIZE) {
+      return wii_ai_mmio(ios->ai, address, size, write, value);
+   }
+
    if (ios && value && size == 4 && address == 0xCD000030u) {
-      if (write && *value == 0x40000000u && (ios->ppcctrl & 0x04u)) {
+      if (write && *value == 0x40000000u &&
+          ((ios->ppcctrl | ios->ppcctrl_written) & 0x04u)) {
          /* libogc writes ACR after the reply phase. Hardware schedules a
           * second mailbox interrupt; the guest's ack handler then releases
           * the request slot and sends the next queued request. */
@@ -1482,8 +1983,18 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       case IPC_REG_PPCMSG:
          ios->ppcmsg = *value;
          break;
-      case IPC_REG_PPCCTRL:
-         ios->ppcctrl = *value;
+      case IPC_REG_PPCCTRL: {
+         /* Y1 (0x04) and Y2 (0x02) clear only when written with 1; the
+          * interrupt enables (0x30) take the written value; X1 and X2 act and
+          * read back as 0. The SDK's reply handler writes X2 (0x38) without
+          * Y2, and clears Y2 with (ctrl & 0x30) | 2: a reply or an
+          * acknowledgement posted before such a write stays posted, with its
+          * interrupt. */
+         ios->ppcctrl_written = *value;
+         const bool keep_ack = ios->ack_unread && !(*value & 0x02u);
+         const uint32_t flags = ios->ppcctrl & 0x06u & ~(*value & 0x06u);
+         ios->ack_unread = keep_ack;
+         ios->ppcctrl = (*value & 0x30u) | flags | (keep_ack ? 0x02u : 0u);
          if (*value & 0x01u) {
             handle_request(ios);
          }
@@ -1501,9 +2012,13 @@ wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
             if ((*value & 0x08u) && ios->completion_latched) {
                break;
             }
+            if (keep_ack || (ios->ppcctrl & 0x04u)) {
+               break;
+            }
             wii_irq_clear(ios->irq, WII_IRQ_PI_ACR);
          }
          break;
+      }
       case IPC_REG_ARMMSG:
          ios->armmsg = *value;
          break;

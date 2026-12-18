@@ -589,3 +589,57 @@ WII_TEST(nand_install_defaults_keeps_existing_files)
    WII_CHECK(nand_test_host_size(host, &size) && size == 4);
    nand_test_root_destroy(&root);
 }
+
+/* BT.DINF: a count, 10 registered (address, name) records, then the
+ * remotes active in player slots 1-4. Addresses are stored most significant
+ * byte first; the Bluetooth code keeps them in wire order. A paired remote
+ * appears in both lists; registering it again changes nothing. */
+WII_TEST(sysconf_registers_a_remote_once)
+{
+   static uint8_t image[WII_SYSCONF_SIZE];
+   const uint8_t *data = NULL;
+   const uint8_t wire[6] = { 0x56, 0x34, 0x12, 0xAB, 0x17, 0x00 };
+   const uint8_t stored[6] = { 0x00, 0x17, 0xAB, 0x12, 0x34, 0x56 };
+
+   WII_CHECK(wii_sysconf_build(NULL, image, sizeof(image)));
+   WII_CHECK(wii_sysconf_register_remote(image, sizeof(image), 1, wire));
+   WII_CHECK(wii_sysconf_find(image, sizeof(image), "BT.DINF", NULL, &data, NULL));
+   WII_CHECK_U32(data[0], 1u);
+   WII_CHECK(memcmp(data + 1, stored, 6) == 0);
+   WII_CHECK(memcmp(data + 7, "Nintendo RVL-CNT-01", 19) == 0);
+   const uint8_t *active = data + 1 + 10 * 70 + 1 * 70;
+   WII_CHECK(memcmp(active, stored, 6) == 0);
+   WII_CHECK(memcmp(active + 6, "Nintendo RVL-CNT-01", 19) == 0);
+
+   WII_CHECK(!wii_sysconf_register_remote(image, sizeof(image), 1, wire));
+   WII_CHECK_U32(data[0], 1u);
+   WII_CHECK(!wii_sysconf_register_remote(image, sizeof(image), 4, wire));
+}
+
+WII_TEST(nand_registers_the_virtual_remote_in_sysconf)
+{
+   nand_test_root root;
+   wii_nand nand;
+   static uint8_t image[WII_SYSCONF_SIZE];
+   const uint8_t *data = NULL;
+   const uint8_t wire[6] = { 0x27, 0x5A, 0x00, 0x00, 0x1F, 0x32 };
+
+   nand_test_root_create(&root);
+   WII_CHECK(wii_nand_init(&nand, root.path));
+   WII_CHECK_U32((uint32_t) wii_nand_install_defaults(&nand, NULL), WII_FS_OK);
+   WII_CHECK_U32((uint32_t) wii_nand_register_remote(&nand, 0, wire), WII_FS_OK);
+
+   char path[NAND_TEST_PATH_MAX];
+   snprintf(path, sizeof(path), "%s/shared2/sys/SYSCONF", root.path);
+   FILE *file = fopen(path, "rb");
+   WII_CHECK(file != NULL);
+   if (file) {
+      WII_CHECK(fread(image, 1, sizeof(image), file) == sizeof(image));
+      fclose(file);
+   }
+   WII_CHECK(wii_sysconf_find(image, sizeof(image), "BT.DINF", NULL, &data, NULL));
+   WII_CHECK_U32(data[0], 1u);
+   WII_CHECK_U32(data[1], 0x32u);
+   WII_CHECK_U32(data[6], 0x27u);
+   nand_test_root_destroy(&root);
+}

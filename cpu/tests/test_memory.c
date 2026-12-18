@@ -162,6 +162,36 @@ WII_TEST(memory_mmio_hook)
    test_memory_teardown(&setup);
 }
 
+/* The whole 0xCD800000 Hollywood block reaches the MMIO handler, not only the
+ * IPC and GPIO registers: boot programs touch others (e.g. 0xCD800018), and
+ * an unmodelled one must behave as in the permissive Wii U build. */
+WII_TEST(memory_hollywood_alias_block_reaches_mmio)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+
+   mmio_state state = { 0 };
+   state.allow = true;
+   setup.memory.mmio = mmio_hook;
+   setup.memory.mmio_ctx = &state;
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&setup.memory, 0xCD800018u, 4, &value));
+   WII_CHECK_U32(state.last_address, 0xCD800018u);
+   WII_CHECK(wii_mem_write(&setup.memory, 0xCD8003FCu, 4, 1u));
+   WII_CHECK_U32(state.last_address, 0xCD8003FCu);
+   WII_CHECK(wii_mem_is_mapped(&setup.memory, 0xCD800000u + WII_MMIO_SIZE - 4u, 4));
+   WII_CHECK(!wii_mem_is_mapped(&setup.memory, 0xCD800000u + WII_MMIO_SIZE, 4));
+
+   state.allow = false;
+   setup.memory.permissive_mmio = true;
+   value = 0xFFFFFFFFu;
+   WII_CHECK(wii_mem_read(&setup.memory, 0xCD800018u, 4, &value));
+   WII_CHECK_U32(value, 0u);
+
+   test_memory_teardown(&setup);
+}
+
 WII_TEST(memory_init_validation)
 {
    uint8_t buffer[16];
