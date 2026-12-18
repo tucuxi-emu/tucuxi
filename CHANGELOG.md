@@ -97,6 +97,10 @@ semantic versioning once there is a release to version.
   AX-style microcode that greets, answers resume and yields after each command
   list, with DSP interrupts. Audio DMA raises its block interrupt every frame
   at 32 kHz. No command list is run, so there is no sound yet.
+- `wii_nand_register_remote()` pairs a remote with the emulated console the
+  way a sync does: it adds the remote to SYSCONF `BT.DINF` (the registered
+  list and the active slot) in the emulator's own NAND, so SDK titles accept
+  it when it reconnects.
 
 ### Changed
 

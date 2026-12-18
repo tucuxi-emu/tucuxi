@@ -375,6 +375,57 @@ wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
    return install_file(nand, WII_SETTING_TXT_PATH, setting, sizeof(setting));
 }
 
+int32_t
+wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6])
+{
+   static uint8_t image[WII_SYSCONF_SIZE];
+   char host[HOST_PATH_MAX];
+
+   if (!nand || !bdaddr) {
+      return WII_FS_EINVAL;
+   }
+   if (stat_guest(nand, WII_SYSCONF_PATH, NULL) != WII_NAND_HOST_FILE) {
+      return WII_FS_ENOENT;
+   }
+   if (!host_path(nand, WII_SYSCONF_PATH, host, sizeof(host))) {
+      return WII_FS_EINVAL;
+   }
+   FILE *file = fopen(host, "rb");
+   if (!file) {
+      return WII_FS_EUNKNOWN;
+   }
+   const bool read = fread(image, 1, sizeof(image), file) == sizeof(image);
+   fclose(file);
+   if (!read) {
+      return WII_FS_EUNKNOWN;
+   }
+   if (!wii_sysconf_register_remote(image, sizeof(image), slot, bdaddr)) {
+      /* Unchanged is fine when the remote is already registered. */
+      const uint8_t *devices = NULL;
+      size_t length = 0;
+      if (wii_sysconf_find(image, sizeof(image), "BT.DINF", NULL, &devices, &length) &&
+          length >= WII_SYSCONF_BT_DINF_SIZE) {
+         for (unsigned i = 0; i < devices[0] && i < 10u; i++) {
+            const uint8_t *record = devices + 1 + i * 70u;
+            bool same = true;
+            for (unsigned b = 0; b < 6u; b++) {
+               same = same && record[b] == bdaddr[5u - b];
+            }
+            if (same) {
+               return WII_FS_OK;
+            }
+         }
+      }
+      return WII_FS_EUNKNOWN;
+   }
+   file = fopen(host, "r+b");
+   if (!file) {
+      return WII_FS_EUNKNOWN;
+   }
+   const bool written = fwrite(image, 1, sizeof(image), file) == sizeof(image);
+   return fclose(file) == 0 && written ? WII_FS_OK : WII_FS_EUNKNOWN;
+}
+
 /* ---- Directory operations --------------------------------------------- */
 
 /* Shared checks for creating @p path: valid, parent a directory, absent. */
