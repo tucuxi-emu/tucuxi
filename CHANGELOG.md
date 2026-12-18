@@ -104,6 +104,10 @@ semantic versioning once there is a release to version.
   (`wii_cpu_set_tick_interval()`; 1 restores the old behaviour). The callback
   used to sit in the interpreter's inner loop: this is the largest single cost
   the benchmark showed.
+- Host builds link with interprocedural optimisation (LTO), which folds the
+  interpreter's cross-file calls (memory translation, FP status bookkeeping,
+  the device tick) into the dispatch loop. Wii U targets keep their own source
+  list and flags.
 
 ### Fixed
 
