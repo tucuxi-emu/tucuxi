@@ -366,8 +366,8 @@ recomp_sim_step(recomp_sim *sim)
    }
 
    budget = 2048; /* VM_RECOMP_CHAIN_BUDGET */
-   if (cpu->guest_mode && cpu->dec > 0 && cpu->dec < (uint32_t) budget) {
-      budget = (int32_t) cpu->dec;
+   if (wii_cpu_instructions_to_decrementer(cpu) < (uint32_t) budget) {
+      budget = (int32_t) wii_cpu_instructions_to_decrementer(cpu);
    }
    cpu->recomp_budget = budget;
    if (!sim_run_block(sim, entry)) {
@@ -377,15 +377,7 @@ recomp_sim_step(recomp_sim *sim)
    executed = (uint32_t) (budget - cpu->recomp_budget);
    sim->dispatches++;
    cpu->instructions += executed;
-   cpu->tb += executed;
-   if (cpu->guest_mode && cpu->dec > 0) {
-      if (cpu->dec > executed) {
-         cpu->dec -= executed;
-      } else {
-         cpu->dec = 0;
-         cpu->dec_pending = true;
-      }
-   }
+   wii_cpu_advance(cpu, executed);
    return true;
 }
 

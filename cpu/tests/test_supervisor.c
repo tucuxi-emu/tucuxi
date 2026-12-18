@@ -139,9 +139,9 @@ WII_TEST(supervisor_decrementer_vector)
    put32(&fixture, 0x80003100u, 0x48000000u); /* b . */
 
    fixture.cpu.msr = WII_MSR_EE;
-   fixture.cpu.dec = 3;
+   fixture.cpu.dec = 3; /* 3 ticks: 24 instructions */
 
-   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_STEP_LIMIT);
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 40) == WII_HALT_STEP_LIMIT);
    WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
 
    uint32_t value = 0;
@@ -230,21 +230,21 @@ WII_TEST(supervisor_decrementer_runs_while_interrupts_disabled)
    supervisor_fixture fixture;
    fixture_init(&fixture);
 
-   put32(&fixture, 0x80003100u, 0x60000000u); /* nop */
-   put32(&fixture, 0x80003104u, 0x60000000u); /* nop */
+   put32(&fixture, 0x80003100u, 0x48000000u); /* b . */
    fixture.cpu.dec = 2;
    fixture.cpu.msr = 0;
 
-   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
-   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   for (unsigned i = 0; i < 2u * WII_CPU_INSTRUCTIONS_PER_TICK; i++) {
+      WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   }
    WII_CHECK_U32(fixture.cpu.dec, 0u);
-   WII_CHECK_U32(fixture.cpu.pc, 0x80003108u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
    WII_CHECK(fixture.cpu.dec_pending);
 
    fixture.cpu.msr = WII_MSR_EE;
    WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
    WII_CHECK_U32(fixture.cpu.pc, 0x80000900u);
-   WII_CHECK_U32(fixture.cpu.srr0, 0x80003108u);
+   WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
    WII_CHECK(!fixture.cpu.dec_pending);
 
    fixture_free(&fixture);

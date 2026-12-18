@@ -317,8 +317,8 @@ vm_recomp_step(vm_recomp *recomp)
    /* Chain until the budget runs out; stop near the decrementer so it is
     * delivered no later than at block granularity, as before chaining. */
    budget = VM_RECOMP_CHAIN_BUDGET;
-   if (cpu->guest_mode && cpu->dec > 0 && cpu->dec < (uint32_t) budget) {
-      budget = (int32_t) cpu->dec;
+   if (wii_cpu_instructions_to_decrementer(cpu) < (uint32_t) budget) {
+      budget = (int32_t) wii_cpu_instructions_to_decrementer(cpu);
    }
    cpu->recomp_budget = budget;
    ((void (*)(wii_cpu *)) entry->code)(cpu);
@@ -327,15 +327,7 @@ vm_recomp_step(vm_recomp *recomp)
    recomp->stats.dispatches++;
    recomp->instructions += executed;
    cpu->instructions += executed;
-   cpu->tb += executed;
-   if (cpu->guest_mode && cpu->dec > 0) {
-      if (cpu->dec > executed) {
-         cpu->dec -= executed;
-      } else {
-         cpu->dec = 0;
-         cpu->dec_pending = true;
-      }
-   }
+   wii_cpu_advance(cpu, executed);
    return true;
 }
 
