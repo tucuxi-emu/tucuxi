@@ -558,6 +558,20 @@ main(int argc, char **argv)
          wii_wpad_set_buttons(&wpad, (unsigned) slot, (uint32_t) buttons);
       }
    }
+   /* WII_WPAD_PRESS=<mask>@<instructions>[,...] changes slot 0's (or
+    * WII_WPAD_SLOT's) buttons part-way through the run, as a press and a
+    * release. The slot is connected from the start. */
+   static wii_wpad_schedule press_schedule;
+   unsigned press_slot = getenv("WII_WPAD_SLOT")
+      ? (unsigned) strtoul(getenv("WII_WPAD_SLOT"), NULL, 10) : 0;
+   const char *press_env = getenv("WII_WPAD_PRESS");
+   if (press_env) {
+      if (!wii_wpad_schedule_parse(&press_schedule, press_env) ||
+          !wii_wpad_set_connected(&wpad, press_slot, true)) {
+         fprintf(stderr, "bad WII_WPAD_PRESS or WII_WPAD_SLOT\n");
+         return 2;
+      }
+   }
    const char *wpad_accel = getenv("WII_WPAD_ACCEL");
    if (wpad_accel) {
       int x = 0;
@@ -661,6 +675,13 @@ main(int argc, char **argv)
       if ((use_sim ? cpu.instructions : step) >= max_steps) {
          reason = WII_HALT_STEP_LIMIT;
          break;
+      }
+      if (press_schedule.next < press_schedule.count) {
+         const uint64_t now = use_sim ? cpu.instructions : step;
+         if (wii_wpad_schedule_apply(&press_schedule, &wpad, press_slot, now)) {
+            printf("wpad: slot %u buttons now %04X at %llu\n", press_slot,
+                   (unsigned) wpad.slots[press_slot].buttons, (unsigned long long) now);
+         }
       }
       /* WII_TRACE_IGNORE=<lo>,<hi> leaves an address range out of the trace,
        * such as a dispatcher the guest re-enters constantly. */

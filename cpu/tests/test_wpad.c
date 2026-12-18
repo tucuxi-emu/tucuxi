@@ -135,3 +135,44 @@ WII_TEST(wpad_rejects_invalid_arguments)
    WII_CHECK(!wii_wpad_read(&wpad, 0, NULL));
    WII_CHECK(!wii_wpad_read(&wpad, WII_WPAD_MAX_SLOTS, &report));
 }
+
+WII_TEST(wpad_schedule_parses_and_applies_presses)
+{
+   wii_wpad_schedule schedule;
+   WII_CHECK(wii_wpad_schedule_parse(&schedule, "800@100,0@250"));
+   WII_CHECK_U32(schedule.count, 2u);
+   WII_CHECK_U32(schedule.entry[0].buttons, WII_WPAD_BUTTON_A);
+
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   wii_wpad_report report;
+
+   WII_CHECK(!wii_wpad_schedule_apply(&schedule, &wpad, 0, 99));
+   WII_CHECK(wii_wpad_read(&wpad, 0, &report));
+   WII_CHECK_U32(report.buttons, 0u);
+
+   WII_CHECK(wii_wpad_schedule_apply(&schedule, &wpad, 0, 100));
+   WII_CHECK(wii_wpad_read(&wpad, 0, &report));
+   WII_CHECK_U32(report.buttons, WII_WPAD_BUTTON_A);
+   WII_CHECK_U32(report.buttons_down, WII_WPAD_BUTTON_A);
+
+   WII_CHECK(wii_wpad_schedule_apply(&schedule, &wpad, 0, 1000));
+   WII_CHECK(wii_wpad_read(&wpad, 0, &report));
+   WII_CHECK_U32(report.buttons, 0u);
+   WII_CHECK_U32(report.buttons_up, WII_WPAD_BUTTON_A);
+   WII_CHECK(!wii_wpad_schedule_apply(&schedule, &wpad, 0, 2000));
+}
+
+WII_TEST(wpad_schedule_rejects_bad_text)
+{
+   wii_wpad_schedule schedule;
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, ""));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800"));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@"));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@10,"));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "zz@10"));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@10x"));
+   WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@20,0@10"));
+   WII_CHECK(!wii_wpad_schedule_parse(NULL, "800@1"));
+}

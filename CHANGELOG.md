@@ -122,6 +122,9 @@ semantic versioning once there is a release to version.
   per-millisecond update records; GameCube AX lists are recognised but not
   executed yet. A WiiWare title runs 236 lists and 22,656 parameter blocks
   with no unknown commands.
+- `run_guest` takes `WII_WPAD_PRESS=<mask>@<steps>[,...]`, which changes a
+  Wii Remote slot's buttons part-way through a run so a press and release
+  can be tested (`wii_wpad_schedule_parse` and `wii_wpad_schedule_apply`).
 - `tools/wbfs.py`: inspect a Wii disc in a WBFS container without a key
   (header, sparse map, system area, partition table, ticket/TMD and the H3
   check), and with the user's own common key decrypt the game partition and

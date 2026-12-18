@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "wii/wpad.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 static bool
@@ -178,4 +179,57 @@ wii_wpad_read(wii_wpad *wpad, unsigned slot, wii_wpad_report *report)
    report->extension_buttons = state->extension_buttons;
    report->battery = state->battery;
    return true;
+}
+
+bool
+wii_wpad_schedule_parse(wii_wpad_schedule *schedule, const char *text)
+{
+   if (!schedule || !text) {
+      return false;
+   }
+   memset(schedule, 0, sizeof(*schedule));
+   while (*text) {
+      char *end = NULL;
+      if (schedule->count >= WII_WPAD_SCHEDULE_MAX || *text == '-' || *text == '@') {
+         return false;
+      }
+      const unsigned long long buttons = strtoull(text, &end, 16);
+      if (end == text || *end != '@' || buttons > 0xFFFFFFFFull) {
+         return false;
+      }
+      text = end + 1;
+      if (*text < '0' || *text > '9') {
+         return false;
+      }
+      const unsigned long long at = strtoull(text, &end, 10);
+      if (schedule->count > 0 && at < schedule->entry[schedule->count - 1].at) {
+         return false;
+      }
+      schedule->entry[schedule->count].buttons = (uint32_t)buttons;
+      schedule->entry[schedule->count].at = at;
+      schedule->count++;
+      text = end;
+      if (*text == ',') {
+         text++;
+         if (!*text) {
+            return false;
+         }
+      } else if (*text) {
+         return false;
+      }
+   }
+   return schedule->count > 0;
+}
+
+bool
+wii_wpad_schedule_apply(wii_wpad_schedule *schedule, wii_wpad *wpad,
+                        unsigned slot, uint64_t instructions)
+{
+   bool applied = false;
+   while (schedule && schedule->next < schedule->count &&
+          schedule->entry[schedule->next].at <= instructions) {
+      applied |= wii_wpad_set_buttons(wpad, slot, schedule->entry[schedule->next].buttons);
+      schedule->next++;
+   }
+   return applied;
 }
