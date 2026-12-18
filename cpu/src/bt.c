@@ -321,10 +321,33 @@ wii_bt_init(wii_bt *bt)
 }
 
 void
-wii_bt_attach_remote(wii_bt *bt, wii_bt_remote *remote)
+wii_bt_set_timebase(wii_bt *bt, const uint64_t *tb)
 {
    if (bt) {
-      bt->remote = remote;
+      bt->tb = tb;
+   }
+}
+
+void
+wii_bt_attach_remote(wii_bt *bt, wii_bt_remote *remote)
+{
+   if (!bt) {
+      return;
+   }
+   bt->remote = remote;
+   if (!remote) {
+      return;
+   }
+   wii_bt_link_key *entry = find_link_key(bt, remote->bdaddr);
+   for (unsigned slot = 0; !entry && slot < WII_BT_MAX_LINK_KEYS; slot++) {
+      if (!bt->link_keys[slot].used) {
+         entry = &bt->link_keys[slot];
+      }
+   }
+   if (entry) {
+      entry->used = true;
+      memcpy(entry->bdaddr, remote->bdaddr, 6);
+      memcpy(entry->key, remote->link_key, 16);
    }
 }
 
@@ -509,6 +532,15 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
       wii_bt_remote_accept(bt, bt->remote, params, params[6]);
       return true;
 
+   case WII_BT_OP_REJECT_CONNECTION:
+      if (params_length < 7) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_reject(bt, bt->remote, params, params[6]);
+      return true;
+
    case WII_BT_OP_AUTHENTICATION_REQUESTED:
       if (params_length < 2) {
          complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
@@ -566,6 +598,46 @@ wii_bt_hci_command(wii_bt *bt, const uint8_t *data, size_t length)
       wii_bt_remote_clock_offset(bt, get_le16(params));
       return true;
 
+   case WII_BT_OP_READ_REMOTE_VERSION:
+   case WII_BT_OP_READ_REMOTE_FEATURES:
+      if (params_length < 2) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      if (opcode == WII_BT_OP_READ_REMOTE_VERSION) {
+         wii_bt_remote_version(bt, get_le16(params));
+      } else {
+         wii_bt_remote_features(bt, get_le16(params));
+      }
+      return true;
+
+   case WII_BT_OP_CHANGE_PACKET_TYPE:
+      if (params_length < 4) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      {
+         /* The emulated link takes any packet types the host allows. */
+         uint8_t changed[5];
+         changed[0] = WII_BT_STATUS_SUCCESS;
+         put_le16(changed + 1, get_le16(params));
+         put_le16(changed + 3, get_le16(params + 2));
+         queue_event(bt, WII_BT_EVT_PACKET_TYPE_CHANGED, changed, sizeof(changed));
+      }
+      return true;
+
+   case WII_BT_OP_SNIFF_MODE:
+      /* Handle, max and min interval, attempt, timeout. */
+      if (params_length < 10) {
+         complete_status(bt, opcode, WII_BT_STATUS_INVALID_PARAMS);
+         return false;
+      }
+      command_status(bt, opcode);
+      wii_bt_remote_sniff(bt, get_le16(params), get_le16(params + 2));
+      return true;
+
    default:
       bt->unknown_commands++;
       bt->last_unknown_opcode = opcode;
@@ -594,6 +666,13 @@ wii_bt_acl_out(wii_bt *bt, const uint8_t *data, size_t length)
       return false;
    }
    if (bt->remote && bt->remote->connected && bt->remote->handle == handle) {
+      /* The packet has left the controller's buffer: give the buffer back,
+       * or the host stops sending once its WII_BT_ACL_PACKETS are used. */
+      uint8_t completed[5];
+      completed[0] = 1; /* one handle */
+      put_le16(completed + 1, handle);
+      put_le16(completed + 3, 1);
+      queue_event(bt, WII_BT_EVT_NUMBER_OF_COMPLETED_PACKETS, completed, sizeof(completed));
       return wii_bt_remote_acl(bt, bt->remote, data + 4, payload_length);
    }
    return true;

@@ -529,6 +529,12 @@ main(int argc, char **argv)
    }
    if (nand.enabled) {
       wii_ios_attach_nand(&ios, &nand.nand);
+      /* The virtual remote is paired with this console, as after a sync. */
+      const int32_t registered = wii_nand_register_remote(&nand.nand, bt_remote.slot,
+                                                          bt_remote.bdaddr);
+      if (registered != WII_FS_OK) {
+         fprintf(stderr, "nand: could not register the remote (%d)\n", (int) registered);
+      }
    }
    uint64_t title_id = 0;
    if (guest_title_id(argv[1], &title_id)) {
@@ -593,6 +599,7 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   wii_bt_set_timebase(&bt, &cpu.tb);
    wii_cpu_set_guest_mode(&cpu, true);
    /* sc ends the run by default: the test fixtures exit through it. Real
     * titles use it as a system call (the SDK syncs the hardware through the

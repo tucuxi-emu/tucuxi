@@ -101,6 +101,18 @@ semantic versioning once there is a release to version.
   way a sync does: it adds the remote to SYSCONF `BT.DINF` (the registered
   list and the active slot) in the emulator's own NAND, so SDK titles accept
   it when it reconnects.
+- The virtual Wii Remote reconnects as a paired remote does, which SDK titles
+  expect: once the host turns page scan on, it pages the console (HCI
+  Connection Request), then opens HID control and interrupt itself. A refusal
+  stops it paging until it is re-enabled. `run_guest` and the Wii U build
+  register it in SYSCONF, and the controller holds its link key.
+- The controller answers Read Remote Version Information, Read Remote
+  Supported Features, Sniff Mode and Change Connection Packet Type, and Reject
+  Connection Request.
+- Wii Remote reports follow the report mode exactly (0x30 to 0x37, no IR
+  object is 0xFF), and continuous mode reports every 10 ms of guest time.
+  Memory reads come back in 16-byte 0x21 reports, with error 8 past the end
+  of EEPROM and error 7 for a missing extension.
 
 ### Changed
 
@@ -215,6 +227,14 @@ semantic versioning once there is a release to version.
   of rD. Code compiled from a signed divide by a power of two (`srawi` then
   `addze`) gave garbage whenever the two registers differed; the SDK's
   `VIConfigure` computed a zero picture width and stride this way.
+- The Bluetooth controller never returned ACL buffers (Number Of Completed
+  Packets), so a host stalled after 10 packets; SDK titles then dropped the
+  remote after its LED report.
+- The virtual remote addressed HID packets to its own L2CAP channel instead
+  of the host's; it only worked when both sides picked the same identifiers.
+- Wii Remote acknowledgements: output on the interrupt channel gets only a
+  0x22 report (no HIDP handshake), memory writes are always acknowledged and
+  other reports when their acknowledge bit is set.
 
 ## [0.1.0] - 2026-12-16 (preview)
 

@@ -36,6 +36,9 @@ extern "C" {
 /** @brief Longest remote name, including the terminating zero (HCI limit). */
 #define WII_BT_REMOTE_NAME_MAX 248u
 
+/** @brief Timebase ticks between continuous reports: 10 ms, 100 Hz. */
+#define WII_BT_REMOTE_REPORT_INTERVAL 607500u
+
 /** @brief L2CAP channels one remote can have open (SDP and two HIDP). */
 #define WII_BT_REMOTE_CHANNELS 3u
 
@@ -93,6 +96,16 @@ typedef struct wii_bt_remote
    uint32_t last_sequence;
    /** Data reports sent since the last link. */
    uint32_t reports_sent;
+   /** True while the remote's Connection Request waits for the host. */
+   bool paging;
+   /** True after the host rejected a page; cleared by re-enabling. */
+   bool refused;
+   /** True while the remote still has to open its HID channels. */
+   bool opening_channels;
+   /** Identifier of the last L2CAP request the remote sent. */
+   uint8_t signal_ident;
+   /** Timebase at which a continuous report is next due. */
+   uint64_t next_report_tb;
 } wii_bt_remote;
 
 /**
@@ -111,6 +124,7 @@ wii_bt_remote_init(wii_bt_remote *remote, unsigned slot);
  * @brief Enable or disable the remote.
  *
  * A disabled remote is invisible to inquiry and refuses page requests.
+ * Enabling it again lets it page a host that refused it before.
  *
  * @return false for NULL.
  */
@@ -176,6 +190,16 @@ bool
 wii_bt_remote_accept(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6], uint8_t role);
 
 /**
+ * @brief Complete an HCI Reject Connection Request for this remote.
+ *
+ * Queues Connection Complete with the host's @p reason as the status. A
+ * remote the host refused stops paging until it is re-enabled.
+ */
+void
+wii_bt_remote_reject(wii_bt *bt, wii_bt_remote *remote, const uint8_t bdaddr[6],
+                     uint8_t reason);
+
+/**
  * @brief Report a completed authentication for the link.
  *
  * Queues Authentication Complete with status 0x00.
@@ -194,6 +218,26 @@ wii_bt_remote_encryption_changed(wii_bt *bt, uint16_t handle, bool enabled);
  */
 void
 wii_bt_remote_clock_offset(wii_bt *bt, uint16_t handle);
+
+/**
+ * @brief Answer an HCI Read Remote Version Information: LMP 1.2, Broadcom.
+ */
+void
+wii_bt_remote_version(wii_bt *bt, uint16_t handle);
+
+/**
+ * @brief Answer an HCI Read Remote Supported Features with a Wii Remote's
+ *        LMP features (sniff mode among them).
+ */
+void
+wii_bt_remote_features(wii_bt *bt, uint16_t handle);
+
+/**
+ * @brief Put the link in sniff mode: queue a Mode Change event with the
+ *        host's maximum interval.
+ */
+void
+wii_bt_remote_sniff(wii_bt *bt, uint16_t handle, uint16_t interval);
 
 /**
  * @brief Tear the link down and queue Disconnection Complete.
@@ -220,12 +264,21 @@ bool
 wii_bt_remote_acl(wii_bt *bt, wii_bt_remote *remote, const uint8_t *packet, size_t length);
 
 /**
- * @brief Send an HID input report when the host's input changed.
+ * @brief Run the remote: reconnect to the host, then report input.
  *
- * Does nothing until the host has opened and configured the interrupt
- * channel and asked for a report mode. Reads the remote's slot from @p wpad.
+ * A paired remote reconnects by itself. While it is enabled and not
+ * connected, and the host has page scan on, it pages the host once (an HCI
+ * Connection Request). When the host accepted that page, the remote opens
+ * HID control and then HID interrupt itself, after the host has read the
+ * link's events.
  *
- * @param wpad Input model the report comes from.
+ * Then it sends an HID input report when the host's input changed, and in
+ * continuous mode also every ::WII_BT_REMOTE_REPORT_INTERVAL of the
+ * controller's timebase (wii_bt_set_timebase). Reports wait until the
+ * interrupt channel is configured and the host asked for a report mode.
+ * Reads the remote's slot from @p wpad.
+ *
+ * @param wpad Input model the report comes from; NULL only reconnects.
  */
 void
 wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad);

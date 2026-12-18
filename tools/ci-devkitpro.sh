@@ -106,14 +106,15 @@ grep -F 'mem[0x80001008] = 0x00000808' <<<"$wpad_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000808' <<<"$wpad_output" >/dev/null
 
 # libbte brings up the emulated Bluetooth controller: core init, the vendor
-# patch upload, scan setup and the stored link key read must all return 0.
+# patch upload and scan setup must return 0. The stored link key read returns
+# the number of keys read: 1, the virtual remote's, which run_guest pairs.
 bte_output="$(cpu/build-ci/run_guest cpu/tests/guest/bte_init/bte_init.dol \
 	60000000 0x80001000)"
 printf '%s\n' "$bte_output"
 grep -F 'mem[0x80001000] = 0x00000000' <<<"$bte_output" >/dev/null
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$bte_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000000' <<<"$bte_output" >/dev/null
-grep -F 'mem[0x8000100C] = 0x00000000' <<<"$bte_output" >/dev/null
+grep -F 'mem[0x8000100C] = 0x00000001' <<<"$bte_output" >/dev/null
 
 # ISFS through /dev/fs on a temporary host NAND: every step must pass ([0] and
 # [1] zero), and CONF must read the generated SYSCONF (English, speaker 0x58).

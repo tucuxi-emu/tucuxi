@@ -10,7 +10,9 @@
  * Results are stored at 0x80001000 for run_guest to dump:
  *   [0] InitCore result     [1] ApplyPatch result
  *   [2] InitSub result      [3] ReadStoredLinkKey result
- * 0 is success; 0xEEEEEEEE means the callback never arrived.
+ * 0 is success for [0]-[2]. ReadStoredLinkKey reports the number of keys
+ * read instead: 1, the virtual remote run_guest pairs with the controller.
+ * 0xEEEEEEEE means the callback never arrived.
  */
 
 #include <gccore.h>

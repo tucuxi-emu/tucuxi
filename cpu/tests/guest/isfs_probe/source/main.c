@@ -6,7 +6,9 @@
  * and a file, write, seek, read back, file stats, attributes, directory
  * listing, usage, stats, rename and recursive delete, plus a path traversal
  * attempt. Then reads settings through CONF (SYS_Init already ran
- * CONF_Init on the SYSCONF and setting.txt the VM generated).
+ * CONF_Init on the SYSCONF and setting.txt the VM generated). run_guest
+ * pairs its virtual remote: SYSCONF lists it as the one registered remote
+ * and the active one in slot 0.
  *
  * Results are stored at 0x80001000 for run_guest to dump:
  *   [0] number of the first failed step, 0 when every step passed
@@ -136,7 +138,11 @@ run_conf(void)
    s32 ret = CONF_Init();
    check(ret == 0, ret);
    ret = CONF_GetPadDevices(&s_pads);
-   check(ret == 0 && s_pads.num_registered == 0, ret);
+   check(ret == 0 && s_pads.num_registered == 1, ret);
+   /* Slot 0's remote, wire order 32 1F 00 00 5A 27; SYSCONF stores it reversed. */
+   static const u8 remote[6] = {0x27, 0x5A, 0x00, 0x00, 0x1F, 0x32};
+   check(memcmp(s_pads.registered[0].bdaddr, remote, sizeof(remote)) == 0, 0);
+   check(memcmp(s_pads.active[0].bdaddr, remote, sizeof(remote)) == 0, 0);
    s_out[2] = (u32) CONF_GetLanguage();
    s_out[3] = (u32) CONF_GetPadSpeakerVolume();
 }
