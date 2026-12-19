@@ -186,6 +186,38 @@ drop_pending(vm_recomp *recomp, uint32_t pc)
    }
 }
 
+/**
+ * @brief Empty the full cache: drop every block, link and pending exit and
+ *        reuse the code area from its start.
+ *
+ * Only called from the dispatcher, between block calls, so no generated code
+ * is running. Old code is never reached again: the hash no longer finds it
+ * and every chain slot that pointed at it was in dropped code. The dropped
+ * blocks' run counts go into the stats so the summary keeps its totals.
+ */
+static void
+flush(vm_recomp *recomp)
+{
+   vm_recomp_stats *stats = &recomp->stats;
+
+   for (unsigned i = 0; i < recomp->count; i++) {
+      const vm_recomp_entry *entry = &recomp->entries[i];
+
+      if (entry->code) {
+         stats->flushed_native += (uint64_t) entry->runs * entry->native;
+         stats->flushed_helper += (uint64_t) entry->runs *
+                                  (uint32_t) (entry->instructions - entry->native);
+         stats->flushed_block_runs += entry->runs;
+      }
+   }
+   memset(recomp->buckets, 0, sizeof(recomp->buckets));
+   recomp->count = 0;
+   recomp->pending_count = 0;
+   recomp->full = false;
+   vm_codegen_reset(recomp->codegen);
+   stats->flushes++;
+}
+
 /** @brief Compile the block at @p pc, or remember that there is none. */
 static vm_recomp_entry *
 compile(vm_recomp *recomp, uint32_t pc)
@@ -198,8 +230,7 @@ compile(vm_recomp *recomp, uint32_t pc)
    void *code;
 
    if (recomp->full || recomp->count >= VM_RECOMP_MAX_BLOCKS) {
-      recomp->full = true;
-      return NULL;
+      flush(recomp);
    }
 
    entry = &recomp->entries[recomp->count];
@@ -389,6 +420,9 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
       top = 16;
    }
    stats = &recomp->stats;
+   native = stats->flushed_native;
+   helper = stats->flushed_helper;
+   block_runs = stats->flushed_block_runs;
    for (unsigned i = 0; i < recomp->count; i++) {
       const vm_recomp_entry *entry = &recomp->entries[i];
 
@@ -408,7 +442,7 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       "recomp native=%llu helper=%llu interpreted=%llu "
                       "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
                       "links=%u no_block=%llu events=%llu full=%llu "
-                      "blocks=%u truncated=%u uncompilable=%u code_kb=%u\n",
+                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u\n",
                       (unsigned long long) native,
                       (unsigned long long) helper,
                       (unsigned long long) stats->interpreted,
@@ -418,7 +452,7 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       (unsigned long long) stats->interp_no_block,
                       (unsigned long long) stats->interp_event,
                       (unsigned long long) stats->interp_full,
-                      stats->compiled, stats->truncated, stats->uncompilable,
+                      stats->flushes, stats->compiled, stats->truncated, stats->uncompilable,
                       stats->code_bytes / 1024u);
    used = written > 0 ? (size_t) written : 0;
 
