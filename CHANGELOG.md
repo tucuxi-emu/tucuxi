@@ -22,6 +22,14 @@ semantic versioning once there is a release to version.
   three minutes at the bench's 23 MIPS); a program runs until it exits or
   HOME stops it.
 
+### Fixed
+
+- XFB pictures (console programs such as `console_demo` and `wpad_test`)
+  show on the TV again, not only on the GamePad. Since the offscreen EFB in
+  0.2.0, `vm_display_present` scanned the EFB out to the TV on every
+  refresh, covering the XFB picture just drawn there; it now does that only
+  when the TV drew from the renderer.
+
 ## [0.2.0] - 2026-12-18 (preview)
 
 The second preview: GamePad input reaches Wii programs on the Wii U,

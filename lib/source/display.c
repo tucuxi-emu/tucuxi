@@ -316,7 +316,9 @@ vm_display_present(vm_display *display, const float rgb[3])
       gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer(), GX2_SCAN_TARGET_TV, rgb);
    }
    WHBGfxFinishRenderTV();
-   if (display->have_renderer) {
+   /* Only when the TV drew from the renderer: the EFB scan-out would cover
+    * the XFB picture just copied to the TV. */
+   if (!show_xfb && display->have_renderer) {
       gx2_renderer_present(&display->renderer, GX2_SCAN_TARGET_TV);
    }
    marks[2] = OSGetSystemTime();
