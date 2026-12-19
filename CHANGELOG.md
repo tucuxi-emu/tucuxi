@@ -18,6 +18,9 @@ semantic versioning once there is a release to version.
   which report through r3 and install no handler, are unchanged.
   `wii_cpu_set_sc_exit()` selects the mode; `WII_SC_HALT=0` still delivers
   every `sc`, and `WII_SC_HALT=1` halts at any `sc` as before.
+- `vm_test` no longer stops the guest after 4 billion instructions (under
+  three minutes at the bench's 23 MIPS); a program runs until it exits or
+  HOME stops it.
 
 ## [0.2.0] - 2026-12-18 (preview)
 

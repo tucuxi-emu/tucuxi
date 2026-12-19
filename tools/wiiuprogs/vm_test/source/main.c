@@ -181,8 +181,9 @@ report(const wii_cpu *cpu,
 }
 
 #ifdef WII_HAVE_GXTOGX2
-/* The whole graphics run is bounded; vm/display.h paces each frame. */
-#define VM_MAX_STEPS 4000000000ull
+/* No instruction budget: the guest runs until it exits or HOME stops it;
+ * vm/display.h paces each frame. */
+#define VM_MAX_STEPS UINT64_MAX
 
 /* Clear colour by VM state: blue while the guest runs, green once it exits
  * through sc, red if it stopped any other way, grey for the fallback
