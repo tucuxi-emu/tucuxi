@@ -13,7 +13,7 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.2.0 preview. Tucuxi cannot run games yet.** It runs libogc
+> **Status: 0.2.1 preview. Tucuxi cannot run games yet.** It runs libogc
 > homebrew and small GX test programs on a retail Wii U, and the GamePad
 > drives the program's Wii Remote. A WiiWare title boots on the host VM, but
 > not yet on the Wii U. If you want to play Wii games today, use vWii or
@@ -110,14 +110,16 @@ tools/wiiuprogs/vm_test/build.sh           # the Wii U harness (.wuhb)
 Shared Wii U host code used by these programs, such as the guest RAM
 mapping, lives in [`lib/`](lib/README.md).
 
-### Running your own homebrew (0.2.0 preview)
+### Running your own homebrew (0.2.1 preview)
 
-The 0.2.0 preview runs one Wii program through `vm_test`, the Wii U test
+The 0.2.1 preview runs one Wii program through `vm_test`, the Wii U test
 harness. The GamePad's buttons act as the program's Wii Remote (D-pad, A, B,
 X as 1, Y as 2, + and −); a real Wii Remote on channel 0 takes over.
 
 1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
-2. Copy your Wii program to `sd:/wiiu/vm/test.dol`, or one of the release's:
+2. Copy your Wii program to `sd:/wiiu/vm/test.dol` (a Homebrew Channel
+   program's `boot.dol` works; convert a `boot.elf` with `elf2dol`), or one
+   of the release's:
    `wpad_test.dol` lights each Wii Remote button you hold
    (`tools/wiiprogs/wpad_test`), and `console_demo.dol` shows a counter and a
    clock (`tools/wiiprogs/console_demo`).

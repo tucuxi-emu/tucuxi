@@ -146,6 +146,8 @@ typedef struct wii_cpu
    bool in_irq;
    /** True if sc halts instead of raising a guest syscall. */
    bool sc_halts;
+   /** With sc_halts: halt only at an exit `sc` (see wii_cpu_set_sc_exit()). */
+   bool sc_exit_only;
    /** Reservation flag for lwarx/stwcx. */
    bool reservation;
    /** Guest address associated with ::reservation. */
@@ -217,6 +219,23 @@ wii_cpu_set_guest_mode(wii_cpu *cpu, bool guest);
 /** @brief Override whether `sc` halts even in guest mode (test harness). */
 void
 wii_cpu_set_sc_halt(wii_cpu *cpu, bool halt);
+
+/** @brief r0 value that makes an `sc` a test program's exit ("TUCX"). */
+#define WII_SC_EXIT_MARKER 0x54554358u
+
+/**
+ * @brief Halt only at an exit `sc`; deliver every other `sc` to the guest.
+ *
+ * An exit `sc` is one with r0 = ::WII_SC_EXIT_MARKER, or one the guest has
+ * no handler for (the word at the system call vector, 0x80000C00, is still
+ * 0). The repository's test programs end that way; real software uses `sc`
+ * as libogc's and the SDK's hardware sync and needs it delivered.
+ * wii_cpu_set_sc_halt() turns the mode off again.
+ *
+ * @param cpu CPU to configure; guest mode must be on for delivery.
+ */
+void
+wii_cpu_set_sc_exit(wii_cpu *cpu);
 
 /** @brief Attach an interrupt controller for external IRQ delivery. */
 void

@@ -1895,6 +1895,55 @@ WII_TEST(cpu_mcrf_copies_a_condition_field)
    fixture_free(&fixture);
 }
 
+/* Exit mode delivers libogc's hardware-sync sc to the guest's handler and
+ * halts only at the test programs' exit sc, marked by r0. */
+WII_TEST(cpu_sc_exit_mode_delivers_sc_and_halts_at_the_marker)
+{
+   const uint32_t code[] = {
+      0x38800001u, /* li r4, 1 */
+      0x38000000u, /* li r0, 0 */
+      0x44000002u, /* sc: to the handler */
+      0x38840001u, /* addi r4, r4, 1 */
+      0x3C005455u, /* lis r0, 0x5455 */
+      0x60004358u, /* ori r0, r0, 0x4358: WII_SC_EXIT_MARKER */
+      0x44000002u, /* sc: exit */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000C00u, 4, 0x38A00007u)); /* li r5, 7 */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000C04u, 4, 0x4C000064u)); /* rfi */
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   wii_cpu_set_sc_exit(&fixture.cpu);
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 2u);
+   WII_CHECK_U32(fixture.cpu.gpr[5], 7u);
+   WII_CHECK_U32(fixture.cpu.exception_count, 1u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u + 7u * 4u);
+
+   fixture_free(&fixture);
+}
+
+/* Exit mode still halts at a bare sc when the guest installed no handler:
+ * the assembly test programs end that way and report through r3. */
+WII_TEST(cpu_sc_exit_mode_halts_without_a_handler)
+{
+   const uint32_t code[] = {
+      0x3860002Au, /* li r3, 42 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   wii_cpu_set_guest_mode(&fixture.cpu, true);
+   wii_cpu_set_sc_exit(&fixture.cpu);
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[3], 42u);
+   WII_CHECK_U32(fixture.cpu.exception_count, 0u);
+
+   fixture_free(&fixture);
+}
+
 /* Idle skipping (wii_cpu_set_idle). The hook reports the next device event
  * as an absolute timebase. */
 static uint64_t s_idle_event;

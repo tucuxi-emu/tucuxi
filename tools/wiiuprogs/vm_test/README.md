@@ -42,13 +42,15 @@ scheduling are not implemented yet.
 
 The console is replaced by the picture. Messages go to UDP logging
 (`WHBLogUdp`) and the result file; the background shows the VM state: blue
-while the guest runs, green after it exits through `sc`, red if it stopped any
-other way, grey when no DOL was found and the fallback program ran. In this
+while the guest runs, green after it exits through `sc` (the test programs'
+exit, with the marker in r0; other `sc` calls go to the guest, as libogc's
+hardware sync needs), red if it stopped any other way, grey when no DOL was found and the fallback program ran. In this
 mode the result file gains a `gx` line with primitive, vertex, display-list,
 draw-done and frame counts. Its `perf` line's `refreshes` counts the
 refreshes the main thread drew while the guest ran (previously one per guest
 frame or slice), and leaving with HOME before the guest stops still writes
-the file, with `halt=step-limit`. A `threads` line says where the guest
+the file, with `halt=step-limit`. The guest has no instruction budget: it
+runs until it exits or HOME stops it. A `threads` line says where the guest
 thread's time went: `frame_ms` inside the interpreter loop, then waiting for
 a free handoff slot, copying frames (microseconds) and the log callback.
 
