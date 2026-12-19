@@ -6,6 +6,19 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Changed
+
+- `sc` ends a run only when it is an exit: r0 holds `WII_SC_EXIT_MARKER`
+  (`0x54554358`, "TUCX"), or the guest has no handler at the system call
+  vector. Every other `sc` goes to the guest, on the host (`run_guest`) and
+  on the Wii U (`vm_machine_start`). libogc's `DCFlushRange` and the SDK
+  sync the hardware through `sc`, so homebrew used to stop at a green screen
+  about 640,000 instructions in; BetterPii now prints pi on a Wii U. The
+  fixtures set the marker before their exit `sc`; the assembly programs,
+  which report through r3 and install no handler, are unchanged.
+  `wii_cpu_set_sc_exit()` selects the mode; `WII_SC_HALT=0` still delivers
+  every `sc`, and `WII_SC_HALT=1` halts at any `sc` as before.
+
 ## [0.2.0] - 2026-12-18 (preview)
 
 The second preview: GamePad input reaches Wii programs on the Wii U,

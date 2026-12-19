@@ -616,11 +616,18 @@ main(int argc, char **argv)
    wii_cpu_init(&cpu, &memory, info.entry);
    wii_bt_set_timebase(&bt, &cpu.tb);
    wii_cpu_set_guest_mode(&cpu, true);
-   /* sc ends the run by default: the test fixtures exit through it. Real
-    * titles use it as a system call (the SDK syncs the hardware through the
-    * handler at 0xC00), so WII_SC_HALT=0 delivers it to the guest instead. */
+   /* By default only an exit sc ends the run (r0 = WII_SC_EXIT_MARKER, or no
+    * guest handler at 0xC00), as the test programs end; every other sc goes
+    * to the guest, which libogc and the SDK use to sync the hardware.
+    * WII_SC_HALT=0 delivers every sc, WII_SC_HALT=1 halts at any sc. */
    const char *sc_halt = getenv("WII_SC_HALT");
-   wii_cpu_set_sc_halt(&cpu, !(sc_halt && strcmp(sc_halt, "0") == 0));
+   if (sc_halt && strcmp(sc_halt, "0") == 0) {
+      wii_cpu_set_sc_halt(&cpu, false);
+   } else if (sc_halt && strcmp(sc_halt, "1") == 0) {
+      wii_cpu_set_sc_halt(&cpu, true);
+   } else {
+      wii_cpu_set_sc_exit(&cpu);
+   }
    wii_cpu_attach_irq(&cpu, &irq);
    /* The GX fields exist only when gxToGx2 is built in (WII_HAVE_GXTOGX2). */
    ios_tick_ctx tick_ctx = { 0 };

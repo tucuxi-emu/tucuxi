@@ -110,8 +110,9 @@ main(void)
       s = next_s * scale;
    }
 
-   /* The host and Wii U runners use sc as a successful fixture exit. */
-   __asm__ volatile("sc");
+   /* The host and Wii U runners end the run at an sc with the exit marker
+    * in r0 (WII_SC_EXIT_MARKER, "TUCX"); any other sc is a system call. */
+   __asm__ volatile("lis 0, 0x5455\n\tori 0, 0, 0x4358\n\tsc" : : : "r0", "memory");
    for (;;) {
    }
    return 0;

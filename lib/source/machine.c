@@ -132,7 +132,9 @@ vm_machine_start(vm_machine *machine, uint32_t entry)
 {
    wii_cpu_init(&machine->cpu, &machine->guest, entry);
    wii_cpu_set_guest_mode(&machine->cpu, true);
-   wii_cpu_set_sc_halt(&machine->cpu, true);
+   /* Only an exit sc ends the run (the test programs' marker, or no guest
+    * handler); libogc and the SDK sync the hardware through sc. */
+   wii_cpu_set_sc_exit(&machine->cpu);
    wii_cpu_attach_irq(&machine->cpu, &machine->irq);
    machine->poll_counter = 0;
    wii_cpu_set_tick(&machine->cpu, machine_tick, machine);

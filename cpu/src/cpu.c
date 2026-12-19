@@ -1062,7 +1062,28 @@ wii_cpu_set_sc_halt(wii_cpu *cpu, bool halt)
 {
    if (cpu) {
       cpu->sc_halts = halt;
+      cpu->sc_exit_only = false;
    }
+}
+
+void
+wii_cpu_set_sc_exit(wii_cpu *cpu)
+{
+   if (cpu) {
+      cpu->sc_halts = true;
+      cpu->sc_exit_only = true;
+   }
+}
+
+/* An exit sc: the marker in r0, or no guest handler at the vector. */
+static bool
+sc_is_exit(wii_cpu *cpu)
+{
+   uint32_t handler = 0;
+   if (cpu->gpr[0] == WII_SC_EXIT_MARKER) {
+      return true;
+   }
+   return !wii_mem_read(cpu->memory, 0x80000000u | VECTOR_SYSCALL, 4, &handler) || handler == 0;
 }
 
 void
@@ -2131,7 +2152,7 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
    }
 
    case 17: /* sc */
-      if (cpu->guest_mode && !cpu->sc_halts) {
+      if (cpu->guest_mode && (!cpu->sc_halts || (cpu->sc_exit_only && !sc_is_exit(cpu)))) {
          enter_exception(cpu, VECTOR_SYSCALL, next_pc, cpu->msr);
          return cpu->halt;
       }
