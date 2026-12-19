@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18 (preview)
+
+A small update to 0.2.0: libogc homebrew from outside the project runs on a
+retail Wii U, programs have no instruction limit, and console programs show
+on the TV again. Release notes:
+[docs/releases/0.2.1.md](docs/releases/0.2.1.md).
+
 ### Changed
 
 - `sc` ends a run only when it is an exit: r0 holds `WII_SC_EXIT_MARKER`

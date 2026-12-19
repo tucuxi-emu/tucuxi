@@ -182,7 +182,9 @@ for every supported GX vertex format.
       guest time but the XFB path showed only about 23 pictures a second
       (as before). The GamePad clips the picture at its wider aspect
       ratio; TV/GamePad parity on a 16:9 TV is not checked yet (the TV was
-      tested on a 4:3 CRT). Next: EFB-to-XFB copies for GX programs,
+      tested on a 4:3 CRT). The TV showed no picture for XFB
+      programs from 0.2.0 until 0.2.1 (the EFB scan-out covered it); fixed
+      and checked on the TV and GamePad. Next: EFB-to-XFB copies for GX programs,
       and leaving CPU time for system threads (FTP stalls while vm_test
       runs).
 
