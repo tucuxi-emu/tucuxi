@@ -6,6 +6,16 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Fixed
+
+- The Wii U recompiler no longer slows to about 0.1 MIPS once its block
+  cache fills. The cache stopped compiling at 4,096 blocks, and its lookup
+  table, as large as the cache, then probed every bucket on each miss. It
+  now holds 16,384 blocks with twice as many buckets, and a full cache is
+  emptied and refilled. The result file's `recomp` line counts `flushes`.
+  Larger homebrew (a Tetris game and a CHIP-8 interpreter) need more than
+  5,000 blocks and stayed on a blue screen.
+
 ## [0.2.1] - 2026-12-18 (preview)
 
 A small update to 0.2.0: libogc homebrew from outside the project runs on a

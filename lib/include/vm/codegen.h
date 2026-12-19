@@ -66,6 +66,15 @@ void *
 vm_codegen_alloc(vm_codegen *codegen, size_t bytes, size_t alignment);
 
 /**
+ * @brief Forget every allocation, so the area is reused from its start.
+ * The caller must not run code from the area again until it has rewritten
+ * it; the next @ref vm_codegen_close flushes and invalidates what was written.
+ * @param codegen Initialised codegen object.
+ */
+void
+vm_codegen_reset(vm_codegen *codegen);
+
+/**
  * @brief Switch the area back to writable so another block can be added.
  *
  * The caller must not be executing code from the area at this point; the

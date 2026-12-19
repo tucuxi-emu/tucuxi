@@ -69,6 +69,14 @@ vm_codegen_open(vm_codegen *codegen)
    return true;
 }
 
+void
+vm_codegen_reset(vm_codegen *codegen)
+{
+   if (codegen) {
+      codegen->used = 0;
+   }
+}
+
 bool
 vm_codegen_close(vm_codegen *codegen)
 {
