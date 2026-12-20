@@ -272,8 +272,10 @@ without interpreter faults or scheduler stalls.
       NWC24 startup, so the libogc startup chain and `if_config()` complete
       (ADR 0011). A libogc fixture drives `net_init_async()`, `if_config()`
       and a TCP echo; the blocking `net_init()` works since IOS replies take
-      `WII_IOS_REPLY_LATENCY` (LibreShop initializes its network). Not yet:
-      DNS, `poll` timeouts, the Wii U socket backend and `/dev/net/wd`.
+      `WII_IOS_REPLY_LATENCY` (LibreShop initializes its network). The Wii U
+      build uses the same backend over wut/nsysnet, verified on hardware
+      with LibreShop and `net_probe`. Not yet: DNS, `poll` timeouts and
+      `/dev/net/wd`.
 - [ ] AI, VI and DSP services. AXWii command lists run and mix PCM16, PCM8 and
       ADPCM voices (`cpu/src/ax.c`); AI DMA playback and GameCube AX lists are
       still open.

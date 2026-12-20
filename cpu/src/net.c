@@ -54,13 +54,19 @@
 #define NET_IOS_EPROTOTYPE 69
 #define NET_IOS_ETIMEDOUT 76
 
-#if !defined(__WIIU__)
-
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
+
+/* On the Wii U, wut puts nsysnet behind the same BSD calls: it starts the
+ * socket library and the network connection (ACConnectAsync) before main,
+ * maps fcntl(O_NONBLOCK) to SO_NONBLOCK and reports errors in errno. Only
+ * the interface address needs the console's own API. */
+#if defined(__WIIU__)
+#include <nn/ac.h>
+#endif
 
 #if defined(__APPLE__) || defined(__FreeBSD__)
 #include <ifaddrs.h>
@@ -298,6 +304,36 @@ net_compute_broadcast(wii_net *net)
    }
 }
 
+#if defined(__WIIU__)
+
+/* The console's address once its network connection is up. nn::ac does not
+ * report the netmask or gateway, so the guest sees a /24 and no gateway
+ * (libogc only prints them). */
+static void
+net_detect_address(wii_net *net)
+{
+   static const uint8_t fallback_ip[4] = { 10, 0, 1, 30 };
+   static const uint8_t mask[4] = { 255, 255, 255, 0 };
+   static const uint8_t gateway[4] = { 0, 0, 0, 0 };
+   uint32_t ip = 0;
+
+   /* Returns at once when wut's ACConnectAsync has already connected. */
+   (void) ACConnect();
+   if (NNResult_IsFailure(ACGetAssignedAddress(&ip)) || ip == 0) {
+      memcpy(net->ip, fallback_ip, 4);
+   } else {
+      net->ip[0] = (uint8_t) (ip >> 24);
+      net->ip[1] = (uint8_t) (ip >> 16);
+      net->ip[2] = (uint8_t) (ip >> 8);
+      net->ip[3] = (uint8_t) ip;
+   }
+   memcpy(net->netmask, mask, 4);
+   memcpy(net->gateway, gateway, 4);
+   net_compute_broadcast(net);
+}
+
+#else
+
 /* Use the address the routing table would use for an outside host, and the
  * netmask and broadcast of the interface that owns it. */
 static void
@@ -359,6 +395,8 @@ net_detect_address(wii_net *net)
    }
    net_compute_broadcast(net);
 }
+
+#endif /* __WIIU__ */
 
 static int
 net_option_to_host(int level, int option)
@@ -725,176 +763,3 @@ wii_net_setsockopt(wii_net *net, int descriptor, int level, int option,
 }
 
 
-#else /* __WIIU__ */
-
-/* The Wii U build has no host socket backend yet. Keeping the model present
- * lets the portable VM link and keeps the network devices closed. */
-bool
-wii_net_init(wii_net *net)
-{
-   if (net) {
-      memset(net, 0, sizeof(*net));
-      for (unsigned i = 0; i < WII_NET_MAX_SOCKETS; i++) {
-         net->sockets[i].host = -1;
-      }
-   }
-   return false;
-}
-
-void
-wii_net_shutdown(wii_net *net)
-{
-   if (net) {
-      memset(net, 0, sizeof(*net));
-   }
-}
-
-void
-wii_net_set_address(wii_net *net, const uint8_t ip[4], const uint8_t netmask[4],
-                    const uint8_t gateway[4])
-{
-   (void) net;
-   (void) ip;
-   (void) netmask;
-   (void) gateway;
-}
-
-uint32_t
-wii_net_gethostid(const wii_net *net)
-{
-   (void) net;
-   return 0;
-}
-
-int
-wii_net_open_socket(wii_net *net, int domain, int type, int protocol)
-{
-   (void) net;
-   (void) domain;
-   (void) type;
-   (void) protocol;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_close(wii_net *net, int descriptor)
-{
-   (void) net;
-   (void) descriptor;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_bind(wii_net *net, int descriptor, const uint8_t address[4], uint16_t port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_connect(wii_net *net, int descriptor, const uint8_t address[4], uint16_t port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_listen(wii_net *net, int descriptor, int backlog)
-{
-   (void) net;
-   (void) descriptor;
-   (void) backlog;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_accept(wii_net *net, int descriptor, int *accepted, uint8_t address[4],
-               uint16_t *port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) accepted;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_getsockname(wii_net *net, int descriptor, uint8_t address[4], uint16_t *port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_getpeername(wii_net *net, int descriptor, uint8_t address[4], uint16_t *port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_send(wii_net *net, int descriptor, const void *data, size_t length,
-             unsigned flags, const uint8_t address[4], uint16_t port)
-{
-   (void) net;
-   (void) descriptor;
-   (void) data;
-   (void) length;
-   (void) flags;
-   (void) address;
-   (void) port;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_recv(wii_net *net, int descriptor, void *data, size_t length, unsigned flags,
-             uint8_t address[4], uint16_t *port, bool *has_address)
-{
-   (void) net;
-   (void) descriptor;
-   (void) data;
-   (void) length;
-   (void) flags;
-   (void) address;
-   (void) port;
-   (void) has_address;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_socket_shutdown(wii_net *net, int descriptor, int how)
-{
-   (void) net;
-   (void) descriptor;
-   (void) how;
-   return -NET_IOS_ENETDOWN;
-}
-
-int
-wii_net_setsockopt(wii_net *net, int descriptor, int level, int option,
-                   const void *value, unsigned length)
-{
-   (void) net;
-   (void) descriptor;
-   (void) level;
-   (void) option;
-   (void) value;
-   (void) length;
-   return -NET_IOS_ENETDOWN;
-}
-
-
-#endif /* __WIIU__ */
