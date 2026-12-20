@@ -226,6 +226,27 @@ WII_TEST(cpu_record_form_negative_results)
    fixture_free(&fixture);
 }
 
+/* Regression: addic read rA = 0 as the literal 0, as addi does. The
+ * architecture reads r0 for addic (only addi, addis and address forms use
+ * rA|0); a homebrew game built a pointer with lis r0 / addic r0, r0 and
+ * faulted at 0xFFFFB03C. */
+WII_TEST(cpu_addic_reads_r0_as_a_register)
+{
+   const uint32_t code[] = {
+      0x3C008033u, /* lis r0, 0x8033 */
+      0x3060B03Cu, /* addic r3, r0, -0x4FC4 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[3], 0x8032B03Cu);
+   WII_CHECK((fixture.cpu.xer & (1u << 29)) != 0); /* CA: 0x80330000 + 0xFFFFB03C carries */
+
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_shift_and_carry_edges)
 {
    const uint32_t code[] = {
