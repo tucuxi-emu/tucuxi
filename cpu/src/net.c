@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* getifaddrs() and IFF_* are not visible under strict C99 on glibc. */
+#if !defined(__WIIU__) && !defined(_DEFAULT_SOURCE)
+#define _DEFAULT_SOURCE
+#endif
+
 #include "wii/net.h"
 
 #include <errno.h>
