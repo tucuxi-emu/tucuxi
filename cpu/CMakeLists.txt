@@ -11,6 +11,7 @@ add_library(wii_cpu STATIC
 	src/memory.c
 	src/dol.c
 	src/ios.c
+	src/net.c
 	src/nand.c
 	src/nand_host.c
 	src/di.c
@@ -62,6 +63,7 @@ add_executable(wii_cpu_tests
 	tests/test_memory.c
 	tests/test_loader.c
 	tests/test_ios.c
+	tests/test_ios_net.c
 	tests/test_nand.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c

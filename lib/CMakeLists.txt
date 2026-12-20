@@ -27,6 +27,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/memory.c
 	${CPU_DIR}/src/dol.c
 	${CPU_DIR}/src/ios.c
+	${CPU_DIR}/src/net.c
 	${CPU_DIR}/src/nand.c
 	${CPU_DIR}/src/nand_host.c
 	${CPU_DIR}/src/di.c

@@ -966,6 +966,524 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
    }
 }
 
+/* ---- /dev/net ---------------------------------------------------------- *
+ *
+ * The guest's network ABI is IOS's, which follows FreeBSD: one 8-byte
+ * sockaddr_in (length, family, port, address), `IOCTL_SO_*` calls on
+ * `/dev/net/ip/top` for control, and `IOCTLV_SO_SENDTO`/`RECVFROM` for data.
+ * libogc's network_wii.c is the reference client. The host sockets are
+ * nonblocking, so a call that would block returns -EAGAIN and the guest has
+ * to poll, as it would with a nonblocking IOS socket.
+ */
+
+/* /dev/net/ip/top ioctl and ioctlv numbers (libogc network_wii.c). */
+#define NET_IOCTL_SO_ACCEPT        0x01u
+#define NET_IOCTL_SO_BIND          0x02u
+#define NET_IOCTL_SO_CLOSE         0x03u
+#define NET_IOCTL_SO_CONNECT       0x04u
+#define NET_IOCTL_SO_FCNTL         0x05u
+#define NET_IOCTL_SO_GETPEERNAME   0x06u
+#define NET_IOCTL_SO_GETSOCKNAME   0x07u
+#define NET_IOCTL_SO_SETSOCKOPT    0x09u
+#define NET_IOCTL_SO_LISTEN        0x0Au
+#define NET_IOCTL_SO_POLL          0x0Bu
+#define NET_IOCTLV_SO_RECVFROM     0x0Cu
+#define NET_IOCTLV_SO_SENDTO       0x0Du
+#define NET_IOCTL_SO_SHUTDOWN      0x0Eu
+#define NET_IOCTL_SO_SOCKET        0x0Fu
+#define NET_IOCTL_SO_GETHOSTID     0x10u
+#define NET_IOCTLV_SO_GETINTERFACEOPT 0x1Cu
+#define NET_IOCTL_SO_STARTUP       0x1Fu
+
+/* /dev/net/ncd/manage and /dev/net/kd/request (libogc network_wii.c). */
+#define NET_IOCTL_NCD_SETIFCONFIG3 0x03u
+#define NET_IOCTL_NCD_SETIFCONFIG4 0x04u
+#define NET_IOCTLV_NCD_GETLINKSTATUS 0x07u
+#define NET_IOCTLV_NCD_GETMACADDRESS 0x08u
+#define NET_IOCTL_NWC24_STARTUP    0x06u
+
+/* SO_GETINTERFACEOPT options. */
+#define NET_SO_GETINTERFACEOPT_ERROR         0x1003u
+#define NET_SO_GETINTERFACEOPT_MAC           0x1004u
+#define NET_SO_GETINTERFACEOPT_LINKSTATE     0x1005u
+#define NET_SO_GETINTERFACEOPT_IPCONFIG      0x4003u
+#define NET_SO_GETINTERFACEOPT_ROUTING_SIZE  0x4005u
+#define NET_SO_GETINTERFACEOPT_ROUTING       0x4006u
+
+#define NET_SOCKADDR_SIZE 8u
+#define NET_SOCKET_OPTION_MAX 20u
+#define NET_TRANSFER_MAX (64u * 1024u)
+
+/* Guest socket option numbers that carry a 4-byte integer. */
+#define NET_SO_REUSEADDR  0x0004u
+#define NET_SO_KEEPALIVE  0x0008u
+#define NET_SO_BROADCAST  0x0020u
+#define NET_SO_OOBINLINE  0x0100u
+#define NET_SO_REUSEPORT  0x0200u
+#define NET_SO_SNDBUF     0x1001u
+#define NET_SO_RCVBUF     0x1002u
+#define NET_SO_SNDLOWAT   0x1003u
+#define NET_SO_RCVLOWAT   0x1004u
+#define NET_SO_ERROR      0x1007u
+#define NET_SO_TYPE       0x1008u
+
+#define NET_MSG_NONBLOCK 0x04u
+
+#define NET_RESULT_INVALID (-28) /* IOS EINVAL */
+#define NET_RESULT_NOMEM   (-49) /* IOS ENOMEM */
+
+static bool
+net_guest_read_u32(wii_ios *ios, uint32_t guest, uint32_t *value)
+{
+   return wii_mem_read(ios->memory, guest, 4, value);
+}
+
+static bool
+net_read_sockaddr(wii_ios *ios, uint32_t guest, uint8_t address[4], uint16_t *port)
+{
+   uint32_t length = 0;
+   uint32_t family = 0;
+   uint32_t value = 0;
+
+   if (!wii_mem_read(ios->memory, guest, 1, &length) ||
+       !wii_mem_read(ios->memory, guest + 1u, 1, &family) ||
+       family != 2u ||
+       !wii_mem_read(ios->memory, guest + 2u, 2, &value) ||
+       !wii_mem_read_bytes(ios->memory, guest + 4u, address, 4)) {
+      return false;
+   }
+   (void) length;
+   *port = (uint16_t) value;
+   return true;
+}
+
+static bool
+net_write_sockaddr(wii_ios *ios, uint32_t guest, uint32_t length,
+                   const uint8_t address[4], uint16_t port)
+{
+   return length >= NET_SOCKADDR_SIZE && guest != 0 &&
+          wii_mem_write(ios->memory, guest, 1, NET_SOCKADDR_SIZE) &&
+          wii_mem_write(ios->memory, guest + 1u, 1, 2u) &&
+          wii_mem_write(ios->memory, guest + 2u, 2, port) &&
+          wii_mem_write_bytes(ios->memory, guest + 4u, address, 4);
+}
+
+static bool
+net_option_is_int(uint32_t option)
+{
+   switch (option) {
+   case NET_SO_REUSEADDR:
+   case NET_SO_KEEPALIVE:
+   case NET_SO_BROADCAST:
+   case NET_SO_OOBINLINE:
+   case NET_SO_REUSEPORT:
+   case NET_SO_SNDBUF:
+   case NET_SO_RCVBUF:
+   case NET_SO_SNDLOWAT:
+   case NET_SO_RCVLOWAT:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/* /dev/net/ip/top IOCTL. `input` and `output` are physical addresses. */
+static int32_t
+net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
+                 uint32_t output, uint32_t output_length)
+{
+   uint32_t sd = 0;
+   uint32_t value = 0;
+   uint32_t guest = 0;
+
+   switch (ioctl) {
+   case NET_IOCTL_SO_SOCKET: {
+      guest = fs_buffer(ios, input, input_length, 12);
+      uint32_t domain = 0;
+      uint32_t type = 0;
+      uint32_t protocol = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &domain) ||
+          !net_guest_read_u32(ios, guest + 4u, &type) ||
+          !net_guest_read_u32(ios, guest + 8u, &protocol)) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_net_open_socket(ios->net, (int) domain, (int) type, (int) protocol);
+   }
+   case NET_IOCTL_SO_CLOSE:
+      guest = fs_buffer(ios, input, input_length, 4);
+      if (!guest || !net_guest_read_u32(ios, guest, &sd)) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_net_close(ios->net, (int) sd);
+   case NET_IOCTL_SO_SHUTDOWN: {
+      guest = fs_buffer(ios, input, input_length, 8);
+      uint32_t how = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &sd) ||
+          !net_guest_read_u32(ios, guest + 4u, &how)) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_net_socket_shutdown(ios->net, (int) sd, (int) how);
+   }
+   case NET_IOCTL_SO_BIND:
+   case NET_IOCTL_SO_CONNECT: {
+      guest = fs_buffer(ios, input, input_length, 36);
+      uint8_t address[4];
+      uint16_t port = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &sd) ||
+          !net_guest_read_u32(ios, guest + 4u, &value)) {
+         return NET_RESULT_INVALID;
+      }
+      memset(address, 0, sizeof(address));
+      if (value != 0 && !net_read_sockaddr(ios, guest + 8u, address, &port)) {
+         return NET_RESULT_INVALID;
+      }
+      return ioctl == NET_IOCTL_SO_BIND
+                ? wii_net_bind(ios->net, (int) sd, address, port)
+                : wii_net_connect(ios->net, (int) sd, address, port);
+   }
+   case NET_IOCTL_SO_LISTEN: {
+      guest = fs_buffer(ios, input, input_length, 8);
+      uint32_t backlog = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &sd) ||
+          !net_guest_read_u32(ios, guest + 4u, &backlog)) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_net_listen(ios->net, (int) sd, (int) backlog);
+   }
+   case NET_IOCTL_SO_ACCEPT: {
+      guest = fs_buffer(ios, input, input_length, 4);
+      const uint32_t out = fs_buffer(ios, output, output_length, NET_SOCKADDR_SIZE);
+      uint8_t address[4];
+      uint16_t port = 0;
+      int accepted = -1;
+      if (!guest || !out || !net_guest_read_u32(ios, guest, &sd)) {
+         return NET_RESULT_INVALID;
+      }
+      const int result = wii_net_accept(ios->net, (int) sd, &accepted, address, &port);
+      if (result < 0) {
+         return result;
+      }
+      if (!net_write_sockaddr(ios, out, output_length, address, port)) {
+         (void) wii_net_close(ios->net, accepted);
+         return NET_RESULT_INVALID;
+      }
+      return accepted;
+   }
+   case NET_IOCTL_SO_GETSOCKNAME:
+   case NET_IOCTL_SO_GETPEERNAME: {
+      guest = fs_buffer(ios, input, input_length, 4);
+      const uint32_t out = fs_buffer(ios, output, output_length, NET_SOCKADDR_SIZE);
+      uint8_t address[4];
+      uint16_t port = 0;
+      if (!guest || !out || !net_guest_read_u32(ios, guest, &sd)) {
+         return NET_RESULT_INVALID;
+      }
+      const int result = ioctl == NET_IOCTL_SO_GETSOCKNAME
+                            ? wii_net_getsockname(ios->net, (int) sd, address, &port)
+                            : wii_net_getpeername(ios->net, (int) sd, address, &port);
+      if (result < 0) {
+         return result;
+      }
+      return net_write_sockaddr(ios, out, output_length, address, port) ? 0
+                                                                       : NET_RESULT_INVALID;
+   }
+   case NET_IOCTL_SO_FCNTL: {
+      guest = fs_buffer(ios, input, input_length, 12);
+      uint32_t command = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &sd) ||
+          !net_guest_read_u32(ios, guest + 4u, &command)) {
+         return NET_RESULT_INVALID;
+      }
+      /* F_GETFL reports that every socket is nonblocking; F_SETFL cannot
+       * make one blocking because that would stall the guest thread. */
+      if (command == 3u) {
+         return NET_MSG_NONBLOCK;
+      }
+      return command == 4u ? 0 : NET_RESULT_INVALID;
+   }
+   case NET_IOCTL_SO_SETSOCKOPT: {
+      guest = fs_buffer(ios, input, input_length, 16);
+      uint32_t level = 0;
+      uint32_t option = 0;
+      uint32_t option_length = 0;
+      uint8_t raw[NET_SOCKET_OPTION_MAX];
+      int integer = 0;
+      if (!guest || !net_guest_read_u32(ios, guest, &sd) ||
+          !net_guest_read_u32(ios, guest + 4u, &level) ||
+          !net_guest_read_u32(ios, guest + 8u, &option) ||
+          !net_guest_read_u32(ios, guest + 12u, &option_length) ||
+          option_length > NET_SOCKET_OPTION_MAX ||
+          !wii_mem_is_mapped(ios->memory, guest + 16u, option_length)) {
+         return NET_RESULT_INVALID;
+      }
+      if (net_option_is_int(option)) {
+         if (option_length != 4u || !net_guest_read_u32(ios, guest + 16u, &value)) {
+            return NET_RESULT_INVALID;
+         }
+         integer = (int) (int32_t) value;
+         return wii_net_setsockopt(ios->net, (int) sd, (int) level, (int) option,
+                                   &integer, 4);
+      }
+      if (option_length &&
+          !wii_mem_read_bytes(ios->memory, guest + 16u, raw, option_length)) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_net_setsockopt(ios->net, (int) sd, (int) level, (int) option, raw,
+                                option_length);
+   }
+   case NET_IOCTL_SO_GETHOSTID:
+      return (int32_t) wii_net_gethostid(ios->net);
+   case NET_IOCTL_SO_STARTUP:
+      return 0;
+   default:
+      return NET_RESULT_INVALID;
+   }
+}
+
+/* Read a mapped ioctlv vector, allowing a zero-length one. */
+static bool
+net_read_vector(wii_memory *memory, uint32_t vectors, uint32_t index, uint32_t *guest,
+                uint32_t *length)
+{
+   uint32_t data = 0;
+   if (!read_vector(memory, vectors + index * 8u, &data, length)) {
+      return false;
+   }
+   *guest = data ? physical_to_guest(data) : 0;
+   if (*length && (!*guest || !wii_mem_is_mapped(memory, *guest, *length))) {
+      return false;
+   }
+   return true;
+}
+
+/* /dev/net/ip/top IOCTLV: sendto, recvfrom and the interface options. */
+static int32_t
+net_device_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
+                  uint32_t vectors)
+{
+   switch (ioctl) {
+   case NET_IOCTLV_SO_SENDTO: {
+      uint32_t data = 0;
+      uint32_t length = 0;
+      uint32_t params = 0;
+      uint32_t params_length = 0;
+      if (count_in != 2 || count_io != 0 ||
+          !net_read_vector(ios->memory, vectors, 0, &data, &length) ||
+          !net_read_vector(ios->memory, vectors, 1, &params, &params_length) ||
+          params_length < 20 || length > NET_TRANSFER_MAX) {
+         return NET_RESULT_INVALID;
+      }
+      uint32_t sd = 0;
+      uint32_t flags = 0;
+      uint32_t has_destination = 0;
+      uint8_t address[4];
+      uint16_t port = 0;
+      if (!net_guest_read_u32(ios, params, &sd) ||
+          !net_guest_read_u32(ios, params + 4u, &flags) ||
+          !net_guest_read_u32(ios, params + 8u, &has_destination)) {
+         return NET_RESULT_INVALID;
+      }
+      if (has_destination != 0 &&
+          !net_read_sockaddr(ios, params + 12u, address, &port)) {
+         return NET_RESULT_INVALID;
+      }
+      void *buffer = length ? malloc(length) : NULL;
+      if (length && (!buffer || !wii_mem_read_bytes(ios->memory, data, buffer, length))) {
+         free(buffer);
+         return NET_RESULT_INVALID;
+      }
+      const int result = wii_net_send(ios->net, (int) sd, buffer, length,
+                                      flags & ~NET_MSG_NONBLOCK,
+                                      has_destination ? address : NULL, port);
+      free(buffer);
+      return result;
+   }
+   case NET_IOCTLV_SO_RECVFROM: {
+      uint32_t params = 0;
+      uint32_t params_length = 0;
+      uint32_t data = 0;
+      uint32_t length = 0;
+      uint32_t from = 0;
+      uint32_t from_length = 0;
+      if (count_in != 1 || count_io != 2 ||
+          !net_read_vector(ios->memory, vectors, 0, &params, &params_length) ||
+          !net_read_vector(ios->memory, vectors, 1, &data, &length) ||
+          !net_read_vector(ios->memory, vectors, 2, &from, &from_length) ||
+          params_length < 8 || length > NET_TRANSFER_MAX) {
+         return NET_RESULT_INVALID;
+      }
+      uint32_t sd = 0;
+      uint32_t flags = 0;
+      if (!net_guest_read_u32(ios, params, &sd) ||
+          !net_guest_read_u32(ios, params + 4u, &flags)) {
+         return NET_RESULT_INVALID;
+      }
+      void *buffer = length ? malloc(length) : NULL;
+      if (length && !buffer) {
+         return NET_RESULT_NOMEM;
+      }
+      uint8_t address[4];
+      uint16_t port = 0;
+      bool has_address = false;
+      const int received = wii_net_recv(ios->net, (int) sd, buffer, length,
+                                        flags & ~NET_MSG_NONBLOCK, address, &port,
+                                        &has_address);
+      if (received < 0) {
+         free(buffer);
+         return received;
+      }
+      const uint32_t copied = (uint32_t) received < length ? (uint32_t) received : length;
+      const bool written = copied == 0 ||
+                           wii_mem_write_bytes(ios->memory, data, buffer, copied);
+      free(buffer);
+      if (!written) {
+         return NET_RESULT_INVALID;
+      }
+      if (has_address && from_length >= NET_SOCKADDR_SIZE && from != 0 &&
+          !net_write_sockaddr(ios, from, from_length, address, port)) {
+         return NET_RESULT_INVALID;
+      }
+      return received;
+   }
+   case NET_IOCTLV_SO_GETINTERFACEOPT: {
+      uint32_t params = 0;
+      uint32_t params_length = 0;
+      uint32_t data = 0;
+      uint32_t data_length = 0;
+      uint32_t response = 0;
+      uint32_t response_length = 0;
+      if (count_in != 1 || count_io != 2 ||
+          !net_read_vector(ios->memory, vectors, 0, &params, &params_length) ||
+          !net_read_vector(ios->memory, vectors, 1, &data, &data_length) ||
+          !net_read_vector(ios->memory, vectors, 2, &response, &response_length) ||
+          params_length < 8 || response_length < 4) {
+         return NET_RESULT_INVALID;
+      }
+      uint32_t magic = 0;
+      uint32_t option = 0;
+      if (!net_guest_read_u32(ios, params, &magic) ||
+          !net_guest_read_u32(ios, params + 4u, &option) || magic != 0xFFFEu) {
+         return NET_RESULT_INVALID;
+      }
+      uint32_t written = 0;
+      bool ok = true;
+      switch (option) {
+      case NET_SO_GETINTERFACEOPT_ERROR:
+         ok = data_length >= 4 && wii_mem_write(ios->memory, data, 4, 0);
+         written = 4;
+         break;
+      case NET_SO_GETINTERFACEOPT_MAC:
+         ok = data_length >= 6 &&
+              wii_mem_write_bytes(ios->memory, data, ios->net->mac, 6);
+         written = 6;
+         break;
+      case NET_SO_GETINTERFACEOPT_LINKSTATE:
+         ok = data_length >= 4 && wii_mem_write(ios->memory, data, 4, 1);
+         written = 4;
+         break;
+      case NET_SO_GETINTERFACEOPT_IPCONFIG:
+         ok = data_length >= 12 &&
+              wii_mem_write_bytes(ios->memory, data, ios->net->ip, 4) &&
+              wii_mem_write_bytes(ios->memory, data + 4u, ios->net->netmask, 4) &&
+              wii_mem_write_bytes(ios->memory, data + 8u, ios->net->broadcast, 4);
+         written = 12;
+         break;
+      case NET_SO_GETINTERFACEOPT_ROUTING_SIZE:
+         ok = data_length >= 4 && wii_mem_write(ios->memory, data, 4, 1);
+         written = 4;
+         break;
+      case NET_SO_GETINTERFACEOPT_ROUTING: {
+         /* One default route: destination and netmask zero, then the
+          * gateway and the flags libogc tests for bit 0. */
+         ok = data_length >= 24 &&
+              wii_mem_write(ios->memory, data, 4, 0) &&
+              wii_mem_write(ios->memory, data + 4u, 4, 0) &&
+              wii_mem_write_bytes(ios->memory, data + 8u, ios->net->gateway, 4) &&
+              wii_mem_write(ios->memory, data + 12u, 4, 1) &&
+              wii_mem_write(ios->memory, data + 16u, 4, 0) &&
+              wii_mem_write(ios->memory, data + 20u, 4, 0);
+         written = 24;
+         break;
+      }
+      default:
+         return NET_RESULT_INVALID;
+      }
+      if (!ok || !wii_mem_write(ios->memory, response, 4, written)) {
+         return NET_RESULT_INVALID;
+      }
+      return 0;
+   }
+   default:
+      return NET_RESULT_INVALID;
+   }
+}
+
+/* /dev/net/ncd/manage: link status, MAC address and interface configuration. */
+static int32_t
+net_manage_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_length)
+{
+   switch (ioctl) {
+   case NET_IOCTL_NCD_SETIFCONFIG3:
+   case NET_IOCTL_NCD_SETIFCONFIG4:
+      return 0;
+   default:
+      /* Without a wireless driver there is nothing to configure by hand; the
+       * host's address is what the guest gets. */
+      (void) ios;
+      (void) output;
+      (void) output_length;
+      return NET_RESULT_INVALID;
+   }
+}
+
+static int32_t
+net_manage_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
+                  uint32_t vectors)
+{
+   if (ioctl == NET_IOCTLV_NCD_GETLINKSTATUS) {
+      uint32_t out = 0;
+      uint32_t out_length = 0;
+      if (count_in != 0 || count_io != 1 ||
+          !net_read_vector(ios->memory, vectors, 0, &out, &out_length) ||
+          out_length < 4) {
+         return NET_RESULT_INVALID;
+      }
+      /* A non-negative result is the link status; report the interface up. */
+      return wii_mem_write(ios->memory, out, 4, 1) ? 0 : NET_RESULT_INVALID;
+   }
+   if (ioctl == NET_IOCTLV_NCD_GETMACADDRESS) {
+      uint32_t status = 0;
+      uint32_t status_length = 0;
+      uint32_t mac = 0;
+      uint32_t mac_length = 0;
+      if (count_in != 0 || count_io != 2 ||
+          !net_read_vector(ios->memory, vectors, 0, &status, &status_length) ||
+          !net_read_vector(ios->memory, vectors, 1, &mac, &mac_length) ||
+          status_length < 4 || mac_length < 6) {
+         return NET_RESULT_INVALID;
+      }
+      return wii_mem_write(ios->memory, status, 4, 0) &&
+                   wii_mem_write_bytes(ios->memory, mac, ios->net->mac, 6)
+                ? 0
+                : NET_RESULT_INVALID;
+   }
+   return NET_RESULT_INVALID;
+}
+
+/* /dev/net/kd/request: NWC24 startup, which libogc does before SO_STARTUP. */
+static int32_t
+net_kd_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_length)
+{
+   if (ioctl != NET_IOCTL_NWC24_STARTUP) {
+      return NET_RESULT_INVALID;
+   }
+   const uint32_t guest = fs_buffer(ios, output, output_length, 4);
+   if (!guest) {
+      return NET_RESULT_INVALID;
+   }
+   return wii_mem_write(ios->memory, guest, 4, 0) ? 0 : NET_RESULT_INVALID;
+}
+
 /* Returns true when the request completed now, false when it was deferred. */
 static bool
 handle_ioctl(wii_ios *ios, uint32_t request)
@@ -1013,6 +1531,23 @@ handle_ioctl(wii_ios *ios, uint32_t request)
       } else {
          write_request_result(ios, request, IPC_RESULT_INVALID);
       }
+      return true;
+   }
+
+   if (ios->net_fd >= 0 && fd == (uint32_t) ios->net_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) net_device_ioctl(ios, ioctl, input, input_length,
+                                                       output, output_length));
+      return true;
+   }
+   if (ios->net_manage_fd >= 0 && fd == (uint32_t) ios->net_manage_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) net_manage_ioctl(ios, ioctl, output, output_length));
+      return true;
+   }
+   if (ios->net_kd_fd >= 0 && fd == (uint32_t) ios->net_kd_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) net_kd_ioctl(ios, ioctl, output, output_length));
       return true;
    }
 
@@ -1478,6 +2013,19 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
       return true;
    }
 
+   if (ios->net_fd >= 0 && fd == (uint32_t) ios->net_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) net_device_ioctlv(ios, ioctl, count_in, count_io,
+                                                        vectors));
+      return true;
+   }
+   if (ios->net_manage_fd >= 0 && fd == (uint32_t) ios->net_manage_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) net_manage_ioctlv(ios, ioctl, count_in, count_io,
+                                                        vectors));
+      return true;
+   }
+
    int32_t es_result = 0;
    if (es_ioctlv(ios, fd, ioctl, count_in, count_io, vectors, &es_result)) {
       write_request_result(ios, request, (uint32_t) es_result);
@@ -1571,6 +2119,10 @@ handle_request(wii_ios *ios)
       const bool is_di = strcmp(path, "/dev/di") == 0;
       const bool is_stm_immediate = strcmp(path, "/dev/stm/immediate") == 0;
       const bool is_stm_eventhook = strcmp(path, "/dev/stm/eventhook") == 0;
+      const bool is_net_top = strcmp(path, "/dev/net/ip/top") == 0;
+      const bool is_net_manage = strcmp(path, "/dev/net/ncd/manage") == 0;
+      const bool is_net_kd = strcmp(path, "/dev/net/kd/request") == 0;
+      const bool have_net = ios->net != NULL && ios->net->available;
       const bool is_device = strncmp(path, "/dev/", 5) == 0;
       if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
          /* /dev/fs and every path outside /dev/ belong to the FS module. */
@@ -1581,14 +2133,30 @@ handle_request(wii_ios *ios)
       } else if (is_di && ios->di && ios->di_fd >= 0) {
          /* One disc descriptor; a second opener would alias the same drive. */
          write_request_result(ios, request, IPC_RESULT_INVALID);
+      } else if (have_net &&
+                 ((is_net_top && ios->net_fd >= 0) ||
+                  (is_net_manage && ios->net_manage_fd >= 0) ||
+                  (is_net_kd && ios->net_kd_fd >= 0))) {
+         /* IOS network modules are single-client, like the dongle. */
+         write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (strcmp(path, "/dev/es") == 0 ||
           strcmp(path, "/dev/fs") == 0 ||
           is_di || is_stm_immediate || is_stm_eventhook ||
           (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL) ||
+          (have_net && (is_net_top || is_net_manage || is_net_kd)) ||
           is_bt) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
          if (strcmp(path, "/dev/wpad") == 0) {
             ios->wpad_fd = (int) fd;
+         }
+         if (is_net_top) {
+            ios->net_fd = (int) fd;
+         }
+         if (is_net_manage) {
+            ios->net_manage_fd = (int) fd;
+         }
+         if (is_net_kd) {
+            ios->net_kd_fd = (int) fd;
          }
          if (is_bt) {
             ios->bt_fd = (int) fd;
@@ -1615,6 +2183,23 @@ handle_request(wii_ios *ios)
       if (wii_mem_read(ios->memory, request + 8u, 4, &fd) &&
           ios->wpad_fd >= 0 && fd == (uint32_t) ios->wpad_fd) {
          ios->wpad_fd = -1;
+      }
+      if (ios->net_fd >= 0 && fd == (uint32_t) ios->net_fd) {
+         /* Closing the module tears down every socket it owned. */
+         if (ios->net) {
+            for (unsigned i = 0; i < WII_NET_MAX_SOCKETS; i++) {
+               if (ios->net->sockets[i].open) {
+                  (void) wii_net_close(ios->net, (int) i);
+               }
+            }
+         }
+         ios->net_fd = -1;
+      }
+      if (ios->net_manage_fd >= 0 && fd == (uint32_t) ios->net_manage_fd) {
+         ios->net_manage_fd = -1;
+      }
+      if (ios->net_kd_fd >= 0 && fd == (uint32_t) ios->net_kd_fd) {
+         ios->net_kd_fd = -1;
       }
       wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
       if (fs) {
@@ -1697,6 +2282,9 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    ios->di_fd = -1;
    ios->stm_immediate_fd = -1;
    ios->stm_eventhook_fd = -1;
+   ios->net_fd = -1;
+   ios->net_manage_fd = -1;
+   ios->net_kd_fd = -1;
    ios->title_id = WII_IOS_DEFAULT_TITLE;
    for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
       ios->es_contents[i].file = -1;
@@ -1759,6 +2347,14 @@ wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad)
 {
    if (ios) {
       ios->wpad = wpad;
+   }
+}
+
+void
+wii_ios_attach_net(wii_ios *ios, wii_net *net)
+{
+   if (ios) {
+      ios->net = net;
    }
 }
 

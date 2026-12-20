@@ -21,6 +21,7 @@
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
+#include "wii/net.h"
 #include "wii/nand.h"
 
 #ifdef WII_HAVE_GXTOGX2
@@ -481,6 +482,14 @@ main(int argc, char **argv)
    wii_bt bt;
    wii_bt_init(&bt);
    wii_ios_attach_bt(&ios, &bt);
+   /* The host-backed network, when this host has a socket stack. */
+   static wii_net net;
+   if (wii_net_init(&net)) {
+      wii_ios_attach_net(&ios, &net);
+      printf("net: %u.%u.%u.%u\n", net.ip[0], net.ip[1], net.ip[2], net.ip[3]);
+   } else {
+      printf("net: unavailable\n");
+   }
    /* The guest disc image. WII_DISC_IMAGE names a raw ISO/GCM dump; unset
     * leaves /dev/di openable with no image attached. */
    wii_di di;
@@ -963,6 +972,7 @@ main(int argc, char **argv)
    }
 
    wii_di_close(&di);
+   wii_net_shutdown(&net);
    nand_setup_close(&nand);
    const int result = reason == WII_HALT_SC ? 0 : 1;
    free(file_data);

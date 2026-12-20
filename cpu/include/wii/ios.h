@@ -9,7 +9,8 @@
  * The guest sees the Wii IPC registers at 0xCD000000 (libogc) and the alternate
  * 0xCD800000 alias. It serves basic `/dev/es` ioctlvs, the Bluetooth dongle,
  * an internal `/dev/wpad` probe, `/dev/di` disc commands (with a disc image
- * attached, ::wii_ios_attach_di) and, with a NAND attached
+ * attached, ::wii_ios_attach_di), the `/dev/net` front end (with a network
+ * attached, ::wii_ios_attach_net) and, with a NAND attached
  * (::wii_ios_attach_nand), `/dev/fs` and NAND files. Unsupported commands
  * return -4.
  *
@@ -31,6 +32,7 @@
 #include "wii/irq.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
+#include "wii/net.h"
 #include "wii/wpad.h"
 
 #ifdef __cplusplus
@@ -155,6 +157,14 @@ typedef struct wii_ios
    wii_wpad *wpad;
    /** Descriptor returned for /dev/wpad, or -1 when not open. */
    int wpad_fd;
+   /** Optional host-backed network behind `/dev/net/ip/top`; not owned. */
+   wii_net *net;
+   /** Descriptor returned for `/dev/net/ip/top`, or -1 when not open. */
+   int net_fd;
+   /** Descriptor returned for `/dev/net/ncd/manage`, or -1 when not open. */
+   int net_manage_fd;
+   /** Descriptor returned for `/dev/net/kd/request`, or -1 when not open. */
+   int net_kd_fd;
    /** Optional hook for other Broadway registers (GX capture), or NULL. */
    wii_mmio_fn broadway;
    /** Context for @ref broadway. */
@@ -304,6 +314,22 @@ wii_ios_attach_vi(wii_ios *ios, wii_vi *vi);
  */
 void
 wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
+
+/**
+ * @brief Attach the host-backed network and its `/dev/net` devices.
+ *
+ * While attached and available, IOS_Open accepts `/dev/net/ip/top`
+ * (`IOCTL_SO_*` socket calls), `/dev/net/ncd/manage` (link status and MAC
+ * address) and `/dev/net/kd/request` (NWC24 startup). The subset is what
+ * libogc's `net_init()` and `if_config()` need, plus TCP and UDP sockets.
+ * Closing the top descriptor closes every guest socket.
+ *
+ * @param ios Mailbox state.
+ * @param net Initialised network model, or NULL to detach; must outlive
+ *            @p ios.
+ */
+void
+wii_ios_attach_net(wii_ios *ios, wii_net *net);
 
 /**
  * @brief Attach the emulated Bluetooth controller.

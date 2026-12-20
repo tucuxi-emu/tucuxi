@@ -15,6 +15,7 @@ proposed, accepted, superseded, rejected.
 | [0008](0008-launcher.md) | Launcher scope and first version | proposed |
 | [0009](0009-same-isa-block-recompiler.md) | A same-ISA block recompiler for guest code | proposed |
 | [0010](0010-efb-copies.md) | EFB copies: one offscreen EFB, texture aliases and presentation | proposed |
+| [0011](0011-host-backed-ios-network.md) | Host-backed sockets behind the IOS network devices | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the
