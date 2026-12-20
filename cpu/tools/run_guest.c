@@ -636,16 +636,17 @@ main(int argc, char **argv)
    static wii_vi vi;
    wii_vi_init(&vi, &irq, &cpu.tb);
    wii_ios_attach_vi(&ios, &vi);
+   wii_ios_attach_timebase(&ios, &cpu.tb);
    wii_dsp_attach(&dsp, &irq, &cpu.tb);
    wii_ai ai;
    wii_ai_init(&ai, &cpu.tb);
    wii_ios_attach_ai(&ios, &ai);
    /* WII_IDLE_SKIP=1 skips the time the guest spends in `b .` waiting for
-    * the next retrace (wii_cpu_set_idle). Off by default, so instruction
-    * counts in the fixtures' notes stay comparable. */
+    * the next retrace or IOS reply (wii_cpu_set_idle). Off by default, so
+    * instruction counts in the fixtures' notes stay comparable. */
    const bool idle_skip = getenv("WII_IDLE_SKIP") != NULL;
    if (idle_skip) {
-      wii_cpu_set_idle(&cpu, wii_vi_next_event, &vi);
+      wii_cpu_set_idle(&cpu, wii_ios_next_event, &ios);
    }
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */

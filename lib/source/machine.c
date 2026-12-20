@@ -52,6 +52,7 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_vi_init(&machine->vi, &machine->irq, &machine->cpu.tb);
    wii_dsp_attach(&machine->dsp, &machine->irq, &machine->cpu.tb);
    wii_ios_attach_vi(&machine->ios, &machine->vi);
+   wii_ios_attach_timebase(&machine->ios, &machine->cpu.tb);
    wii_ai_init(&machine->ai, &machine->cpu.tb);
    wii_ios_attach_ai(&machine->ios, &machine->ai);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
@@ -142,9 +143,9 @@ vm_machine_start(vm_machine *machine, uint32_t entry)
    wii_cpu_attach_irq(&machine->cpu, &machine->irq);
    machine->poll_counter = 0;
    wii_cpu_set_tick(&machine->cpu, machine_tick, machine);
-   /* Skip the guest's idle time to the next retrace; the runner keeps the
-    * guest from running ahead of real time (vm_runner). */
-   wii_cpu_set_idle(&machine->cpu, wii_vi_next_event, &machine->vi);
+   /* Skip the guest's idle time to the next retrace or IOS reply; the
+    * runner keeps the guest from running ahead of real time (vm_runner). */
+   wii_cpu_set_idle(&machine->cpu, wii_ios_next_event, &machine->ios);
 }
 
 bool

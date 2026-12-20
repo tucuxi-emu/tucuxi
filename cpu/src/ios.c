@@ -181,8 +181,9 @@ queue_reply(wii_ios *ios, uint32_t request_physical)
       ios->reply_overflow++;
       return;
    }
-   ios->replies[(ios->reply_head + ios->reply_count) % WII_IOS_REPLY_QUEUE] =
-      request_physical;
+   const unsigned slot = (ios->reply_head + ios->reply_count) % WII_IOS_REPLY_QUEUE;
+   ios->replies[slot] = request_physical;
+   ios->reply_due[slot] = ios->tb ? *ios->tb + WII_IOS_REPLY_LATENCY : 0u;
    ios->reply_count++;
 }
 
@@ -2327,6 +2328,28 @@ wii_ios_attach_dsp(wii_ios *ios, wii_dsp *dsp)
 }
 
 void
+wii_ios_attach_timebase(wii_ios *ios, const uint64_t *tb)
+{
+   if (ios) {
+      ios->tb = tb;
+   }
+}
+
+uint64_t
+wii_ios_next_event(void *ctx)
+{
+   const wii_ios *ios = ctx;
+   if (!ios) {
+      return UINT64_MAX;
+   }
+   uint64_t next = wii_vi_next_event(ios->vi);
+   if (ios->reply_count > 0 && ios->reply_due[ios->reply_head] < next) {
+      next = ios->reply_due[ios->reply_head];
+   }
+   return next;
+}
+
+void
 wii_ios_attach_vi(wii_ios *ios, wii_vi *vi)
 {
    if (ios) {
@@ -2506,6 +2529,9 @@ wii_ios_tick(wii_ios *ios)
    /* One reply at a time: the next is published only after the guest has
     * acknowledged the previous one (Y1) in its reply handler. */
    if (ios->reply_count == 0 || ios->reply_unread) {
+      return;
+   }
+   if (ios->tb && *ios->tb < ios->reply_due[ios->reply_head]) {
       return;
    }
 
