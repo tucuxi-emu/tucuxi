@@ -30,6 +30,9 @@ pace(vm_runner *runner, const wii_cpu *cpu)
    }
 }
 
+/** Lowest application thread priority (0 is the highest). */
+#define VM_RUNNER_LOWEST_PRIORITY 31
+
 static int
 guest_main(int argc, void *argv)
 {
@@ -93,9 +96,18 @@ vm_runner_start(vm_runner *runner, vm_machine *machine, vm_display *display, uns
    runner->frame_time = 0;
    runner->pace_sleep = 0;
 
-   /* The default priority (16) on a core of its own: nothing to compete with. */
+   /* One step below the caller (a larger number). With the recompiler the
+    * guest must run on the codegen core, core 1, which is also the main
+    * thread's; at equal priority a guest slower than real time never sleeps
+    * and the main thread, which reads the GamePad (HOME), runs ProcUI and
+    * presents, only got the CPU when the scheduler switched to it. Lower,
+    * the guest takes whatever time the main thread leaves. */
+   int priority = OSGetThreadPriority(OSGetCurrentThread()) + 1;
+   if (priority > VM_RUNNER_LOWEST_PRIORITY) {
+      priority = VM_RUNNER_LOWEST_PRIORITY;
+   }
    if (!OSCreateThread(&runner->thread, guest_main, 1, runner,
-                       runner->stack + sizeof(runner->stack), sizeof(runner->stack), 16,
+                       runner->stack + sizeof(runner->stack), sizeof(runner->stack), priority,
                        (OSThreadAttributes) (OS_THREAD_ATTRIB_AFFINITY_CPU0 << core))) {
       runner->running = 0;
       return false;
