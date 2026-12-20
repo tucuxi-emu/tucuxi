@@ -1,0 +1,181 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file net.h
+ * @brief Host-backed IPv4 sockets behind the vIOS network devices.
+ *
+ * @defgroup wii_net Network model
+ * @{
+ *
+ * The guest reaches the network through IOS modules, not through a host
+ * socket API: libogc opens `/dev/net/ip/top` and issues `IOCTL_SO_*` calls,
+ * and before that it opens `/dev/net/ncd/manage` and `/dev/net/kd/request`
+ * to check the link and start the network. ::wii_net owns what those calls
+ * need in one place: the interface address and MAC, and a table of host
+ * sockets that guest descriptors refer to.
+ *
+ * IOS socket calls are asynchronous and may block an IOS thread; this model
+ * is synchronous and every host socket is nonblocking, so a call that would
+ * block returns `-EAGAIN` (or `-EINPROGRESS` for a connect still in progress)
+ * instead of stalling the guest thread. A guest that expects blocking
+ * sockets must poll.
+ *
+ * Addresses are four bytes in network order, the same bytes the guest's
+ * `sockaddr_in` holds; ports are host-order integers.
+ */
+
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/** @brief Guest socket descriptors a ::wii_net can hand out. */
+#define WII_NET_MAX_SOCKETS 16
+
+/** @brief One guest descriptor and the host socket behind it. */
+typedef struct wii_net_slot
+{
+   /** True while the descriptor is in use. */
+   bool open;
+   /** Host descriptor, or -1 when free. */
+   int host;
+} wii_net_slot;
+
+/** @brief Interface configuration and the open socket table. */
+typedef struct wii_net
+{
+   /** True when the host can create sockets. */
+   bool available;
+   /** IPv4 address, network order. */
+   uint8_t ip[4];
+   /** IPv4 netmask, network order. */
+   uint8_t netmask[4];
+   /** IPv4 broadcast address, network order. */
+   uint8_t broadcast[4];
+   /** IPv4 default gateway, network order (zero when unknown). */
+   uint8_t gateway[4];
+   /** Interface MAC address. */
+   uint8_t mac[6];
+   /** Guest descriptors, indexed by the number the guest holds. */
+   wii_net_slot sockets[WII_NET_MAX_SOCKETS];
+} wii_net;
+
+/**
+ * @brief Initialise the model and detect the host's IPv4 interface.
+ *
+ * Opens no long-lived socket; a temporary UDP socket asks the routing table
+ * which local address reaches the Internet. Without a route the model keeps
+ * a private fallback address so a guest still completes startup.
+ *
+ * @param net Model to initialise.
+ *
+ * @return true when this host can create sockets. On the Wii U build there is
+ *         no host socket backend yet and this returns false; the network
+ *         devices then stay closed.
+ */
+bool
+wii_net_init(wii_net *net);
+
+/** @brief Close every guest socket and forget the configuration. */
+void
+wii_net_shutdown(wii_net *net);
+
+/**
+ * @brief Override the interface address.
+ *
+ * Sets the broadcast address from the address and netmask. The MAC is left
+ * alone.
+ */
+void
+wii_net_set_address(wii_net *net, const uint8_t ip[4], const uint8_t netmask[4],
+                    const uint8_t gateway[4]);
+
+/** @brief The address as IOS reports it: four bytes packed into a word. */
+uint32_t
+wii_net_gethostid(const wii_net *net);
+
+/** @brief Create a host socket and return the guest descriptor, or -errno. */
+int
+wii_net_open_socket(wii_net *net, int domain, int type, int protocol);
+
+/** @brief Close a guest descriptor. */
+int
+wii_net_close(wii_net *net, int descriptor);
+
+/** @brief Bind to an address and port. */
+int
+wii_net_bind(wii_net *net, int descriptor, const uint8_t address[4], uint16_t port);
+
+/** @brief Connect, completing immediately on loopback or returning -EINPROGRESS. */
+int
+wii_net_connect(wii_net *net, int descriptor, const uint8_t address[4], uint16_t port);
+
+/** @brief Listen with a backlog. */
+int
+wii_net_listen(wii_net *net, int descriptor, int backlog);
+
+/**
+ * @brief Accept a connection.
+ *
+ * @param[out] accepted Receives the new guest descriptor.
+ * @param[out] address  Optional peer address.
+ * @param[out] port     Optional peer port.
+ *
+ * @return 0, or -errno (-EAGAIN when no connection is waiting).
+ */
+int
+wii_net_accept(wii_net *net, int descriptor, int *accepted, uint8_t address[4],
+               uint16_t *port);
+
+/** @brief The local address and port of a socket. */
+int
+wii_net_getsockname(wii_net *net, int descriptor, uint8_t address[4], uint16_t *port);
+
+/** @brief The peer address and port of a socket. */
+int
+wii_net_getpeername(wii_net *net, int descriptor, uint8_t address[4], uint16_t *port);
+
+/**
+ * @brief Send bytes, optionally to a datagram destination.
+ *
+ * @param address Destination, or NULL for a connected socket.
+ *
+ * @return Bytes sent, or -errno.
+ */
+int
+wii_net_send(wii_net *net, int descriptor, const void *data, size_t length,
+             unsigned flags, const uint8_t address[4], uint16_t port);
+
+/**
+ * @brief Receive bytes, optionally reporting the datagram source.
+ *
+ * @param[out] address Source address, or NULL.
+ * @param[out] port    Source port, or NULL.
+ * @param[out] has_address True when a source address was reported.
+ *
+ * @return Bytes received (0 at end of stream), or -errno.
+ */
+int
+wii_net_recv(wii_net *net, int descriptor, void *data, size_t length, unsigned flags,
+             uint8_t address[4], uint16_t *port, bool *has_address);
+
+/** @brief Shut down one or both directions of a connection. */
+int
+wii_net_socket_shutdown(wii_net *net, int descriptor, int how);
+
+/**
+ * @brief Set a socket option.
+ *
+ * Translates the FreeBSD option numbers the guest uses to the host's.
+ *
+ * @return 0, or -errno.
+ */
+int
+wii_net_setsockopt(wii_net *net, int descriptor, int level, int option,
+                   const void *value, unsigned length);
+
+#ifdef __cplusplus
+}
+#endif
+
+/** @} */

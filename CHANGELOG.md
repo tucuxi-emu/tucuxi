@@ -6,6 +6,22 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Added
+
+- IOS networking on the host VM: `/dev/net/ncd/manage` reports the link up
+  and the interface MAC, `/dev/net/kd/request` accepts NWC24 startup, and
+  `/dev/net/ip/top` serves TCP and UDP sockets (`SO_SOCKET`, bind, connect,
+  listen, accept, sendto, recvfrom, shutdown, fcntl, setsockopt, address
+  lookups) plus the `SO_GETINTERFACEOPT` table `if_config()` reads. The
+  libogc startup chain and `if_config()` complete, and `run_guest` prints the
+  address it presents to the guest. Sockets are host-backed and nonblocking
+  (ADR 0011); DNS, `poll` with timeouts and the Wii U socket backend are not
+  modelled yet, and `/dev/net/wd` stays closed. Host tests cover the startup
+  chain, TCP loopback listen/accept/send/recv, UDP source addressing and close
+  cleanup; a libogc fixture runs the same chain through `net_init_async()`
+  (the blocking `net_init()` still needs the open guest LWP wake) plus a TCP
+  echo.
+
 ### Fixed
 
 - The Wii U recompiler no longer slows to about 0.1 MIPS once its block

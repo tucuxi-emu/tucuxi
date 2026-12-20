@@ -12,6 +12,7 @@
 #include "vm/wpad.h"
 #include "wii/boot.h"
 #include "wii/dol.h"
+#include "wii/net.h"
 
 static void
 set_error(char *error, size_t error_size, const char *message)
@@ -64,6 +65,9 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_wpad_init(&machine->wpad);
    wii_ios_attach_wpad(&machine->ios, &machine->wpad);
    vm_wpad_init(&machine->wpad);
+   if (wii_net_init(&machine->net)) {
+      wii_ios_attach_net(&machine->ios, &machine->net);
+   }
    wii_init_boot_info(&machine->guest, game_id);
 
    machine->ready = true;
@@ -203,6 +207,7 @@ vm_machine_destroy(vm_machine *machine)
    if (machine->have_nand) {
       wii_nand_close_all(&machine->nand);
    }
+   wii_net_shutdown(&machine->net);
    vm_memory_destroy(&machine->memory);
    memset(machine, 0, sizeof(*machine));
 }

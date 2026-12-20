@@ -61,6 +61,7 @@ typedef struct vm_machine
    wii_bt bt;             /**< Emulated Bluetooth dongle (ADR 0003). */
    wii_bt_remote remote;  /**< Virtual Wii Remote on `bt`, driven by `wpad` slot 0. */
    wii_wpad wpad;         /**< Wii Remote model, fed by vm/wpad.h. */
+   wii_net net;           /**< Host-backed network behind `/dev/net`, if available. */
    wii_ios ios;           /**< vIOS: IPC and its devices. */
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
