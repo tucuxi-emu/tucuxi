@@ -19,6 +19,12 @@ semantic versioning once there is a release to version.
   for `addi` and address forms only, so `lis r0` / `addic rD, r0` built a
   wrong value. A homebrew Tetris game faulted on such a pointer during
   start-up and then looped in libogc's reset; it now draws.
+- Back-to-back GX draws of the same list primitive (quads, triangles, lines
+  or points) with the same state are joined into one frame draw, unless an
+  EFB copy falls between them. A frame holds 512 draws, and homebrew that
+  draws one quad per `GX_Begin` lost the rest: Wii Static draws about
+  87,000 quads a frame and showed a 4-pixel strip of its noise. The
+  16,384-vertex pool is now the limit (about 4,000 quads, a 24-pixel strip).
 
 ## [0.2.1] - 2026-12-18 (preview)
 

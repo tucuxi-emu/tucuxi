@@ -479,21 +479,54 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
 }
 
 /* The state index for a draw made now: the previous draw's when equal,
- * otherwise a new entry. There is always room: at most one per draw. */
+ * otherwise a new entry. There is always room: at most one per draw.
+ * Sets *same when the previous entry was reused. */
 static uint32_t
-draw_state_index(const gx_frame_builder *builder, gx_frame *frame)
+draw_state_index(const gx_frame_builder *builder, gx_frame *frame, bool *same)
 {
    gx_draw_state state;
    uint8_t record[GX_PACKET_STATE_SIZE];
    gx_frame_builder_state(builder, &state);
    encode_state(&state, record);
-   if (frame->state_count > 0 &&
-       memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0) {
+   *same = frame->state_count > 0 &&
+           memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0;
+   if (*same) {
       return frame->state_count - 1u;
    }
    frame->states[frame->state_count] = state;
    memcpy(frame->state_records[frame->state_count], record, sizeof(record));
    return frame->state_count++;
+}
+
+/* Whether a primitive's vertices form independent pieces (quads, triangles,
+ * lines, points), so two such draws can be joined into one. Strips and fans
+ * connect each vertex to the previous ones and cannot. */
+static bool
+primitive_is_list(uint32_t primitive)
+{
+   return primitive == GX_PRIMITIVE_QUADS || primitive == GX_PRIMITIVE_QUADS_2 ||
+          primitive == GX_PRIMITIVE_TRIANGLES || primitive == GX_PRIMITIVE_LINES ||
+          primitive == GX_PRIMITIVE_POINTS;
+}
+
+/* The draw a new list primitive can extend: the last one, when it has the
+ * same primitive, ends where the new vertices start and no EFB copy came
+ * after it. The caller still checks that the state is the same. */
+static gx_frame_draw *
+mergeable_draw(gx_frame *frame, uint32_t primitive, uint32_t first)
+{
+   if (frame->draw_count == 0 || !primitive_is_list(primitive)) {
+      return NULL;
+   }
+   gx_frame_draw *last = &frame->draws[frame->draw_count - 1u];
+   if (last->primitive != primitive || last->first + last->count != first) {
+      return NULL;
+   }
+   if (frame->copy_count > 0 &&
+       frame->copies[frame->copy_count - 1u].draw_index == frame->draw_count) {
+      return NULL;
+   }
+   return last;
 }
 
 void
@@ -512,8 +545,9 @@ gx_frame_builder_on_primitive(void *user,
       builder->last_error = GX_VERTEX_INVALID_ARGUMENT;
       return;
    }
-   if (frame->draw_count >= GX_FRAME_MAX_DRAWS ||
-       command->count > GX_FRAME_MAX_VERTICES - frame->vertex_count) {
+   /* A full draw list is checked after decoding: the draw may still join
+    * the last one. */
+   if (command->count > GX_FRAME_MAX_VERTICES - frame->vertex_count) {
       frame->dropped_draws++;
       builder->last_error = GX_VERTEX_SHORT;
       return;
@@ -560,11 +594,32 @@ gx_frame_builder_on_primitive(void *user,
       }
    }
 
-   gx_frame_draw *draw = &frame->draws[frame->draw_count++];
-   draw->primitive = command->primitive;
-   draw->first = first;
-   draw->count = command->count;
-   draw->state = draw_state_index(builder, frame);
+   /* Homebrew often draws one quad per GX_Begin with nothing changed in
+    * between; joining those keeps thousands of them within the frame. */
+   gx_frame_draw *last = mergeable_draw(frame, command->primitive, first);
+   bool same = false;
+   uint32_t state = 0;
+   if (last || frame->draw_count < GX_FRAME_MAX_DRAWS) {
+      state = draw_state_index(builder, frame, &same);
+   }
+   if (last && same && last->state == state) {
+      last->count += command->count;
+   } else if (frame->draw_count < GX_FRAME_MAX_DRAWS) {
+      gx_frame_draw *draw = &frame->draws[frame->draw_count++];
+      draw->primitive = command->primitive;
+      draw->first = first;
+      draw->count = command->count;
+      draw->state = state;
+   } else {
+      /* No room for a draw of its own: undo the state entry and vertices. */
+      if (last && !same) {
+         frame->state_count--;
+      }
+      frame->vertex_count = first;
+      frame->dropped_draws++;
+      builder->last_error = GX_VERTEX_SHORT;
+      return;
+   }
    if (!transformed) {
       frame->flags |= GX_FRAME_FLAG_UNTRANSFORMED;
    }

@@ -229,7 +229,10 @@ gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsi
 /**
  * FIFO primitive callback: decodes, transforms and appends one draw, with
  * its texture coordinates and its state. A draw whose state equals the
- * previous draw's shares that state entry.
+ * previous draw's shares that state entry. A list primitive (quads,
+ * triangles, lines, points) with the same primitive and state as the
+ * previous draw, and no EFB copy between them, extends that draw instead of
+ * taking a new one, so many small GX_Begin/GX_End pairs fit in the frame.
  *
  * A draw whose vertices cannot be decoded, or that does not fit, is counted in
  * gx_frame.dropped_draws and leaves the frame otherwise unchanged.
