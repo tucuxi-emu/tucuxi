@@ -8,6 +8,13 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- The Wii U recompiler no longer slows to about 0.1 MIPS once its block
+  cache fills. The cache stopped compiling at 4,096 blocks, and its lookup
+  table, as large as the cache, then probed every bucket on each miss. It
+  now holds 16,384 blocks with twice as many buckets, and a full cache is
+  emptied and refilled. The result file's `recomp` line counts `flushes`.
+  Larger homebrew (a Tetris game and a CHIP-8 interpreter) need more than
+  5,000 blocks and stayed on a blue screen.
 - `addic` reads r0 when rA is 0. It took rA = 0 as the literal 0, the rule
   for `addi` and address forms only, so `lis r0` / `addic rD, r0` built a
   wrong value. A homebrew Tetris game faulted on such a pointer during

@@ -48,9 +48,11 @@ extern "C" {
 #endif
 
 /** @brief Maximum number of cached blocks. */
-#define VM_RECOMP_MAX_BLOCKS 4096u
-/** @brief Direct-mapped hash buckets for block lookup. */
-#define VM_RECOMP_HASH_SIZE 4096u
+#define VM_RECOMP_MAX_BLOCKS 16384u
+/** @brief Open-addressed hash buckets for block lookup: twice
+ *  ::VM_RECOMP_MAX_BLOCKS, so a full cache still finds a free bucket, or
+ *  misses, after a short probe. */
+#define VM_RECOMP_HASH_SIZE 32768u
 /** @brief Distinct operations tracked for dispatcher-interpreted steps. */
 #define VM_RECOMP_OP_SLOTS 128u
 /** @brief Most guest instructions a chain runs before returning. */
@@ -114,6 +116,12 @@ typedef struct vm_recomp_stats
    uint64_t interp_event;
    /** Of those: the block cache or the code area was full. */
    uint64_t interp_full;
+   /** Times the full cache was emptied to compile again. */
+   uint32_t flushes;
+   /** Native, helper and block-run counts of the blocks a flush dropped. */
+   uint64_t flushed_native;
+   uint64_t flushed_helper;
+   uint64_t flushed_block_runs;
    /** Blocks compiled. */
    uint32_t compiled;
    /** Blocks emitted only up to an instruction the emitter could not write. */
@@ -141,7 +149,8 @@ typedef struct vm_recomp
    vm_recomp_entry *buckets[VM_RECOMP_HASH_SIZE];
    /** Number of valid entries. */
    unsigned count;
-   /** Set once the cache or the code area is full; nothing more compiles. */
+   /** Set when the cache or the code area fills; the next compile empties
+    *  the cache (every block, link and pending exit) and starts again. */
    bool full;
    /** Exits waiting for their target block. */
    vm_recomp_pending pending[VM_RECOMP_MAX_PENDING];
