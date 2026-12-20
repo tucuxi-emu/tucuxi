@@ -138,7 +138,8 @@ typedef struct gx2_renderer
 
 /**
  * Load the position/colour shader group (a .gsh image) and allocate vertex
- * buffers for GX_FRAME_MAX_VERTICES vertices.
+ * buffers for GX_FRAME_MAX_VERTICES vertices and GX_FRAME_MAX_TEXCOORD_SETS
+ * texture coordinate sets.
  */
 bool
 gx2_renderer_init(gx2_renderer *renderer, const void *gsh);

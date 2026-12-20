@@ -75,23 +75,25 @@
 
 /** Draws one frame can hold. */
 #define GX_FRAME_MAX_DRAWS 512u
-/** Vertices one frame can hold across all of its draws. */
-#define GX_FRAME_MAX_VERTICES 16384u
+/** Vertices one frame can hold across all of its draws: a full screen of
+ *  2x2-pixel quads (Wii Static draws about 87,000 quads a frame). */
+#define GX_FRAME_MAX_VERTICES 393216u
+/** Texture coordinate sets (s, t, q) one frame can hold across all of its
+ *  draws: each vertex of a draw takes gx_draw_state.texcoords of them. */
+#define GX_FRAME_MAX_TEXCOORD_SETS 393216u
 /** Distinct draw states one frame can hold: one per draw at most. */
 #define GX_FRAME_MAX_STATES GX_FRAME_MAX_DRAWS
 /** EFB copies one frame can record. */
 #define GX_FRAME_MAX_COPIES 8u
-/** Texture coordinates per vertex (GX generates up to eight). */
+/** Texture coordinates a vertex can have (GX generates up to eight). */
 #define GX_FRAME_TEXCOORDS 8u
 
-/** One vertex in clip space. */
+/** One vertex in clip space. Its texture coordinates are in the frame's
+ *  pool, found through its draw (gx_frame_vertex_texcoords()). */
 typedef struct gx_frame_vertex
 {
    float position[4]; /**< Clip-space x, y, z, w (GX2 depth convention). */
    uint8_t color[4];  /**< RGBA8. */
-   /** Generated texture coordinates s, t, q; the first
-    *  gx_draw_state.texcoords of them are meaningful, the rest are zero. */
-   float texcoords[GX_FRAME_TEXCOORDS][3];
 } gx_frame_vertex;
 
 /**
@@ -122,6 +124,9 @@ typedef struct gx_frame_draw
    uint32_t first;     /**< First vertex in the frame's pool. */
    uint32_t count;     /**< Vertices in this draw. */
    uint32_t state;     /**< Index into gx_frame.states. */
+   /** First set in gx_frame.texcoords: the draw's vertices follow in order,
+    *  each with its state's `texcoords` sets (s, t, q). */
+   uint32_t texcoord_first;
 } gx_frame_draw;
 
 /** The draws of one frame. */
@@ -134,6 +139,7 @@ typedef struct gx_frame
    uint32_t dropped_copies;  /**< Copies skipped: the frame was full. */
    uint32_t flags;          /**< GX_FRAME_FLAG_* bits. */
    uint32_t dropped_draws;  /**< Draws skipped: unsupported or no room. */
+   uint32_t texcoord_count; /**< Sets in use in `texcoords`. */
    gx_frame_draw draws[GX_FRAME_MAX_DRAWS];
    gx_draw_state states[GX_FRAME_MAX_STATES];
    /** Each state in its serialized form: how the builder tells states apart
@@ -142,6 +148,9 @@ typedef struct gx_frame
    /** EFB copies in command order, with the draw index they followed. */
    gx_efb_copy copies[GX_FRAME_MAX_COPIES];
    gx_frame_vertex vertices[GX_FRAME_MAX_VERTICES];
+   /** Generated texture coordinates of every draw, packed: only the sets a
+    *  draw's state generates are stored. */
+   float texcoords[GX_FRAME_MAX_TEXCOORD_SETS][3];
 } gx_frame;
 
 /** Builder state; pass it as the decoder callbacks' user pointer. */
@@ -179,6 +188,20 @@ gx_frame_clear(gx_frame *frame);
  */
 bool
 gx_frame_copy(gx_frame *destination, const gx_frame *source);
+
+/**
+ * The texture coordinates of one vertex, from the pool of the draw that holds
+ * it.
+ *
+ * @param frame  Frame holding the vertex.
+ * @param index  Vertex index.
+ * @param count  Receives the number of sets (s, t, q); 0 when no draw holds
+ *               the vertex or its state generates none.
+ *
+ * @return The first of `*count` sets, or NULL when there are none.
+ */
+const float *
+gx_frame_vertex_texcoords(const gx_frame *frame, uint32_t index, uint32_t *count);
 
 /**
  * Bind a builder to a decoder and a destination frame. The frame is cleared;

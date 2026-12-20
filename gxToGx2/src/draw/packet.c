@@ -77,6 +77,7 @@ gx_frame_clear(gx_frame *frame)
       frame->dropped_copies = 0;
       frame->flags = 0;
       frame->dropped_draws = 0;
+      frame->texcoord_count = 0;
    }
 }
 
@@ -86,9 +87,11 @@ gx_frame_copy(gx_frame *destination, const gx_frame *source)
    if (!destination || !source || source->draw_count > GX_FRAME_MAX_DRAWS ||
        source->state_count > GX_FRAME_MAX_STATES ||
        source->copy_count > GX_FRAME_MAX_COPIES ||
-       source->vertex_count > GX_FRAME_MAX_VERTICES) {
+       source->vertex_count > GX_FRAME_MAX_VERTICES ||
+       source->texcoord_count > GX_FRAME_MAX_TEXCOORD_SETS) {
       return false;
    }
+   destination->texcoord_count = source->texcoord_count;
    destination->draw_count = source->draw_count;
    destination->vertex_count = source->vertex_count;
    destination->state_count = source->state_count;
@@ -104,7 +107,41 @@ gx_frame_copy(gx_frame *destination, const gx_frame *source)
           source->copy_count * sizeof(source->copies[0]));
    memcpy(destination->vertices, source->vertices,
           source->vertex_count * sizeof(source->vertices[0]));
+   memcpy(destination->texcoords, source->texcoords,
+          source->texcoord_count * sizeof(source->texcoords[0]));
    return true;
+}
+
+/* Texture coordinate sets each vertex of a draw holds: its state's count. */
+static uint32_t
+draw_texcoords(const gx_frame *frame, const gx_frame_draw *draw)
+{
+   return draw->state < frame->state_count ? frame->states[draw->state].texcoords : 0u;
+}
+
+const float *
+gx_frame_vertex_texcoords(const gx_frame *frame, uint32_t index, uint32_t *count)
+{
+   if (count) {
+      *count = 0;
+   }
+   if (!frame || !count) {
+      return NULL;
+   }
+   for (uint32_t d = 0; d < frame->draw_count && d < GX_FRAME_MAX_DRAWS; d++) {
+      const gx_frame_draw *draw = &frame->draws[d];
+      if (index < draw->first || index - draw->first >= draw->count) {
+         continue;
+      }
+      const uint32_t sets = draw_texcoords(frame, draw);
+      const uint64_t set = (uint64_t) draw->texcoord_first + (uint64_t) (index - draw->first) * sets;
+      if (sets == 0 || set + sets > frame->texcoord_count) {
+         return NULL;
+      }
+      *count = sets;
+      return frame->texcoords[set];
+   }
+   return NULL;
 }
 
 bool
@@ -510,16 +547,18 @@ primitive_is_list(uint32_t primitive)
 }
 
 /* The draw a new list primitive can extend: the last one, when it has the
- * same primitive, ends where the new vertices start and no EFB copy came
- * after it. The caller still checks that the state is the same. */
+ * same primitive, its vertices and texture coordinates end where the new
+ * ones start and no EFB copy came after it. The caller still checks that
+ * the state is the same. */
 static gx_frame_draw *
-mergeable_draw(gx_frame *frame, uint32_t primitive, uint32_t first)
+mergeable_draw(gx_frame *frame, uint32_t primitive, uint32_t first, uint32_t texcoord_first)
 {
    if (frame->draw_count == 0 || !primitive_is_list(primitive)) {
       return NULL;
    }
    gx_frame_draw *last = &frame->draws[frame->draw_count - 1u];
-   if (last->primitive != primitive || last->first + last->count != first) {
+   if (last->primitive != primitive || last->first + last->count != first ||
+       last->texcoord_first + last->count * draw_texcoords(frame, last) != texcoord_first) {
       return NULL;
    }
    if (frame->copy_count > 0 &&
@@ -547,7 +586,10 @@ gx_frame_builder_on_primitive(void *user,
    }
    /* A full draw list is checked after decoding: the draw may still join
     * the last one. */
-   if (command->count > GX_FRAME_MAX_VERTICES - frame->vertex_count) {
+   const unsigned texgens = gx_xf_texgen_count(&builder->xf);
+   if (command->count > GX_FRAME_MAX_VERTICES - frame->vertex_count ||
+       (uint32_t) command->count * texgens >
+          GX_FRAME_MAX_TEXCOORD_SETS - frame->texcoord_count) {
       frame->dropped_draws++;
       builder->last_error = GX_VERTEX_SHORT;
       return;
@@ -555,7 +597,7 @@ gx_frame_builder_on_primitive(void *user,
 
    const gx_cp_state *cp = &builder->decoder->cp;
    const uint32_t first = frame->vertex_count;
-   const unsigned texgens = gx_xf_texgen_count(&builder->xf);
+   const uint32_t texcoord_first = frame->texcoord_count;
    bool transformed = true;
    bool texgen_unsupported = false;
    for (uint32_t i = 0; i < command->count; i++) {
@@ -567,6 +609,7 @@ gx_frame_builder_on_primitive(void *user,
       if (status != GX_VERTEX_OK) {
          /* Roll back: the draw is all or nothing. */
          frame->vertex_count = first;
+         frame->texcoord_count = texcoord_first;
          frame->dropped_draws++;
          builder->last_error = status;
          return;
@@ -586,9 +629,11 @@ gx_frame_builder_on_primitive(void *user,
       } else {
          memset(out->color, 0xFF, sizeof(out->color));
       }
-      memset(out->texcoords, 0, sizeof(out->texcoords));
       for (unsigned t = 0; t < texgens; t++) {
-         if (gx_xf_texgen(&builder->xf, t, &vertex, out->texcoords[t]) != GX_TEXGEN_OK) {
+         float *set = frame->texcoords[frame->texcoord_count++];
+         set[0] = set[1] = 0.0f;
+         set[2] = 1.0f;
+         if (gx_xf_texgen(&builder->xf, t, &vertex, set) != GX_TEXGEN_OK) {
             texgen_unsupported = true;
          }
       }
@@ -596,7 +641,7 @@ gx_frame_builder_on_primitive(void *user,
 
    /* Homebrew often draws one quad per GX_Begin with nothing changed in
     * between; joining those keeps thousands of them within the frame. */
-   gx_frame_draw *last = mergeable_draw(frame, command->primitive, first);
+   gx_frame_draw *last = mergeable_draw(frame, command->primitive, first, texcoord_first);
    bool same = false;
    uint32_t state = 0;
    if (last || frame->draw_count < GX_FRAME_MAX_DRAWS) {
@@ -610,12 +655,14 @@ gx_frame_builder_on_primitive(void *user,
       draw->first = first;
       draw->count = command->count;
       draw->state = state;
+      draw->texcoord_first = texcoord_first;
    } else {
       /* No room for a draw of its own: undo the state entry and vertices. */
       if (last && !same) {
          frame->state_count--;
       }
       frame->vertex_count = first;
+      frame->texcoord_count = texcoord_first;
       frame->dropped_draws++;
       builder->last_error = GX_VERTEX_SHORT;
       return;
@@ -693,18 +740,35 @@ gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size
       encode_state(&frame->states[i], cursor);
       cursor += GX_PACKET_STATE_SIZE;
    }
+   /* Every vertex record has `texcoords` sets; those its draw's state does
+    * not generate are zero. */
+   uint8_t *const vertex_records = cursor;
+   const size_t record_size = GX_PACKET_VERTEX_SIZE + texcoords * GX_PACKET_TEXCOORD_SIZE;
    for (uint32_t i = 0; i < frame->vertex_count; i++) {
       const gx_frame_vertex *v = &frame->vertices[i];
       for (unsigned c = 0; c < 4; c++) {
          write_float(cursor + c * 4u, v->position[c]);
       }
       memcpy(cursor + 16u, v->color, 4);
-      cursor += GX_PACKET_VERTEX_SIZE;
-      for (uint32_t t = 0; t < texcoords; t++) {
-         for (unsigned c = 0; c < 3; c++) {
-            write_float(cursor + c * 4u, v->texcoords[t][c]);
+      memset(cursor + GX_PACKET_VERTEX_SIZE, 0, record_size - GX_PACKET_VERTEX_SIZE);
+      cursor += record_size;
+   }
+   for (uint32_t d = 0; d < frame->draw_count; d++) {
+      const gx_frame_draw *draw = &frame->draws[d];
+      const uint32_t sets = draw_texcoords(frame, draw);
+      for (uint32_t i = 0; i < draw->count && sets > 0; i++) {
+         const uint32_t vertex = draw->first + i;
+         const uint64_t set = (uint64_t) draw->texcoord_first + (uint64_t) i * sets;
+         if (vertex >= frame->vertex_count || set + sets > frame->texcoord_count) {
+            break;
          }
-         cursor += GX_PACKET_TEXCOORD_SIZE;
+         uint8_t *out = vertex_records + vertex * record_size + GX_PACKET_VERTEX_SIZE;
+         for (uint32_t t = 0; t < sets; t++) {
+            for (unsigned c = 0; c < 3; c++) {
+               write_float(out + c * 4u, frame->texcoords[set + t][c]);
+            }
+            out += GX_PACKET_TEXCOORD_SIZE;
+         }
       }
    }
    *written = size;
@@ -753,21 +817,38 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
       memcpy(frame->state_records[i], cursor, GX_PACKET_STATE_SIZE);
       cursor += GX_PACKET_STATE_SIZE;
    }
+   const uint8_t *const vertex_records = cursor;
+   const size_t record_size = GX_PACKET_VERTEX_SIZE + texcoords * GX_PACKET_TEXCOORD_SIZE;
    for (uint32_t i = 0; i < vertices; i++) {
       gx_frame_vertex *v = &frame->vertices[i];
       for (unsigned c = 0; c < 4; c++) {
          v->position[c] = read_float(cursor + c * 4u);
       }
       memcpy(v->color, cursor + 16u, 4);
-      cursor += GX_PACKET_VERTEX_SIZE;
-      memset(v->texcoords, 0, sizeof(v->texcoords));
-      for (uint32_t t = 0; t < texcoords; t++) {
-         for (unsigned c = 0; c < 3; c++) {
-            v->texcoords[t][c] = read_float(cursor + c * 4u);
+      cursor += record_size;
+   }
+   /* Each draw keeps the sets its state generates, packed in draw order. */
+   uint32_t pool = 0;
+   for (uint32_t d = 0; d < draws; d++) {
+      gx_frame_draw *draw = &frame->draws[d];
+      const uint32_t sets = frame->states[draw->state].texcoords;
+      draw->texcoord_first = pool;
+      if ((uint64_t) draw->count * sets > GX_FRAME_MAX_TEXCOORD_SETS - pool) {
+         return false;
+      }
+      for (uint32_t i = 0; i < draw->count; i++) {
+         const uint8_t *in =
+            vertex_records + (draw->first + i) * record_size + GX_PACKET_VERTEX_SIZE;
+         for (uint32_t t = 0; t < sets; t++) {
+            for (unsigned c = 0; c < 3; c++) {
+               frame->texcoords[pool][c] = read_float(in + c * 4u);
+            }
+            in += GX_PACKET_TEXCOORD_SIZE;
+            pool++;
          }
-         cursor += GX_PACKET_TEXCOORD_SIZE;
       }
    }
+   frame->texcoord_count = pool;
    frame->draw_count = draws;
    frame->vertex_count = vertices;
    frame->state_count = states;
