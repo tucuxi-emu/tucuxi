@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Fixed
+
+- `addic` reads r0 when rA is 0. It took rA = 0 as the literal 0, the rule
+  for `addi` and address forms only, so `lis r0` / `addic rD, r0` built a
+  wrong value. A homebrew Tetris game faulted on such a pointer during
+  start-up and then looped in libogc's reset; it now draws.
+
 ## [0.2.1] - 2026-12-18 (preview)
 
 A small update to 0.2.0: libogc homebrew from outside the project runs on a

@@ -1371,8 +1371,8 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       cpu->gpr[rd] = (ra ? cpu->gpr[ra] : 0u) + (simm << 16);
       break;
 
-   case 12: { /* addic */
-      const uint64_t sum = (uint64_t) (ra ? cpu->gpr[ra] : 0u) +
+   case 12: { /* addic: rA, never rA|0 (r0 is read) */
+      const uint64_t sum = (uint64_t) cpu->gpr[ra] +
                            (uint32_t) (int32_t) (int16_t) (instruction & 0xFFFFu);
       cpu->gpr[rd] = (uint32_t) sum;
       set_xer_ca(cpu, (sum >> 32) != 0);
