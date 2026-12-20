@@ -35,7 +35,8 @@
 /* Bytes per state uniform block (GX2_UNIFORM_BLOCK_ALIGNMENT). */
 #define UNIFORM_STRIDE 256u
 /* Bytes per vertex in the coordinate buffer: eight vec3. */
-#define COORD_STRIDE (GX_FRAME_TEXCOORDS * 3u * sizeof(float))
+/** Bytes of one texture coordinate set (s, t, q) in the coordinate pool. */
+#define COORD_SET_SIZE (3u * sizeof(float))
 /* Arena alignment for texture images: a multiple of several GX2 surface
  * alignments. An image whose own alignment is larger gets its own. */
 #define ARENA_ALIGN 0x2000u
@@ -70,13 +71,13 @@ primitive_mode(uint32_t primitive)
 }
 
 static bool
-create_buffer(GX2RBuffer *buffer, uint32_t element_size)
+create_buffer(GX2RBuffer *buffer, uint32_t element_size, uint32_t elements)
 {
    memset(buffer, 0, sizeof(*buffer));
    buffer->flags = GX2R_RESOURCE_BIND_VERTEX_BUFFER | GX2R_RESOURCE_USAGE_CPU_READ |
                    GX2R_RESOURCE_USAGE_CPU_WRITE | GX2R_RESOURCE_USAGE_GPU_READ;
    buffer->elemSize = element_size;
-   buffer->elemCount = GX_FRAME_MAX_VERTICES;
+   buffer->elemCount = elements;
    return GX2RCreateBuffer(buffer);
 }
 
@@ -254,9 +255,10 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
        !WHBGfxInitShaderAttribute(&renderer->group, "aColour", 1, 0,
                                   GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
        !WHBGfxInitFetchShader(&renderer->group) ||
-       !create_buffer(&renderer->positions, 4 * sizeof(float)) ||
-       !create_buffer(&renderer->colours, 4 * sizeof(float)) ||
-       !create_buffer(&renderer->coords, COORD_STRIDE) || !renderer->white.surface.image) {
+       !create_buffer(&renderer->positions, 4 * sizeof(float), GX_FRAME_MAX_VERTICES) ||
+       !create_buffer(&renderer->colours, 4 * sizeof(float), GX_FRAME_MAX_VERTICES) ||
+       !create_buffer(&renderer->coords, COORD_SET_SIZE, GX_FRAME_MAX_TEXCOORD_SETS) ||
+       !renderer->white.surface.image) {
       gx2_renderer_free(renderer);
       return false;
    }
@@ -575,6 +577,23 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
 }
 
 
+/* Unlock a vertex buffer, flushing only the `used` bytes written: the
+ * buffers hold a whole frame's worth, mostly unused. */
+static void
+unlock_used(GX2RBuffer *buffer, void *data, uint32_t used)
+{
+   if (!data) {
+      return;
+   }
+   GX2RUnlockBufferEx(buffer, (GX2RResourceFlags) (GX2R_RESOURCE_DISABLE_CPU_INVALIDATE |
+                                                   GX2R_RESOURCE_DISABLE_GPU_INVALIDATE));
+   if (used) {
+      GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_CPU |
+                                         GX2_INVALIDATE_MODE_ATTRIBUTE_BUFFER),
+                    data, used);
+   }
+}
+
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
                     const gx_frame_textures *textures, gx_texture_cache *texture_cache)
@@ -601,20 +620,16 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
          for (unsigned c = 0; c < 4; c++) {
             colours[i * 4u + c] = v->color[c] / 255.0f;
          }
-         memcpy(coords + i * (COORD_STRIDE / sizeof(float)), v->texcoords, COORD_STRIDE);
       }
+      /* The pool is uploaded as it is: each draw binds its own part. */
+      memcpy(coords, frame->texcoords, frame->texcoord_count * COORD_SET_SIZE);
       memcpy(renderer->draws, frame->draws, frame->draw_count * sizeof(frame->draws[0]));
       renderer->draw_count = frame->draw_count;
    }
-   if (positions) {
-      GX2RUnlockBufferEx(&renderer->positions, 0);
-   }
-   if (colours) {
-      GX2RUnlockBufferEx(&renderer->colours, 0);
-   }
-   if (coords) {
-      GX2RUnlockBufferEx(&renderer->coords, 0);
-   }
+   const uint32_t vertex_bytes = frame->vertex_count * 4u * sizeof(float);
+   unlock_used(&renderer->positions, positions, vertex_bytes);
+   unlock_used(&renderer->colours, colours, vertex_bytes);
+   unlock_used(&renderer->coords, coords, frame->texcoord_count * COORD_SET_SIZE);
 
    /* States: shader lookups (new shaders are queued for compiling),
     * uniforms and textures. */
@@ -769,10 +784,6 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
 static void
 draw_draws(gx2_renderer *renderer)
 {
-   GX2RSetAttributeBuffer(&renderer->positions, 0, renderer->positions.elemSize, 0);
-   GX2RSetAttributeBuffer(&renderer->colours, 1, renderer->colours.elemSize, 0);
-   GX2RSetAttributeBuffer(&renderer->coords, 2, renderer->coords.elemSize, 0);
-
    for (uint32_t i = 0; i < renderer->draw_count; i++) {
       const gx_frame_draw *draw = &renderer->draws[i];
       const uint32_t s = draw->state < renderer->state_count ? draw->state : 0;
@@ -807,7 +818,17 @@ draw_draws(gx2_renderer *renderer)
          GX2SetPixelShader(renderer->group.pixelShader);
          renderer->fallback_draws++;
       }
-      GX2DrawEx(primitive_mode(draw->primitive), draw->count, draw->first, 1);
+      /* Each draw binds its own vertices and coordinates and draws from 0:
+       * its coordinate sets are packed with its state's count as stride. */
+      GX2RSetAttributeBuffer(&renderer->positions, 0, renderer->positions.elemSize,
+                             draw->first * renderer->positions.elemSize);
+      GX2RSetAttributeBuffer(&renderer->colours, 1, renderer->colours.elemSize,
+                             draw->first * renderer->colours.elemSize);
+      if (state->texcoords > 0) {
+         GX2RSetAttributeBuffer(&renderer->coords, 2, state->texcoords * COORD_SET_SIZE,
+                                draw->texcoord_first * COORD_SET_SIZE);
+      }
+      GX2DrawEx(primitive_mode(draw->primitive), draw->count, 0, 1);
    }
 }
 

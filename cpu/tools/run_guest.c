@@ -257,19 +257,6 @@ nand_setup_close(nand_setup *setup)
    }
 }
 
-/* Texture coordinates the state of the draw holding vertex `index` uses. */
-static unsigned
-vertex_texcoords(const gx_frame *frame, uint32_t index)
-{
-   for (uint32_t d = 0; d < frame->draw_count; d++) {
-      const gx_frame_draw *draw = &frame->draws[d];
-      if (index >= draw->first && index - draw->first < draw->count) {
-         return frame->states[draw->state].texcoords;
-      }
-   }
-   return 0;
-}
-
 /* Decode a texture map with the GPU's palettes and print its first row (at
  * most 8 texels) as RRGGBBAA. Decoding uses TMEM as it is at the end of the
  * run, which is the palette the draw saw unless the program reloaded it. */
@@ -893,9 +880,11 @@ main(int argc, char **argv)
       printf("gx frame v%u clip=(%.3f,%.3f,%.3f,%.3f) rgba=%u,%u,%u,%u", i,
              v->position[0], v->position[1], v->position[2], v->position[3],
              v->color[0], v->color[1], v->color[2], v->color[3]);
-      for (unsigned t = 0; t < vertex_texcoords(frame, i); t++) {
-         printf(" tex%u=(%.3f,%.3f,%.3f)", t, v->texcoords[t][0], v->texcoords[t][1],
-                v->texcoords[t][2]);
+      uint32_t sets = 0;
+      const float *coords = gx_frame_vertex_texcoords(frame, i, &sets);
+      for (uint32_t t = 0; t < sets; t++) {
+         printf(" tex%u=(%.3f,%.3f,%.3f)", t, coords[t * 3u], coords[t * 3u + 1u],
+                coords[t * 3u + 2u]);
       }
       printf("\n");
    }

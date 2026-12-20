@@ -25,6 +25,11 @@ semantic versioning once there is a release to version.
   draws one quad per `GX_Begin` lost the rest: Wii Static draws about
   87,000 quads a frame and showed a 4-pixel strip of its noise. The
   16,384-vertex pool is now the limit (about 4,000 quads, a 24-pixel strip).
+- A frame holds 393,216 vertices instead of 16,384, so Wii Static shows its
+  whole screen of noise on the Wii U. A frame vertex is now its position and
+  colour (20 bytes instead of 116); texture coordinates are packed per draw,
+  only the sets its state generates, and the renderer binds each draw's part
+  with that stride. A frame takes 13.3 MB. The packet format is unchanged.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

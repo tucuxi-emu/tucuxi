@@ -308,8 +308,8 @@ fill_round_trip_frame(gx_frame *frame)
    frame->vertex_count = 4;
    frame->state_count = 2;
    frame->flags = GX_FRAME_FLAG_UNTRANSFORMED;
-   frame->draws[0] = (gx_frame_draw) { GX_PRIMITIVE_TRIANGLES, 0, 3, 0 };
-   frame->draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1, 1 };
+   frame->draws[0] = (gx_frame_draw) { GX_PRIMITIVE_TRIANGLES, 0, 3, 0, 0 };
+   frame->draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1, 1, 6 };
    memset(frame->states, 0, 2 * sizeof(frame->states[0]));
    gx_draw_state *state = &frame->states[0];
    state->gen.texgens = 2;
@@ -338,15 +338,20 @@ fill_round_trip_frame(gx_frame *frame)
    state->alpha.comp1 = 7;
    frame->states[1].gen.tev_stages = 1;
    frame->states[1].texcoords = 1;
+   /* Pool: two sets for each vertex of draw 0, one for draw 1's vertex. */
+   frame->texcoord_count = 7;
+   memset(frame->texcoords, 0, 7 * sizeof(frame->texcoords[0]));
    for (unsigned i = 0; i < 4; i++) {
-      memset(frame->vertices[i].texcoords, 0, sizeof(frame->vertices[i].texcoords));
+      float (*sets)[3] = &frame->texcoords[i < 3 ? i * 2u : 6u];
       for (unsigned c = 0; c < 4; c++) {
          frame->vertices[i].position[c] = (float) i - 0.5f * (float) c;
       }
       frame->vertices[i].color[0] = (uint8_t) (i * 40u);
       frame->vertices[i].color[3] = 0x7Fu;
-      frame->vertices[i].texcoords[0][0] = (float) i * 0.25f;
-      frame->vertices[i].texcoords[1][2] = 2.0f + (float) i;
+      sets[0][0] = (float) i * 0.25f;
+      if (i < 3) {
+         sets[1][2] = 2.0f + (float) i;
+      }
    }
 }
 
@@ -379,8 +384,16 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(decoded.vertices[3].position[2] == 2.0f);
    GX_CHECK(decoded.vertices[2].color[0] == 80u);
    GX_CHECK(decoded.vertices[1].color[3] == 0x7Fu);
-   GX_CHECK(decoded.vertices[3].texcoords[0][0] == 0.75f);
-   GX_CHECK(decoded.vertices[3].texcoords[1][2] == 5.0f);
+   /* Each draw keeps the sets its state generates: two for vertices 0-2,
+    * one for vertex 3, whose second set is zero in the packet. */
+   GX_CHECK(decoded.texcoord_count == 7u);
+   uint32_t sets = 0;
+   const float *coords = gx_frame_vertex_texcoords(&decoded, 2, &sets);
+   GX_CHECK(sets == 2u && coords[0] == 0.5f && coords[5] == 4.0f);
+   coords = gx_frame_vertex_texcoords(&decoded, 3, &sets);
+   GX_CHECK(sets == 1u && coords[0] == 0.75f);
+   const uint8_t *last_set = bytes + SIZE - GX_PACKET_TEXCOORD_SIZE;
+   GX_CHECK(last_set[0] == 0u && last_set[8] == 0u && last_set[11] == 0u);
 
    const gx_draw_state *state = &decoded.states[0];
    GX_CHECK(state->gen.texgens == 2u);
@@ -618,11 +631,16 @@ GX_TEST(frame_builder_carries_texcoords_and_draw_state)
    GX_CHECK((s_frame.flags & GX_FRAME_FLAG_TEXGEN_UNSUPPORTED) == 0u);
 
    for (unsigned i = 0; i < 3; i++) {
-      GX_CHECK(near(s_frame.vertices[i].texcoords[0][0], first[i][0]));
-      GX_CHECK(near(s_frame.vertices[i].texcoords[0][1], first[i][1]));
-      GX_CHECK(near(s_frame.vertices[i].texcoords[0][2], 1.0f));
-      GX_CHECK(s_frame.vertices[i].texcoords[1][0] == 0.0f);
+      uint32_t sets = 0;
+      const float *coords = gx_frame_vertex_texcoords(&s_frame, i, &sets);
+      GX_CHECK(sets == 1u);
+      GX_CHECK(near(coords[0], first[i][0]));
+      GX_CHECK(near(coords[1], first[i][1]));
+      GX_CHECK(near(coords[2], 1.0f));
    }
+   /* One set per vertex, packed: 3 + 3 for draw 0, 3 for draw 1. */
+   GX_CHECK(s_frame.texcoord_count == 9u);
+   GX_CHECK(s_frame.draws[1].texcoord_first == 6u);
 
    const gx_draw_state *a = &s_frame.states[0];
    GX_CHECK(a->gen.texgens == 1u);
@@ -664,8 +682,9 @@ GX_TEST(frame_builder_flags_unsupported_texgens)
    decode(&builder, &decoder, &s);
    GX_CHECK(s_frame.draw_count == 1u);
    GX_CHECK((s_frame.flags & GX_FRAME_FLAG_TEXGEN_UNSUPPORTED) != 0u);
-   GX_CHECK(s_frame.vertices[0].texcoords[0][0] == 0.0f);
-   GX_CHECK(s_frame.vertices[0].texcoords[0][2] == 1.0f);
+   uint32_t sets = 0;
+   const float *set = gx_frame_vertex_texcoords(&s_frame, 0, &sets);
+   GX_CHECK(sets == 1u && set[0] == 0.0f && set[2] == 1.0f);
 }
 
 /* Guest memory for TLUT tests: a palette at 0x9000, a C8 image at 0xA000. */
@@ -985,4 +1004,98 @@ GX_TEST(frame_builder_does_not_merge_across_state_or_efb_copy)
    GX_CHECK(s_frame.draws[0].state == 0u && s_frame.draws[1].state == 1u);
    GX_CHECK(s_frame.draws[2].state == 1u);
    GX_CHECK(s_frame.copy_count == 1u && s_frame.copies[0].draw_index == 2u);
+}
+
+/* VAT 0 with direct XYZ F32 position, RGBA8 colour 0 and ST F32 texcoord 0,
+ * and `texgens` texgens that all pass TEX0 through. */
+static void
+put_textured_quad_format(stream *s, unsigned texgens)
+{
+   put_cp(s, 0x50, 0x00002200u); /* VCD_LO: POS, CLR0 direct */
+   put_cp(s, 0x60, 0x00000001u); /* VCD_HI: TEX0 direct */
+   put_cp(s, 0x70, 0x01216009u); /* VAT A: POS XYZ F32, CLR0 RGBA8, TEX0 ST F32 */
+   const float identity[12] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0 };
+   put_xf(s, 60u * 4u, identity, 12);
+   /* MATINDEX A and B: every texgen uses the identity at row 60. */
+   put_xf_word(s, 0x1018, (60u << 6) | (60u << 12) | (60u << 18) | (60u << 24));
+   put_xf_word(s, 0x1019, 60u | (60u << 6) | (60u << 12) | (60u << 18));
+   put_xf_word(s, 0x103F, texgens);
+   for (unsigned t = 0; t < texgens; t++) {
+      put_xf_word(s, (uint16_t) (0x1040u + t), 5u << 7); /* ST from TEX0 */
+   }
+}
+
+static void
+put_textured_quad(stream *s, float x, float y)
+{
+   put_u8(s, 0x80); /* quads, VAT 0 */
+   put_u8(s, 0x00);
+   put_u8(s, 0x04);
+   for (unsigned i = 0; i < 4; i++) {
+      put_float(s, x + (float) (i & 1u));
+      put_float(s, y + (float) (i >> 1));
+      put_float(s, 0.0f);
+      put_be32(s, 0x80808080u);
+      put_float(s, (float) (i & 1u));
+      put_float(s, (float) (i >> 1));
+   }
+}
+
+/* Decode `quads` textured quads, a row of 320 at a time. */
+static void
+decode_textured_quads(gx_fifo_decoder *decoder, uint32_t quads)
+{
+   for (uint32_t q = 0; q < quads; q++) {
+      stream s = { .length = 0 };
+      put_textured_quad(&s, (float) (q % 320u) * 2.0f, (float) (q / 320u) * 2.0f);
+      decode_more(decoder, &s);
+   }
+}
+
+GX_TEST(frame_holds_a_full_screen_of_textured_quads)
+{
+   /* Wii Static: about 87,000 2x2-pixel quads a frame, one texgen each. */
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+   stream setup = { .length = 0 };
+   put_textured_quad_format(&setup, 1);
+   decode_more(&decoder, &setup);
+
+   const uint32_t quads = 87436u;
+   decode_textured_quads(&decoder, quads);
+
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.vertex_count == quads * 4u);
+   GX_CHECK(s_frame.texcoord_count == quads * 4u);
+   uint32_t sets = 0;
+   const float *set = gx_frame_vertex_texcoords(&s_frame, quads * 4u - 1u, &sets);
+   GX_CHECK(sets == 1u && set[0] == 1.0f && set[1] == 1.0f && set[2] == 1.0f);
+   /* The last quad is number 75 of its row. */
+   GX_CHECK(s_frame.vertices[quads * 4u - 1u].position[0] == 75.0f * 2.0f + 1.0f);
+}
+
+GX_TEST(frame_drops_draws_past_the_texcoord_pool)
+{
+   /* Eight texgens a vertex fill the pool after an eighth of the vertices. */
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+   stream setup = { .length = 0 };
+   put_textured_quad_format(&setup, 8);
+   decode_more(&decoder, &setup);
+
+   const uint32_t fit = GX_FRAME_MAX_TEXCOORD_SETS / (8u * 4u);
+   decode_textured_quads(&decoder, fit + 1u);
+
+   GX_CHECK(s_frame.vertex_count == fit * 4u);
+   GX_CHECK(s_frame.texcoord_count == GX_FRAME_MAX_TEXCOORD_SETS);
+   GX_CHECK(s_frame.dropped_draws == 1u);
+   GX_CHECK(builder.last_error == GX_VERTEX_SHORT);
+   uint32_t sets = 0;
+   const float *set = gx_frame_vertex_texcoords(&s_frame, fit * 4u - 1u, &sets);
+   GX_CHECK(sets == 8u && set[21] == 1.0f && set[22] == 1.0f);
 }
