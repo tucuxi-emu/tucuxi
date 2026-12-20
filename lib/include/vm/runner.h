@@ -83,7 +83,8 @@ typedef struct vm_runner
 } vm_runner;
 
 /**
- * @brief Start the guest thread on `core`.
+ * @brief Start the guest thread on `core`, one priority step below the
+ * calling thread, so a guest that never waits cannot starve it.
  *
  * @param[out] runner Runner to set up; must not move until vm_runner_join().
  * @param machine     Started machine (vm_machine_start()).

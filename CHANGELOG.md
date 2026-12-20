@@ -46,6 +46,14 @@ semantic versioning once there is a release to version.
   colour (20 bytes instead of 116); texture coordinates are packed per draw,
   only the sets its state generates, and the renderer binds each draw's part
   with that stride. A frame takes 13.3 MB. The packet format is unchanged.
+- The guest thread runs one priority step below the thread that starts it.
+  With the recompiler it shares core 1 with the main thread, at the same
+  priority, and a guest slower than real time never sleeps: the main
+  thread, which reads the GamePad (HOME), runs ProcUI and presents, got
+  the CPU only when the scheduler switched to it. Under Wii Static the main
+  loop read the GamePad about 33 times a second, and one run stopped
+  answering, HOME included. It now reads it about 57 times a second, with
+  the same guest speed (5.3 MIPS).
 
 ## [0.2.1] - 2026-12-18 (preview)
 
