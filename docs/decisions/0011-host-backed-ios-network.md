@@ -1,7 +1,7 @@
 # ADR 0011 — Host-backed sockets behind the IOS network devices
 
 Date: 2026-12-20
-Status: accepted (host builds; the Wii U socket backend is still to come)
+Status: accepted
 
 ## Context
 
@@ -71,5 +71,10 @@ Terminate `/dev/net/ip/top` in host sockets.
 - Tests drive the real IPC mailbox and real loopback sockets. They cover the
   libogc startup sequence, TCP listen/accept/connect/send/recv, UDP source
   addressing, interface options and close cleanup. The libogc fixture drives
-  `net_init_async()` plus `if_config()` and a full TCP echo. A Wii U run still
-  needs a `nsysnet` backend and hardware verification.
+  `net_init_async()` plus `if_config()` and a full TCP echo.
+- The Wii U build compiles the same backend: wut exposes nsysnet through the
+  BSD calls (starting the socket library and `ACConnectAsync` before
+  `main`, and mapping `fcntl(O_NONBLOCK)` to `SO_NONBLOCK`). Only the
+  address differs: it comes from `ACGetAssignedAddress`, with a /24 netmask
+  and no gateway, since nn::ac reports neither. `net_probe` passes on a
+  retail Wii U (2026-12-20).

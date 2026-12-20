@@ -21,6 +21,13 @@ semantic versioning once there is a release to version.
   cleanup; a libogc fixture runs the same chain through `net_init_async()`
   (the blocking `net_init()` still needs the open guest LWP wake) plus a TCP
   echo.
+- Networking on the Wii U. The Wii U build now uses the same socket backend
+  as the host: wut's BSD calls over nsysnet, which start the socket library
+  and the console's network connection before `main`; the address comes
+  from nn::ac (`ACGetAssignedAddress`; the guest sees a /24 and no
+  gateway). On a retail Wii U, LibreShop initializes its network and shows
+  the console's address, and the `net_probe` fixture completes its TCP
+  echo over loopback.
 
 ### Fixed
 
