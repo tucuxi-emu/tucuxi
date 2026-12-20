@@ -205,8 +205,9 @@ WII_TEST(gpu_copy_to_xfb_ends_frame_before_draw_done)
    WII_CHECK_U32(f->gpu.frames_completed, 2u);
    const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
    WII_CHECK(frame != NULL);
-   WII_CHECK_U32(frame->draw_count, 2u);
-   WII_CHECK_U32(frame->draws[1].first, 3u);
+   /* The second frame's two triangles share a state: one draw. */
+   WII_CHECK_U32(frame->draw_count, 1u);
+   WII_CHECK_U32(frame->draws[0].count, 6u);
    fixture_free(f);
 }
 

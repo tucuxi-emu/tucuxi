@@ -290,10 +290,11 @@ GX_TEST(frame_collects_several_primitives_and_drops_indexed)
    gx_frame_builder builder;
    decode(&builder, &decoder, &s);
 
-   GX_CHECK(s_frame.draw_count == 2u);
+   /* The two triangles share a state, so they are collected as one draw. */
+   GX_CHECK(s_frame.draw_count == 1u);
    GX_CHECK(s_frame.vertex_count == 6u);
-   GX_CHECK(s_frame.draws[1].first == 3u);
-   GX_CHECK(s_frame.draws[1].count == 3u);
+   GX_CHECK(s_frame.draws[0].first == 0u);
+   GX_CHECK(s_frame.draws[0].count == 6u);
    GX_CHECK(s_frame.dropped_draws == 1u);
    GX_CHECK(builder.last_error == GX_VERTEX_INDEXED);
 }
@@ -592,7 +593,7 @@ GX_TEST(frame_builder_carries_texcoords_and_draw_state)
 
    const float first[3][2] = { { 0.5f, 0.0f }, { 0.0f, 1.0f }, { 1.0f, 1.0f } };
    put_textured_triangle(&s, first);
-   put_textured_triangle(&s, first);  /* same state: shares entry 0 */
+   put_textured_triangle(&s, first);  /* same state: joins draw 0 */
    put_bp(&s, 0x28, 0x000041u);       /* stage 0 now samples TEXMAP1 */
    put_textured_triangle(&s, first);
 
@@ -608,12 +609,12 @@ GX_TEST(frame_builder_carries_texcoords_and_draw_state)
    GX_CHECK(gx_frame_builder_init(&builder, &decoder, &s_frame));
    GX_CHECK(gx_fifo_decode(&decoder, s.bytes, s.length) == GX_FIFO_OK);
 
-   GX_CHECK(s_frame.draw_count == 3u);
+   /* The first two triangles share a state and are joined into one draw. */
+   GX_CHECK(s_frame.draw_count == 2u);
    GX_CHECK(s_frame.dropped_draws == 0u);
    GX_CHECK(s_frame.state_count == 2u);
-   GX_CHECK(s_frame.draws[0].state == 0u);
-   GX_CHECK(s_frame.draws[1].state == 0u);
-   GX_CHECK(s_frame.draws[2].state == 1u);
+   GX_CHECK(s_frame.draws[0].state == 0u && s_frame.draws[0].count == 6u);
+   GX_CHECK(s_frame.draws[1].state == 1u && s_frame.draws[1].first == 6u);
    GX_CHECK((s_frame.flags & GX_FRAME_FLAG_TEXGEN_UNSUPPORTED) == 0u);
 
    for (unsigned i = 0; i < 3; i++) {
@@ -860,4 +861,128 @@ GX_TEST(frame_builder_records_efb_copies_in_draw_order)
    }
    GX_CHECK(frame.copy_count == GX_FRAME_MAX_COPIES);
    GX_CHECK(frame.dropped_copies == 2u);
+}
+
+/* One primitive of `count` vertices in VAT 0 (direct XYZ F32 position, RGBA8
+ * colour 0), each at (x, 0, 0), as a stream of its own. */
+static void
+put_list_primitive(stream *s, uint8_t opcode, uint8_t count, float x)
+{
+   put_u8(s, opcode);
+   put_u8(s, 0x00);
+   put_u8(s, count);
+   for (unsigned i = 0; i < count; i++) {
+      put_float(s, x + (float) i);
+      put_float(s, 0.0f);
+      put_float(s, 0.0f);
+      put_be32(s, 0xFFFFFFFFu);
+   }
+}
+
+/* Decode one more stream through an initialised decoder and builder. */
+static void
+decode_more(gx_fifo_decoder *decoder, const stream *s)
+{
+   GX_CHECK(gx_fifo_decode(decoder, s->bytes, s->length) == GX_FIFO_OK);
+}
+
+static void
+init_merge_builder(gx_frame_builder *builder, gx_fifo_decoder *decoder,
+                   gx_fifo_callbacks *callbacks)
+{
+   memset(callbacks, 0, sizeof(*callbacks));
+   callbacks->user = builder;
+   callbacks->on_xf = gx_frame_builder_on_xf;
+   callbacks->on_bp = gx_frame_builder_on_bp;
+   callbacks->on_primitive = gx_frame_builder_on_primitive;
+   GX_CHECK(gx_fifo_decoder_init(decoder, callbacks));
+   GX_CHECK(gx_frame_builder_init(builder, decoder, &s_frame));
+   stream setup = { .length = 0 };
+   put_pos_color_format(&setup);
+   decode_more(decoder, &setup);
+}
+
+GX_TEST(frame_builder_merges_list_draws_past_the_draw_limit)
+{
+   /* WiiStatic draws its picture as tens of thousands of one-quad
+    * GX_Begin/GX_End pairs with the same state. Each must not take a draw
+    * of its own, or everything after the first GX_FRAME_MAX_DRAWS is lost. */
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+
+   const uint32_t quads = GX_FRAME_MAX_DRAWS * 4u;
+   for (uint32_t i = 0; i < quads; i++) {
+      stream s = { .length = 0 };
+      put_list_primitive(&s, 0x80, 4, (float) i); /* quads, VAT 0 */
+      decode_more(&decoder, &s);
+   }
+
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.state_count == 1u);
+   GX_CHECK(s_frame.vertex_count == quads * 4u);
+   GX_CHECK(s_frame.draws[0].primitive == GX_PRIMITIVE_QUADS);
+   GX_CHECK(s_frame.draws[0].first == 0u);
+   GX_CHECK(s_frame.draws[0].count == quads * 4u);
+   GX_CHECK(s_frame.vertices[4u * (quads - 1u)].position[0] == (float) (quads - 1u));
+}
+
+GX_TEST(frame_builder_merges_only_independent_primitives_in_order)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+
+   stream s = { .length = 0 };
+   put_list_primitive(&s, 0x90, 3, 0.0f);  /* triangles */
+   put_list_primitive(&s, 0x90, 3, 0.0f);  /* triangles: merged */
+   put_list_primitive(&s, 0x98, 3, 0.0f);  /* triangle strip: own draw */
+   put_list_primitive(&s, 0x98, 3, 0.0f);  /* strips never merge */
+   put_list_primitive(&s, 0xA8, 2, 0.0f);  /* lines */
+   put_list_primitive(&s, 0xB8, 1, 0.0f);  /* points: other primitive */
+   put_list_primitive(&s, 0xB8, 1, 0.0f);  /* points: merged */
+   decode_more(&decoder, &s);
+
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.vertex_count == 16u);
+   GX_CHECK(s_frame.draw_count == 5u);
+   GX_CHECK(s_frame.draws[0].primitive == GX_PRIMITIVE_TRIANGLES);
+   GX_CHECK(s_frame.draws[0].first == 0u && s_frame.draws[0].count == 6u);
+   GX_CHECK(s_frame.draws[1].primitive == GX_PRIMITIVE_TRIANGLE_STRIP);
+   GX_CHECK(s_frame.draws[1].first == 6u && s_frame.draws[1].count == 3u);
+   GX_CHECK(s_frame.draws[2].first == 9u && s_frame.draws[2].count == 3u);
+   GX_CHECK(s_frame.draws[3].primitive == GX_PRIMITIVE_LINES);
+   GX_CHECK(s_frame.draws[3].count == 2u);
+   GX_CHECK(s_frame.draws[4].primitive == GX_PRIMITIVE_POINTS);
+   GX_CHECK(s_frame.draws[4].first == 14u && s_frame.draws[4].count == 2u);
+}
+
+GX_TEST(frame_builder_does_not_merge_across_state_or_efb_copy)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+
+   stream s = { .length = 0 };
+   put_list_primitive(&s, 0x90, 3, 0.0f);
+   put_bp(&s, 0x40, 0x000017u); /* Z mode changes: a new state */
+   put_list_primitive(&s, 0x90, 3, 0.0f);
+   decode_more(&decoder, &s);
+   /* An EFB copy between two equal draws must stay between them. */
+   gx_frame_builder_on_bp(&builder, GX_BP_EFB_SIZE, 63u | (31u << 10));
+   gx_frame_builder_on_bp(&builder, GX_BP_COPY_EXECUTE, 1u << 14);
+   s.length = 0;
+   put_list_primitive(&s, 0x90, 3, 0.0f);
+   decode_more(&decoder, &s);
+
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.draw_count == 3u);
+   GX_CHECK(s_frame.state_count == 2u);
+   GX_CHECK(s_frame.draws[0].state == 0u && s_frame.draws[1].state == 1u);
+   GX_CHECK(s_frame.draws[2].state == 1u);
+   GX_CHECK(s_frame.copy_count == 1u && s_frame.copies[0].draw_index == 2u);
 }
