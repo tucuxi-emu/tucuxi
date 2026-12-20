@@ -172,6 +172,63 @@ WII_TEST(ios_open_es)
    fixture_free(&fixture);
 }
 
+/* IOS runs on its own processor: a reply arrives some time after the
+ * request, never at once. libogc's net_init() starts an asynchronous chain
+ * of nine requests and only then sleeps on the queue its callback wakes;
+ * with instant replies the callback ran before the sleep and the guest
+ * never woke. */
+WII_TEST(ios_reply_waits_for_the_ios_latency)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   uint64_t tb = 1000u;
+   wii_ios_attach_timebase(&fixture.ios, &tb);
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == UINT64_MAX);
+
+   const char path[] = "/dev/es";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == 1000u + WII_IOS_REPLY_LATENCY);
+
+   uint32_t ctrl = 0;
+   tb = 1000u + WII_IOS_REPLY_LATENCY - 1u;
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK_U32(ctrl & 0x04u, 0u);
+
+   tb = 1000u + WII_IOS_REPLY_LATENCY;
+   wii_ios_tick(&fixture.ios);
+   WII_CHECK(wii_mem_read(&fixture.memory, WII_IPC_BASE + 4u, 4, &ctrl));
+   WII_CHECK_U32(ctrl & 0x04u, 0x04u);
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == UINT64_MAX);
+
+   fixture_free(&fixture);
+}
+
+/* The idle skip moves time to wii_ios_next_event(): the earlier of a queued
+ * reply and the next display interrupt. */
+WII_TEST(ios_next_event_includes_the_display)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   uint64_t tb = 0u;
+   wii_vi vi;
+   wii_vi_init(&vi, NULL, &tb);
+   wii_ios_attach_vi(&fixture.ios, &vi);
+   wii_ios_attach_timebase(&fixture.ios, &tb);
+   vi.next_event = 5000u;
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == 5000u);
+
+   const char path[] = "/dev/es";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == WII_IOS_REPLY_LATENCY);
+   vi.next_event = 10u;
+   WII_CHECK(wii_ios_next_event(&fixture.ios) == 10u);
+
+   fixture_free(&fixture);
+}
+
 /* Y1 and Y2 are status bits the guest clears by writing 1. The Nintendo
  * SDK's reply handler writes Y1 (0x34), then X2 (0x38). If IOS posts its
  * acknowledgement (Y2) in between, the X2 write must neither clear Y2 nor

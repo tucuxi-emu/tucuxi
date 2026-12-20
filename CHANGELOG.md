@@ -54,6 +54,12 @@ semantic versioning once there is a release to version.
   loop read the GamePad about 33 times a second, and one run stopped
   answering, HOME included. It now reads it about 57 times a second, with
   the same guest speed (5.3 MIPS).
+- IOS replies arrive 20 us after the request instead of at once, and the
+  idle skip stops at the next reply. libogc's blocking `net_init()` starts
+  its nine-request chain and then sleeps on the queue the last callback
+  wakes; our replies were so fast that the callback ran first and the guest
+  slept for ever. LibreShop now gets past "Initializing network" and shows
+  its IP address (it then stops at the SD card, which is not emulated).
 
 ## [0.2.1] - 2026-12-18 (preview)
 

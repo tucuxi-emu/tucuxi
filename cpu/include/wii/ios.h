@@ -18,7 +18,9 @@
  * immediately; device reads that wait for data (the Bluetooth dongle's event
  * and ACL endpoints) are deferred and complete later. Completed requests join
  * a reply queue, and ::wii_ios_tick publishes the oldest one at the next CPU
- * safe point once the guest has consumed the previous reply.
+ * safe point once the guest has consumed the previous reply and, with a
+ * timebase attached (::wii_ios_attach_timebase), ::WII_IOS_REPLY_LATENCY
+ * after the request completed.
  */
 
 #pragma once
@@ -57,6 +59,17 @@ extern "C" {
 
 /** @brief Completed requests waiting to be published to the guest. */
 #define WII_IOS_REPLY_QUEUE 32u
+
+/**
+ * @brief Timebase ticks from completing a request to publishing its reply
+ * (20 us).
+ *
+ * IOS runs on the Starlet, so a reply never arrives at once. Guests rely on
+ * that: libogc's net_init() starts nine asynchronous requests and then
+ * sleeps on the queue their final callback wakes, and with instant replies
+ * the callback ran first and the guest slept for ever.
+ */
+#define WII_IOS_REPLY_LATENCY (WII_VI_TB_HZ / 50000u)
 
 /** @brief Reads one Bluetooth endpoint can hold open at a time. */
 #define WII_IOS_BT_READS 4u
@@ -201,6 +214,10 @@ typedef struct wii_ios
    wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
    /** Physical request addresses whose replies are waiting to be published. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
+   /** Timebase at which each queued reply may be published. */
+   uint64_t reply_due[WII_IOS_REPLY_QUEUE];
+   /** The CPU's timebase; not owned, may be NULL (replies are then at once). */
+   const uint64_t *tb;
    /** Index of the oldest queued reply. */
    unsigned reply_head;
    /** Number of queued replies. */
@@ -304,6 +321,22 @@ wii_ios_attach_ai(wii_ios *ios, wii_ai *ai);
  */
 void
 wii_ios_attach_vi(wii_ios *ios, wii_vi *vi);
+
+/**
+ * @brief Attach the CPU's timebase (`&cpu->tb`), which delays each reply by
+ * ::WII_IOS_REPLY_LATENCY. Without it replies are published at once.
+ */
+void
+wii_ios_attach_timebase(wii_ios *ios, const uint64_t *tb);
+
+/**
+ * @brief Timebase of the next device event: the earliest of the oldest
+ * queued reply and the next display interrupt; UINT64_MAX for none.
+ *
+ * Matches the idle hook of wii_cpu_set_idle(), with the wii_ios as @p ctx.
+ */
+uint64_t
+wii_ios_next_event(void *ctx);
 
 /**
  * @brief Attach the host-side Wii Remote input model.

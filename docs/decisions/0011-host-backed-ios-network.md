@@ -58,6 +58,10 @@ Terminate `/dev/net/ip/top` in host sockets.
   The `net_probe` fixture therefore drives the same chain through
   `net_init_async()` and polls its callback; the IOS side needs no further
   change when the scheduler wakes sleeping threads.
+  *Later finding (2026-12-20):* the wake worked; vIOS replied so fast that
+  the whole chain, and the callback's broadcast, finished before the guest
+  reached its sleep. Replies now take `WII_IOS_REPLY_LATENCY` (20 us), and
+  `net_init()` returns.
 - The guest shares the host's network identity: no NAT, no separate DHCP
   lease, and the host's firewall applies. This is the same trade-off Dolphin
   makes.
