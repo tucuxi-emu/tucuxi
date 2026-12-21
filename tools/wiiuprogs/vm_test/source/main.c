@@ -72,11 +72,16 @@ fallback_program(wii_memory *memory)
    }
 }
 
-/* Attach the guest NAND on the SD card (which must be mounted) and log the
- * outcome. */
+/* Attach the guest NAND and the guest's SD card, both on the real SD card
+ * (which must be mounted), and log the outcome. */
 static void
 attach_nand(vm_machine *machine)
 {
+   if (vm_machine_attach_sd_card(machine)) {
+      WHBLogPrint("vm_test: SD card from sd:/wiiu/vm/sd");
+   } else {
+      WHBLogPrint("vm_test: no SD card (sd:/wiiu/vm/sd unusable)");
+   }
    int32_t installed = WII_FS_OK;
    if (!vm_machine_attach_sd_nand(machine, &installed)) {
       WHBLogPrint("vm_test: no NAND (sd:/wiiu/vm/nand unusable)");

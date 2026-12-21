@@ -39,6 +39,8 @@
 
 /** @brief Guest NAND directory on the SD card, under its mount path. */
 #define VM_SD_NAND_DIR "/wiiu/vm/nand"
+/** @brief Folder on the SD card that holds the guest's own SD card. */
+#define VM_SD_CARD_DIR "/wiiu/vm/sd"
 
 /**
  * @brief Everything one running guest needs.
@@ -65,6 +67,7 @@ typedef struct vm_machine
    wii_ios ios;           /**< vIOS: IPC and its devices. */
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
+   wii_sd *sd;            /**< Guest SD card, or NULL (vm_machine_attach_sd_card()). */
    wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
    unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
    vm_codegen codegen;    /**< Codegen area, valid once the recompiler is enabled. */
@@ -116,6 +119,19 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
  */
 bool
 vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed);
+
+/**
+ * @brief Put the folder sd:/wiiu/vm/sd in the guest's front SD slot.
+ *
+ * The guest sees a FAT32 card holding that folder's files (wii/sd.h);
+ * vm_machine_destroy() writes its changes back. Creates the folder on first
+ * use. The SD card must be mounted and stay mounted until then.
+ *
+ * @param machine Machine from vm_machine_init().
+ * @return false if the folder cannot be read; the slot stays empty.
+ */
+bool
+vm_machine_attach_sd_card(vm_machine *machine);
 
 /**
  * @brief Load a DOL from a host file into guest memory.

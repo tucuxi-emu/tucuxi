@@ -101,6 +101,20 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
    return true;
 }
 
+bool
+vm_machine_attach_sd_card(vm_machine *machine)
+{
+   char path[WII_NAND_ROOT_MAX];
+   snprintf(path, sizeof(path), "%s/wiiu", WHBGetSdCardMountPath());
+   mkdir(path, 0777);
+   snprintf(path, sizeof(path), "%s/wiiu/vm", WHBGetSdCardMountPath());
+   mkdir(path, 0777);
+   snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
+   machine->sd = wii_sd_open(path);
+   wii_ios_attach_sd(&machine->ios, machine->sd);
+   return machine->sd != NULL;
+}
+
 vm_load_result
 vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char *error,
                     size_t error_size)
@@ -207,6 +221,12 @@ vm_machine_destroy(vm_machine *machine)
    }
    if (machine->have_nand) {
       wii_nand_close_all(&machine->nand);
+   }
+   if (machine->sd) {
+      /* The guest has stopped: write its changes back to sd:/wiiu/vm/sd. */
+      (void) wii_sd_sync(machine->sd, NULL);
+      wii_sd_close(machine->sd);
+      machine->sd = NULL;
    }
    wii_net_shutdown(&machine->net);
    vm_memory_destroy(&machine->memory);

@@ -1485,6 +1485,293 @@ net_kd_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_leng
    return wii_mem_write(ios->memory, guest, 4, 0) ? 0 : NET_RESULT_INVALID;
 }
 
+/* ---- /dev/sdio/slot0 --------------------------------------------------- *
+ *
+ * The layout follows libogc's wiisd.c (the caller) and WiiBrew's
+ * "/dev/sdio". IOS reports a card it already brought up, so the guest only
+ * reads the CSD, selects the card, sets the block length and bus width and
+ * then moves sectors with CMD18/CMD25. Command responses are four words;
+ * R2 (CID, CSD) is the 128-bit register without its CRC byte, low word
+ * first, which is how libogc's TRAN_SPEED and CCC macros index it. */
+
+#define SDIO_IOCTL_WRITEHCREG 0x01u
+#define SDIO_IOCTL_READHCREG  0x02u
+#define SDIO_IOCTL_RESETCARD  0x04u
+#define SDIO_IOCTL_SETCLK     0x06u
+#define SDIO_IOCTL_SENDCMD    0x07u
+#define SDIO_IOCTL_SETBUSWIDTH 0x08u
+#define SDIO_IOCTL_GETSTATUS  0x0Bu
+#define SDIO_IOCTL_GETOCR     0x0Cu
+
+#define SDIO_STATUS_INSERTED    0x00000001u
+#define SDIO_STATUS_INITIALIZED 0x00010000u
+#define SDIO_STATUS_SDHC        0x00100000u
+
+#define SDIO_RCA 0x0001u
+/* R1 card status: ready for data, in the transfer state. */
+#define SDIO_R1_TRANSFER 0x00000900u
+#define SDIO_R1_APP_CMD  0x00000020u
+#define SDIO_OCR 0xC0FF8000u /* powered up, high capacity, 2.7-3.6 V */
+#define SDIO_REQUEST_SIZE 36u
+#define SDIO_RESPONSE_SIZE 16u
+#define SDIO_MAX_TRANSFER (128u * 1024u)
+
+/* A 128-bit register given as its 16 bytes, most significant first, laid
+ * out as IOS returns it: bits 127..8 (no CRC), lowest word first. */
+static void
+sdio_r2(const uint8_t reg[16], uint32_t response[4])
+{
+   for (unsigned w = 0; w < 4; w++) {
+      /* Word w holds bits 8 + 32w + 31 .. 8 + 32w. */
+      const unsigned top = 15u - 1u - 4u * w; /* byte index of its MSB */
+      uint32_t value = 0;
+      for (unsigned b = 0; b < 4; b++) {
+         const int index = (int) top - 3 + (int) b;
+         value = (value << 8) | (index >= 0 ? reg[index] : 0u);
+      }
+      response[w] = value;
+   }
+}
+
+static void
+sdio_csd(const wii_sd *sd, uint32_t response[4])
+{
+   /* CSD version 2.0: capacity (C_SIZE + 1) * 512 KiB. Command classes
+    * 0x1B5 leave out class 10, so libogc does not try CMD6 high speed. */
+   const uint32_t c_size = wii_sd_sectors(sd) / 1024u - 1u;
+   const uint8_t csd[16] = {
+      0x40, 0x0E, 0x00, 0x32, 0x1B, 0x59, 0x00,
+      (uint8_t) ((c_size >> 16) & 0x3Fu), (uint8_t) (c_size >> 8), (uint8_t) c_size,
+      0x7F, 0x80, 0x0A, 0x40, 0x00, 0x01,
+   };
+   sdio_r2(csd, response);
+}
+
+static void
+sdio_cid(uint32_t response[4])
+{
+   const uint8_t cid[16] = { 0x03, 'S', 'D', 'T', 'U', 'C', 'U', 'X', 0x10,
+                             0x00, 0x00, 0x00, 0x01, 0x01, 0x9A, 0x01 };
+   sdio_r2(cid, response);
+}
+
+/* Run one SD command. @p buffer is the guest data buffer (0 for none).
+ * Returns the IOS result; fills @p response. */
+static int32_t
+sdio_command(wii_ios *ios, uint32_t cmd, uint32_t arg, uint32_t blocks, uint32_t block_size,
+             uint32_t buffer, uint32_t buffer_length, uint32_t response[4])
+{
+   const bool app = ios->sdio_app_cmd;
+   ios->sdio_app_cmd = false;
+   memset(response, 0, 4u * sizeof(*response));
+
+   switch (cmd) {
+   case 0u: /* GO_IDLE_STATE */
+      return 0;
+   case 2u: /* ALL_SEND_CID */
+   case 10u: /* SEND_CID */
+      sdio_cid(response);
+      return 0;
+   case 3u: /* SEND_RELATIVE_ADDR */
+      response[0] = SDIO_RCA << 16;
+      return 0;
+   case 8u: /* SEND_IF_COND: echo the voltage and check pattern */
+      response[0] = arg & 0xFFFu;
+      return 0;
+   case 9u: /* SEND_CSD */
+      sdio_csd(ios->sd, response);
+      return 0;
+   case 41u: /* SD_SEND_OP_COND (ACMD41) */
+      response[0] = SDIO_OCR;
+      return app ? 0 : (int32_t) IPC_RESULT_INVALID;
+   case 55u: /* APP_CMD */
+      ios->sdio_app_cmd = true;
+      response[0] = SDIO_R1_TRANSFER | SDIO_R1_APP_CMD;
+      return 0;
+   case 6u: /* ACMD6 bus width; CMD6 SWITCH_FUNC is not offered (CSD) */
+   case 7u: /* SELECT/DESELECT_CARD */
+   case 12u: /* STOP_TRANSMISSION */
+   case 13u: /* SEND_STATUS */
+   case 16u: /* SET_BLOCKLEN */
+      response[0] = SDIO_R1_TRANSFER;
+      return (cmd == 6u && !app) ? (int32_t) IPC_RESULT_INVALID : 0;
+   case 17u: /* READ_SINGLE_BLOCK */
+   case 18u: /* READ_MULTIPLE_BLOCK */
+   case 24u: /* WRITE_BLOCK */
+   case 25u: /* WRITE_MULTIPLE_BLOCK */ {
+      const bool write = cmd >= 24u;
+      const uint32_t count = cmd == 17u || cmd == 24u ? 1u : blocks;
+      const uint64_t bytes = (uint64_t) count * WII_SD_SECTOR;
+      if (block_size != WII_SD_SECTOR || count == 0 || bytes > SDIO_MAX_TRANSFER ||
+          bytes > buffer_length || !buffer || !wii_mem_is_mapped(ios->memory, buffer, bytes)) {
+         return (int32_t) IPC_RESULT_INVALID;
+      }
+      static uint8_t data[SDIO_MAX_TRANSFER];
+      bool ok;
+      if (write) {
+         ok = wii_mem_read_bytes(ios->memory, buffer, data, (size_t) bytes) &&
+              wii_sd_write(ios->sd, arg, count, data);
+      } else {
+         ok = wii_sd_read(ios->sd, arg, count, data) &&
+              wii_mem_write_bytes(ios->memory, buffer, data, (size_t) bytes);
+      }
+      response[0] = SDIO_R1_TRANSFER;
+      return ok ? 0 : (int32_t) IPC_RESULT_INVALID;
+   }
+   default:
+      return (int32_t) IPC_RESULT_INVALID;
+   }
+}
+
+/* Read a SENDCMD request block; false if it is not mapped. */
+static bool
+sdio_read_request(wii_ios *ios, uint32_t guest, uint32_t words[9])
+{
+   if (!guest || !wii_mem_is_mapped(ios->memory, guest, SDIO_REQUEST_SIZE)) {
+      return false;
+   }
+   for (unsigned i = 0; i < 9; i++) {
+      if (!wii_mem_read(ios->memory, guest + 4u * i, 4, &words[i])) {
+         return false;
+      }
+   }
+   return true;
+}
+
+static void
+sdio_write_response(wii_ios *ios, uint32_t guest, uint32_t length, const uint32_t response[4])
+{
+   if (!guest || length < SDIO_RESPONSE_SIZE ||
+       !wii_mem_is_mapped(ios->memory, guest, SDIO_RESPONSE_SIZE)) {
+      return;
+   }
+   for (unsigned i = 0; i < 4; i++) {
+      (void) wii_mem_write(ios->memory, guest + 4u * i, 4, response[i]);
+   }
+}
+
+static uint32_t
+sdio_hcr_read(const wii_ios *ios, uint32_t reg, uint32_t size)
+{
+   uint32_t value = 0;
+   for (uint32_t i = 0; i < size && reg + i < sizeof(ios->sdio_hcr); i++) {
+      value |= (uint32_t) ios->sdio_hcr[reg + i] << (8u * i);
+   }
+   return value;
+}
+
+static void
+sdio_hcr_write(wii_ios *ios, uint32_t reg, uint32_t size, uint32_t value)
+{
+   if (reg == 0x2Fu) {
+      value = 0; /* software reset completes at once */
+   } else if (reg == 0x2Cu) {
+      value |= (value & 1u) << 1; /* internal clock enabled: stable */
+   }
+   for (uint32_t i = 0; i < size && reg + i < sizeof(ios->sdio_hcr); i++) {
+      ios->sdio_hcr[reg + i] = (uint8_t) (value >> (8u * i));
+   }
+}
+
+static int32_t
+sdio_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
+           uint32_t output, uint32_t output_length)
+{
+   const uint32_t in = physical_to_guest(input);
+   const uint32_t out = physical_to_guest(output);
+   switch (ioctl) {
+   case SDIO_IOCTL_GETSTATUS: {
+      const uint32_t status =
+         ios->sd ? SDIO_STATUS_INSERTED | SDIO_STATUS_INITIALIZED | SDIO_STATUS_SDHC : 0u;
+      const uint32_t guest = fs_buffer(ios, output, output_length, 4);
+      return guest && wii_mem_write(ios->memory, guest, 4, status) ? 0
+                                                                    : (int32_t) IPC_RESULT_INVALID;
+   }
+   case SDIO_IOCTL_RESETCARD: {
+      if (!ios->sd) {
+         return (int32_t) IPC_RESULT_INVALID;
+      }
+      const uint32_t guest = fs_buffer(ios, output, output_length, 4);
+      return guest && wii_mem_write(ios->memory, guest, 4, SDIO_RCA << 16)
+                ? 0
+                : (int32_t) IPC_RESULT_INVALID;
+   }
+   case SDIO_IOCTL_GETOCR: {
+      const uint32_t guest = fs_buffer(ios, output, output_length, 4);
+      return guest && wii_mem_write(ios->memory, guest, 4, SDIO_OCR)
+                ? 0
+                : (int32_t) IPC_RESULT_INVALID;
+   }
+   case SDIO_IOCTL_WRITEHCREG:
+   case SDIO_IOCTL_READHCREG: {
+      uint32_t reg = 0;
+      uint32_t size = 0;
+      uint32_t value = 0;
+      if (!in || input_length < 24u || !wii_mem_read(ios->memory, in, 4, &reg) ||
+          !wii_mem_read(ios->memory, in + 12u, 4, &size) ||
+          !wii_mem_read(ios->memory, in + 16u, 4, &value) || reg >= 0x100u || size > 4u) {
+         return (int32_t) IPC_RESULT_INVALID;
+      }
+      if (ioctl == SDIO_IOCTL_WRITEHCREG) {
+         sdio_hcr_write(ios, reg, size, value);
+         return 0;
+      }
+      const uint32_t guest = fs_buffer(ios, output, output_length, 4);
+      return guest && wii_mem_write(ios->memory, guest, 4, sdio_hcr_read(ios, reg, size))
+                ? 0
+                : (int32_t) IPC_RESULT_INVALID;
+   }
+   case SDIO_IOCTL_SETCLK:
+   case SDIO_IOCTL_SETBUSWIDTH:
+      return 0;
+   case SDIO_IOCTL_SENDCMD: {
+      uint32_t words[9];
+      uint32_t response[4];
+      if (!ios->sd || input_length < SDIO_REQUEST_SIZE || !sdio_read_request(ios, in, words)) {
+         return (int32_t) IPC_RESULT_INVALID;
+      }
+      /* The plain ioctl carries no data buffer. */
+      const int32_t result =
+         sdio_command(ios, words[0], words[3], words[4], words[5], 0, 0, response);
+      sdio_write_response(ios, out, output_length, response);
+      return result;
+   }
+   default:
+      return (int32_t) IPC_RESULT_INVALID;
+   }
+}
+
+/* SENDCMD as an ioctlv: request and data buffer in, response out. */
+static int32_t
+sdio_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
+            uint32_t vectors)
+{
+   uint32_t request = 0;
+   uint32_t request_length = 0;
+   uint32_t buffer = 0;
+   uint32_t buffer_length = 0;
+   uint32_t out = 0;
+   uint32_t out_length = 0;
+   uint32_t words[9];
+   uint32_t response[4];
+   if (ioctl != SDIO_IOCTL_SENDCMD || !ios->sd || count_in < 2u || count_io < 1u ||
+       !read_mapped_vector(ios->memory, vectors, 0, &request, &request_length) ||
+       request_length < SDIO_REQUEST_SIZE || !sdio_read_request(ios, request, words)) {
+      return (int32_t) IPC_RESULT_INVALID;
+   }
+   uint32_t data = 0;
+   if (read_vector(ios->memory, vectors + 8u, &data, &buffer_length)) {
+      buffer = buffer_length ? physical_to_guest(data) : 0u;
+   }
+   if (!read_mapped_vector(ios->memory, vectors, count_in, &out, &out_length)) {
+      out = 0;
+   }
+   const int32_t result = sdio_command(ios, words[0], words[3], words[4], words[5], buffer,
+                                       buffer_length, response);
+   sdio_write_response(ios, out, out_length, response);
+   return result;
+}
+
 /* Returns true when the request completed now, false when it was deferred. */
 static bool
 handle_ioctl(wii_ios *ios, uint32_t request)
@@ -1539,6 +1826,12 @@ handle_ioctl(wii_ios *ios, uint32_t request)
       write_request_result(ios, request,
                            (uint32_t) net_device_ioctl(ios, ioctl, input, input_length,
                                                        output, output_length));
+      return true;
+   }
+   if (ios->sdio_fd >= 0 && fd == (uint32_t) ios->sdio_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) sdio_ioctl(ios, ioctl, input, input_length, output,
+                                                 output_length));
       return true;
    }
    if (ios->net_manage_fd >= 0 && fd == (uint32_t) ios->net_manage_fd) {
@@ -2020,6 +2313,11 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
                                                         vectors));
       return true;
    }
+   if (ios->sdio_fd >= 0 && fd == (uint32_t) ios->sdio_fd) {
+      write_request_result(ios, request,
+                           (uint32_t) sdio_ioctlv(ios, ioctl, count_in, count_io, vectors));
+      return true;
+   }
    if (ios->net_manage_fd >= 0 && fd == (uint32_t) ios->net_manage_fd) {
       write_request_result(ios, request,
                            (uint32_t) net_manage_ioctlv(ios, ioctl, count_in, count_io,
@@ -2124,6 +2422,8 @@ handle_request(wii_ios *ios)
       const bool is_net_manage = strcmp(path, "/dev/net/ncd/manage") == 0;
       const bool is_net_kd = strcmp(path, "/dev/net/kd/request") == 0;
       const bool have_net = ios->net != NULL && ios->net->available;
+      /* The slot opens without a card too: libogc asks it for the status. */
+      const bool is_sdio = strcmp(path, "/dev/sdio/slot0") == 0;
       const bool is_device = strncmp(path, "/dev/", 5) == 0;
       if (ios->nand && (strcmp(path, "/dev/fs") == 0 || (!is_device && path[0] == '/'))) {
          /* /dev/fs and every path outside /dev/ belong to the FS module. */
@@ -2133,6 +2433,8 @@ handle_request(wii_ios *ios)
          write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (is_di && ios->di && ios->di_fd >= 0) {
          /* One disc descriptor; a second opener would alias the same drive. */
+         write_request_result(ios, request, IPC_RESULT_INVALID);
+      } else if (is_sdio && ios->sdio_fd >= 0) {
          write_request_result(ios, request, IPC_RESULT_INVALID);
       } else if (have_net &&
                  ((is_net_top && ios->net_fd >= 0) ||
@@ -2145,7 +2447,7 @@ handle_request(wii_ios *ios)
           is_di || is_stm_immediate || is_stm_eventhook ||
           (strcmp(path, "/dev/wpad") == 0 && ios->wpad != NULL) ||
           (have_net && (is_net_top || is_net_manage || is_net_kd)) ||
-          is_bt) {
+          is_sdio || is_bt) {
          const uint32_t fd = (uint32_t) ios->next_fd++;
          if (strcmp(path, "/dev/wpad") == 0) {
             ios->wpad_fd = (int) fd;
@@ -2158,6 +2460,10 @@ handle_request(wii_ios *ios)
          }
          if (is_net_kd) {
             ios->net_kd_fd = (int) fd;
+         }
+         if (is_sdio) {
+            ios->sdio_fd = (int) fd;
+            ios->sdio_app_cmd = false;
          }
          if (is_bt) {
             ios->bt_fd = (int) fd;
@@ -2201,6 +2507,9 @@ handle_request(wii_ios *ios)
       }
       if (ios->net_kd_fd >= 0 && fd == (uint32_t) ios->net_kd_fd) {
          ios->net_kd_fd = -1;
+      }
+      if (ios->sdio_fd >= 0 && fd == (uint32_t) ios->sdio_fd) {
+         ios->sdio_fd = -1;
       }
       wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
       if (fs) {
@@ -2286,6 +2595,7 @@ wii_ios_init(wii_ios *ios, wii_memory *memory)
    ios->net_fd = -1;
    ios->net_manage_fd = -1;
    ios->net_kd_fd = -1;
+   ios->sdio_fd = -1;
    ios->title_id = WII_IOS_DEFAULT_TITLE;
    for (unsigned i = 0; i < WII_IOS_ES_CONTENTS; i++) {
       ios->es_contents[i].file = -1;
@@ -2378,6 +2688,14 @@ wii_ios_attach_net(wii_ios *ios, wii_net *net)
 {
    if (ios) {
       ios->net = net;
+   }
+}
+
+void
+wii_ios_attach_sd(wii_ios *ios, wii_sd *sd)
+{
+   if (ios) {
+      ios->sd = sd;
    }
 }
 

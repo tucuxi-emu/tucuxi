@@ -28,6 +28,14 @@ semantic versioning once there is a release to version.
   gateway). On a retail Wii U, LibreShop initializes its network and shows
   the console's address, and the `net_probe` fixture completes its TCP
   echo over loopback.
+- The front SD card. `/dev/sdio/slot0` holds a FAT32 card built from a host
+  folder, `sd:/wiiu/vm/sd/` on the Wii U (vm_test and the launcher) or
+  `WII_SD_ROOT` for `run_guest`, so homebrew finds `sd:/apps` and its own
+  files as on a Wii. File data is read from the folder on demand; the
+  guest's writes stay in memory and are written back when it exits (HOME
+  on the Wii U): new and changed files, new directories, and removals.
+  libogc's SD driver and libfat mount, read, write, rename and delete
+  through it (ADR 0012).
 
 ### Fixed
 
