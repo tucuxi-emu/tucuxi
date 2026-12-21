@@ -268,6 +268,19 @@ net_alloc_slot(wii_net *net, int host)
    return -NET_IOS_EMFILE;
 }
 
+/* Receive buffer every host socket asks for. IOS reads the stream into
+ * its own buffers however slowly the guest calls recv; a host socket with a
+ * small window instead makes some servers end a response with a reset
+ * rather than a clean close (seen with LibreShop's downloads). */
+#define NET_HOST_RCVBUF (4 * 1024 * 1024)
+
+static void
+net_set_receive_buffer(int host)
+{
+   const int size = NET_HOST_RCVBUF;
+   (void) setsockopt(host, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+}
+
 static bool
 net_set_nonblocking(int host)
 {
@@ -544,6 +557,7 @@ wii_net_open_socket(wii_net *net, int domain, int type, int protocol)
    const int one = 1;
    (void) setsockopt(host, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
+   net_set_receive_buffer(host);
    const int descriptor = net_alloc_slot(net, host);
    if (descriptor < 0) {
       close(host);
@@ -649,6 +663,7 @@ wii_net_accept(wii_net *net, int descriptor, int *accepted, uint8_t address[4],
    const int one = 1;
    (void) setsockopt(host, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
+   net_set_receive_buffer(host);
    const int guest = net_alloc_slot(net, host);
    if (guest < 0) {
       close(host);
@@ -815,6 +830,14 @@ wii_net_setsockopt(wii_net *net, int descriptor, int level, int option,
    const int host_option = net_option_to_host(level, option);
    if (host_option < 0) {
       return -NET_IOS_ENOPROTOOPT;
+   }
+   if (level == NET_SOL_SOCKET && option == NET_SO_RCVBUF && length >= sizeof(int)) {
+      /* Keep the large host buffer; a smaller one only slows the stream. */
+      int requested = 0;
+      memcpy(&requested, value, sizeof(requested));
+      if (requested < NET_HOST_RCVBUF) {
+         return 0;
+      }
    }
    return setsockopt(slot->host, host_level, host_option, value, (socklen_t) length) == 0
              ? 0

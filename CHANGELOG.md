@@ -85,6 +85,9 @@ semantic versioning once there is a release to version.
 - SD transfers over 128 KiB are no longer refused. libogc sends a
   32-byte-aligned buffer of any size as one command, so files LibreShop
   extracted were left empty.
+- Host sockets keep a 4 MiB receive buffer. With the default one, a guest
+  reading slowly got its download cut off by a reset from some servers
+  (LibreShop's zip archives).
 
 ## [0.2.1] - 2026-12-18 (preview)
 

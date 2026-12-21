@@ -821,3 +821,37 @@ WII_TEST(ios_net_blocking_socket_holds_recv_until_data)
    WII_CHECK_U32((uint32_t) close_fd(&f, (uint32_t) top), 0);
    fixture_free(&f);
 }
+
+/* A slow reader with a small receive window makes some servers end a
+ * response with a reset instead of a clean close (seen with LibreShop's
+ * downloads). IOS buffers the stream itself, so host sockets keep a large
+ * receive buffer, and a guest asking for a smaller one does not shrink it. */
+WII_TEST(ios_net_host_sockets_keep_a_large_receive_buffer)
+{
+   net_fixture f;
+   fixture_init(&f);
+   const int32_t top = open_path(&f, "/dev/net/ip/top");
+   WII_CHECK(top >= 0);
+   const int32_t sd = net_socket(&f, (uint32_t) top, 1u);
+   WII_CHECK(sd >= 0);
+
+   int size = 0;
+   socklen_t length = sizeof(size);
+   WII_CHECK(getsockopt(f.net.sockets[sd].host, SOL_SOCKET, SO_RCVBUF, &size, &length) == 0);
+   WII_CHECK(size >= 1024 * 1024);
+
+   put_u32(&f, INPUT + 0u, (uint32_t) sd);
+   put_u32(&f, INPUT + 4u, 0xFFFFu); /* SOL_SOCKET */
+   put_u32(&f, INPUT + 8u, 0x1002u); /* SO_RCVBUF */
+   put_u32(&f, INPUT + 12u, 4u);
+   put_u32(&f, INPUT + 16u, 32768u);
+   WII_CHECK_U32((uint32_t) ioctl_call(&f, (uint32_t) top, SO_SETSOCKOPT, PHYS(INPUT), 36,
+                                       0, 0),
+                 0);
+   length = sizeof(size);
+   WII_CHECK(getsockopt(f.net.sockets[sd].host, SOL_SOCKET, SO_RCVBUF, &size, &length) == 0);
+   WII_CHECK(size >= 1024 * 1024);
+
+   WII_CHECK_U32((uint32_t) close_fd(&f, (uint32_t) top), 0);
+   fixture_free(&f);
+}
