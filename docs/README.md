@@ -8,6 +8,10 @@ from it.
 
 - [Roadmap](roadmap.md) — milestones M0–M6, their exit criteria and how
   issues are organized.
+- [Installing and using Tucuxi](install.md) — the release package, the
+  menu, adding homebrew; also shipped in every release as
+  `wiiu/vm/docs/README.md`.
+- [Releases](releases/README.md) — the package format and how to build it.
 - [Testing on a Wii U](hardware-testing.md) — running `vm_test`, reference
   results and what to report.
 - [Contributing](../CONTRIBUTING.md) — workflow, standards and legal rules.

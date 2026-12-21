@@ -63,3 +63,7 @@ tools/wiiprogs/rel_probe/module/*.o
 tools/wiiprogs/rel_probe/module/*.elf
 tools/wiiprogs/rel_probe/module/*.rel
 tools/wiiprogs/rel_probe/source/module_rel.c
+
+# Release packages (tools/release/package.sh)
+/build-release/
+tools/wiiuprogs/*/build-release/

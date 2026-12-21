@@ -27,7 +27,7 @@ wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 
 wut_create_wuhb(${PROJECT_NAME}
-	NAME       "${PROJECT_NAME}"
+	NAME       "Tucuxi"
 	ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 )
 

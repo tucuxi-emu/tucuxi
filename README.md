@@ -110,21 +110,19 @@ tools/wiiuprogs/vm_test/build.sh           # the Wii U harness (.wuhb)
 Shared Wii U host code used by these programs, such as the guest RAM
 mapping, lives in [`lib/`](lib/README.md).
 
-### Running your own homebrew (0.2.1 preview)
+### Running homebrew on a Wii U
 
-The 0.2.1 preview runs one Wii program through `vm_test`, the Wii U test
-harness. The GamePad's buttons act as the program's Wii Remote (D-pad, A, B,
-X as 1, Y as 2, + and −); a real Wii Remote on channel 0 takes over.
-
-1. Install Aroma on the Wii U and copy `vm_test.wuhb` to `sd:/wiiu/apps/`.
-2. Copy your Wii program to `sd:/wiiu/vm/test.dol` (a Homebrew Channel
-   program's `boot.dol` works; convert a `boot.elf` with `elf2dol`), or one
-   of the release's:
-   `wpad_test.dol` lights each Wii Remote button you hold
-   (`tools/wiiprogs/wpad_test`), and `console_demo.dol` shows a counter and a
-   clock (`tools/wiiprogs/console_demo`).
-3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U Menu. The program's
-   console appears on the TV and the GamePad; HOME leaves.
+A release is one package to extract onto the Wii U's SD card
+(`tucuxi-<version>.zip`, `.7z` or `.tar.gz`; see
+[docs/releases](docs/releases/README.md)). It holds the **Tucuxi** menu,
+the **Tucuxi VM** app that runs programs, two sample programs and
+[LibreShop](https://github.com/OpenShopChannel/libreshop-client) for
+downloading more homebrew. With [Aroma](https://aroma.foryour.cafe/)
+installed, open **Tucuxi**, pick an app from the Wii's SD card
+(`sd:/wiiu/vm/sd/apps`) and press A. The GamePad's buttons act as the
+program's Wii Remote (D-pad, A, B, X as 1, Y as 2, + and −); a real Wii
+Remote on channel 0 takes over. [Installing and using
+Tucuxi](docs/install.md) has the details.
 
 Try it on the host first with `cpu/build/run_guest program.dol 150000000`;
 `WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
