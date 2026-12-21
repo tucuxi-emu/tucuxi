@@ -61,6 +61,43 @@ Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any
 of these programs or their data to the repository.
 
+## Host survey, 2026-12-21
+
+Every program ran in `run_guest` for up to 1 billion instructions with a
+Wii Remote connected and, apart from two, no buttons pressed. The host
+decodes GX commands but does not draw them, so for GX programs this shows
+that they run and send drawing commands, **not that the picture is right**.
+
+15 of the 20 ran without a fault as far as they were taken:
+
+| Result | Programs |
+|---|---|
+| Screen checked and correct | LibreShop 0.2, BetterPii, WiiFractals (draws a fractal), Text-based Controller Test (shows A, B and Up), ClassiCube (offers to download its resources) |
+| Runs and draws every frame; picture not checked | BounceWii, Wii-Tac-Toe, Wii Static, Flapwii Bird, Tetwiis, GRRLIB Examples, ASCII Odyssey, Terri-Fried, OpenHCL, CavEX |
+
+Five stop:
+
+| Program | What happens | Cause |
+|---|---|---|
+| Neverball | The GX command stream goes out of step | The `0x48` fault below |
+| SuperTux Wii | The GX command stream stalls; with that fixed it draws a few frames, then exits by itself | The `0x48` fault, then unknown |
+| SnakeWii | Exits: it cannot create a file on the SD card | Its libogc brings up the card but never reads a sector. The commands match LibreShop's in a different order. Not traced further |
+| 240p Test Suite | Waits for ever before setting up video, with or without a Wii Remote | Unknown |
+| FCE Ultra GX | Its exception handler ends the program before video is set up | Unknown |
+
+Faults that affect several programs:
+
+- **GX command `0x48` is decoded with the wrong length.** It is one byte
+  (libogc's `GX_InvVtxCache()` writes only that), but the decoder skips four
+  more and so loses part of the next command. `gxToGx2/tests/test_fifo.c`
+  repeats the mistake. Every GX program that ran sent it at least once,
+  OpenHCL every frame. With the length corrected in a scratch build, the
+  unknown commands fell to zero in all of the programs rerun.
+- **Homebrew sound is not emulated.** Seven programs load one of five DSP
+  programs of their own; Tucuxi only emulates Nintendo's AX.
+- **LibreShop 0.3** (not on the list) opens `/dev/net/ip/top` a second time
+  and is refused, which probably explains "Network configuration failed".
+
 ## Choosing programs
 
 - Its source is public where possible, so a fault can be traced. The two

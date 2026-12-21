@@ -24,10 +24,14 @@ retail software needs, and is easier to debug.
 
 1. **Survey.** Run every program on the list on the host VM and record where
    it stops. Fix what blocks the most programs first; the result may change
-   the order below.
-2. **Graphics.** Wii-Tac-Toe's menu, then culling, logic operations and EFB
+   the order below. [First results](homebrew.md#host-survey-2026-12-21):
+   the length of GX command `0x48` comes first, then the programs that stop.
+2. **Graphics.** Wii-Tac-Toe's menu; culling, which is written but off until
+   the `gx_cull` fixture has run on a Wii U; then logic operations and EFB
    copies used as textures.
-3. **Sound.** Audio is already mixed but not played.
+3. **Sound.** Nothing is played yet, and only Nintendo's AX is emulated.
+   Homebrew loads its own DSP programs (five different ones in seven listed
+   programs), so this needs an ADR first.
 4. **Input.** The pointer first, since many programs use it for their menus,
    then the Nunchuk and Classic Controller, and motion.
 5. **LibreShop.** Version 0.3's network configuration, and downloads that end
@@ -67,8 +71,9 @@ the interpreter at 3.98 MIPS on hardware.
 
 **Goal:** the GX state that almost every real program uses is drawn, not only
 decoded. Texture decoding (all formats), indexed vertices and the TEV/BP
-state shadow exist, and textured TEV drawing works on a Wii U. Culling, logic
-operations and EFB copies used as textures do not yet.
+state shadow exist, and textured TEV drawing works on a Wii U. Culling is
+written but off until checked on a console; logic operations and EFB copies
+used as textures are missing.
 
 **Exit criterion:** `gx_libogc_textured` (indexed geometry, an RGB5A3 and a
 palette texture, `GX_MODULATE`, blending, depth test) renders on a Wii U and
