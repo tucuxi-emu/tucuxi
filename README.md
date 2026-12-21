@@ -13,10 +13,11 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.2.1 preview. Tucuxi cannot run games yet.** It runs libogc
-> homebrew and small GX test programs on a retail Wii U, and the GamePad
-> drives the program's Wii Remote. A WiiWare title boots on the host VM, but
-> not yet on the Wii U. If you want to play Wii games today, use vWii or
+> **Status: 0.3.0 preview. Tucuxi cannot run commercial games yet.** On a
+> retail Wii U it runs some libogc homebrew from a menu, with an SD card, a
+> network connection and the GamePad as the Wii Remote, and LibreShop can
+> download more. Much homebrew is still slow or draws incorrectly. A WiiWare
+> title boots on the host VM, but not yet on the Wii U. If you want to play Wii games today, use vWii or
 > Dolphin.
 
 ![The libogc threading demo's console on a Wii U GamePad through Tucuxi](docs/images/wiiu-console-threading-gamepad.jpg)
@@ -45,6 +46,7 @@ Everything below is covered by host tests, and the items marked
 | CPU | Broadway interpreter: integer, floating point, paired singles (including quantized loads/stores), the supervisor model (SPRs, BATs, exceptions, decrementer), the instruction cache and the locked cache. Unmodified libogc programs run to completion. A same-ISA block recompiler with block chaining runs guest code natively on the Wii U, falling back to the interpreter per instruction (**hardware**). |
 | Memory | Guest MEM1/MEM2 mapped into the Wii U address space with `OSMapMemory` (**hardware**). |
 | IOS | IPC mailbox with asynchronous replies and interrupts; ES serving an installed title's contents (`tools/wad.py` installs a WAD with the user's own key); STM power and reset events; `/dev/fs` with a NAND backed by a host or SD-card directory and a generated SYSCONF. A WiiWare title boots on the host VM. |
+| SD card and network | A FAT32 SD card backed by a folder, and TCP/UDP sockets with host name lookups (**hardware**: LibreShop downloads and installs an app). No USB storage. |
 | Input | An emulated Bluetooth controller and a paired virtual Wii Remote that libogc's and the Nintendo SDK's Bluetooth stacks accept. On the Wii U the GamePad's buttons, or a real Wii Remote, drive it (**hardware**: `wpad_test`). Buttons only: no motion, IR or extensions. |
 | Audio | DSP emulation of the mailbox protocol and AX command lists, mixed but not played: no sound yet. |
 | Video | Video interface with retrace interrupts timed from the guest's own timing registers; the external framebuffer is converted to RGB with integer maths and shown at whole-number scales on the TV and GamePad (**hardware**: libogc console programs show their text). |

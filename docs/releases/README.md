@@ -1,11 +1,11 @@
 # Releases
 
 Release notes, one file per version: [0.1.0](0.1.0.md), [0.2.0](0.2.0.md),
-[0.2.1](0.2.1.md).
+[0.2.1](0.2.1.md), [0.3.0](0.3.0.md).
 
 ## The release package
 
-From the release after 0.2.1 on, a release is **one SD card package** in
+Since 0.3.0, a release is **one SD card package** in
 three archive formats with identical contents:
 
 | File | For |
