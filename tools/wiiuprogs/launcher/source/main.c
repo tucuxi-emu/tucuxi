@@ -42,6 +42,7 @@
 
 #include "vm/machine.h"
 #include "vm/perf.h"
+#include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/homebrew.h"
 
@@ -66,7 +67,8 @@
 #define LAUNCHER_PATH_SIZE 512u
 /** Programs shown at once in the menu. */
 #define LAUNCHER_LIST_ROWS 12u
-/** Instruction budget of one graphics run; vm/display.h paces the frames. */
+/** Instruction budget of a test program's graphics run (vm/display.h paces
+ * the frames); apps from sd:/apps run until they exit, as in vm_test. */
 #define LAUNCHER_MAX_STEPS 4000000000ull
 /** Core the guest thread runs on (ADR 0007). */
 #define LAUNCHER_GUEST_CORE 2u
@@ -384,7 +386,7 @@ tev_source(void *ctx, const gx_shader_id *id, char *source, size_t size)
 /* Run the guest on its own core and present its frames here until it stops or
  * the user leaves the app. */
 static void
-run_with_graphics(vm_machine *machine, const char *name)
+run_with_graphics(vm_machine *machine, const char *name, uint64_t max_steps)
 {
    /* Static: large, and the machine's tick and the guest thread point into
     * them. */
@@ -395,8 +397,8 @@ run_with_graphics(vm_machine *machine, const char *name)
    const bool have_display =
       vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh");
    const bool started =
-      vm_runner_start(&runner, machine, &display, LAUNCHER_GUEST_CORE, LAUNCHER_MAX_STEPS,
-                      NULL, NULL, NULL);
+      vm_runner_start(&runner, machine, &display, LAUNCHER_GUEST_CORE, max_steps, NULL,
+                      NULL, NULL);
    if (!started) {
       snprintf(s_last, sizeof(s_last), "%.80s: could not start the guest thread", name);
       if (have_display) {
@@ -432,6 +434,17 @@ run_with_graphics(vm_machine *machine, const char *name)
     * benchmarks) must not look like a dead app. */
    const float rgb[3] = { 0.0f, 0.10f, 0.40f };
    while (WHBProcIsRunning() && vm_runner_running(&runner)) {
+      /* The GamePad drives the guest's Wii Remote in slot 0, as in vm_test.
+       * Without it apps (LibreShop) reached their menu and then ignored
+       * every button, which looked like a freeze. */
+      VPADStatus vpad;
+      VPADReadError vpad_error = VPAD_READ_SUCCESS;
+      if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
+          vpad_error == VPAD_READ_SUCCESS) {
+         vm_wpad_set_gamepad(true, vpad.hold);
+      } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
+         vm_wpad_set_gamepad(false, 0);
+      }
       vm_display_present(&display, rgb);
 #ifdef VM_HAVE_CAFEGLSL
       if (compiling) {
@@ -446,6 +459,7 @@ run_with_graphics(vm_machine *machine, const char *name)
    /* Leaving early stops the guest at its next frame boundary; it reports as
     * step-limit. */
    vm_runner_join(&runner);
+   vm_wpad_set_gamepad(false, 0); /* no buttons held into the next run */
    log_line("run: guest joined");
 
 #ifdef VM_HAVE_CAFEGLSL
@@ -557,7 +571,7 @@ run_program(const launcher_entry *program)
    vm_machine_start(&machine, entry);
 
 #ifdef WII_HAVE_GXTOGX2
-   run_with_graphics(&machine, name);
+   run_with_graphics(&machine, name, app ? UINT64_MAX : LAUNCHER_MAX_STEPS);
    log_line("run: graphics returned");
 #else
    run_without_graphics(&machine, name);

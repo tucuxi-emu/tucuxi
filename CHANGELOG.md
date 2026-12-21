@@ -99,6 +99,10 @@ semantic versioning once there is a release to version.
   buffers were freed from the wrong heap, and on exit the menu wrote the
   display registers after ProcUI had released the foreground. The menu now
   keeps its own release/acquire callbacks, as WHBLogConsole does.
+- Launcher: the GamePad now drives the guest's Wii Remote while a program
+  runs, as in vm_test (LibreShop reached its menu and then ignored every
+  button), and apps from `sd:/apps` run until they exit instead of
+  stopping after 4 billion instructions.
 
 ## [0.2.1] - 2026-12-18 (preview)
 
