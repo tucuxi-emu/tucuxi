@@ -217,6 +217,45 @@ bool
 wii_wpad_schedule_apply(wii_wpad_schedule *schedule, wii_wpad *wpad,
                         unsigned slot, uint64_t instructions);
 
+/** @brief A press shorter than this is a tap: the guest's HOME. */
+#define WII_HOME_HOLD_MS 1500u
+/** @brief How long a tap holds the guest's HOME down. */
+#define WII_HOME_PULSE_MS 100u
+
+/**
+ * @brief A host HOME button (the GamePad's) shared between the guest and
+ *        the host.
+ *
+ * A tap is the Wii Remote's HOME for the guest, delivered when the button
+ * comes up (only then is it known not to be a hold). Holding the button
+ * for WII_HOME_HOLD_MS is for the host: it stops the guest. Zero-initialise.
+ */
+typedef struct wii_home_button
+{
+   /** The host button is down. */
+   bool down;
+   /** This press has already passed the hold time. */
+   bool held;
+   /** When this press began, in milliseconds. */
+   uint64_t pressed_at;
+   /** The guest's HOME is down until this time, in milliseconds. */
+   uint64_t pulse_until;
+} wii_home_button;
+
+/**
+ * @brief Feed one sample of the host button.
+ *
+ * @param home       State, zero-initialised once.
+ * @param down       Whether the host button is down in this sample.
+ * @param now_ms     A monotonic time in milliseconds.
+ * @param[out] guest_home Whether the guest's HOME is down now (may be NULL).
+ *
+ * @return true once per press, the moment it has been held for
+ *         WII_HOME_HOLD_MS: the host should stop the guest.
+ */
+bool
+wii_home_button_update(wii_home_button *home, bool down, uint64_t now_ms, bool *guest_home);
+
 #ifdef __cplusplus
 }
 #endif

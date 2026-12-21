@@ -62,6 +62,13 @@ semantic versioning once there is a release to version.
   (`docs/install.md`). Extracting it onto the card installs or updates
   Tucuxi. `vm_test` now shows as "Tucuxi VM" on the Wii U Menu, and the
   launcher as "Tucuxi".
+- While a program runs in `vm_test`, tapping the GamePad's HOME presses the
+  Wii Remote's HOME, and holding it for 1.5 seconds stops the program and
+  returns to the launcher (to the Wii U Menu when `vm_test` was opened on
+  its own). The Wii U HOME Menu is off until the program stops. Before,
+  HOME always closed `vm_test`, so programs could not exit by themselves:
+  LibreShop closes the files it extracts only when it exits, so apps it
+  installed could be left with empty files.
 
 ### Fixed
 
@@ -122,6 +129,13 @@ semantic versioning once there is a release to version.
   runs, as in vm_test (LibreShop reached its menu and then ignored every
   button), and apps from `sd:/apps` run until they exit instead of
   stopping after 4 billion instructions.
+- vIOS reads every connected TCP socket into its own buffer as data
+  arrives, as IOS does, instead of leaving it in the host socket until the
+  guest calls `recv`. The OSC repository server resets a connection that
+  reads too slowly, and the host then discards what is still unread:
+  LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes and the
+  install failed, also on the Wii U, where the larger host buffer is not
+  used. Data that arrived before a reset now reaches the guest first.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

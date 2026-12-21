@@ -32,8 +32,10 @@
 #include <string.h>
 
 #include <coreinit/codegen.h>
+#include <coreinit/systeminfo.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
+#include <sysapp/launch.h>
 #include <vpad/input.h>
 #include <whb/log.h>
 #include <whb/log_console.h>
@@ -46,6 +48,7 @@
 #include "wii/cpu.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
+#include "wii/wpad.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include <whb/gfx.h>
@@ -611,6 +614,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
    bench_start(&shaders, guest_core);
 #endif
 
+   /* The GamePad's HOME belongs to the program while it runs: a tap is the
+    * Wii Remote's HOME (LibreShop and most homebrew exit cleanly on it),
+    * holding it stops the program (wii_home_button). The Wii U HOME menu
+    * comes back once the program has stopped. */
+   OSEnableHomeButtonMenu(FALSE);
+   wii_home_button home;
+   memset(&home, 0, sizeof(home));
+   bool gamepad_present = false;
+   uint32_t gamepad_hold = 0;
+   bool home_menu = false;
+   bool to_wiiu_menu = false;
+
    bool returning = false;
    while (WHBProcIsRunning()) {
       /* A launched program that stops goes back to the launcher; ProcUI
@@ -633,9 +648,32 @@ run_with_graphics(vm_machine *machine, bool loaded)
       VPADReadError vpad_error;
       if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
           vpad_error == VPAD_READ_SUCCESS) {
-         vm_wpad_set_gamepad(true, vpad.hold);
+         gamepad_present = true;
+         gamepad_hold = vpad.hold;
       } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
-         vm_wpad_set_gamepad(false, 0);
+         gamepad_present = false;
+         gamepad_hold = 0;
+      }
+      bool guest_home = false;
+      const bool home_held =
+         wii_home_button_update(&home,
+                                (gamepad_hold & VPAD_BUTTON_HOME) != 0,
+                                (uint64_t)OSTicksToMilliseconds(OSGetSystemTime()),
+                                &guest_home);
+      if (home_held && vm_runner_running(&runner)) {
+         WHBLogPrint("vm_test: HOME held: stopping the guest");
+         vm_runner_stop(&runner);
+         /* A launched program goes back to the launcher (above); one run
+          * on its own leaves for the Wii U Menu. */
+         to_wiiu_menu = !(s_launched && s_launch.return_to[0] != '\0');
+      }
+      vm_wpad_set_gamepad(gamepad_present, gamepad_hold, guest_home);
+      if (!home_menu && !vm_runner_running(&runner)) {
+         home_menu = true;
+         OSEnableHomeButtonMenu(TRUE);
+         if (to_wiiu_menu) {
+            SYSLaunchMenu();
+         }
       }
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
