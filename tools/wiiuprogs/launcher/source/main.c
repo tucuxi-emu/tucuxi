@@ -5,20 +5,15 @@
  *
  * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
  * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
- * Channel does, followed by the `.dol` files in sd:/wiiu/vm, and runs the one
- * chosen with the GamePad. Apps start with argv[0] = sd:/apps/<folder>/boot.dol
- * and their meta.xml arguments. Each run builds a fresh vm_machine (guest RAM, vIOS,
- * NAND and CPU from tucuxi_vm) on its own thread, draws the guest's GX output
- * with GX2 (tucuxi_vm_gx) and reports the halt on the menu when it returns.
+ * Channel does, followed by the `.dol` files in sd:/wiiu/vm. The one chosen
+ * with the GamePad is handed to the VM host (vm_test): the launcher writes a
+ * launch request (vm/launch.h) with the program's path and argv (for an
+ * app, argv[0] = sd:/apps/<folder>/boot.dol and its meta.xml arguments),
+ * then starts vm_test through Aroma's RPX loader. vm_test starts the
+ * launcher again when the program stops (ADR 0013).
  *
- * The menu draws with OSScreen, which it owns directly. OSScreen and GX2
- * cannot both own the scanout, so the menu's buffers are released before
- * WHBGfxInit() and set up again after the guest stops. HOME leaves the app at
- * any time: the guest is asked to stop at its next frame boundary.
- *
- * When CafeGLSL is available the launcher also starts the TEV compile thread
- * and shares its shader store with vm_test; see
- * docs/decisions/0008-launcher.md for the scope and the pieces left for later.
+ * The launcher itself is only this menu, drawn with OSScreen; it does not
+ * host the VM, so it never touches GX2.
  */
 
 #include <stdbool.h>
@@ -40,22 +35,9 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
+#include "vm/launch.h"
 #include "vm/machine.h"
-#include "vm/perf.h"
-#include "vm/wpad.h"
-#include "wii/cpu.h"
 #include "wii/homebrew.h"
-
-#ifdef WII_HAVE_GXTOGX2
-#include <whb/gfx.h>
-
-#include "vm/display.h"
-#include "vm/runner.h"
-#endif
-
-#ifdef VM_HAVE_CAFEGLSL
-#include "vm/shader_compiler.h"
-#endif
 
 /** Folder under the SD mount path that is searched for programs. */
 #define LAUNCHER_DIR "/wiiu/vm"
@@ -67,11 +49,6 @@
 #define LAUNCHER_PATH_SIZE 512u
 /** Programs shown at once in the menu. */
 #define LAUNCHER_LIST_ROWS 12u
-/** Instruction budget of a test program's graphics run (vm/display.h paces
- * the frames); apps from sd:/apps run until they exit, as in vm_test. */
-#define LAUNCHER_MAX_STEPS 4000000000ull
-/** Core the guest thread runs on (ADR 0007). */
-#define LAUNCHER_GUEST_CORE 2u
 /** Frame-heap tag for the menu's screen buffers. */
 #define LAUNCHER_SCREEN_TAG 0x4C41554Eu /* 'LAUN' */
 
@@ -219,13 +196,8 @@ static bool
 screen_setup(void)
 {
    log_line("screen: setup enter");
-   /* WHBGfxShutdown() leaves WHBGfx's ProcUI callbacks registered (and each
-    * WHBGfxInit() adds another pair). HOME would then call GX2 after
-    * GX2Shutdown() and, coming back, allocate GX2 buffers over the menu's,
-    * so the console crashed on HOME after any run. Drop them and register
-    * the menu's own. (WHBProc only registers a callback when started from
-    * the Homebrew Launcher, which does not run .wuhb files.) */
-   ProcUIClearCallbacks();
+   /* The system takes MEM1 back while the HOME Menu is up; these give the
+    * menu's buffers back and take them again (see screen_released()). */
    ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, screen_acquired, NULL, 100);
    ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, screen_released, NULL, 100);
 
@@ -371,214 +343,51 @@ append_result(const char *line)
    fclose(file);
 }
 
-#ifdef WII_HAVE_GXTOGX2
-#ifdef VM_HAVE_CAFEGLSL
-/* GLSL for a shader ID, written on the compile thread. */
+/* Hand the chosen program to the VM host: write the launch request and
+ * start vm_test, which comes back here when the program stops. On success
+ * ProcUI asks this app to exit; the menu loop keeps running until it does. */
 static bool
-tev_source(void *ctx, const gx_shader_id *id, char *source, size_t size)
+launch_program(const launcher_entry *program)
 {
-   (void) ctx;
-   size_t length = 0;
-   return gx_tev_pixel_glsl(id, source, size, &length);
-}
-#endif
-
-/* Run the guest on its own core and present its frames here until it stops or
- * the user leaves the app. */
-static void
-run_with_graphics(vm_machine *machine, const char *name, uint64_t max_steps)
-{
-   /* Static: large, and the machine's tick and the guest thread point into
-    * them. */
-   static vm_display display;
-   static vm_runner runner;
-
-   WHBGfxInit();
-   const bool have_display =
-      vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh");
-   const bool started =
-      vm_runner_start(&runner, machine, &display, LAUNCHER_GUEST_CORE, max_steps, NULL,
-                      NULL, NULL);
-   if (!started) {
-      snprintf(s_last, sizeof(s_last), "%.80s: could not start the guest thread", name);
-      if (have_display) {
-         vm_display_free(&display);
-      }
-      WHBGfxShutdown();
-      return;
-   }
-
-#ifdef VM_HAVE_CAFEGLSL
-   /* Compile TEV shaders on core 1, below this thread, and reuse the store
-    * vm_test writes, so the same programs load their shaders from the SD
-    * card instead of compiling them again. */
-   static gx_shader_cache cache;
-   static gx_shader_entry entries[256];
-   static uint32_t queue[64];
-   static vm_shader_compiler compiler;
-   static char store_path[LAUNCHER_PATH_SIZE];
-   gx_shader_cache_init(&cache, entries, 256u, queue, 64u);
-   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store.bin",
-            WHBGetSdCardMountPath());
-   int priority = OSGetThreadPriority(OSGetCurrentThread()) + 8;
-   if (priority > 31) {
-      priority = 31;
-   }
-   const bool compiling =
-      vm_shader_compiler_start(&compiler, &cache, tev_source, NULL, NULL, 1, priority,
-                               store_path);
-   bool drawing_tev = false;
-#endif
-
-   /* A visible blue while the guest runs: programs that draw nothing (CPU
-    * benchmarks) must not look like a dead app. */
-   const float rgb[3] = { 0.0f, 0.10f, 0.40f };
-   while (WHBProcIsRunning() && vm_runner_running(&runner)) {
-      /* The GamePad drives the guest's Wii Remote in slot 0, as in vm_test.
-       * Without it apps (LibreShop) reached their menu and then ignored
-       * every button, which looked like a freeze. */
-      VPADStatus vpad;
-      VPADReadError vpad_error = VPAD_READ_SUCCESS;
-      if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
-          vpad_error == VPAD_READ_SUCCESS) {
-         vm_wpad_set_gamepad(true, vpad.hold);
-      } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
-         vm_wpad_set_gamepad(false, 0);
-      }
-      vm_display_present(&display, rgb);
-#ifdef VM_HAVE_CAFEGLSL
-      if (compiling) {
-         vm_shader_compiler_pump(&compiler);
-         if (!drawing_tev && compiler.initialized) {
-            /* The vertex shaders are compiled: draw with TEV shaders. */
-            drawing_tev = vm_display_set_shaders(&display, &cache, compiler.vertex);
-         }
-      }
-#endif
-   }
-   /* Leaving early stops the guest at its next frame boundary; it reports as
-    * step-limit. */
-   vm_runner_join(&runner);
-   vm_wpad_set_gamepad(false, 0); /* no buttons held into the next run */
-   log_line("run: guest joined");
-
-#ifdef VM_HAVE_CAFEGLSL
-   if (compiling) {
-      vm_shader_compiler_stop(&compiler);
-      log_line("run: shader compiler stopped");
-   }
-#endif
-
-   const wii_halt_reason reason = (wii_halt_reason) vm_runner_reason(&runner);
-   const uint32_t frames = display.gpu.frames_completed;
-#ifdef VM_HAVE_CAFEGLSL
-   const char *tev = drawing_tev ? "on" : "off";
-#else
-   const char *tev = "off";
-#endif
-   snprintf(s_last, sizeof(s_last), "%.80s: halt=%s pc=%08X r3=%08X frames=%u tev=%s", name,
-            wii_halt_reason_name(reason), machine->cpu.pc, machine->cpu.gpr[3], frames, tev);
-   append_result(s_last);
-   log_line("run: result written (%s)", s_last);
-
-   /* Finish the last frame's GX2 commands before tearing the renderer down;
-    * leaving the loop mid-frame can leave the GPU busy for GX2Shutdown. */
-   vm_display_present(&display, rgb);
-   log_line("run: final present done");
-   if (have_display) {
-      vm_display_free(&display);
-      log_line("run: display freed");
-   }
-#ifdef VM_HAVE_CAFEGLSL
-   if (compiling) {
-      vm_shader_compiler_free_all(&cache);
-      vm_shader_compiler_free_vertex(&compiler);
-      log_line("run: shader cache freed");
-   }
-#endif
-   WHBGfxShutdown();
-   log_line("run: gfx shutdown done");
-}
-#else
-/* Console-only fallback: run the interpreter with a step budget. */
-static void
-run_without_graphics(vm_machine *machine, const char *name)
-{
-   vm_perf perf;
-   vm_perf_start(&perf, &machine->cpu);
-   const wii_halt_reason reason = wii_cpu_run(&machine->cpu, 1000000);
-   perf.guest = OSGetSystemTime() - perf.start;
-   snprintf(s_last, sizeof(s_last), "%s: halt=%s pc=%08X r3=%08X", name,
-            wii_halt_reason_name(reason), machine->cpu.pc, machine->cpu.gpr[3]);
-   append_result(s_last);
-}
-#endif
-
-/* Build a machine for one menu entry, run it and report. */
-static void
-run_program(const launcher_entry *program)
-{
-   char path[LAUNCHER_PATH_SIZE];
+   static wii_launch_request request;
+   memset(&request, 0, sizeof(request));
    const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
    const char *name = app ? app->meta.name : program->file;
    if (app) {
-      snprintf(path, sizeof(path), "%s%s/apps/%s/%s", WHBGetSdCardMountPath(),
-               VM_SD_CARD_DIR, app->folder, app->program);
-   } else {
-      snprintf(path, sizeof(path), "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR,
-               program->file);
-   }
-   log_line("run: %s (%s)", name, path);
-
-   /* Static: the machine holds the NAND's file tables and must not move. */
-   static vm_machine machine;
-   char error[128] = { 0 };
-   if (!vm_machine_init(&machine, "LAUN", error, sizeof(error))) {
-      snprintf(s_last, sizeof(s_last), "%.80s: %.160s", name, error);
-      log_line("run: machine init failed: %s", error);
-      append_result(s_last);
-      return;
-   }
-
-   /* The NAND may be shared between programs; it lives on the SD card. */
-   vm_machine_attach_sd_nand(&machine, NULL);
-   /* So is the guest's own SD card, sd:/wiiu/vm/sd. */
-   vm_machine_attach_sd_card(&machine);
-
-   uint32_t entry = 0;
-   const vm_load_result load =
-      vm_machine_load_dol(&machine, path, &entry, error, sizeof(error));
-   if (load != VM_LOAD_OK) {
-      snprintf(s_last, sizeof(s_last), "%.80s: %.160s", name,
-               load == VM_LOAD_MISSING ? "no such file" : error);
-      log_line("run: load failed: %s", s_last);
-      append_result(s_last);
-      vm_machine_destroy(&machine);
-      return;
-   }
-
-   if (app) {
+      snprintf(request.program, sizeof(request.program), "%s%s/apps/%s/%s",
+               WHBGetSdCardMountPath(), VM_SD_CARD_DIR, app->folder, app->program);
       /* As the Homebrew Channel starts it: its own path, then meta.xml's
        * arguments. */
-      char guest_path[LAUNCHER_PATH_SIZE];
-      const char *args[1u + WII_HOMEBREW_MAX_ARGS];
+      char guest_path[WII_HOMEBREW_TEXT * 2u];
+      const char *args[WII_LAUNCH_MAX_ARGS];
       const unsigned count = wii_homebrew_argv(app, guest_path, sizeof(guest_path), args);
-      const bool passed = vm_machine_set_argv(&machine, args, count);
-      log_line("run: argv[0]=%s count=%u %s", guest_path, count,
-               passed ? "passed" : "not taken");
+      for (unsigned i = 0; i < count && i < WII_LAUNCH_MAX_ARGS; i++) {
+         snprintf(request.args[i], sizeof(request.args[i]), "%s", args[i]);
+      }
+      request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
+   } else {
+      snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
+               LAUNCHER_DIR, program->file);
    }
+   snprintf(request.return_to, sizeof(request.return_to), "%s", VM_LAUNCH_MENU_BUNDLE);
+   log_line("launch: %s (%s, %u arguments)", name, request.program, request.arg_count);
 
-   vm_machine_start(&machine, entry);
-
-#ifdef WII_HAVE_GXTOGX2
-   run_with_graphics(&machine, name, app ? UINT64_MAX : LAUNCHER_MAX_STEPS);
-   log_line("run: graphics returned");
-#else
-   run_without_graphics(&machine, name);
-#endif
-
-   vm_machine_destroy(&machine);
-   log_line("run: machine destroyed");
+   if (!vm_launch_write(&request)) {
+      snprintf(s_last, sizeof(s_last), "%.80s: cannot write sd:%s", name, VM_LAUNCH_FILE);
+      log_line("launch: %s", s_last);
+      return false;
+   }
+   char error[128];
+   if (!vm_launch_bundle(VM_LAUNCH_VM_BUNDLE, error, sizeof(error))) {
+      wii_launch_request unused;
+      (void) vm_launch_take(&unused); /* do not leave it for a later vm_test */
+      snprintf(s_last, sizeof(s_last), "%.80s: %.160s", name, error);
+      log_line("launch: %s", s_last);
+      return false;
+   }
+   snprintf(s_last, sizeof(s_last), "Starting %.200s...", name);
+   log_line("launch: vm_test requested");
+   return true;
 }
 
 /* Draw the menu on one screen and show it. */
@@ -650,6 +459,8 @@ static void
 menu_loop(void)
 {
    uint32_t selected = 0;
+   /* Once vm_test is requested, wait for ProcUI to end this app. */
+   bool launching = false;
 
    while (WHBProcIsRunning()) {
       VPADStatus status;
@@ -670,25 +481,8 @@ menu_loop(void)
                selected = s_program_count > 0u ? s_program_count - 1u : 0u;
             }
          }
-         if ((status.trigger & VPAD_BUTTON_A) != 0u && s_program_count > 0u) {
-            const launcher_entry program = s_programs[selected];
-            /* OSScreen and GX2 cannot both own the scanout. */
-            screen_teardown();
-            run_program(&program);
-            if (!WHBProcIsRunning()) {
-               break;
-            }
-            if (!screen_setup()) {
-               /* No way left to show the menu; leave rather than run blind. */
-               append_result("launcher: could not reopen the menu screen");
-               break;
-            }
-            /* The run may have installed or removed apps (synced to the
-             * card when the machine was destroyed). */
-            scan_programs();
-            if (selected >= s_program_count) {
-               selected = s_program_count > 0u ? s_program_count - 1u : 0u;
-            }
+         if ((status.trigger & VPAD_BUTTON_A) != 0u && s_program_count > 0u && !launching) {
+            launching = launch_program(&s_programs[selected]);
          }
       }
 

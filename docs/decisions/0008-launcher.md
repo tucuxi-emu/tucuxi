@@ -1,7 +1,9 @@
 # ADR 0008 — Launcher scope and first version
 
 Date: 2026-12-14
-Status: proposed
+Status: proposed. The launcher hosting the VM itself is superseded by
+[ADR 0013](0013-launcher-hands-off-to-vm-test.md): it now hands the program
+to `vm_test`.
 
 ## Context
 

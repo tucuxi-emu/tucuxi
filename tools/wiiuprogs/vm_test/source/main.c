@@ -16,6 +16,11 @@
  * picture, so progress is logged over UDP and to sd:/vm_test.txt, and the
  * clear colour shows the VM state (see vm_status_colour()).
  *
+ * The program is the one the launcher asked for (vm/launch.h: the
+ * request it leaves in sd:/wiiu/vm/launch.txt, with the program's argv),
+ * else sd:/wiiu/vm/test.dol. A launched program returns to the launcher
+ * when it stops (ADR 0013).
+ *
  * The guest NAND (/dev/fs and NAND file paths) is the SD card directory
  * sd:/wiiu/vm/nand, created on first run with a default SYSCONF and
  * setting.txt. The SD card stays mounted while the guest runs.
@@ -35,6 +40,7 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
+#include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "wii/cpu.h"
@@ -91,6 +97,30 @@ attach_nand(vm_machine *machine)
       WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int)installed);
    }
    WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
+}
+
+/* What the launcher asked for, if it did (vm_launch_take()). */
+static wii_launch_request s_launch;
+static bool s_launched;
+
+/* Load the program the launcher asked for, with its argv. */
+static bool
+load_launched(vm_machine *machine, uint32_t *entry)
+{
+   char error[128] = {0};
+   if (vm_machine_load_dol(machine, s_launch.program, entry, error, sizeof(error)) !=
+       VM_LOAD_OK) {
+      WHBLogPrintf("vm_test: cannot load %s: %s", s_launch.program, error);
+      return false;
+   }
+   const char *args[WII_LAUNCH_MAX_ARGS];
+   for (unsigned i = 0; i < s_launch.arg_count; i++) {
+      args[i] = s_launch.args[i];
+   }
+   const bool passed = vm_machine_set_argv(machine, args, s_launch.arg_count);
+   WHBLogPrintf("vm_test: launched %s (%u arguments %s)", s_launch.program,
+                s_launch.arg_count, passed ? "passed" : "not taken");
+   return true;
 }
 
 /* Load sd:/wiiu/vm/test.dol if there is one. */
@@ -581,7 +611,20 @@ run_with_graphics(vm_machine *machine, bool loaded)
    bench_start(&shaders, guest_core);
 #endif
 
+   bool returning = false;
    while (WHBProcIsRunning()) {
+      /* A launched program that stops goes back to the launcher; ProcUI
+       * then asks this app to exit, and the card is synced on the way out. */
+      if (s_launched && s_launch.return_to[0] != '\0' && !returning &&
+          !vm_runner_running(&runner)) {
+         returning = true;
+         char error[128];
+         if (vm_launch_bundle(s_launch.return_to, error, sizeof(error))) {
+            WHBLogPrintf("vm_test: guest stopped; returning to %s", s_launch.return_to);
+         } else {
+            WHBLogPrintf("vm_test: cannot return: %s", error);
+         }
+      }
       /* Read the GamePad every refresh: its buttons drive the guest's Wii
        * Remote in slot 0, and Aroma plugins (the screenshot button combo,
        * for one) see the buttons only through the app's own VPADRead
@@ -678,7 +721,8 @@ main(int argc, char **argv)
       bool loaded = false;
       if (WHBMountSdCard()) {
          attach_nand(&machine);
-         loaded = load_test_dol(&machine, &entry);
+         s_launched = vm_launch_take(&s_launch);
+         loaded = s_launched ? load_launched(&machine, &entry) : load_test_dol(&machine, &entry);
       }
       if (!loaded) {
          fallback_program(&machine.guest);

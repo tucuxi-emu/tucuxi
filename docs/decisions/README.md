@@ -12,11 +12,12 @@ proposed, accepted, superseded, rejected.
 | [0005](0005-host-backed-nand.md) | The guest NAND is a host directory | proposed |
 | [0006](0006-shared-wiiu-host-library.md) | Shared Wii U host code lives in `lib/`, not in `tools/` | accepted |
 | [0007](0007-guest-on-core-2.md) | The guest runs on core 2; GX2 and the shader cache stay on the main core | accepted |
-| [0008](0008-launcher.md) | Launcher scope and first version | proposed |
+| [0008](0008-launcher.md) | Launcher scope and first version | proposed; hosting the VM in the launcher superseded by 0013 |
 | [0009](0009-same-isa-block-recompiler.md) | A same-ISA block recompiler for guest code | proposed |
 | [0010](0010-efb-copies.md) | EFB copies: one offscreen EFB, texture aliases and presentation | proposed |
 | [0011](0011-host-backed-ios-network.md) | Host-backed sockets behind the IOS network devices | accepted |
 | [0012](0012-folder-synced-sd-card.md) | The guest SD card is a host folder, synced at exit | accepted |
+| [0013](0013-launcher-hands-off-to-vm-test.md) | The launcher is a menu that hands the program to vm_test | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

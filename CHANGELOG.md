@@ -44,6 +44,16 @@ semantic versioning once there is a release to version.
   the `<arguments>`), written into libogc's `_arg` record. `run_guest` takes
   a command line in `WII_ARGV`. Fixture: `cpu/tests/guest/argv_probe`.
 
+### Changed
+
+- The launcher is now only a menu (ADR 0013). For the chosen program it
+  writes `sd:/wiiu/vm/launch.txt` (the program, its argv and where to
+  return) and starts `vm_test` through Aroma's RPX loader; `vm_test` runs
+  it and starts the launcher again when it stops. Programs started from the
+  menu get everything `vm_test` has (GamePad, HOME, shader store), each run
+  is a fresh process, and the launcher no longer contains the VM (100 KB
+  instead of 3 MB).
+
 ### Fixed
 
 - The Wii U recompiler no longer slows to about 0.1 MIPS once its block

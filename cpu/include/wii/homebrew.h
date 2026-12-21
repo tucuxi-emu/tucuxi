@@ -94,6 +94,52 @@ wii_homebrew_scan(const char *card_root, wii_homebrew_app *apps, unsigned max);
 unsigned
 wii_homebrew_argv(const wii_homebrew_app *app, char *path, size_t size, const char **args);
 
+/** @brief Longest host path in a launch request. */
+#define WII_LAUNCH_PATH 512u
+/** @brief Most arguments in a launch request: argv[0] and the `meta.xml` ones. */
+#define WII_LAUNCH_MAX_ARGS (1u + WII_HOMEBREW_MAX_ARGS)
+
+/**
+ * @brief What a menu asks the VM host to run next.
+ *
+ * The launcher writes one to the SD card and starts the VM host (vm_test),
+ * which reads it at boot (ADR 0013). As text, one `key=value` per line:
+ * `program=` (once), `arg=` (in order, argv[0] first) and `return=` (the
+ * bundle to start when the guest exits). Lines starting with `#`, blank
+ * lines, `\r` before the line end and unknown keys are ignored.
+ */
+typedef struct wii_launch_request
+{
+   /** Host path of the DOL or ELF to load. */
+   char program[WII_LAUNCH_PATH];
+   /** Command line for wii_image_set_argv(), argv[0] first. */
+   char args[WII_LAUNCH_MAX_ARGS][WII_HOMEBREW_TEXT];
+   unsigned arg_count;
+   /** SD-relative bundle to start when the guest exits (e.g.
+    *  `wiiu/apps/launcher.wuhb`); empty to stay. */
+   char return_to[WII_LAUNCH_PATH];
+} wii_launch_request;
+
+/**
+ * @brief Write a launch request as text.
+ *
+ * @return Bytes written, not counting the terminating NUL; 0 if the text
+ *         does not fit in @p size or a field holds a line break.
+ */
+size_t
+wii_launch_format(const wii_launch_request *request, char *text, size_t size);
+
+/**
+ * @brief Read a launch request written by wii_launch_format() (or by hand).
+ *
+ * Values too long for their field are cut; arguments past
+ * WII_LAUNCH_MAX_ARGS are dropped.
+ *
+ * @return false if there is no non-empty `program=` line.
+ */
+bool
+wii_launch_parse(const char *text, size_t size, wii_launch_request *request);
+
 #ifdef __cplusplus
 }
 #endif

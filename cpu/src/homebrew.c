@@ -243,3 +243,92 @@ wii_homebrew_argv(const wii_homebrew_app *app, char *path, size_t size, const ch
    }
    return 1u + app->meta.arg_count;
 }
+
+/* Append "key=value\n"; false if it would not fit or value holds a line
+ * break (the line format cannot carry one). */
+static bool
+launch_put(char *text, size_t size, size_t *used, const char *key, const char *value)
+{
+   if (strpbrk(value, "\r\n")) {
+      return false;
+   }
+   const int n = snprintf(text + *used, size - *used, "%s=%s\n", key, value);
+   if (n < 0 || (size_t) n >= size - *used) {
+      return false;
+   }
+   *used += (size_t) n;
+   return true;
+}
+
+size_t
+wii_launch_format(const wii_launch_request *request, char *text, size_t size)
+{
+   if (!request || !text || size == 0) {
+      return 0;
+   }
+   size_t used = 0;
+   text[0] = '\0';
+   bool ok = launch_put(text, size, &used, "program", request->program);
+   for (unsigned i = 0; ok && i < request->arg_count && i < WII_LAUNCH_MAX_ARGS; i++) {
+      ok = launch_put(text, size, &used, "arg", request->args[i]);
+   }
+   if (ok && request->return_to[0] != '\0') {
+      ok = launch_put(text, size, &used, "return", request->return_to);
+   }
+   if (!ok) {
+      text[0] = '\0';
+      return 0;
+   }
+   return used;
+}
+
+static void
+copy_value(char *out, size_t size, const char *value, size_t length)
+{
+   if (length >= size) {
+      length = size - 1u;
+   }
+   memcpy(out, value, length);
+   out[length] = '\0';
+}
+
+bool
+wii_launch_parse(const char *text, size_t size, wii_launch_request *request)
+{
+   if (!text || !request) {
+      return false;
+   }
+   memset(request, 0, sizeof(*request));
+   size_t at = 0;
+   while (at < size) {
+      const char *line = text + at;
+      const char *end = memchr(line, '\n', size - at);
+      size_t length = end ? (size_t) (end - line) : size - at;
+      at += length + (end ? 1u : 0u);
+      if (length > 0 && line[length - 1u] == '\r') {
+         length--;
+      }
+      if (length == 0 || line[0] == '#') {
+         continue;
+      }
+      const char *equals = memchr(line, '=', length);
+      if (!equals) {
+         continue;
+      }
+      const size_t key = (size_t) (equals - line);
+      const char *value = equals + 1;
+      const size_t value_length = length - key - 1u;
+      if (key == 7u && memcmp(line, "program", 7) == 0) {
+         copy_value(request->program, sizeof(request->program), value, value_length);
+      } else if (key == 3u && memcmp(line, "arg", 3) == 0) {
+         if (request->arg_count < WII_LAUNCH_MAX_ARGS) {
+            copy_value(request->args[request->arg_count], sizeof(request->args[0]), value,
+                       value_length);
+            request->arg_count++;
+         }
+      } else if (key == 6u && memcmp(line, "return", 6) == 0) {
+         copy_value(request->return_to, sizeof(request->return_to), value, value_length);
+      }
+   }
+   return request->program[0] != '\0';
+}

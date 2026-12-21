@@ -98,3 +98,53 @@ WII_TEST(homebrew_scan_lists_apps_with_a_program)
    nand_test_root_destroy(&empty);
    nand_test_root_destroy(&root);
 }
+
+WII_TEST(homebrew_launch_request_round_trips)
+{
+   wii_launch_request request;
+   memset(&request, 0, sizeof(request));
+   snprintf(request.program, sizeof(request.program), "%s",
+            "/vol/external01/wiiu/vm/sd/apps/libreshop/boot.dol");
+   snprintf(request.args[0], sizeof(request.args[0]), "%s", "sd:/apps/libreshop/boot.dol");
+   snprintf(request.args[1], sizeof(request.args[1]), "%s", "--with space");
+   request.arg_count = 2;
+   snprintf(request.return_to, sizeof(request.return_to), "%s", "wiiu/apps/launcher.wuhb");
+
+   char text[2048];
+   const size_t length = wii_launch_format(&request, text, sizeof(text));
+   WII_CHECK(length > 0 && length < sizeof(text));
+   WII_CHECK(strstr(text, "program=/vol/external01/wiiu/vm/sd/apps/libreshop/boot.dol\n") != NULL);
+
+   wii_launch_request back;
+   memset(&back, 0xAA, sizeof(back));
+   WII_CHECK(wii_launch_parse(text, length, &back));
+   WII_CHECK(strcmp(back.program, request.program) == 0);
+   WII_CHECK_U32(back.arg_count, 2);
+   WII_CHECK(strcmp(back.args[0], "sd:/apps/libreshop/boot.dol") == 0);
+   WII_CHECK(strcmp(back.args[1], "--with space") == 0);
+   WII_CHECK(strcmp(back.return_to, "wiiu/apps/launcher.wuhb") == 0);
+}
+
+WII_TEST(homebrew_launch_request_rejects_bad_input)
+{
+   wii_launch_request request;
+   /* No program line. */
+   static const char no_program[] = "arg=x\n";
+   WII_CHECK(!wii_launch_parse(no_program, sizeof(no_program) - 1u, &request));
+   /* CRLF line ends, comments and unknown keys are tolerated; no return. */
+   static const char crlf[] = "# made by hand\r\nprogram=/a/boot.dol\r\nflavour=x\r\n";
+   WII_CHECK(wii_launch_parse(crlf, sizeof(crlf) - 1u, &request));
+   WII_CHECK(strcmp(request.program, "/a/boot.dol") == 0);
+   WII_CHECK_U32(request.arg_count, 0);
+   WII_CHECK(request.return_to[0] == '\0');
+   /* An argument holding a line break cannot be written. */
+   memset(&request, 0, sizeof(request));
+   snprintf(request.program, sizeof(request.program), "%s", "/a/boot.dol");
+   snprintf(request.args[0], sizeof(request.args[0]), "%s", "two\nlines");
+   request.arg_count = 1;
+   char text[512];
+   WII_CHECK(wii_launch_format(&request, text, sizeof(text)) == 0);
+   /* Nor can a request that does not fit. */
+   request.arg_count = 0;
+   WII_CHECK(wii_launch_format(&request, text, 8) == 0);
+}
