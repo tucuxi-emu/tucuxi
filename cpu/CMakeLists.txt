@@ -15,6 +15,7 @@ add_library(wii_cpu STATIC
 	src/nand.c
 	src/nand_host.c
 	src/sd.c
+	src/homebrew.c
 	src/di.c
 	src/sysconf.c
 	src/wpad.c
@@ -67,6 +68,7 @@ add_executable(wii_cpu_tests
 	tests/test_ios_net.c
 	tests/test_nand.c
 	tests/test_sd.c
+	tests/test_homebrew.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c
 	tests/test_ios_stm.c

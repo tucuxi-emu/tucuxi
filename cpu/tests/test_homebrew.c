@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+#include "nand_test_root.h"
+#include "wii/homebrew.h"
+
+static void
+put_file(const char *root, const char *relative, const char *text)
+{
+   char path[NAND_TEST_PATH_MAX];
+   snprintf(path, sizeof(path), "%s/%s", root, relative);
+   WII_CHECK(nand_test_write_host(path, text, strlen(text)));
+}
+
+static void
+put_dir(const char *root, const char *relative)
+{
+   char path[NAND_TEST_PATH_MAX];
+   snprintf(path, sizeof(path), "%s/%s", root, relative);
+   WII_CHECK(mkdir(path, 0777) == 0);
+}
+
+WII_TEST(homebrew_meta_reads_the_channel_fields)
+{
+   static const char xml[] =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n"
+      "<app version=\"1\">\n"
+      "  <name>\n    Tic &amp; Tac\n  </name>\n"
+      "  <coder>someone</coder>\n"
+      "  <version>1.2</version>\n"
+      "  <short_description>A &lt;small&gt; game</short_description>\n"
+      "  <long_description>ignored <name>not this</name></long_description>\n"
+      "  <arguments>\n    <arg>--fast</arg>\n    <arg> two words </arg>\n  </arguments>\n"
+      "  <no_ios_reload/>\n"
+      "</app>\n";
+   wii_homebrew_meta meta;
+   WII_CHECK(wii_homebrew_parse_meta(xml, sizeof(xml) - 1u, &meta));
+   WII_CHECK(strcmp(meta.name, "Tic & Tac") == 0);
+   WII_CHECK(strcmp(meta.coder, "someone") == 0);
+   WII_CHECK(strcmp(meta.version, "1.2") == 0);
+   WII_CHECK(strcmp(meta.short_description, "A <small> game") == 0);
+   WII_CHECK_U32(meta.arg_count, 2);
+   WII_CHECK(strcmp(meta.args[0], "--fast") == 0);
+   WII_CHECK(strcmp(meta.args[1], "two words") == 0);
+
+   /* <author> stands in for <coder>; no <app>, no metadata. */
+   static const char author[] = "<app><author>a</author></app>";
+   WII_CHECK(wii_homebrew_parse_meta(author, sizeof(author) - 1u, &meta));
+   WII_CHECK(strcmp(meta.coder, "a") == 0);
+   WII_CHECK_U32(meta.arg_count, 0);
+   WII_CHECK(!wii_homebrew_parse_meta("<html/>", 7, &meta));
+}
+
+WII_TEST(homebrew_scan_lists_apps_with_a_program)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   put_dir(root.path, "apps");
+   put_dir(root.path, "apps/zeta");
+   put_file(root.path, "apps/zeta/boot.dol", "dol");
+   put_dir(root.path, "apps/alpha");
+   put_file(root.path, "apps/alpha/boot.elf", "elf");
+   put_dir(root.path, "apps/named");
+   put_file(root.path, "apps/named/boot.dol", "dol");
+   put_file(root.path, "apps/named/boot.elf", "elf");
+   put_file(root.path, "apps/named/meta.xml",
+            "<app><name>Beta Game</name><arguments><arg>-x</arg></arguments></app>");
+   put_dir(root.path, "apps/empty");
+   put_file(root.path, "apps/empty/readme.txt", "no program");
+   put_file(root.path, "apps/stray.dol", "not in a folder");
+
+   wii_homebrew_app apps[8];
+   const unsigned count = wii_homebrew_scan(root.path, apps, 8);
+   WII_CHECK_U32(count, 3);
+   /* Sorted by display name: alpha, Beta Game, zeta. */
+   WII_CHECK(strcmp(apps[0].folder, "alpha") == 0);
+   WII_CHECK(strcmp(apps[0].program, "boot.elf") == 0);
+   WII_CHECK(strcmp(apps[0].meta.name, "alpha") == 0);
+   WII_CHECK(strcmp(apps[1].folder, "named") == 0);
+   WII_CHECK(strcmp(apps[1].program, "boot.dol") == 0);
+   WII_CHECK(strcmp(apps[1].meta.name, "Beta Game") == 0);
+   WII_CHECK(strcmp(apps[2].folder, "zeta") == 0);
+
+   char path[256];
+   const char *args[1 + WII_HOMEBREW_MAX_ARGS];
+   WII_CHECK_U32(wii_homebrew_argv(&apps[1], path, sizeof(path), args), 2);
+   WII_CHECK(strcmp(args[0], "sd:/apps/named/boot.dol") == 0);
+   WII_CHECK(strcmp(args[1], "-x") == 0);
+
+   /* A card without an apps folder lists nothing. */
+   nand_test_root empty;
+   nand_test_root_create(&empty);
+   WII_CHECK_U32(wii_homebrew_scan(empty.path, apps, 8), 0);
+   nand_test_root_destroy(&empty);
+   nand_test_root_destroy(&root);
+}

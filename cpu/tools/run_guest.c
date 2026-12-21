@@ -622,6 +622,25 @@ main(int argc, char **argv)
    printf("loaded %s: entry 0x%08X text 0x%08X..0x%08X\n",
           is_elf ? "ELF" : "DOL", info.entry, info.text_min, info.text_max);
 
+   /* WII_ARGV passes a command line, arguments separated by spaces, the way
+    * the Homebrew Channel does: argv[0] is usually sd:/apps/<name>/boot.dol. */
+   const char *argv_text = getenv("WII_ARGV");
+   if (argv_text && argv_text[0] != '\0') {
+      static char argv_copy[1024];
+      const char *guest_args[32];
+      unsigned guest_argc = 0;
+      snprintf(argv_copy, sizeof(argv_copy), "%s", argv_text);
+      for (char *token = strtok(argv_copy, " "); token && guest_argc < 32;
+           token = strtok(NULL, " ")) {
+         guest_args[guest_argc++] = token;
+      }
+      if (guest_argc > 0 && wii_image_set_argv(&memory, &info, guest_args, guest_argc)) {
+         printf("argv: %u arguments\n", guest_argc);
+      } else {
+         printf("argv: not passed (the program has no _arg record)\n");
+      }
+   }
+
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
    wii_bt_set_timebase(&bt, &cpu.tb);

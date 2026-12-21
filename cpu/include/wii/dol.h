@@ -81,6 +81,27 @@ wii_load_elf(wii_memory *memory,
              char *error,
              size_t error_size);
 
+/**
+ * @brief Pass a command line to a loaded libogc program.
+ *
+ * libogc's crt0 starts with a branch over the marker "_arg" and an empty
+ * argv record. As the Homebrew Channel does, this writes the arguments,
+ * each NUL-terminated, just past the image's BSS and points the record at
+ * them; libogc's `__CheckARGV` then builds `argc`/`argv` and moves its heap
+ * past them. Call it after loading and before the guest starts.
+ *
+ * @param memory Guest address space holding the image.
+ * @param info   The image, from wii_load_dol() or wii_load_elf().
+ * @param args   Arguments; `args[0]` is the program's own path.
+ * @param count  Number of arguments (at least 1).
+ *
+ * @return false, writing nothing, when the image has no "_arg" marker
+ *         (it does not take arguments) or the line does not fit in RAM.
+ */
+bool
+wii_image_set_argv(wii_memory *memory, const wii_image_info *info, const char *const *args,
+                   unsigned count);
+
 #ifdef __cplusplus
 }
 #endif

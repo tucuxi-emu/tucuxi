@@ -38,6 +38,11 @@ semantic versioning once there is a release to version.
   through it (ADR 0012).
 - Host name lookups for the guest: `SO_GETHOSTBYNAME` resolves through the
   host's resolver, laid out as libogc's `net_gethostbyname()` expects.
+- Homebrew Channel style apps: the launcher lists the apps in the guest's
+  `sd:/apps/<folder>/boot.dol` (or `boot.elf`), named from `meta.xml`, and
+  starts each with the Channel's `argv` (`sd:/apps/<folder>/boot.dol` plus
+  the `<arguments>`), written into libogc's `_arg` record. `run_guest` takes
+  a command line in `WII_ARGV`. Fixture: `cpu/tests/guest/argv_probe`.
 
 ### Fixed
 

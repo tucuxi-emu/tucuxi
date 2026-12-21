@@ -270,8 +270,9 @@ without interpreter faults or scheduler stalls.
       FAT32 card built from a host folder and synced back at exit (ADR 0012):
       `sd:/wiiu/vm/sd/` on the Wii U, `WII_SD_ROOT` in `run_guest`. libogc's
       SD driver and libfat read, write, rename and delete through it
-      (`cpu/tests/guest/sd_probe`). Not yet: USB storage, starting apps from
-      `sd:/apps` with the Homebrew Channel's `argv`.
+      (`cpu/tests/guest/sd_probe`). The launcher lists `sd:/apps` and starts
+      each app with the Homebrew Channel's `argv` (`cpu/tests/guest/argv_probe`).
+      Not yet: USB storage.
 - [x] Network sockets: `/dev/net/ip/top` TCP and UDP over host sockets, with
       `/dev/net/ncd/manage` link status and MAC and `/dev/net/kd/request`
       NWC24 startup, so the libogc startup chain and `if_config()` complete
