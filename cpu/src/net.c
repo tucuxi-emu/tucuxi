@@ -272,13 +272,21 @@ net_alloc_slot(wii_net *net, int host)
  * its own buffers however slowly the guest calls recv; a host socket with a
  * small window instead makes some servers end a response with a reset
  * rather than a clean close (seen with LibreShop's downloads). */
+#if defined(__WIIU__)
+/* Not on the Wii U: its socket library has a small shared buffer pool, and
+ * 4 MiB sockets starved it (LibreShop hung at boot). */
+#define NET_HOST_RCVBUF 0
+#else
 #define NET_HOST_RCVBUF (4 * 1024 * 1024)
+#endif
 
 static void
 net_set_receive_buffer(int host)
 {
    const int size = NET_HOST_RCVBUF;
-   (void) setsockopt(host, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+   if (size > 0) {
+      (void) setsockopt(host, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+   }
 }
 
 static bool
@@ -831,7 +839,8 @@ wii_net_setsockopt(wii_net *net, int descriptor, int level, int option,
    if (host_option < 0) {
       return -NET_IOS_ENOPROTOOPT;
    }
-   if (level == NET_SOL_SOCKET && option == NET_SO_RCVBUF && length >= sizeof(int)) {
+   if (NET_HOST_RCVBUF > 0 && level == NET_SOL_SOCKET && option == NET_SO_RCVBUF &&
+       length >= sizeof(int)) {
       /* Keep the large host buffer; a smaller one only slows the stream. */
       int requested = 0;
       memcpy(&requested, value, sizeof(requested));

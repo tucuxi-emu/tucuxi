@@ -90,9 +90,10 @@ semantic versioning once there is a release to version.
 - SD transfers over 128 KiB are no longer refused. libogc sends a
   32-byte-aligned buffer of any size as one command, so files LibreShop
   extracted were left empty.
-- Host sockets keep a 4 MiB receive buffer. With the default one, a guest
-  reading slowly got its download cut off by a reset from some servers
-  (LibreShop's zip archives).
+- Host sockets keep a 4 MiB receive buffer on desktop hosts. With the
+  default one, a guest reading slowly got its download cut off by a reset
+  from some servers (LibreShop's zip archives). Not on the Wii U, whose
+  socket library has a small shared buffer pool.
 - Launcher: pressing HOME after a run crashed the console. WHBGfx's ProcUI
   callbacks stayed registered after `WHBGfxShutdown()`, the menu's screen
   buffers were freed from the wrong heap, and on exit the menu wrote the
