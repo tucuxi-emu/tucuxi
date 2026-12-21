@@ -38,6 +38,11 @@ semantic versioning once there is a release to version.
   through it (ADR 0012).
 - Host name lookups for the guest: `SO_GETHOSTBYNAME` resolves through the
   host's resolver, laid out as libogc's `net_gethostbyname()` expects.
+- Homebrew Channel style apps: the launcher lists the apps in the guest's
+  `sd:/apps/<folder>/boot.dol` (or `boot.elf`), named from `meta.xml`, and
+  starts each with the Channel's `argv` (`sd:/apps/<folder>/boot.dol` plus
+  the `<arguments>`), written into libogc's `_arg` record. `run_guest` takes
+  a command line in `WII_ARGV`. Fixture: `cpu/tests/guest/argv_probe`.
 
 ### Fixed
 
@@ -82,6 +87,22 @@ semantic versioning once there is a release to version.
   completes instead of `EAGAIN`/`EINPROGRESS`. `fcntl(F_GETFL)` reports the
   mode the guest set. LibreShop now downloads its repository and installs
   apps.
+- SD transfers over 128 KiB are no longer refused. libogc sends a
+  32-byte-aligned buffer of any size as one command, so files LibreShop
+  extracted were left empty.
+- Host sockets keep a 4 MiB receive buffer on desktop hosts. With the
+  default one, a guest reading slowly got its download cut off by a reset
+  from some servers (LibreShop's zip archives). Not on the Wii U, whose
+  socket library has a small shared buffer pool.
+- Launcher: pressing HOME after a run crashed the console. WHBGfx's ProcUI
+  callbacks stayed registered after `WHBGfxShutdown()`, the menu's screen
+  buffers were freed from the wrong heap, and on exit the menu wrote the
+  display registers after ProcUI had released the foreground. The menu now
+  keeps its own release/acquire callbacks, as WHBLogConsole does.
+- Launcher: the GamePad now drives the guest's Wii Remote while a program
+  runs, as in vm_test (LibreShop reached its menu and then ignored every
+  button), and apps from `sd:/apps` run until they exit instead of
+  stopping after 4 billion instructions.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

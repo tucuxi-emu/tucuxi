@@ -348,3 +348,51 @@ wii_load_elf(wii_memory *memory,
    info->data_max = info->text_max;
    return true;
 }
+
+/* libogc's argv record (struct __argv) follows the "_arg" marker. */
+#define ARGV_MAGIC 0x5F617267u /* "_arg" */
+#define ARGV_LINE_MAX 4096u
+
+bool
+wii_image_set_argv(wii_memory *memory, const wii_image_info *info, const char *const *args,
+                   unsigned count)
+{
+   if (!memory || !info || !args || count == 0) {
+      return false;
+   }
+   uint32_t marker = 0;
+   if (!wii_mem_read(memory, info->entry + 4u, 4, &marker) || marker != ARGV_MAGIC) {
+      return false;
+   }
+
+   char line[ARGV_LINE_MAX];
+   uint32_t length = 0;
+   for (unsigned i = 0; i < count; i++) {
+      const size_t size = strlen(args[i]) + 1u;
+      if (size > sizeof(line) - length) {
+         return false;
+      }
+      memcpy(line + length, args[i], size);
+      length += (uint32_t) size;
+   }
+
+   /* Past everything the image occupies, BSS included: crt0 clears BSS
+    * before __CheckARGV reads the line. */
+   uint32_t end = info->text_max > info->data_max ? info->text_max : info->data_max;
+   const uint32_t bss_end = info->bss_address + info->bss_size;
+   if (info->bss_address && bss_end > end) {
+      end = bss_end;
+   }
+   const uint32_t address = (end + 31u) & ~31u;
+   if (!is_ram(memory, address, length) ||
+       !wii_mem_write_bytes(memory, address, line, length)) {
+      return false;
+   }
+   const uint32_t record[6] = { ARGV_MAGIC, address, length, 0, 0, 0 };
+   for (unsigned i = 0; i < 6; i++) {
+      if (!wii_mem_write(memory, info->entry + 8u + i * 4u, 4, record[i])) {
+         return false;
+      }
+   }
+   return true;
+}

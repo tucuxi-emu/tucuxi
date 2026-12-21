@@ -822,6 +822,25 @@ WII_TEST(ios_sdio_slot_reads_and_writes_sectors)
    /* Past the end of the card fails. */
    WII_CHECK(sdio_sendcmd(&fixture, fd, 18u, wii_sd_sectors(sd), 1u, 0x10006000u) != 0u);
 
+   /* libogc sends an aligned buffer of any size as one CMD25 or CMD18
+    * (wiisd.c); a 600-sector (300 KiB) transfer must not be refused. */
+   for (unsigned i = 0; i < 600u * 512u; i += 4u) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x90010000u + i, 4, i * 2654435761u));
+   }
+   WII_CHECK_U32(sdio_sendcmd(&fixture, fd, 25u, 200000u, 600u, 0x10010000u), 0u);
+   uint8_t last[512];
+   WII_CHECK(wii_sd_read(sd, 200000u + 599u, 1u, last));
+   uint32_t expected = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90010000u + 599u * 512u, 4, &expected));
+   WII_CHECK_U32(wii_load_be32(last), expected);
+   for (unsigned i = 0; i < 600u * 512u; i += 4u) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x90010000u + i, 4, 0));
+   }
+   WII_CHECK_U32(sdio_sendcmd(&fixture, fd, 18u, 200000u, 600u, 0x10010000u), 0u);
+   uint32_t word = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90010000u + 599u * 512u, 4, &word));
+   WII_CHECK_U32(word, expected);
+
    wii_sd_close(sd);
    fixture_free(&fixture);
 }

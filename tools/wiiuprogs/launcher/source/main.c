@@ -1,10 +1,13 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file main.c
- * @brief Tucuxi launcher: pick a Wii DOL on the SD card and run it.
+ * @brief Tucuxi launcher: pick a Wii program on the SD card and run it.
  *
- * Lists the `.dol` files in sd:/wiiu/vm, sorts them by name and runs the one
- * chosen with the GamePad. Each run builds a fresh vm_machine (guest RAM, vIOS,
+ * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
+ * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
+ * Channel does, followed by the `.dol` files in sd:/wiiu/vm, and runs the one
+ * chosen with the GamePad. Apps start with argv[0] = sd:/apps/<folder>/boot.dol
+ * and their meta.xml arguments. Each run builds a fresh vm_machine (guest RAM, vIOS,
  * NAND and CPU from tucuxi_vm) on its own thread, draws the guest's GX output
  * with GX2 (tucuxi_vm_gx) and reports the halt on the menu when it returns.
  *
@@ -32,13 +35,16 @@
 #include <coreinit/screen.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
+#include <proc_ui/procui.h>
 #include <vpad/input.h>
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
 #include "vm/machine.h"
 #include "vm/perf.h"
+#include "vm/wpad.h"
 #include "wii/cpu.h"
+#include "wii/homebrew.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include <whb/gfx.h>
@@ -61,7 +67,8 @@
 #define LAUNCHER_PATH_SIZE 512u
 /** Programs shown at once in the menu. */
 #define LAUNCHER_LIST_ROWS 12u
-/** Instruction budget of one graphics run; vm/display.h paces the frames. */
+/** Instruction budget of a test program's graphics run (vm/display.h paces
+ * the frames); apps from sd:/apps run until they exit, as in vm_test. */
 #define LAUNCHER_MAX_STEPS 4000000000ull
 /** Core the guest thread runs on (ADR 0007). */
 #define LAUNCHER_GUEST_CORE 2u
@@ -74,16 +81,40 @@ static FILE *s_log;
 /** OSScreen memory: two buffers per screen, owned between runs. */
 static void *s_tv_buffer;
 static void *s_drc_buffer;
+/** Buffer sizes OSScreen asked for at the last screen_setup(). */
+static uint32_t s_tv_size;
+static uint32_t s_drc_size;
 /** true once the two buffers were allocated from the base frame heap. */
 static bool s_screen_allocated;
+/** false until the menu draws its first frame after screen_setup(). */
+static bool s_frame_logged;
 /** true between a successful OSScreenInit() and OSScreenShutdown(). */
 static bool s_screen_up;
 /** true once the screen buffers are set and the screens are enabled. */
 static bool s_screen_configured;
+/** false while ProcUI has taken the foreground (HOME Menu, or exiting):
+ * OSScreen's display registers are not ours to touch then. */
+static bool s_screen_foreground = true;
 
-/** Program names (DOL file names, not paths), sorted by name. */
-static char s_programs[LAUNCHER_MAX_PROGRAMS][LAUNCHER_NAME_SIZE];
+/** One menu entry: a homebrew app or a loose DOL in sd:/wiiu/vm. */
+typedef struct launcher_entry
+{
+   /** Shown in the list. */
+   char label[LAUNCHER_NAME_SIZE];
+   /** Index into s_apps, or -1 for a DOL in LAUNCHER_DIR. */
+   int app;
+   /** DOL file name in LAUNCHER_DIR when `app` is -1. */
+   char file[LAUNCHER_NAME_SIZE];
+} launcher_entry;
+
+/** Apps on the guest's SD card, sorted by name. */
+static wii_homebrew_app s_apps[LAUNCHER_MAX_PROGRAMS];
+static uint32_t s_app_count;
+/** Apps first, then the DOLs in LAUNCHER_DIR sorted by name. */
+static launcher_entry s_programs[2u * LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_program_count;
+/** DOL file names found in LAUNCHER_DIR, before they join s_programs. */
+static char s_files[LAUNCHER_MAX_PROGRAMS][LAUNCHER_NAME_SIZE];
 /** What the last scan or action reported, shown under the title. */
 static char s_status[LAUNCHER_NAME_SIZE];
 /** Outcome of the last run, shown at the bottom of the menu. */
@@ -119,43 +150,103 @@ log_line(const char *format, ...)
    fflush(s_log);
 }
 
+/* Take both screen buffers from the MEM1 base frame heap and point OSScreen
+ * at them. Mirrors WHBLogConsoleInit(): 4-byte alignment, MEM1 (MEM2
+ * buffers are not presented). */
+static bool
+screen_alloc_buffers(void)
+{
+   MEMHeapHandle heap = MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM1);
+   if (!MEMRecordStateForFrmHeap(heap, LAUNCHER_SCREEN_TAG)) {
+      return false;
+   }
+   s_screen_allocated = true;
+   s_tv_buffer = MEMAllocFromFrmHeapEx(heap, s_tv_size, 4);
+   s_drc_buffer = MEMAllocFromFrmHeapEx(heap, s_drc_size, 4);
+   if (!s_tv_buffer || !s_drc_buffer) {
+      return false;
+   }
+   OSScreenSetBufferEx(SCREEN_TV, s_tv_buffer);
+   OSScreenSetBufferEx(SCREEN_DRC, s_drc_buffer);
+   return true;
+}
+
+/* Give the buffers back to the MEM1 frame heap they came from. */
+static void
+screen_free_buffers(void)
+{
+   if (!s_screen_allocated) {
+      return;
+   }
+   s_screen_allocated = false;
+   MEMFreeByStateToFrmHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM1), LAUNCHER_SCREEN_TAG);
+   s_tv_buffer = NULL;
+   s_drc_buffer = NULL;
+}
+
+/* ProcUI: the system takes MEM1 back while the HOME Menu is up, so the
+ * menu's buffers must go before it and come back after, as WHBLogConsole
+ * does. While a guest runs (no OSScreen) these do nothing. */
+static uint32_t
+screen_released(void *context)
+{
+   (void) context;
+   s_screen_foreground = false;
+   if (s_screen_up) {
+      screen_free_buffers();
+   }
+   return 0;
+}
+
+static uint32_t
+screen_acquired(void *context)
+{
+   (void) context;
+   s_screen_foreground = true;
+   if (s_screen_up && !s_screen_allocated) {
+      s_frame_logged = false;
+      if (!screen_alloc_buffers()) {
+         screen_free_buffers();
+      }
+   }
+   return 0;
+}
+
 /* Set OSScreen up for the menu. OSScreen cannot share the scanout with GX2,
  * so this is called at boot and again after each run, never while GX2 is
- * active. */
+ * up. */
 static bool
 screen_setup(void)
 {
    log_line("screen: setup enter");
+   /* WHBGfxShutdown() leaves WHBGfx's ProcUI callbacks registered (and each
+    * WHBGfxInit() adds another pair). HOME would then call GX2 after
+    * GX2Shutdown() and, coming back, allocate GX2 buffers over the menu's,
+    * so the console crashed on HOME after any run. Drop them and register
+    * the menu's own. (WHBProc only registers a callback when started from
+    * the Homebrew Launcher, which does not run .wuhb files.) */
+   ProcUIClearCallbacks();
+   ProcUIRegisterCallback(PROCUI_CALLBACK_ACQUIRE, screen_acquired, NULL, 100);
+   ProcUIRegisterCallback(PROCUI_CALLBACK_RELEASE, screen_released, NULL, 100);
+
    OSScreenInit();
    s_screen_up = true;
-   const uint32_t tv_size = OSScreenGetBufferSizeEx(SCREEN_TV);
-   const uint32_t drc_size = OSScreenGetBufferSizeEx(SCREEN_DRC);
-   log_line("screen: init tv_size=%u drc_size=%u", tv_size, drc_size);
-   if (tv_size == 0u || drc_size == 0u) {
+   s_tv_size = OSScreenGetBufferSizeEx(SCREEN_TV);
+   s_drc_size = OSScreenGetBufferSizeEx(SCREEN_DRC);
+   log_line("screen: init tv_size=%u drc_size=%u", s_tv_size, s_drc_size);
+   if (s_tv_size == 0u || s_drc_size == 0u) {
       screen_teardown();
       return false;
    }
 
-   /* Mirror WHBLogConsoleInit(): both screen buffers come from the MEM1 base
-    * frame heap with 4-byte alignment. MEM2 buffers are not presented. */
-   MEMHeapHandle heap = MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM1);
-   const BOOL recorded = MEMRecordStateForFrmHeap(heap, LAUNCHER_SCREEN_TAG);
-   log_line("screen: heap=%p record=%d", (void *) heap, recorded ? 1 : 0);
-   if (!recorded) {
-      screen_teardown();
-      return false;
-   }
-   s_screen_allocated = true;
-   s_tv_buffer = MEMAllocFromFrmHeapEx(heap, tv_size, 4);
-   s_drc_buffer = MEMAllocFromFrmHeapEx(heap, drc_size, 4);
+   s_frame_logged = false;
+   const bool allocated = screen_alloc_buffers();
    log_line("screen: tv=%p drc=%p", s_tv_buffer, s_drc_buffer);
-   if (!s_tv_buffer || !s_drc_buffer) {
+   if (!allocated) {
       screen_teardown();
       return false;
    }
 
-   OSScreenSetBufferEx(SCREEN_TV, s_tv_buffer);
-   OSScreenSetBufferEx(SCREEN_DRC, s_drc_buffer);
    OSScreenEnableEx(SCREEN_TV, TRUE);
    OSScreenEnableEx(SCREEN_DRC, TRUE);
    s_screen_configured = true;
@@ -170,30 +261,43 @@ screen_teardown(void)
    if (!s_screen_up) {
       return;
    }
-   log_line("screen: teardown");
+   log_line("screen: teardown foreground=%d", s_screen_foreground ? 1 : 0);
    s_screen_up = false;
-   if (s_screen_configured) {
-      s_screen_configured = false;
-      OSScreenEnableEx(SCREEN_TV, FALSE);
-      OSScreenEnableEx(SCREEN_DRC, FALSE);
+   /* On exit ProcUI has already released the foreground (and the buffers);
+    * writing the display registers then crashed the console on HOME. */
+   if (s_screen_foreground) {
+      if (s_screen_configured) {
+         OSScreenEnableEx(SCREEN_TV, FALSE);
+         OSScreenEnableEx(SCREEN_DRC, FALSE);
+      }
+      OSScreenShutdown();
    }
-   OSScreenShutdown();
-
-   if (s_screen_allocated) {
-      s_screen_allocated = false;
-      MEMFreeByStateToFrmHeap(MEMGetBaseHeapHandle(MEM_BASE_HEAP_MEM2),
-                              LAUNCHER_SCREEN_TAG);
-      s_tv_buffer = NULL;
-      s_drc_buffer = NULL;
-   }
+   s_screen_configured = false;
+   screen_free_buffers();
 }
 
-/* List the DOL files in sd:/wiiu/vm and sort them. */
+/* List the apps on the guest's card, then the DOL files in sd:/wiiu/vm. */
 static void
 scan_programs(void)
 {
    s_program_count = 0;
    s_status[0] = '\0';
+
+   char card[LAUNCHER_PATH_SIZE];
+   snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
+   s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
+   for (uint32_t i = 0; i < s_app_count; i++) {
+      launcher_entry *entry = &s_programs[s_program_count++];
+      entry->app = (int) i;
+      entry->file[0] = '\0';
+      if (s_apps[i].meta.version[0] != '\0') {
+         snprintf(entry->label, sizeof(entry->label), "%.60s  %.16s", s_apps[i].meta.name,
+                  s_apps[i].meta.version);
+      } else {
+         snprintf(entry->label, sizeof(entry->label), "%.60s", s_apps[i].meta.name);
+      }
+   }
+   uint32_t file_count = 0;
 
    FSAClientHandle client = FSAAddClient(NULL);
    if (client < 0) {
@@ -229,28 +333,27 @@ scan_programs(void)
       if (strcasecmp(entry.name + length - 4u, ".dol") != 0) {
          continue;
       }
-      if (s_program_count == LAUNCHER_MAX_PROGRAMS) {
+      if (file_count == LAUNCHER_MAX_PROGRAMS) {
          truncated = true;
          break;
       }
-      strcpy(s_programs[s_program_count], entry.name);
-      s_program_count++;
+      strcpy(s_files[file_count], entry.name);
+      file_count++;
    }
 
    FSACloseDir(client, handle);
    FSADelClient(client);
 
-   qsort(s_programs, s_program_count, sizeof(s_programs[0]), compare_names);
-   if (truncated) {
-      snprintf(s_status, sizeof(s_status), "%u programs in sd:%s (more not listed)",
-               s_program_count, LAUNCHER_DIR);
-   } else if (s_program_count == 1u) {
-      snprintf(s_status, sizeof(s_status), "1 program in sd:%s", LAUNCHER_DIR);
-   } else {
-      snprintf(s_status, sizeof(s_status), "%u programs in sd:%s", s_program_count,
-               LAUNCHER_DIR);
+   qsort(s_files, file_count, sizeof(s_files[0]), compare_names);
+   for (uint32_t i = 0; i < file_count; i++) {
+      launcher_entry *entry = &s_programs[s_program_count++];
+      entry->app = -1;
+      strcpy(entry->file, s_files[i]);
+      snprintf(entry->label, sizeof(entry->label), "[test] %.200s", s_files[i]);
    }
-   log_line("scan: count=%u status=%s", s_program_count, s_status);
+   snprintf(s_status, sizeof(s_status), "%u apps in sd:/apps, %u programs in sd:%s%s",
+            s_app_count, file_count, LAUNCHER_DIR, truncated ? " (more not listed)" : "");
+   log_line("scan: apps=%u files=%u status=%s", s_app_count, file_count, s_status);
 }
 
 /* Append one line to sd:/launcher.txt; the SD card is mounted while the menu
@@ -283,7 +386,7 @@ tev_source(void *ctx, const gx_shader_id *id, char *source, size_t size)
 /* Run the guest on its own core and present its frames here until it stops or
  * the user leaves the app. */
 static void
-run_with_graphics(vm_machine *machine, const char *name)
+run_with_graphics(vm_machine *machine, const char *name, uint64_t max_steps)
 {
    /* Static: large, and the machine's tick and the guest thread point into
     * them. */
@@ -294,10 +397,10 @@ run_with_graphics(vm_machine *machine, const char *name)
    const bool have_display =
       vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh");
    const bool started =
-      vm_runner_start(&runner, machine, &display, LAUNCHER_GUEST_CORE, LAUNCHER_MAX_STEPS,
-                      NULL, NULL, NULL);
+      vm_runner_start(&runner, machine, &display, LAUNCHER_GUEST_CORE, max_steps, NULL,
+                      NULL, NULL);
    if (!started) {
-      snprintf(s_last, sizeof(s_last), "%s: could not start the guest thread", name);
+      snprintf(s_last, sizeof(s_last), "%.80s: could not start the guest thread", name);
       if (have_display) {
          vm_display_free(&display);
       }
@@ -331,6 +434,17 @@ run_with_graphics(vm_machine *machine, const char *name)
     * benchmarks) must not look like a dead app. */
    const float rgb[3] = { 0.0f, 0.10f, 0.40f };
    while (WHBProcIsRunning() && vm_runner_running(&runner)) {
+      /* The GamePad drives the guest's Wii Remote in slot 0, as in vm_test.
+       * Without it apps (LibreShop) reached their menu and then ignored
+       * every button, which looked like a freeze. */
+      VPADStatus vpad;
+      VPADReadError vpad_error = VPAD_READ_SUCCESS;
+      if (VPADRead(VPAD_CHAN_0, &vpad, 1, &vpad_error) > 0 &&
+          vpad_error == VPAD_READ_SUCCESS) {
+         vm_wpad_set_gamepad(true, vpad.hold);
+      } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
+         vm_wpad_set_gamepad(false, 0);
+      }
       vm_display_present(&display, rgb);
 #ifdef VM_HAVE_CAFEGLSL
       if (compiling) {
@@ -345,6 +459,7 @@ run_with_graphics(vm_machine *machine, const char *name)
    /* Leaving early stops the guest at its next frame boundary; it reports as
     * step-limit. */
    vm_runner_join(&runner);
+   vm_wpad_set_gamepad(false, 0); /* no buttons held into the next run */
    log_line("run: guest joined");
 
 #ifdef VM_HAVE_CAFEGLSL
@@ -361,7 +476,7 @@ run_with_graphics(vm_machine *machine, const char *name)
 #else
    const char *tev = "off";
 #endif
-   snprintf(s_last, sizeof(s_last), "%s: halt=%s pc=%08X r3=%08X frames=%u tev=%s", name,
+   snprintf(s_last, sizeof(s_last), "%.80s: halt=%s pc=%08X r3=%08X frames=%u tev=%s", name,
             wii_halt_reason_name(reason), machine->cpu.pc, machine->cpu.gpr[3], frames, tev);
    append_result(s_last);
    log_line("run: result written (%s)", s_last);
@@ -399,19 +514,27 @@ run_without_graphics(vm_machine *machine, const char *name)
 }
 #endif
 
-/* Build a machine for one program, run it and report. */
+/* Build a machine for one menu entry, run it and report. */
 static void
-run_program(const char *name)
+run_program(const launcher_entry *program)
 {
    char path[LAUNCHER_PATH_SIZE];
-   snprintf(path, sizeof(path), "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR, name);
-   log_line("run: %s", name);
+   const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
+   const char *name = app ? app->meta.name : program->file;
+   if (app) {
+      snprintf(path, sizeof(path), "%s%s/apps/%s/%s", WHBGetSdCardMountPath(),
+               VM_SD_CARD_DIR, app->folder, app->program);
+   } else {
+      snprintf(path, sizeof(path), "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR,
+               program->file);
+   }
+   log_line("run: %s (%s)", name, path);
 
    /* Static: the machine holds the NAND's file tables and must not move. */
    static vm_machine machine;
    char error[128] = { 0 };
    if (!vm_machine_init(&machine, "LAUN", error, sizeof(error))) {
-      snprintf(s_last, sizeof(s_last), "%s: %s", name, error);
+      snprintf(s_last, sizeof(s_last), "%.80s: %.160s", name, error);
       log_line("run: machine init failed: %s", error);
       append_result(s_last);
       return;
@@ -426,7 +549,7 @@ run_program(const char *name)
    const vm_load_result load =
       vm_machine_load_dol(&machine, path, &entry, error, sizeof(error));
    if (load != VM_LOAD_OK) {
-      snprintf(s_last, sizeof(s_last), "%s: %s", name,
+      snprintf(s_last, sizeof(s_last), "%.80s: %.160s", name,
                load == VM_LOAD_MISSING ? "no such file" : error);
       log_line("run: load failed: %s", s_last);
       append_result(s_last);
@@ -434,10 +557,21 @@ run_program(const char *name)
       return;
    }
 
+   if (app) {
+      /* As the Homebrew Channel starts it: its own path, then meta.xml's
+       * arguments. */
+      char guest_path[LAUNCHER_PATH_SIZE];
+      const char *args[1u + WII_HOMEBREW_MAX_ARGS];
+      const unsigned count = wii_homebrew_argv(app, guest_path, sizeof(guest_path), args);
+      const bool passed = vm_machine_set_argv(&machine, args, count);
+      log_line("run: argv[0]=%s count=%u %s", guest_path, count,
+               passed ? "passed" : "not taken");
+   }
+
    vm_machine_start(&machine, entry);
 
 #ifdef WII_HAVE_GXTOGX2
-   run_with_graphics(&machine, name);
+   run_with_graphics(&machine, name, app ? UINT64_MAX : LAUNCHER_MAX_STEPS);
    log_line("run: graphics returned");
 #else
    run_without_graphics(&machine, name);
@@ -451,14 +585,18 @@ run_program(const char *name)
 static void
 draw_screen(OSScreenID screen, uint32_t selected)
 {
-   static bool first = true;
+   const bool log_frame = !s_frame_logged && screen == SCREEN_TV;
+   if (log_frame) {
+      log_line("menu: drawing first frame");
+   }
    OSScreenClearBufferEx(screen, 0x101010FF);
    OSScreenPutFontEx(screen, 0, 0, "Tucuxi launcher");
    OSScreenPutFontEx(screen, 0, 1, s_status);
 
    if (s_program_count == 0u) {
-      OSScreenPutFontEx(screen, 2, 4, "No DOL files here.");
-      OSScreenPutFontEx(screen, 2, 5, "Copy programs to sd:/wiiu/vm, then press B.");
+      OSScreenPutFontEx(screen, 2, 4, "Nothing to run yet.");
+      OSScreenPutFontEx(screen, 2, 5, "Copy apps to sd:/wiiu/vm/sd/apps/<name>/boot.dol");
+      OSScreenPutFontEx(screen, 2, 6, "or programs to sd:/wiiu/vm, then press B.");
    } else {
       uint32_t first = 0;
       if (selected >= LAUNCHER_LIST_ROWS) {
@@ -471,8 +609,20 @@ draw_screen(OSScreenID screen, uint32_t selected)
             break;
          }
          snprintf(line, sizeof(line), "%c %s", index == selected ? '>' : ' ',
-                  s_programs[index]);
+                  s_programs[index].label);
          OSScreenPutFontEx(screen, 2, 4 + row, line);
+      }
+      /* What the selected app says about itself. */
+      if (selected < s_program_count && s_programs[selected].app >= 0) {
+         const wii_homebrew_meta *meta = &s_apps[s_programs[selected].app].meta;
+         if (meta->coder[0] != '\0') {
+            snprintf(line, sizeof(line), "by %.100s", meta->coder);
+            OSScreenPutFontEx(screen, 2, 4 + LAUNCHER_LIST_ROWS, line);
+         }
+         if (meta->short_description[0] != '\0') {
+            snprintf(line, sizeof(line), "%.100s", meta->short_description);
+            OSScreenPutFontEx(screen, 2, 4 + LAUNCHER_LIST_ROWS + 1, line);
+         }
       }
    }
 
@@ -482,8 +632,8 @@ draw_screen(OSScreenID screen, uint32_t selected)
    }
 
    OSScreenFlipBuffersEx(screen);
-   if (first && screen == SCREEN_TV) {
-      first = false;
+   if (log_frame) {
+      s_frame_logged = true;
       log_line("menu: first frame drawn");
    }
 }
@@ -521,11 +671,10 @@ menu_loop(void)
             }
          }
          if ((status.trigger & VPAD_BUTTON_A) != 0u && s_program_count > 0u) {
-            char name[LAUNCHER_NAME_SIZE];
-            strcpy(name, s_programs[selected]);
+            const launcher_entry program = s_programs[selected];
             /* OSScreen and GX2 cannot both own the scanout. */
             screen_teardown();
-            run_program(name);
+            run_program(&program);
             if (!WHBProcIsRunning()) {
                break;
             }
@@ -534,10 +683,18 @@ menu_loop(void)
                append_result("launcher: could not reopen the menu screen");
                break;
             }
+            /* The run may have installed or removed apps (synced to the
+             * card when the machine was destroyed). */
+            scan_programs();
+            if (selected >= s_program_count) {
+               selected = s_program_count > 0u ? s_program_count - 1u : 0u;
+            }
          }
       }
 
-      draw_menu(selected);
+      if (s_screen_foreground && s_screen_allocated) { /* not while the HOME Menu has MEM1 */
+         draw_menu(selected);
+      }
       OSSleepTicks(OSMillisecondsToTicks(50));
    }
 }

@@ -1610,7 +1610,9 @@ net_kd_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_leng
 #define SDIO_OCR 0xC0FF8000u /* powered up, high capacity, 2.7-3.6 V */
 #define SDIO_REQUEST_SIZE 36u
 #define SDIO_RESPONSE_SIZE 16u
-#define SDIO_MAX_TRANSFER (128u * 1024u)
+/* Bytes moved per step of a transfer; libogc sends an aligned buffer of
+ * any size as one command, so larger transfers go through in steps. */
+#define SDIO_CHUNK (128u * 1024u)
 
 /* A 128-bit register given as its 16 bytes, most significant first, laid
  * out as IOS returns it: bits 127..8 (no CRC), lowest word first. */
@@ -1698,18 +1700,25 @@ sdio_command(wii_ios *ios, uint32_t cmd, uint32_t arg, uint32_t blocks, uint32_t
       const bool write = cmd >= 24u;
       const uint32_t count = cmd == 17u || cmd == 24u ? 1u : blocks;
       const uint64_t bytes = (uint64_t) count * WII_SD_SECTOR;
-      if (block_size != WII_SD_SECTOR || count == 0 || bytes > SDIO_MAX_TRANSFER ||
-          bytes > buffer_length || !buffer || !wii_mem_is_mapped(ios->memory, buffer, bytes)) {
+      if (block_size != WII_SD_SECTOR || count == 0 || bytes > buffer_length || !buffer ||
+          !wii_mem_is_mapped(ios->memory, buffer, (uint32_t) bytes)) {
          return (int32_t) IPC_RESULT_INVALID;
       }
-      static uint8_t data[SDIO_MAX_TRANSFER];
-      bool ok;
-      if (write) {
-         ok = wii_mem_read_bytes(ios->memory, buffer, data, (size_t) bytes) &&
-              wii_sd_write(ios->sd, arg, count, data);
-      } else {
-         ok = wii_sd_read(ios->sd, arg, count, data) &&
-              wii_mem_write_bytes(ios->memory, buffer, data, (size_t) bytes);
+      static uint8_t data[SDIO_CHUNK];
+      bool ok = true;
+      for (uint32_t done = 0; ok && done < count;) {
+         const uint32_t left = count - done;
+         const uint32_t step = left < SDIO_CHUNK / WII_SD_SECTOR ? left : SDIO_CHUNK / WII_SD_SECTOR;
+         const uint32_t at = buffer + done * WII_SD_SECTOR;
+         const size_t size = (size_t) step * WII_SD_SECTOR;
+         if (write) {
+            ok = wii_mem_read_bytes(ios->memory, at, data, size) &&
+                 wii_sd_write(ios->sd, arg + done, step, data);
+         } else {
+            ok = wii_sd_read(ios->sd, arg + done, step, data) &&
+                 wii_mem_write_bytes(ios->memory, at, data, size);
+         }
+         done += step;
       }
       response[0] = SDIO_R1_TRANSFER;
       return ok ? 0 : (int32_t) IPC_RESULT_INVALID;

@@ -244,3 +244,67 @@ WII_TEST(elf_invalid_later_segment_does_not_modify_ram)
    free(mem1);
    free(mem2);
 }
+
+/* libogc's crt0 starts with a branch over "_arg" and an empty argv record;
+ * a loader that passes arguments fills the record in (the Homebrew
+ * Channel's convention). */
+WII_TEST(image_argv_fills_libogc_record)
+{
+   uint8_t dol[0x130] = { 0 };
+   (void) make_test_dol(dol);
+   const size_t size = sizeof(dol);
+   write_be32(dol, 0x90, 0x30);    /* text[0] now 0x30 bytes */
+   write_be32(dol, 0x1C, 0);       /* no data section */
+   write_be32(dol, 0x64, 0);
+   write_be32(dol, 0xAC, 0);
+   write_be32(dol, 0x100, 0x48000024u); /* b +0x24 */
+   write_be32(dol, 0x104, 0x5F617267u); /* "_arg" */
+   for (unsigned i = 0; i < 6; i++) {
+      write_be32(dol, 0x108 + i * 4u, 0x11111111u);
+   }
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   setup_image(&memory, &mem1, &mem2);
+   WII_CHECK(wii_load_dol(&memory, dol, size, &info, NULL, 0));
+
+   const char *const args[] = { "sd:/apps/x/boot.dol", "-v" };
+   WII_CHECK(wii_image_set_argv(&memory, &info, args, 2));
+
+   uint32_t words[6] = { 0 };
+   for (unsigned i = 0; i < 6; i++) {
+      WII_CHECK(wii_mem_read(&memory, 0x80003108u + i * 4u, 4, &words[i]));
+   }
+   WII_CHECK_U32(words[0], 0x5F617267u); /* argv magic */
+   WII_CHECK_U32(words[2], 23u);         /* "sd:/apps/x/boot.dol\0-v\0" */
+   WII_CHECK_U32(words[3], 0);           /* argc, argv and the end are */
+   WII_CHECK_U32(words[4], 0);           /* built by libogc's build_argv */
+   WII_CHECK_U32(words[5], 0);
+   /* The command line lies past the BSS, which crt0 clears. */
+   WII_CHECK(words[1] >= 0x80003310u && (words[1] & 3u) == 0);
+   char line[23];
+   WII_CHECK(wii_mem_read_bytes(&memory, words[1], line, sizeof(line)));
+   WII_CHECK(memcmp(line, "sd:/apps/x/boot.dol\0-v\0", 23) == 0);
+   free(mem1);
+   free(mem2);
+}
+
+WII_TEST(image_argv_needs_the_arg_marker)
+{
+   uint8_t dol[DOL_SIZE];
+   const size_t size = make_test_dol(dol);
+   uint8_t *mem1;
+   uint8_t *mem2;
+   wii_memory memory;
+   wii_image_info info;
+   setup_image(&memory, &mem1, &mem2);
+   WII_CHECK(wii_load_dol(&memory, dol, size, &info, NULL, 0));
+   const char *const args[] = { "sd:/apps/x/boot.dol" };
+   WII_CHECK(!wii_image_set_argv(&memory, &info, args, 1));
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80003108u, 4, &value));
+   WII_CHECK_U32(value, 0); /* nothing written */
+   free(mem1);
+   free(mem2);
+}
