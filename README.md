@@ -4,7 +4,7 @@
 
 **Run Wii software in Wii U mode, without switching to vWii.**
 
-Website: <https://dev.tucuxi-emu.app>
+Website: <https://www.tucuxi-emu.app>
 
 Tucuxi (*too-KOO-shee*) is an experimental compatibility layer for the Wii U.
 It runs Wii programs inside an ordinary Wii U application: a Broadway
