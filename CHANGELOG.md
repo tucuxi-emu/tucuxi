@@ -82,6 +82,9 @@ semantic versioning once there is a release to version.
   completes instead of `EAGAIN`/`EINPROGRESS`. `fcntl(F_GETFL)` reports the
   mode the guest set. LibreShop now downloads its repository and installs
   apps.
+- SD transfers over 128 KiB are no longer refused. libogc sends a
+  32-byte-aligned buffer of any size as one command, so files LibreShop
+  extracted were left empty.
 
 ## [0.2.1] - 2026-12-18 (preview)
 
