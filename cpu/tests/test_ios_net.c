@@ -800,10 +800,14 @@ WII_TEST(ios_net_blocking_socket_holds_recv_until_data)
    /* Data from the peer completes it. */
    WII_CHECK_U32((uint32_t) net_send(&f, (uint32_t) top, (uint32_t) accepted, "hi", 2, NULL, 0),
                  2);
-   struct pollfd wait = { .fd = f.net.sockets[client].host, .events = POLLIN };
-   WII_CHECK(poll(&wait, 1, 1000) > 0);
-   int32_t got = HELD;
-   for (unsigned i = 0; i < 10 && got == HELD; i++) {
+   /* vIOS retries held requests while it handles others, so the send may
+    * already have completed the recvfrom (on Linux the loopback data is
+    * there at once and it does). Wait for the result, not for data on the
+    * socket, which may already have been read. */
+   int32_t got = request_result(&f, REQUEST2);
+   for (unsigned i = 0; i < 200 && got == HELD; i++) {
+      struct pollfd wait = { .fd = f.net.sockets[client].host, .events = POLLIN };
+      (void) poll(&wait, 1, 10);
       consume_reply(&f);
       got = request_result(&f, REQUEST2);
    }
