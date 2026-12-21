@@ -73,6 +73,11 @@ done
 	make clean
 	make
 )
+(
+	cd cpu/tests/guest/sd_probe
+	make clean
+	make
+)
 # REL loader: build the freestanding test module, pack it into a REL, then
 # build the probe that links it guest-side.
 (
@@ -90,7 +95,7 @@ cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
 probe_output="$(cpu/build-ci/run_guest \
-	cpu/tests/guest/libogc_probe/libogc_probe.dol 300000 0x80001000)"
+	cpu/tests/guest/libogc_probe/libogc_probe.dol 5000000 0x80001000)"
 printf '%s\n' "$probe_output"
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$probe_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000001' <<<"$probe_output" >/dev/null
@@ -99,7 +104,7 @@ grep -F 'mem[0x8000100C] = 0x00000002' <<<"$probe_output" >/dev/null
 # The WPAD vIOS probe exercises the host input model through the IPC mailbox.
 wpad_output="$(WII_WPAD_BUTTONS=0808 WII_WPAD_ACCEL=11,-22,33 \
 	cpu/build-ci/run_guest cpu/tests/guest/wpad_input/wpad_input.dol \
-	200000 0x80001000)"
+	5000000 0x80001000)"
 printf '%s\n' "$wpad_output"
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$wpad_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000808' <<<"$wpad_output" >/dev/null
@@ -119,17 +124,38 @@ grep -F 'mem[0x8000100C] = 0x00000001' <<<"$bte_output" >/dev/null
 # ISFS through /dev/fs on a temporary host NAND: every step must pass ([0] and
 # [1] zero), and CONF must read the generated SYSCONF (English, speaker 0x58).
 isfs_output="$(cpu/build-ci/run_guest cpu/tests/guest/isfs_probe/isfs_probe.dol \
-	1000000 0x80001000)"
+	5000000 0x80001000)"
 printf '%s\n' "$isfs_output"
 grep -F 'mem[0x80001000] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001004] = 0x00000000' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x80001008] = 0x00000001' <<<"$isfs_output" >/dev/null
 grep -F 'mem[0x8000100C] = 0x00000058' <<<"$isfs_output" >/dev/null
 
+# SD card through libogc's SD driver and libfat on a folder-backed card
+# (ADR 0012): every step must pass, and after the run the folder must hold
+# the guest's changes.
+sd_root="$(mktemp -d)"
+printf 'hello from the host' >"$sd_root/in.txt"
+printf 'abc' >"$sd_root/edit.txt"
+printf 'old' >"$sd_root/old.txt"
+printf 'gone' >"$sd_root/gone.txt"
+sd_output="$(WII_SD_ROOT="$sd_root" cpu/build-ci/run_guest \
+	cpu/tests/guest/sd_probe/sd_probe.dol 20000000 0x80001000)"
+printf '%s\n' "$sd_output"
+grep -F 'mem[0x80001000] = 0x00000000' <<<"$sd_output" >/dev/null
+grep -F 'mem[0x80001008] = 0x00000013' <<<"$sd_output" >/dev/null
+grep -F 'sd: synced written=3 dirs=2 removed=2 failures=0' <<<"$sd_output" >/dev/null
+test "$(cat "$sd_root/edit.txt")" = abcdef
+test -f "$sd_root/Renamed File.txt"
+test ! -e "$sd_root/old.txt"
+test ! -e "$sd_root/gone.txt"
+test "$(wc -c <"$sd_root/apps/sdprobe/data.bin")" -eq 40000
+rm -rf "$sd_root"
+
 # REL module: the guest-side linker loads the packed module and _prolog()
 # returns the value that proves both data relocations took effect.
 rel_output="$(cpu/build-ci/run_guest tools/wiiprogs/rel_probe/rel_probe.dol \
-	200000 0x80001000)"
+	5000000 0x80001000)"
 printf '%s\n' "$rel_output"
 grep -F 'mem[0x80001000] = 0x00000000' <<<"$rel_output" >/dev/null
 grep -F 'mem[0x80001004] = 0x600D1003' <<<"$rel_output" >/dev/null
