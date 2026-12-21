@@ -141,6 +141,10 @@ SD card package. Release notes:
   host VM, LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes
   and the install failed. Data that arrived before a reset now reaches the
   guest first.
+- Programs that call `exit()` return instead of looping for ever. libogc
+  jumps to the Homebrew Channel's stub (`STUBHAXX` at 0x80001804), which was
+  missing, so LibreShop froze on leaving. The boot information now has a
+  stub that ends the run with the exit `sc`.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

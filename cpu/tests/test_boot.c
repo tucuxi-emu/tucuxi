@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "wii/boot.h"
+#include "wii/cpu.h"
 
 WII_TEST(boot_info_defaults)
 {
@@ -70,4 +71,38 @@ WII_TEST(boot_info_rejects_truncated_memory)
    WII_CHECK(wii_memory_init(&memory, mem1, sizeof(mem1), mem2, sizeof(mem2)));
 
    WII_CHECK(!wii_init_boot_info(&memory, "TEST"));
+}
+
+/* libogc's exit looks for the Homebrew Channel's stub, 'STUBHAXX' at
+ * 0x80001804, and jumps to 0x80001800. Without it a program that exits
+ * loops for ever. Ours ends the run, whatever system call handler the
+ * program installed. */
+WII_TEST(boot_return_stub_ends_the_run)
+{
+   uint8_t *mem1 = calloc(1, 0x4000);
+   uint8_t *mem2 = calloc(1, 0x1000);
+   wii_memory memory;
+   WII_CHECK(mem1 != NULL && mem2 != NULL);
+   WII_CHECK(wii_memory_init(&memory, mem1, 0x4000, mem2, 0x1000));
+   WII_CHECK(wii_init_boot_info(&memory, NULL));
+
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&memory, 0x80001804u, 4, &value));
+   WII_CHECK_U32(value, 0x53545542u); /* 'STUB' */
+   WII_CHECK(wii_mem_read(&memory, 0x80001808u, 4, &value));
+   WII_CHECK_U32(value, 0x48415858u); /* 'HAXX' */
+
+   WII_CHECK(wii_mem_write(&memory, 0x80000C00u, 4, 0x4C000064u)); /* rfi */
+   wii_cpu cpu;
+   wii_cpu_init(&cpu, &memory, 0x80001800u);
+   wii_cpu_set_guest_mode(&cpu, true);
+   wii_cpu_set_sc_exit(&cpu);
+   for (unsigned i = 0; i < 16 && cpu.halt == WII_HALT_NONE; i++) {
+      (void) wii_cpu_step(&cpu);
+   }
+   WII_CHECK(cpu.halt == WII_HALT_SC);
+   WII_CHECK_U32(cpu.gpr[0], WII_SC_EXIT_MARKER);
+
+   free(mem1);
+   free(mem2);
 }
