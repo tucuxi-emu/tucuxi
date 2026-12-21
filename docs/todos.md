@@ -60,10 +60,15 @@ Doxygen.
 
 ### Open after 0.3.0
 
+- [x] Survey the [homebrew list](homebrew.md) for 0.4.0 on the host VM.
+- [ ] Decode GX command 0x48 as one byte, and correct the test that expects
+      five. Check 0x44, which is decoded the same way.
+- [ ] Find why SnakeWii, 240p Test Suite, FCE Ultra GX and SuperTux stop.
 - [ ] Wii-Tac-Toe's graphics break up in its menu on the Wii U. Not traced
-      yet. Start with the GX commands the decoder counts as `unknown`.
+      yet. Its one `unknown` GX command comes from the 0x48 fault, which
+      programs that draw correctly have too.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
-      find the network request vIOS does not answer.
+      it opens `/dev/net/ip/top` twice and vIOS refuses the second.
 - [ ] A server that closes a download and then resets it can still look like
       a failed download to a slow guest (LibreShop then skips extracting).
       Report the end of the stream when the peer had already closed it.
@@ -374,7 +379,6 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-The guest-to-GX2 path works end to end on a retail Wii U, and the interpreter
-has a measured baseline. Next steps are tracked as GitHub milestones (see
-[`roadmap.md`](roadmap.md)): textures and TEV on screen (M1), the same-ISA
-recompiler (M2) and Wii Remote input (M3), which can proceed in parallel.
+0.4.0 is about homebrew compatibility. Fix what the survey of the
+[homebrew list](homebrew.md) found, starting with GX command 0x48;
+the order of work is in the [roadmap](roadmap.md#work-for-040).

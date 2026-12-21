@@ -8,15 +8,55 @@ parallel; M4 builds on all three, and M5 on M4.
 The detailed working checklist is [`todos.md`](todos.md), and per-area
 progress is in [`progress.md`](progress.md). This page is the overview.
 
+## Release plan
+
+This plan is tentative. The order is homebrew first, then speed, then retail
+software: homebrew uses the same graphics, input, sound and IOS code that
+retail software needs, and is easier to debug.
+
+| Release | Focus | Ready when |
+|---|---|---|
+| 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | 15 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U |
+| 0.5.0 | Speed (M2) | `gx_cpu_bench` reaches 60 fps, and most simple homebrew runs at a comfortable speed |
+| 0.6.0 to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set after 0.5.0 |
+
+### Work for 0.4.0
+
+1. **Survey.** Run every program on the list on the host VM and record where
+   it stops. Fix what blocks the most programs first; the result may change
+   the order below. [First results](homebrew.md#host-survey-2026-12-21):
+   the length of GX command `0x48` comes first, then the programs that stop.
+2. **Graphics.** Wii-Tac-Toe's menu; culling, which is written but off until
+   the `gx_cull` fixture has run on a Wii U; then logic operations and EFB
+   copies used as textures.
+3. **Sound.** Nothing is played yet, and only Nintendo's AX is emulated.
+   Homebrew loads its own DSP programs (five different ones in seven listed
+   programs), so this needs an ADR first.
+4. **Input.** The pointer first, since many programs use it for their menus,
+   then the Nunchuk and Classic Controller, and motion.
+5. **LibreShop.** Version 0.3's network configuration, and downloads that end
+   with a reset.
+
+Two rules keep the releases apart without blocking either:
+
+- **Speed work in 0.4.0** is limited to faults that stop a listed program
+  from being usable, such as the slow 64-bit timer arithmetic that holds up
+  Flapwii Bird. General speed work waits for 0.5.0.
+- **Retail software** is checked once per release, by booting a WiiWare title
+  on the host VM. That shows early if a change, the 0.5.0 speed work
+  especially, would not suit it.
+
+## Milestones
+
 | Milestone | Goal | State |
 |---|---|---|
 | [M0 Foundations](#m0-foundations) | Unmodified libogc homebrew runs and draws on a Wii U | done |
 | [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started |
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | started |
-| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | planned |
+| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | started; the focus of 0.4.0 |
 | [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | planned |
-| [M6 First release](#m6-first-release) | Something people can install and use | planned |
+| [M6 First release](#m6-first-release) | Something people can install and use | started |
 
 ## M0 Foundations
 
@@ -31,7 +71,9 @@ the interpreter at 3.98 MIPS on hardware.
 
 **Goal:** the GX state that almost every real program uses is drawn, not only
 decoded. Texture decoding (all formats), indexed vertices and the TEV/BP
-state shadow already exist on the host; none of it reaches GX2 yet.
+state shadow exist, and textured TEV drawing works on a Wii U. Culling is
+written but off until checked on a console; logic operations and EFB copies
+used as textures are missing.
 
 **Exit criterion:** `gx_libogc_textured` (indexed geometry, an RGB5A3 and a
 palette texture, `GX_MODULATE`, blending, depth test) renders on a Wii U and
@@ -44,11 +86,12 @@ raster state; palette (TLUT) loads; EFB copies.
 
 ## M2 Speed
 
-**Goal:** guest code runs near native speed on the Wii U. The interpreter
-spends about 310 Wii U cycles per guest instruction, while games need a large
-share of a 729 MHz Broadway. Because Espresso runs Broadway's instruction
-set, a recompiler can copy most instructions through and rewrite only memory
-accesses, branches, special registers and system instructions.
+**Goal:** guest code runs near native speed on the Wii U. The block
+recompiler runs `gx_cpu_bench` at 22.4 MIPS and 42 fps, against 3.98 MIPS for
+the interpreter, while games need a large share of a 729 MHz Broadway. Because
+Espresso runs Broadway's instruction set, a recompiler can copy most
+instructions through and rewrite only memory accesses, branches, special
+registers and system instructions.
 
 **Exit criterion:** `gx_cpu_bench` runs at 60 fps on a Wii U (at least
 32 MIPS) with the same checksum as the interpreter, and the interpreter
@@ -62,8 +105,8 @@ floating point and paired singles.
 ## M3 Wii Remote input
 
 **Goal:** a guest program's own WPAD code (libogc's, and later a game's)
-reads a Wii Remote. libogc's `WPAD_Init` already succeeds against the
-emulated Bluetooth controller; no remote connects yet.
+reads a Wii Remote. Buttons work on a Wii U, from the GamePad or a
+real Wii Remote; motion, the pointer and extensions do not yet.
 
 **Exit criterion:** a libogc program reads buttons, the accelerometer and IR
 from a Wii Remote or the GamePad through `WPAD_ReadPending` on a Wii U.
@@ -76,11 +119,13 @@ control and interrupt channels, and HID reports fed from the Wii U's input.
 **Goal:** real open-source Wii homebrew, not only test programs, runs and is
 playable.
 
-**Exit criterion:** a maintained list of open-source homebrew (games, demos
-and emulators) runs on a Wii U, tracked as compatibility issues.
+**Exit criterion:** 15 of the 20 programs on the
+[homebrew list](homebrew.md) (games, demos and an emulator) are usable on a
+Wii U.
 
-Main work: guest threads and the scheduler; SD card access; audio (AI and the
-DSP); video interface timing; the remaining FPU behaviour.
+Main work: see [Work for 0.4.0](#work-for-040), and guest threads and the
+scheduler, video interface timing and the remaining FPU behaviour. SD card
+access and networking are done.
 
 ## M5 Disc boot
 
@@ -97,8 +142,8 @@ contents, REL module loading.
 **Goal:** a tagged release that people can install and use without building
 anything.
 
-Main work: a launcher, settings, a compatibility list, release builds and a
-changelog.
+Main work: settings. The launcher, release packages and changelog exist, and
+the [homebrew list](homebrew.md) is the start of a compatibility list.
 
 ## How milestones and issues work
 
