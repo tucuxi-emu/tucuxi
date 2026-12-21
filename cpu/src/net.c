@@ -7,6 +7,7 @@
 #include "wii/net.h"
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* IOS reports sockets errors as ordinals from its own table (the one libogc's
@@ -255,17 +256,30 @@ net_slot(wii_net *net, int descriptor)
 }
 
 static int
-net_alloc_slot(wii_net *net, int host)
+net_alloc_slot(wii_net *net, int host, bool stream)
 {
    for (unsigned i = 0; i < WII_NET_MAX_SOCKETS; i++) {
-      if (!net->sockets[i].open) {
-         net->sockets[i].open = true;
-         net->sockets[i].host = host;
-         net->sockets[i].nonblocking = false;
+      wii_net_slot *slot = &net->sockets[i];
+      if (!slot->open) {
+         memset(slot, 0, sizeof(*slot));
+         slot->open = true;
+         slot->host = host;
+         slot->stream = stream;
          return (int) i;
       }
    }
    return -NET_IOS_EMFILE;
+}
+
+/* Close a slot's host socket and drop what it buffered. */
+static int
+net_free_slot(wii_net_slot *slot)
+{
+   const int host = slot->host;
+   free(slot->rx);
+   memset(slot, 0, sizeof(*slot));
+   slot->host = -1;
+   return close(host);
 }
 
 /* Receive buffer every host socket asks for. IOS reads the stream into
@@ -279,6 +293,81 @@ net_alloc_slot(wii_net *net, int host)
 #else
 #define NET_HOST_RCVBUF (4 * 1024 * 1024)
 #endif
+
+/* Most a stream buffers for the guest before the data is left in the host
+ * socket. The Wii U shares its memory with the guest's. */
+#if defined(__WIIU__)
+#define NET_RX_MAX (8u * 1024u * 1024u)
+#else
+#define NET_RX_MAX (32u * 1024u * 1024u)
+#endif
+#define NET_RX_FIRST (64u * 1024u)
+
+/* Make room at the end of a slot's buffer; false at the limit. */
+static bool
+net_rx_reserve(wii_net_slot *slot)
+{
+   if (slot->rx_start > 0) {
+      memmove(slot->rx, slot->rx + slot->rx_start, slot->rx_length);
+      slot->rx_start = 0;
+   }
+   if (slot->rx_length < slot->rx_capacity) {
+      return true;
+   }
+   if (slot->rx_capacity >= NET_RX_MAX) {
+      return false;
+   }
+   size_t capacity = slot->rx_capacity ? slot->rx_capacity * 2u : NET_RX_FIRST;
+   if (capacity > NET_RX_MAX) {
+      capacity = NET_RX_MAX;
+   }
+   uint8_t *grown = realloc(slot->rx, capacity);
+   if (!grown) {
+      return false;
+   }
+   slot->rx = grown;
+   slot->rx_capacity = capacity;
+   return true;
+}
+
+/* Read what the host socket holds into the slot's buffer. */
+static void
+net_drain(wii_net_slot *slot)
+{
+   if (!slot->open || !slot->connected || slot->rx_end != 0) {
+      return;
+   }
+   while (net_rx_reserve(slot)) {
+      const ssize_t got = recv(slot->host, slot->rx + slot->rx_length,
+                               slot->rx_capacity - slot->rx_length, 0);
+      if (got > 0) {
+         slot->rx_length += (size_t) got;
+         continue;
+      }
+      if (got == 0) {
+         slot->rx_end = 1;
+         return;
+      }
+      if (errno == EINTR) {
+         continue;
+      }
+      if (errno != EAGAIN && errno != EWOULDBLOCK) {
+         slot->rx_end = -net_ios_error(errno);
+      }
+      return;
+   }
+}
+
+void
+wii_net_pump(wii_net *net)
+{
+   if (!net) {
+      return;
+   }
+   for (unsigned i = 0; i < WII_NET_MAX_SOCKETS; i++) {
+      net_drain(&net->sockets[i]);
+   }
+}
 
 static void
 net_set_receive_buffer(int host)
@@ -506,10 +595,8 @@ wii_net_shutdown(wii_net *net)
    }
    for (unsigned i = 0; i < WII_NET_MAX_SOCKETS; i++) {
       if (net->sockets[i].open) {
-         close(net->sockets[i].host);
+         (void) net_free_slot(&net->sockets[i]);
       }
-      net->sockets[i].open = false;
-      net->sockets[i].host = -1;
    }
    net->available = false;
 }
@@ -566,7 +653,7 @@ wii_net_open_socket(wii_net *net, int domain, int type, int protocol)
    (void) setsockopt(host, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
    net_set_receive_buffer(host);
-   const int descriptor = net_alloc_slot(net, host);
+   const int descriptor = net_alloc_slot(net, host, type == NET_SOCK_STREAM);
    if (descriptor < 0) {
       close(host);
       return descriptor;
@@ -582,10 +669,7 @@ wii_net_close(wii_net *net, int descriptor)
    if (!slot) {
       return -NET_IOS_EBADF;
    }
-   const int host = slot->host;
-   slot->open = false;
-   slot->host = -1;
-   return close(host) == 0 ? 0 : net_error();
+   return net_free_slot(slot) == 0 ? 0 : net_error();
 }
 
 int
@@ -602,20 +686,28 @@ wii_net_bind(wii_net *net, int descriptor, const uint8_t address[4], uint16_t po
              : net_error();
 }
 
+/* A stream's connect completed: from now on wii_net_pump reads it. */
+static int
+net_connected(wii_net_slot *slot)
+{
+   slot->connected = slot->stream;
+   return 0;
+}
+
 int
 wii_net_connect(wii_net *net, int descriptor, const uint8_t address[4], uint16_t port)
 {
-   const wii_net_slot *slot = net_slot(net, descriptor);
+   wii_net_slot *slot = net_slot(net, descriptor);
    if (!slot || !address) {
       return -NET_IOS_EBADF;
    }
    struct sockaddr_in remote;
    net_from_host(&remote, address, port);
    if (connect(slot->host, (const struct sockaddr *) &remote, sizeof(remote)) == 0) {
-      return 0;
+      return net_connected(slot);
    }
    if (errno == EISCONN) {
-      return 0;
+      return net_connected(slot);
    }
    if (errno != EINPROGRESS && errno != EALREADY && errno != EAGAIN) {
       return net_error();
@@ -629,7 +721,7 @@ wii_net_connect(wii_net *net, int descriptor, const uint8_t address[4], uint16_t
       socklen_t length = sizeof(error);
       if (getsockopt(slot->host, SOL_SOCKET, SO_ERROR, &error, &length) == 0 &&
           error == 0) {
-         return 0;
+         return net_connected(slot);
       }
       if (error) {
          return -net_ios_error(error);
@@ -672,11 +764,12 @@ wii_net_accept(wii_net *net, int descriptor, int *accepted, uint8_t address[4],
    (void) setsockopt(host, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
 #endif
    net_set_receive_buffer(host);
-   const int guest = net_alloc_slot(net, host);
+   const int guest = net_alloc_slot(net, host, true);
    if (guest < 0) {
       close(host);
       return guest;
    }
+   net->sockets[guest].connected = true;
    if (address || port) {
       net_to_host(&peer, address, port);
    }
@@ -736,13 +829,54 @@ wii_net_send(wii_net *net, int descriptor, const void *data, size_t length,
    return sent >= 0 ? (int) sent : net_error();
 }
 
+/* recv on a connected stream: the buffered bytes first, then what ended
+ * the stream. MSG_PEEK leaves the bytes in place. The source is the peer,
+ * as recvfrom on a host stream reports it. */
+static int
+net_recv_stream(wii_net_slot *slot, void *data, size_t length, unsigned flags,
+                uint8_t address[4], uint16_t *port, bool *has_address)
+{
+   if (has_address) {
+      *has_address = false;
+      struct sockaddr_in peer;
+      socklen_t peer_length = sizeof(peer);
+      if ((address || port) &&
+          getpeername(slot->host, (struct sockaddr *) &peer, &peer_length) == 0) {
+         net_to_host(&peer, address, port);
+         *has_address = true;
+      }
+   }
+   net_drain(slot);
+   if (slot->rx_length > 0 || length == 0) {
+      const size_t count = length < slot->rx_length ? length : slot->rx_length;
+      if (count) {
+         memcpy(data, slot->rx + slot->rx_start, count);
+      }
+      if (!(flags & MSG_PEEK)) {
+         slot->rx_start += count;
+         slot->rx_length -= count;
+      }
+      return (int) count;
+   }
+   if (slot->rx_end < 0) {
+      /* An error is reported once; the stream then reads as ended. */
+      const int error = slot->rx_end;
+      slot->rx_end = 1;
+      return error;
+   }
+   return slot->rx_end > 0 ? 0 : -NET_IOS_EAGAIN;
+}
+
 int
 wii_net_recv(wii_net *net, int descriptor, void *data, size_t length, unsigned flags,
              uint8_t address[4], uint16_t *port, bool *has_address)
 {
-   const wii_net_slot *slot = net_slot(net, descriptor);
+   wii_net_slot *slot = net_slot(net, descriptor);
    if (!slot) {
       return -NET_IOS_EBADF;
+   }
+   if (slot->connected) {
+      return net_recv_stream(slot, data, length, flags, address, port, has_address);
    }
    struct sockaddr_in peer;
    struct sockaddr *source = address || port ? (struct sockaddr *) &peer : NULL;

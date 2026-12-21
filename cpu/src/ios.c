@@ -1930,11 +1930,13 @@ net_request(wii_ios *ios, uint32_t request)
    return false;
 }
 
-/* Retry held socket requests and reply to those that have completed. */
+/* Once a millisecond of guest time: read what has arrived on the guest's
+ * streams into vIOS (wii_net_pump), then retry held socket requests and
+ * reply to those that have completed. */
 static void
 net_retry_waits(wii_ios *ios)
 {
-   if (ios->net_wait_count == 0) {
+   if (!ios->net) {
       return;
    }
    if (ios->tb) {
@@ -1943,6 +1945,7 @@ net_retry_waits(wii_ios *ios)
       }
       ios->net_retry_due = *ios->tb + WII_IOS_NET_RETRY;
    }
+   wii_net_pump(ios->net);
    unsigned kept = 0;
    for (unsigned i = 0; i < ios->net_wait_count; i++) {
       const uint32_t physical = ios->net_waits[i];

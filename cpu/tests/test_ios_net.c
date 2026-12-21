@@ -578,11 +578,16 @@ WII_TEST(ios_net_guest_listen_and_accept)
 
    WII_CHECK_U32((uint32_t) net_send(&f, (uint32_t) top, (uint32_t) client, "x", 1, NULL, 0),
                  1);
-   struct pollfd wait = { .fd = f.net.sockets[accepted].host, .events = POLLIN };
-   WII_CHECK(poll(&wait, 1, 1000) > 0);
+   /* vIOS may already have read the byte into its buffer: wait for the
+    * guest to see it, not for data on the host socket. */
    uint32_t from = 0;
-   WII_CHECK_U32((uint32_t) net_recv(&f, (uint32_t) top, (uint32_t) accepted, 4, 0, &from),
-                 1);
+   int32_t got = IOS_EAGAIN;
+   for (unsigned i = 0; i < 1000 && got == IOS_EAGAIN; i++) {
+      struct pollfd wait = { .fd = f.net.sockets[accepted].host, .events = POLLIN };
+      (void) poll(&wait, 1, 1);
+      got = net_recv(&f, (uint32_t) top, (uint32_t) accepted, 4, 0, &from);
+   }
+   WII_CHECK_U32((uint32_t) got, 1);
    char byte = 0;
    WII_CHECK(wii_mem_read_bytes(&f.memory, DATA, &byte, 1));
    WII_CHECK(byte == 'x');
@@ -830,6 +835,109 @@ WII_TEST(ios_net_blocking_socket_holds_recv_until_data)
  * response with a reset instead of a clean close (seen with LibreShop's
  * downloads). IOS buffers the stream itself, so host sockets keep a large
  * receive buffer, and a guest asking for a smaller one does not shrink it. */
+/* IOS reads a stream into its own buffers as it arrives. Data that has
+ * arrived is the guest's even if the peer then resets the connection, as
+ * hbb1.oscwii.org does to a client that reads slowly: the host discards a
+ * socket's unread data on a reset, so vIOS must have taken it already. */
+WII_TEST(ios_net_stream_keeps_data_that_arrived_before_a_reset)
+{
+   net_fixture f;
+   fixture_init(&f);
+
+   const int listener = socket(AF_INET, SOCK_STREAM, 0);
+   WII_CHECK(listener >= 0);
+   struct sockaddr_in address;
+   memset(&address, 0, sizeof(address));
+   address.sin_family = AF_INET;
+   address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   WII_CHECK(bind(listener, (struct sockaddr *) &address, sizeof(address)) == 0);
+   WII_CHECK(listen(listener, 1) == 0);
+   socklen_t address_length = sizeof(address);
+   WII_CHECK(getsockname(listener, (struct sockaddr *) &address, &address_length) == 0);
+   const uint16_t port = ntohs(address.sin_port);
+
+   const int32_t top = open_path(&f, "/dev/net/ip/top");
+   WII_CHECK(top >= 0);
+   const int32_t sd = net_socket(&f, (uint32_t) top, 1u); /* SOCK_STREAM */
+   WII_CHECK(sd >= 0);
+   const uint8_t loopback[4] = { 127, 0, 0, 1 };
+   int32_t connected = net_connect(&f, (uint32_t) top, (uint32_t) sd, loopback, port);
+   for (unsigned i = 0; i < 1000 && connected == IOS_EINPROGRESS; i++) {
+      connected = net_connect(&f, (uint32_t) top, (uint32_t) sd, loopback, port);
+   }
+   WII_CHECK_U32((uint32_t) connected, 0);
+   const int accepted = accept(listener, NULL, NULL);
+   WII_CHECK(accepted >= 0);
+   if (accepted < 0) {
+      close(listener);
+      fixture_free(&f);
+      return;
+   }
+
+   /* The peer sends a response while the guest is busy elsewhere; IOS
+    * keeps running meanwhile. */
+   enum { SIZE = 256 * 1024 };
+   uint8_t *sent = malloc(SIZE);
+   uint8_t *got = malloc(SIZE);
+   WII_CHECK(sent != NULL && got != NULL);
+   for (unsigned i = 0; i < SIZE; i++) {
+      sent[i] = (uint8_t) (i * 7u + (i >> 9));
+   }
+   const int flags = fcntl(accepted, F_GETFL, 0);
+   WII_CHECK(fcntl(accepted, F_SETFL, flags | O_NONBLOCK) == 0);
+   size_t written = 0;
+   for (unsigned i = 0; i < 100000 && written < SIZE; i++) {
+      const ssize_t n = write(accepted, sent + written, SIZE - written);
+      if (n > 0) {
+         written += (size_t) n;
+      }
+      wii_ios_tick(&f.ios);
+   }
+   WII_CHECK(written == SIZE);
+   for (unsigned i = 0; i < 1000 && f.net.sockets[sd].rx_length < SIZE; i++) {
+      struct pollfd wait = { .fd = f.net.sockets[sd].host, .events = POLLIN };
+      (void) poll(&wait, 1, 1);
+      wii_ios_tick(&f.ios);
+   }
+
+   /* Then it gives up with a reset before the guest has read any of it. */
+   const struct linger abort_close = { .l_onoff = 1, .l_linger = 0 };
+   WII_CHECK(setsockopt(accepted, SOL_SOCKET, SO_LINGER, &abort_close,
+                        sizeof(abort_close)) == 0);
+   close(accepted);
+   struct pollfd reset = { .fd = f.net.sockets[sd].host, .events = POLLIN };
+   (void) poll(&reset, 1, 1000);
+   wii_ios_tick(&f.ios);
+
+   /* The guest still reads all of it, and only then learns of the reset. */
+   size_t total = 0;
+   int32_t last = 0;
+   for (unsigned i = 0; i < 1000; i++) {
+      last = net_recv(&f, (uint32_t) top, (uint32_t) sd, 4096, 0, NULL);
+      if (last <= 0) {
+         break;
+      }
+      WII_CHECK(total + (size_t) last <= SIZE);
+      if (total + (size_t) last > SIZE) {
+         break;
+      }
+      WII_CHECK(wii_mem_read_bytes(&f.memory, DATA, got + total, (size_t) last));
+      total += (size_t) last;
+   }
+   WII_CHECK(total == SIZE);
+   WII_CHECK(memcmp(got, sent, total) == 0);
+   WII_CHECK_U32((uint32_t) last, (uint32_t) -15); /* IOS ECONNRESET */
+   WII_CHECK_U32((uint32_t) net_recv(&f, (uint32_t) top, (uint32_t) sd, 4096, 0, NULL), 0);
+
+   free(sent);
+   free(got);
+   put_u32(&f, INPUT, (uint32_t) sd);
+   WII_CHECK_U32((uint32_t) ioctl_call(&f, (uint32_t) top, SO_CLOSE, PHYS(INPUT), 4, 0, 0), 0);
+   WII_CHECK_U32((uint32_t) close_fd(&f, (uint32_t) top), 0);
+   close(listener);
+   fixture_free(&f);
+}
+
 WII_TEST(ios_net_host_sockets_keep_a_large_receive_buffer)
 {
    net_fixture f;

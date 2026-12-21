@@ -42,6 +42,21 @@ typedef struct wii_net_slot
    int host;
    /** The guest made the socket nonblocking (SOCK_NONBLOCK, F_SETFL). */
    bool nonblocking;
+   /** A TCP socket, as opposed to UDP. */
+   bool stream;
+   /** A stream with a peer (connected or accepted): wii_net_pump drains it. */
+   bool connected;
+   /** Bytes read from the host socket that the guest has not read yet. */
+   uint8_t *rx;
+   /** Offset of the first unread byte in rx. */
+   size_t rx_start;
+   /** Unread bytes in rx. */
+   size_t rx_length;
+   /** Allocated size of rx. */
+   size_t rx_capacity;
+   /** What follows the buffered bytes: 0 more may come, 1 the end of the
+    *  stream, below 0 an IOS error (such as a reset) to report. */
+   int rx_end;
 } wii_net_slot;
 
 /** @brief Interface configuration and the open socket table. */
@@ -150,7 +165,25 @@ wii_net_send(wii_net *net, int descriptor, const void *data, size_t length,
              unsigned flags, const uint8_t address[4], uint16_t port);
 
 /**
+ * @brief Read what has arrived on every connected stream into its buffer.
+ *
+ * IOS reads a TCP stream into its own buffers whatever the guest does, so
+ * the peer sees the data taken at network speed. A host socket read only
+ * when the guest calls recv instead holds back a slow guest's peer, and
+ * some servers then give up: they end the response with a reset, and the
+ * host discards whatever was still unread (LibreShop's downloads lost
+ * their last bytes this way). Call this often, as wii_ios_tick does. A
+ * buffer stops growing at a fixed limit; past it the data waits in the
+ * host socket as before.
+ */
+void
+wii_net_pump(wii_net *net);
+
+/**
  * @brief Receive bytes, optionally reporting the datagram source.
+ *
+ * A connected stream is read from its buffer (see wii_net_pump). A reset
+ * or the end of the stream is reported only after the buffered data.
  *
  * @param[out] address Source address, or NULL.
  * @param[out] port    Source port, or NULL.

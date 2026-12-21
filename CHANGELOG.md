@@ -122,6 +122,13 @@ semantic versioning once there is a release to version.
   runs, as in vm_test (LibreShop reached its menu and then ignored every
   button), and apps from `sd:/apps` run until they exit instead of
   stopping after 4 billion instructions.
+- vIOS reads every connected TCP socket into its own buffer as data
+  arrives, as IOS does, instead of leaving it in the host socket until the
+  guest calls `recv`. The OSC repository server resets a connection that
+  reads too slowly, and the host then discards what is still unread:
+  LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes and the
+  install failed, also on the Wii U, where the larger host buffer is not
+  used. Data that arrived before a reset now reaches the guest first.
 
 ## [0.2.1] - 2026-12-18 (preview)
 
