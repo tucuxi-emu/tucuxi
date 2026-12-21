@@ -279,18 +279,39 @@ GX_TEST(fifo_decode_bp_register)
    GX_CHECK(s.last_bp_value == 0x123456);
 }
 
+/* Both are a single byte: GX_InvVtxCache() writes 0x48 and nothing else. The
+ * command right behind each one must survive. */
 GX_TEST(fifo_decode_metrics_and_cache_invalidate)
 {
    gx_fifo_decoder decoder;
    sink s;
 
    make_decoder(&s, &decoder);
-   const uint8_t stream[] = {0x44, 0x00, 0x00, 0x00, 0x04,
-                            0x48, 0x00, 0x00, 0x00, 0x00};
+   const uint8_t stream[] = {0x44,
+                            0x61, 0x20, 0x12, 0x34, 0x56,
+                            0x48,
+                            0x61, 0x21, 0x65, 0x43, 0x21};
 
    GX_CHECK(gx_fifo_decode(&decoder, stream, sizeof(stream)) == GX_FIFO_OK);
    GX_CHECK(s.misc_count == 2);
    GX_CHECK(s.last_misc == 0x48);
+   GX_CHECK(s.bp_count == 2);
+   GX_CHECK(s.last_bp_command == 0x21);
+   GX_CHECK(s.last_bp_value == 0x654321);
+}
+
+/* At the end of the captured data the byte is complete: the decoder must not
+ * wait for more. */
+GX_TEST(fifo_decode_cache_invalidate_at_the_end)
+{
+   gx_fifo_decoder decoder;
+   sink s;
+
+   make_decoder(&s, &decoder);
+   const uint8_t stream[] = {0x48};
+
+   GX_CHECK(gx_fifo_decode(&decoder, stream, sizeof(stream)) == GX_FIFO_OK);
+   GX_CHECK(s.misc_count == 1);
 }
 
 GX_TEST(fifo_decode_nop_run)

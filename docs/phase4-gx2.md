@@ -126,8 +126,8 @@ translate guest resources.
   - `0x10` load XF register (matrices, lights, viewport, projection);
   - `0x20`, `0x28`, `0x30`, `0x38` indexed XF loads;
   - `0x40` call display list;
-  - `0x44` metrics (can be ignored/logged);
-  - `0x48` invalidate vertex cache;
+  - `0x44` metrics, one byte (can be ignored/logged);
+  - `0x48` invalidate vertex cache, one byte;
   - `0x61` load BP register (TEV, texture, raster, EFB state);
   - `0x80`–`0xbf` primitive commands: bits 6-3 select the primitive type,
     the low three bits select the vertex format (VAT), and a big-endian

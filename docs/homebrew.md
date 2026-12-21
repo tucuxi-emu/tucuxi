@@ -91,8 +91,9 @@ Faults that affect several programs:
   (libogc's `GX_InvVtxCache()` writes only that), but the decoder skips four
   more and so loses part of the next command. `gxToGx2/tests/test_fifo.c`
   repeats the mistake. Every GX program that ran sent it at least once,
-  OpenHCL every frame. With the length corrected in a scratch build, the
-  unknown commands fell to zero in all of the programs rerun.
+  OpenHCL every frame. Fixed after the survey: the unknown commands fell to
+  zero in all of the programs rerun, and Neverball keeps drawing (67 frames
+  in 1 billion instructions, against 2).
 - **Homebrew sound is not emulated.** Seven programs load one of five DSP
   programs of their own; Tucuxi only emulates Nintendo's AX.
 - **LibreShop 0.3** (not on the list) opens `/dev/net/ip/top` a second time
