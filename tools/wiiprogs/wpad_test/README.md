@@ -36,8 +36,8 @@ A button held from the start counts no press: there is no press edge.
 
 Copy `wpad_test.dol` to `sd:/wiiu/vm/test.dol` and launch Tucuxi
 (`vm_test`). With no Wii Remote connected on the Wii U, the GamePad drives
-remote 1: D-pad, A, B, X as 1, Y as 2, + and -. GamePad HOME stays with the
-Wii U.
+remote 1: D-pad, A, B, X as 1, Y as 2, + and -, TV as HOME. GamePad HOME
+stays with the Wii U.
 
 The `.dol` links libogc; a binary distribution must include libogc's
 licence (see `THIRD_PARTY.md` at the repository root).

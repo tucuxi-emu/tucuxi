@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "wii/cpu.h"
+
 static bool
 write8(wii_memory *memory, uint32_t address, uint8_t value)
 {
@@ -41,6 +43,15 @@ wii_init_boot_info(wii_memory *memory, const char *game_id)
       { 0x8000003Cu, 0x1394u },     /* FST size */
       { 0x800000F8u, 0x0E7BE2C0u }, /* 243 MHz bus clock */
       { 0x800000FCu, 0x2B73A840u }, /* 729 MHz core clock */
+      /* The Homebrew Channel's return stub. libogc's exit() jumps to
+       * 0x80001800 when 'STUBHAXX' follows; this one ends the run. */
+      { 0x80001800u, 0x4800000Cu }, /* b 0x8000180C */
+      { 0x80001804u, 0x53545542u }, /* 'STUB' */
+      { 0x80001808u, 0x48415858u }, /* 'HAXX' */
+      { 0x8000180Cu, 0x3C000000u | (WII_SC_EXIT_MARKER >> 16) },     /* lis r0 */
+      { 0x80001810u, 0x60000000u | (WII_SC_EXIT_MARKER & 0xFFFFu) }, /* ori r0, r0 */
+      { 0x80001814u, 0x44000002u }, /* sc */
+      { 0x80001818u, 0x48000000u }, /* b . */
       { 0x80003100u, WII_MEM1_SIZE },
       { 0x80003104u, WII_MEM1_SIZE },
       { 0x8000310Cu, 0x80004000u },

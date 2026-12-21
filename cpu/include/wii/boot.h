@@ -22,6 +22,10 @@ extern "C" {
  * 0x80000000..0x800031FF. Phase 1 uses fixed Wii values; later phases will take
  * the ID and IOS version from the real title.
  *
+ * Also places a Homebrew Channel return stub at 0x80001800 ('STUBHAXX' at
+ * 0x80001804). libogc programs jump to it when they exit; it ends the run
+ * with an exit `sc` (::WII_SC_EXIT_MARKER).
+ *
  * @param memory  Guest address space.
  * @param game_id Four-character disc ID, or NULL for "TEST".
  *

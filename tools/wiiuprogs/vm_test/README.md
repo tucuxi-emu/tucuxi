@@ -48,10 +48,10 @@ hardware sync needs), red if it stopped any other way, grey when no DOL was foun
 mode the result file gains a `gx` line with primitive, vertex, display-list,
 draw-done and frame counts. Its `perf` line's `refreshes` counts the
 refreshes the main thread drew while the guest ran (previously one per guest
-frame or slice), and stopping the guest by holding HOME still writes the
+frame or slice), and leaving through the HOME Menu still writes the
 file, with `halt=step-limit`. The guest has no instruction budget: it runs
-until it exits or HOME, held for 1.5 seconds, stops it. A tap of HOME is the
-guest's Wii Remote HOME; the Wii U HOME Menu is off while the guest runs. A `threads` line says where the guest
+until it exits or is closed from the Wii U HOME Menu. The GamePad's TV button
+is the guest's Wii Remote HOME. A `threads` line says where the guest
 thread's time went: `frame_ms` inside the interpreter loop, then waiting for
 a free handoff slot, copying frames (microseconds) and the log callback.
 

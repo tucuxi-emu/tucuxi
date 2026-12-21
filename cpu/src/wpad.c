@@ -233,28 +233,3 @@ wii_wpad_schedule_apply(wii_wpad_schedule *schedule, wii_wpad *wpad,
    }
    return applied;
 }
-
-bool
-wii_home_button_update(wii_home_button *home, bool down, uint64_t now_ms, bool *guest_home)
-{
-   bool stop = false;
-   if (home) {
-      if (down && !home->down) {
-         home->down = true;
-         home->held = false;
-         home->pressed_at = now_ms;
-      } else if (down && !home->held && now_ms - home->pressed_at >= WII_HOME_HOLD_MS) {
-         home->held = true;
-         stop = true;
-      } else if (!down && home->down) {
-         home->down = false;
-         if (!home->held) {
-            home->pulse_until = now_ms + WII_HOME_PULSE_MS;
-         }
-      }
-   }
-   if (guest_home) {
-      *guest_home = home && now_ms < home->pulse_until;
-   }
-   return stop;
-}

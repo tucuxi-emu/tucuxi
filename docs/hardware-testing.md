@@ -43,9 +43,9 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
    | red | the guest stopped any other way (a crash or an unsupported instruction) |
    | grey | no `test.dol` was found; a built-in program ran instead |
 
-4. When it is done, press HOME to quit and read `sd:/vm_test.txt`. While
-   the guest is still running, hold HOME for 1.5 seconds to stop it (a tap
-   goes to the guest).
+4. When it is done, press HOME to quit and read `sd:/vm_test.txt`. HOME
+   also stops a guest that is still running. The TV button is the guest's
+   Wii Remote HOME.
 
 `vm_test` also keeps a guest NAND at `sd:/wiiu/vm/nand`, created on the first
 run. Delete the folder to start fresh.

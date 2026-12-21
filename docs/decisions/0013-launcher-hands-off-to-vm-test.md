@@ -45,10 +45,9 @@ The launcher only lists programs and starts `vm_test`:
    `sd:/wiiu/vm/test.dol` as before.
 5. When the guest stops, `vm_test` starts the return bundle (the launcher);
    ProcUI then ends `vm_test`, which syncs the guest's SD card on the way
-   out. HOME still leaves to the Wii U Menu. (Changed in 0.3.0: while a
-   program runs, tapping HOME is the Wii Remote's HOME and holding it stops
-   the program, which comes back here. Leaving through the Wii U Menu
-   killed programs before they closed their files.)
+   out. HOME still leaves to the Wii U Menu. Leaving that way
+   stops programs before they close their files, so the GamePad's TV button
+   is the Wii Remote's HOME, on which most programs exit and come back here.
 
 The launcher no longer links the VM's GX library and never touches GX2.
 
@@ -64,9 +63,9 @@ The launcher no longer links the VM's GX library and never touches GX2.
 - Both apps must be in `sd:/wiiu/apps` under their usual names, and Aroma's
   RPX loader must be loaded (it is in every Aroma setup). If it is missing,
   the launcher says so on its status line.
-- A program that never stops (one that loops after `exit()`) does not come
-  back by itself; HOME leaves `vm_test` as before (since 0.3.0, holding
-  HOME stops the program and comes back).
+- A program that never stops does not come back by itself; HOME leaves
+  `vm_test` as before. `exit()` in a libogc program does come back, through
+  the return stub in the boot information.
 - The launch request is a plain text file, so it can be written by hand or
   by another tool to start a program in `vm_test` with arguments.
 

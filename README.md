@@ -122,9 +122,9 @@ the **Tucuxi VM** app that runs programs, two sample programs and
 downloading more homebrew. With [Aroma](https://aroma.foryour.cafe/)
 installed, open **Tucuxi**, pick an app from the Wii's SD card
 (`sd:/wiiu/vm/sd/apps`) and press A. The GamePad's buttons act as the
-program's Wii Remote (D-pad, A, B, X as 1, Y as 2, + and −, a tap of HOME);
-a real Wii Remote on channel 0 takes over. Hold HOME to stop the program and
-return to the menu. [Installing and using
+program's Wii Remote (D-pad, A, B, X as 1, Y as 2, + and −, TV as HOME);
+a real Wii Remote on channel 0 takes over. Programs return to the menu when
+they exit; HOME opens the Wii U HOME Menu. [Installing and using
 Tucuxi](docs/install.md) has the details.
 
 Try it on the host first with `cpu/build/run_guest program.dol 150000000`;

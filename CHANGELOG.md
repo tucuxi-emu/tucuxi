@@ -67,13 +67,11 @@ SD card package. Release notes:
   (`docs/install.md`). Extracting it onto the card installs or updates
   Tucuxi. `vm_test` now shows as "Tucuxi VM" on the Wii U Menu, and the
   launcher as "Tucuxi".
-- While a program runs in `vm_test`, tapping the GamePad's HOME presses the
-  Wii Remote's HOME, and holding it for 1.5 seconds stops the program and
-  returns to the launcher (to the Wii U Menu when `vm_test` was opened on
-  its own). The Wii U HOME Menu is off until the program stops. Before,
-  HOME always closed `vm_test`, so programs could not exit by themselves:
-  LibreShop closes the files it extracts only when it exits, so apps it
-  installed could be left with empty files.
+- The GamePad's TV button is the Wii Remote's HOME while a program runs in
+  `vm_test`, so programs can exit by themselves; the system's TV remote menu
+  is off until `vm_test` leaves. LibreShop closes the files it extracts only
+  when it exits, so apps it installed could be left with empty files. The
+  GamePad's own HOME still opens the Wii U HOME Menu.
 
 ### Fixed
 
@@ -137,10 +135,14 @@ SD card package. Release notes:
 - vIOS reads every connected TCP socket into its own buffer as data
   arrives, as IOS does, instead of leaving it in the host socket until the
   guest calls `recv`. The OSC repository server resets a connection that
-  reads too slowly, and the host then discards what is still unread: on the
-  host VM, LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes
-  and the install failed. Data that arrived before a reset now reaches the
-  guest first.
+  reads too slowly, some 50 ms after closing it. The data had all arrived,
+  but the reset reached LibreShop as a failed download, and it skipped
+  extracting the app. Data that arrived before a reset now reaches the guest
+  first, and reading ahead makes the reset much less likely to be seen.
+- Programs that call `exit()` return instead of looping for ever. libogc
+  jumps to the Homebrew Channel's stub (`STUBHAXX` at 0x80001804), which was
+  missing, so LibreShop froze on leaving. The boot information now has a
+  stub that ends the run with the exit `sc`.
 
 ## [0.2.1] - 2026-12-18 (preview)
 
