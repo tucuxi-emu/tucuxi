@@ -51,12 +51,21 @@ when the program exits. **B** rescans the card; **HOME** leaves.
 
 While a program runs, the GamePad is its Wii Remote: D-pad, A, B, X as 1,
 Y as 2, + and −. A real Wii Remote paired with the Wii U takes over.
-**HOME** leaves to the Wii U Menu. Programs see their own SD card, keep
-their settings and downloads on it, and get the Homebrew Channel's
-command line (`argv`).
+The GamePad's HOME does two things:
+
+- **Tap HOME:** the Wii Remote's HOME. Most homebrew exits on it, which
+  brings you back to the menu.
+- **Hold HOME** for a second and a half: stop the program and go back to
+  the menu. Use it when a program does not exit by itself. It is like
+  switching a Wii off: files the program has not finished writing are lost.
+
+The Wii U's own HOME Menu is not available until the program has stopped.
+Programs see their own SD card, keep their settings and downloads on it,
+and get the Homebrew Channel's command line (`argv`).
 
 `Tucuxi VM` can also be opened on its own: it then runs
-`sd:/wiiu/vm/test.dol`, as earlier releases did.
+`sd:/wiiu/vm/test.dol`, as earlier releases did, and holding HOME goes to
+the Wii U Menu.
 
 ## Adding homebrew
 
@@ -64,8 +73,9 @@ The Wii's SD card is the folder `sd:/wiiu/vm/sd`. Add apps the way you
 would on a Wii:
 
 - **With LibreShop:** run it from the menu, browse the Open Shop Channel
-  and install. When it says "Installation complete", press a button before
-  leaving: LibreShop finishes writing the files then.
+  and install. When it says "Installation complete", press a button, then
+  **tap** HOME to leave: LibreShop finishes writing the files as it exits.
+  Holding HOME instead leaves the new app's files empty.
 - **By hand:** copy an app's folder (the one holding `boot.dol` or
   `boot.elf`, and usually `meta.xml` and `icon.png`) into
   `sd:/wiiu/vm/sd/apps/`, so you get
@@ -79,12 +89,15 @@ so files it changed appear on the real card afterwards.
 - **A program shows a blue screen and nothing else.** It is running but
   has drawn nothing yet, or it is too slow to see: Tucuxi runs Wii code
   far slower than a Wii does (about 25 million instructions a second).
-  HOME leaves.
+  Hold HOME to stop it.
 - **The menu says Aroma's RPX loader is missing.** Tucuxi starts
   `Tucuxi VM` through Aroma; check Aroma is installed and up to date, and
   that both `.wuhb` files are in `sd:/wiiu/apps`.
 - **A program never comes back to the menu.** Some programs keep running
-  after they "exit"; press HOME.
+  after they "exit"; hold HOME.
+- **An app installed with LibreShop returns to the menu at once.** Its
+  files are probably empty; install it again and leave LibreShop with a
+  tap of HOME.
 - Results of the last run are in `sd:/vm_test.txt`; the menu logs to
   `sd:/launcher.log`. Please include both in a bug report, with the
   program's name: <https://github.com/tucuxi-emu/tucuxi/issues>.

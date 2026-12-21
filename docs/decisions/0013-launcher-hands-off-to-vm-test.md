@@ -45,7 +45,10 @@ The launcher only lists programs and starts `vm_test`:
    `sd:/wiiu/vm/test.dol` as before.
 5. When the guest stops, `vm_test` starts the return bundle (the launcher);
    ProcUI then ends `vm_test`, which syncs the guest's SD card on the way
-   out. HOME still leaves to the Wii U Menu.
+   out. HOME still leaves to the Wii U Menu. (Changed in 0.3.0: while a
+   program runs, tapping HOME is the Wii Remote's HOME and holding it stops
+   the program, which comes back here. Leaving through the Wii U Menu
+   killed programs before they closed their files.)
 
 The launcher no longer links the VM's GX library and never touches GX2.
 
@@ -62,7 +65,8 @@ The launcher no longer links the VM's GX library and never touches GX2.
   RPX loader must be loaded (it is in every Aroma setup). If it is missing,
   the launcher says so on its status line.
 - A program that never stops (one that loops after `exit()`) does not come
-  back by itself; HOME leaves `vm_test` as before.
+  back by itself; HOME leaves `vm_test` as before (since 0.3.0, holding
+  HOME stops the program and comes back).
 - The launch request is a plain text file, so it can be written by hand or
   by another tool to start a program in `vm_test` with arguments.
 

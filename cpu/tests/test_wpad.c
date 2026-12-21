@@ -2,6 +2,7 @@
 #include "test.h"
 
 #include <stddef.h>
+#include <string.h>
 
 #include "wii/wpad.h"
 
@@ -175,4 +176,43 @@ WII_TEST(wpad_schedule_rejects_bad_text)
    WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@10x"));
    WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@20,0@10"));
    WII_CHECK(!wii_wpad_schedule_parse(NULL, "800@1"));
+}
+
+WII_TEST(wpad_home_tap_is_the_guests_home)
+{
+   wii_home_button home;
+   memset(&home, 0, sizeof(home));
+   bool guest = true;
+   WII_CHECK(!wii_home_button_update(&home, false, 1000, &guest));
+   WII_CHECK(!guest);
+   /* While the button is down it may still become a hold: nothing yet. */
+   WII_CHECK(!wii_home_button_update(&home, true, 1016, &guest));
+   WII_CHECK(!guest);
+   WII_CHECK(!wii_home_button_update(&home, true, 1300, &guest));
+   WII_CHECK(!guest);
+   /* Released early: the guest's HOME goes down for a moment. */
+   WII_CHECK(!wii_home_button_update(&home, false, 1316, &guest));
+   WII_CHECK(guest);
+   WII_CHECK(!wii_home_button_update(&home, false, 1316 + WII_HOME_PULSE_MS - 1, &guest));
+   WII_CHECK(guest);
+   WII_CHECK(!wii_home_button_update(&home, false, 1316 + WII_HOME_PULSE_MS, &guest));
+   WII_CHECK(!guest);
+}
+
+WII_TEST(wpad_home_hold_stops_once_without_the_guests_home)
+{
+   wii_home_button home;
+   memset(&home, 0, sizeof(home));
+   bool guest = false;
+   WII_CHECK(!wii_home_button_update(&home, true, 5000, &guest));
+   WII_CHECK(!wii_home_button_update(&home, true, 5000 + WII_HOME_HOLD_MS - 1, &guest));
+   WII_CHECK(wii_home_button_update(&home, true, 5000 + WII_HOME_HOLD_MS, &guest));
+   WII_CHECK(!guest);
+   /* Still held: no second stop. Released: no HOME for the guest. */
+   WII_CHECK(!wii_home_button_update(&home, true, 9000, &guest));
+   WII_CHECK(!wii_home_button_update(&home, false, 9016, &guest));
+   WII_CHECK(!guest);
+   /* The next press starts over. */
+   WII_CHECK(!wii_home_button_update(&home, true, 10000, &guest));
+   WII_CHECK(wii_home_button_update(&home, true, 10000 + WII_HOME_HOLD_MS, &guest));
 }

@@ -43,9 +43,11 @@ map_gamepad(uint32_t hold)
 }
 
 void
-vm_wpad_set_gamepad(bool present, uint32_t vpad_hold)
+vm_wpad_set_gamepad(bool present, uint32_t vpad_hold, bool home)
 {
-   const uint32_t value = present ? GAMEPAD_PRESENT | map_gamepad(vpad_hold) : 0;
+   const uint32_t value =
+      present ? GAMEPAD_PRESENT | map_gamepad(vpad_hold) | (home ? WII_WPAD_BUTTON_HOME : 0u)
+              : 0;
    __atomic_store_n(&s_gamepad, value, __ATOMIC_RELAXED);
 }
 
