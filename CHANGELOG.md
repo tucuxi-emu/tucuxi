@@ -6,6 +6,12 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+### Added
+
+- A release plan in the roadmap (homebrew in 0.4.0, speed in 0.5.0, then
+  retail software) and a draft [homebrew list](docs/homebrew.md): 20 programs
+  with ratings, of which 15 must be usable on a Wii U for 0.4.0.
+
 ## [0.3.0] - 2026-12-21 (preview)
 
 Homebrew has an SD card and a network connection on the Wii U, starts from a

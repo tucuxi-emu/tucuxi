@@ -60,6 +60,7 @@ Doxygen.
 
 ### Open after 0.3.0
 
+- [ ] Survey the [homebrew list](homebrew.md) for 0.4.0 on the host VM.
 - [ ] Wii-Tac-Toe's graphics break up in its menu on the Wii U. Not traced
       yet. Start with the GX commands the decoder counts as `unknown`.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
@@ -374,7 +375,6 @@ retail IOS services, REL loading and DBT are still open.
 
 ## Recommended next action
 
-The guest-to-GX2 path works end to end on a retail Wii U, and the interpreter
-has a measured baseline. Next steps are tracked as GitHub milestones (see
-[`roadmap.md`](roadmap.md)): textures and TEV on screen (M1), the same-ISA
-recompiler (M2) and Wii Remote input (M3), which can proceed in parallel.
+0.4.0 is about homebrew compatibility. Survey the programs on the
+[homebrew list](homebrew.md) on the host VM, then fix what blocks the most of
+them; the order of work is in the [roadmap](roadmap.md#work-for-040).
