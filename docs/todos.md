@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 332 host C tests, 150 GX tests and 39 Python tests pass.
+- 331 host C tests, 150 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 332 C tests, 150 GX tests, 39 Python tests and
+`tools/check.sh` passes: 331 C tests, 150 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -64,8 +64,9 @@ Doxygen.
       yet. Start with the GX commands the decoder counts as `unknown`.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
       find the network request vIOS does not answer.
-- [ ] Holding HOME with `vm_test` opened on its own (it calls
-      `SYSLaunchMenu()`) has not been tried on a console.
+- [ ] A server that closes a download and then resets it can still look like
+      a failed download to a slow guest (LibreShop then skips extracting).
+      Report the end of the stream when the peer had already closed it.
 
 ## Completed — GX capture foundation
 
