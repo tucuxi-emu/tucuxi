@@ -1,4 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+/* mkdtemp (nand_test_root.h): POSIX 2008, and on macOS the Darwin
+ * extensions. Without them glibc does not declare it. */
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+
 #include "test.h"
 
 #include <stdio.h>
