@@ -45,8 +45,9 @@ vm_launch_take(wii_launch_request *request);
  * @brief Start an SD bundle (e.g. VM_LAUNCH_VM_BUNDLE) through Aroma's RPX
  *        loader, as the SYSLaunch* calls do: ProcUI then asks this app to
  *        exit, so keep running its loop.
- * @param bundle SD-relative path of the .wuhb or .rpx.
- * @param error  Receives a reason on failure (may be NULL).
+ * @param bundle      SD-relative path of the .wuhb or .rpx.
+ * @param error       Receives a reason on failure (may be NULL).
+ * @param error_size  Size of @p error.
  * @return false if the RPX loader module is missing or refused.
  */
 bool

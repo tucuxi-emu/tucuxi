@@ -54,6 +54,15 @@ semantic versioning once there is a release to version.
   is a fresh process, and the launcher no longer contains the VM (100 KB
   instead of 3 MB).
 
+- Releases are one SD card package (`tools/release/package.sh`,
+  `docs/releases/README.md`): `tucuxi-<version>` as `.zip`, `.7z` and
+  `.tar.gz`, holding `wiiu/apps` with the launcher ("Tucuxi") and
+  `vm_test` ("Tucuxi VM"), the sample programs, LibreShop 0.2 on the
+  guest's SD card with its licence and source, and the install guide
+  (`docs/install.md`). Extracting it onto the card installs or updates
+  Tucuxi. `vm_test` now shows as "Tucuxi VM" on the Wii U Menu, and the
+  launcher as "Tucuxi".
+
 ### Fixed
 
 - The Wii U recompiler no longer slows to about 0.1 MIPS once its block

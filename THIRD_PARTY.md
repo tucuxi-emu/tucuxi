@@ -34,7 +34,25 @@ The sample Wii program `wpad_test.dol` is built from
 the libogc licence below) and Bluetooth stack (libbte). libbte is based on the
 lwBT Bluetooth stack, whose notice follows below.
 
-`vm_test.wuhb` is built with wut and does not contain libogc.
+`vm_test.wuhb` and `launcher.wuhb` are built with wut and do not contain
+libogc.
+
+## LibreShop (`wiiu/vm/sd/apps/libreshop`)
+
+The release package includes LibreShop 0.2, a Wii homebrew downloader by
+The LibreShop Team, unmodified from its official release
+(<https://github.com/OpenShopChannel/libreshop-client/releases/tag/0.2>).
+LibreShop is free software under the GNU General Public License, version 3
+(`LICENSE-LibreShop.txt` in the package). Its complete source for this
+version is in the package, as
+`wiiu/vm/docs/sources/libreshop-client-0.2-source.tar.gz`, and at
+<https://github.com/OpenShopChannel/libreshop-client/tree/0.2>.
+
+LibreShop links libogc, libfat, libwiiuse and libbte (covered above), and
+libcurl, libzip, zlib, libbzip2, mbed TLS, libpng, jansson and wiisocket,
+each under its own licence; LibreShop lists them on its acknowledgements
+screen. It is a separate program that Tucuxi runs; it is not part of
+Tucuxi.
 
 ## Licence texts
 
