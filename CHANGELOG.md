@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21 (preview)
+
+Homebrew has an SD card and a network connection on the Wii U, starts from a
+menu, and can be downloaded with the included LibreShop. A release is now one
+SD card package. Release notes:
+[docs/releases/0.3.0.md](docs/releases/0.3.0.md).
+
 ### Added
 
 - IOS networking on the host VM: `/dev/net/ncd/manage` reports the link up
@@ -15,12 +22,11 @@ semantic versioning once there is a release to version.
   lookups) plus the `SO_GETINTERFACEOPT` table `if_config()` reads. The
   libogc startup chain and `if_config()` complete, and `run_guest` prints the
   address it presents to the guest. Sockets are host-backed and nonblocking
-  (ADR 0011); DNS, `poll` with timeouts and the Wii U socket backend are not
-  modelled yet, and `/dev/net/wd` stays closed. Host tests cover the startup
+  (ADR 0011); `poll` with timeouts is not modelled yet, and `/dev/net/wd`
+  stays closed. Host tests cover the startup
   chain, TCP loopback listen/accept/send/recv, UDP source addressing and close
   cleanup; a libogc fixture runs the same chain through `net_init_async()`
-  (the blocking `net_init()` still needs the open guest LWP wake) plus a TCP
-  echo.
+  plus a TCP echo.
 - Networking on the Wii U. The Wii U build now uses the same socket backend
   as the host: wut's BSD calls over nsysnet, which start the socket library
   and the console's network connection before `main`; the address comes
@@ -53,7 +59,6 @@ semantic versioning once there is a release to version.
   menu get everything `vm_test` has (GamePad, HOME, shader store), each run
   is a fresh process, and the launcher no longer contains the VM (100 KB
   instead of 3 MB).
-
 - Releases are one SD card package (`tools/release/package.sh`,
   `docs/releases/README.md`): `tucuxi-<version>` as `.zip`, `.7z` and
   `.tar.gz`, holding `wiiu/apps` with the launcher ("Tucuxi") and
@@ -107,7 +112,7 @@ semantic versioning once there is a release to version.
   its nine-request chain and then sleeps on the queue the last callback
   wakes; our replies were so fast that the callback ran first and the guest
   slept for ever. LibreShop now gets past "Initializing network" and shows
-  its IP address (it then stops at the SD card, which is not emulated).
+  its IP address.
 - Sockets behave as on IOS: they start blocking, and a `connect`, `accept`,
   `sendto` or `recvfrom` on a blocking socket gets its reply when it
   completes instead of `EAGAIN`/`EINPROGRESS`. `fcntl(F_GETFL)` reports the
@@ -132,10 +137,10 @@ semantic versioning once there is a release to version.
 - vIOS reads every connected TCP socket into its own buffer as data
   arrives, as IOS does, instead of leaving it in the host socket until the
   guest calls `recv`. The OSC repository server resets a connection that
-  reads too slowly, and the host then discards what is still unread:
-  LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes and the
-  install failed, also on the Wii U, where the larger host buffer is not
-  used. Data that arrived before a reset now reaches the guest first.
+  reads too slowly, and the host then discards what is still unread: on the
+  host VM, LibreShop's download of Wii-Tac-Toe (1.5 MB) lost its last bytes
+  and the install failed. Data that arrived before a reset now reaches the
+  guest first.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

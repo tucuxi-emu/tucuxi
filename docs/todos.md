@@ -1,8 +1,8 @@
 # TODO and project status
 
-Updated: 2026-12-13
-Baseline commit: `c402967` (Wii U WPAD backend docs)
-Latest successful CI run: 124 (host checks, Wii and Wii U builds)
+Updated: 2026-12-21 (0.3.0)
+Baseline commit: `bc0ba54` (merge of the LibreShop install fixes)
+Latest successful CI run: 135 (host checks, Wii and Wii U builds)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. The
@@ -25,7 +25,9 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 80 host C tests, 51 GX decoder/packet/vertex tests and 11 Python tests pass.
+- 332 host C tests, 150 GX tests and 39 Python tests pass.
+- LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
+  the launcher (2026-12-21).
 
 ### Integrated since the previous status snapshot
 
@@ -53,8 +55,17 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 80 C tests, 51 GX decoder/packet/vertex tests, 11 Python
-tests and Doxygen.
+`tools/check.sh` passes: 332 C tests, 150 GX tests, 39 Python tests and
+Doxygen.
+
+### Open after 0.3.0
+
+- [ ] Wii-Tac-Toe's graphics break up in its menu on the Wii U. Not traced
+      yet. Start with the GX commands the decoder counts as `unknown`.
+- [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
+      find the network request vIOS does not answer.
+- [ ] Holding HOME with `vm_test` opened on its own (it calls
+      `SYSLaunchMenu()`) has not been tried on a console.
 
 ## Completed — GX capture foundation
 
