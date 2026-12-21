@@ -93,6 +93,11 @@ semantic versioning once there is a release to version.
 - Host sockets keep a 4 MiB receive buffer. With the default one, a guest
   reading slowly got its download cut off by a reset from some servers
   (LibreShop's zip archives).
+- Launcher: pressing HOME after a run crashed the console. WHBGfx's ProcUI
+  callbacks stayed registered after `WHBGfxShutdown()`, the menu's screen
+  buffers were freed from the wrong heap, and on exit the menu wrote the
+  display registers after ProcUI had released the foreground. The menu now
+  keeps its own release/acquire callbacks, as WHBLogConsole does.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

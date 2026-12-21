@@ -127,14 +127,24 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
 
    wii_image_info info;
    char reason[128] = { 0 };
-   const bool loaded = wii_load_dol(&machine->guest, data, size, &info, reason, sizeof(reason));
+   const bool is_elf = size >= 4u && memcmp(data, "\x7f" "ELF", 4) == 0;
+   const bool loaded =
+      is_elf ? wii_load_elf(&machine->guest, data, size, &info, reason, sizeof(reason))
+             : wii_load_dol(&machine->guest, data, size, &info, reason, sizeof(reason));
    free(data);
    if (!loaded) {
       set_error(error, error_size, reason);
       return VM_LOAD_INVALID;
    }
+   machine->image = info;
    *entry = info.entry;
    return VM_LOAD_OK;
+}
+
+bool
+vm_machine_set_argv(vm_machine *machine, const char *const *args, unsigned count)
+{
+   return wii_image_set_argv(&machine->guest, &machine->image, args, count);
 }
 
 /* The CPU's device tick: input, then vIOS. */

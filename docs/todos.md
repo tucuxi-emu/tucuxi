@@ -331,7 +331,8 @@ metadata and receive input without falling back to stubs.
 - [ ] Aroma and MCP bridge.
 - [ ] Launcher UI. First version in `tools/wiiuprogs/launcher` (issue #26,
       ADR 0009): picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it,
-      returning to the menu afterwards. Not yet: subfolders, ELF/REL, recent
+      returning to the menu afterwards; also lists the apps in the guest's
+      `sd:/apps` by their meta.xml name. Not yet: subfolders, ELF/REL, recent
       programs, per-program settings, disc images and a graphical menu.
 - [ ] Hardware test-kit batching so one trip covers several milestones.
 - [x] CI coverage for GX: gxToGx2 is part of the repository, so CI builds and

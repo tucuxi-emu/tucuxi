@@ -34,6 +34,7 @@
 #include "vm/wpad.h"
 #include "wii/bt_remote.h"
 #include "wii/cpu.h"
+#include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
 
@@ -68,6 +69,7 @@ typedef struct vm_machine
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
    wii_sd *sd;            /**< Guest SD card, or NULL (vm_machine_attach_sd_card()). */
+   wii_image_info image;  /**< Layout of the last image vm_machine_load_dol() loaded. */
    wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
    unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
    vm_codegen codegen;    /**< Codegen area, valid once the recompiler is enabled. */
@@ -134,10 +136,11 @@ bool
 vm_machine_attach_sd_card(vm_machine *machine);
 
 /**
- * @brief Load a DOL from a host file into guest memory.
+ * @brief Load a DOL (or a PowerPC ELF, as `boot.elf` apps ship) from a host
+ *        file into guest memory.
  *
  * @param machine      Machine from vm_machine_init().
- * @param path         Host path of the DOL.
+ * @param path         Host path of the DOL or ELF.
  * @param[out] entry   Receives the entry point on VM_LOAD_OK.
  * @param[out] error   Optional buffer for the reason on VM_LOAD_INVALID.
  * @param error_size   Size of `error`.
@@ -147,6 +150,19 @@ vm_machine_attach_sd_card(vm_machine *machine);
 vm_load_result
 vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char *error,
                     size_t error_size);
+
+/**
+ * @brief Pass a command line to the loaded program (wii_image_set_argv()).
+ *
+ * Call between vm_machine_load_dol() and vm_machine_start(). For a homebrew
+ * app, `args[0]` is its guest path, `sd:/apps/<folder>/boot.dol`
+ * (wii_homebrew_argv()).
+ *
+ * @return false if the program does not take arguments (no libogc "_arg"
+ *         record); it then runs with argc 0.
+ */
+bool
+vm_machine_set_argv(vm_machine *machine, const char *const *args, unsigned count);
 
 /**
  * @brief Set up the CPU at `entry` in guest mode, ready for wii_cpu_run().
