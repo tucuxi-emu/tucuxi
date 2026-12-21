@@ -743,3 +743,122 @@ WII_TEST(ios_bt_close_fails_waiting_reads)
 
    fixture_free(&fixture);
 }
+
+/* ---- /dev/sdio/slot0 ---------------------------------------------------- */
+
+/* SENDCMD as libogc's wiisd.c sends it with a buffer: an ioctlv with the
+ * request and buffer in and the response out. Request at 0x90005000,
+ * vectors at 0x90005100, response at 0x90005200, data at 0x90006000. */
+static uint32_t
+sdio_sendcmd(ios_fixture *fixture, uint32_t fd, uint32_t cmd, uint32_t arg, uint32_t blocks,
+             uint32_t data_physical)
+{
+   const uint32_t words[9] = { cmd, 3u, 1u, arg, blocks, 512u, data_physical, 1u, 0u };
+   for (unsigned i = 0; i < 9; i++) {
+      WII_CHECK(wii_mem_write(&fixture->memory, 0x90005000u + 4u * i, 4, words[i]));
+   }
+   const uint32_t vectors[6] = { 0x10005000u, 36u, data_physical, blocks * 512u,
+                                 0x10005200u, 16u };
+   for (unsigned i = 0; i < 6; i++) {
+      WII_CHECK(wii_mem_write(&fixture->memory, 0x90005100u + 4u * i, 4, vectors[i]));
+   }
+   const uint32_t request = 0x90001000u;
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 0u, 4, 7u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 8u, 4, fd));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 12u, 4, 7u)); /* SENDCMD */
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 16u, 4, 2u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 20u, 4, 1u));
+   WII_CHECK(wii_mem_write(&fixture->memory, request + 24u, 4, 0x10005100u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+   uint32_t result = 0;
+   WII_CHECK(wii_mem_read(&fixture->memory, request + 4u, 4, &result));
+   return result;
+}
+
+WII_TEST(ios_sdio_slot_reads_and_writes_sectors)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   wii_sd *sd = wii_sd_open(NULL);
+   WII_CHECK(sd != NULL);
+   wii_ios_attach_sd(&fixture.ios, sd);
+
+   const char path[] = "/dev/sdio/slot0";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   uint32_t fd = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &fd));
+   WII_CHECK((int32_t) fd >= 0);
+
+   /* GETSTATUS: inserted, already initialised, high capacity. */
+   uint32_t value = 0;
+   make_ioctl_request(&fixture, fd, 0x0Bu, 0x10003000u, 4u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90003000u, 4, &value));
+   WII_CHECK_U32(value, 0x00110001u);
+   /* RESETCARD returns the RCA in the top half. */
+   make_ioctl_request(&fixture, fd, 0x04u, 0x10003000u, 4u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90003000u, 4, &value));
+   WII_CHECK_U32(value >> 16, 1u);
+
+   /* CMD18 of sector 0: the MBR. */
+   WII_CHECK_U32(sdio_sendcmd(&fixture, fd, 18u, 0u, 1u, 0x10006000u), 0u);
+   uint8_t sector[512];
+   WII_CHECK(wii_mem_read_bytes(&fixture.memory, 0x90006000u, sector, sizeof(sector)));
+   WII_CHECK_U32(sector[510], 0x55u);
+   WII_CHECK_U32(sector[511], 0xAAu);
+
+   /* CMD25 of two sectors lands on the card. */
+   for (unsigned i = 0; i < 1024u; i++) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x90006000u + i, 1, i & 0xFFu));
+   }
+   WII_CHECK_U32(sdio_sendcmd(&fixture, fd, 25u, 100000u, 2u, 0x10006000u), 0u);
+   uint8_t back[1024];
+   WII_CHECK(wii_sd_read(sd, 100000u, 2u, back));
+   WII_CHECK_U32(back[0], 0u);
+   WII_CHECK_U32(back[1023], 0xFFu);
+   WII_CHECK(wii_sd_dirty(sd));
+
+   /* Past the end of the card fails. */
+   WII_CHECK(sdio_sendcmd(&fixture, fd, 18u, wii_sd_sectors(sd), 1u, 0x10006000u) != 0u);
+
+   wii_sd_close(sd);
+   fixture_free(&fixture);
+}
+
+/* libogc's TRAN_SPEED and CCC macros index the CSD as IOS returns it. */
+WII_TEST(ios_sdio_csd_matches_libogc_indexing)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   wii_sd *sd = wii_sd_open(NULL);
+   WII_CHECK(sd != NULL);
+   wii_ios_attach_sd(&fixture.ios, sd);
+   const char path[] = "/dev/sdio/slot0";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   make_request(&fixture, 1u, 0x10002000u);
+   uint32_t fd = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &fd));
+
+   const uint32_t words[9] = { 9u, 3u, 3u, 1u << 16, 0u, 0u, 0u, 0u, 0u };
+   for (unsigned i = 0; i < 9; i++) {
+      WII_CHECK(wii_mem_write(&fixture.memory, 0x90005000u + 4u * i, 4, words[i]));
+   }
+   const uint32_t request = 0x90001000u;
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 0u, 4, 6u));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 8u, 4, fd));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 12u, 4, 7u));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 16u, 4, 0x10005000u));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 20u, 4, 36u));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 24u, 4, 0x10005200u));
+   WII_CHECK(wii_mem_write(&fixture.memory, request + 28u, 4, 16u));
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture.memory, WII_IPC_BASE + 4u, 4, 1u));
+
+   uint8_t csd[16];
+   WII_CHECK(wii_mem_read_bytes(&fixture.memory, 0x90005200u, csd, sizeof(csd)));
+   WII_CHECK_U32(csd[8], 0x32u);                                   /* TRAN_SPEED */
+   WII_CHECK_U32((uint32_t) (csd[9] << 4) | (csd[10] >> 4), 0x1B5u); /* CCC */
+   wii_sd_close(sd);
+   fixture_free(&fixture);
+}

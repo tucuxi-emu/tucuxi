@@ -490,6 +490,20 @@ main(int argc, char **argv)
    } else {
       printf("net: unavailable\n");
    }
+   /* The front SD card. WII_SD_ROOT names a host folder whose files the
+    * card holds; the guest's changes are written back when the run ends.
+    * Unset gives an empty card that is thrown away. */
+   const char *sd_root = getenv("WII_SD_ROOT");
+   if (sd_root && sd_root[0] == '\0') {
+      sd_root = NULL;
+   }
+   wii_sd *sd = wii_sd_open(sd_root);
+   if (sd) {
+      wii_ios_attach_sd(&ios, sd);
+      printf("sd: %s\n", sd_root ? sd_root : "empty (not saved)");
+   } else {
+      fprintf(stderr, "sd: cannot build a card from %s\n", sd_root ? sd_root : "nothing");
+   }
    /* The guest disc image. WII_DISC_IMAGE names a raw ISO/GCM dump; unset
     * leaves /dev/di openable with no image attached. */
    wii_di di;
@@ -972,6 +986,14 @@ main(int argc, char **argv)
       }
    }
 
+   if (sd && sd_root) {
+      wii_sd_sync_stats stats;
+      const bool synced = wii_sd_sync(sd, &stats);
+      printf("sd: %s written=%u dirs=%u removed=%u failures=%u\n",
+             synced ? "synced" : "sync failed", stats.files_written, stats.dirs_created,
+             stats.removed, stats.failures);
+   }
+   wii_sd_close(sd);
    wii_di_close(&di);
    wii_net_shutdown(&net);
    nand_setup_close(&nand);

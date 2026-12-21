@@ -419,6 +419,8 @@ run_program(const char *name)
 
    /* The NAND may be shared between programs; it lives on the SD card. */
    vm_machine_attach_sd_nand(&machine, NULL);
+   /* So is the guest's own SD card, sd:/wiiu/vm/sd. */
+   vm_machine_attach_sd_card(&machine);
 
    uint32_t entry = 0;
    const vm_load_result load =

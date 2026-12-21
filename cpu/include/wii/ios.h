@@ -10,7 +10,8 @@
  * 0xCD800000 alias. It serves basic `/dev/es` ioctlvs, the Bluetooth dongle,
  * an internal `/dev/wpad` probe, `/dev/di` disc commands (with a disc image
  * attached, ::wii_ios_attach_di), the `/dev/net` front end (with a network
- * attached, ::wii_ios_attach_net) and, with a NAND attached
+ * attached, ::wii_ios_attach_net), the front SD slot `/dev/sdio/slot0`
+ * (with a card attached, ::wii_ios_attach_sd) and, with a NAND attached
  * (::wii_ios_attach_nand), `/dev/fs` and NAND files. Unsupported commands
  * return -4.
  *
@@ -35,6 +36,7 @@
 #include "wii/memory.h"
 #include "wii/nand.h"
 #include "wii/net.h"
+#include "wii/sd.h"
 #include "wii/wpad.h"
 
 #ifdef __cplusplus
@@ -178,6 +180,14 @@ typedef struct wii_ios
    int net_manage_fd;
    /** Descriptor returned for `/dev/net/kd/request`, or -1 when not open. */
    int net_kd_fd;
+   /** Optional card in the front SD slot; not owned. */
+   wii_sd *sd;
+   /** Descriptor returned for `/dev/sdio/slot0`, or -1 when not open. */
+   int sdio_fd;
+   /** SD host controller registers (SDHCI layout), as the guest wrote them. */
+   uint8_t sdio_hcr[0x100];
+   /** The next SD command is an application command (CMD55 came first). */
+   bool sdio_app_cmd;
    /** Optional hook for other Broadway registers (GX capture), or NULL. */
    wii_mmio_fn broadway;
    /** Context for @ref broadway. */
@@ -363,6 +373,19 @@ wii_ios_attach_wpad(wii_ios *ios, wii_wpad *wpad);
  */
 void
 wii_ios_attach_net(wii_ios *ios, wii_net *net);
+
+/**
+ * @brief Put a card in the front SD slot (`/dev/sdio/slot0`).
+ *
+ * The slot reports a high-capacity card IOS has already initialised, as on a
+ * console that booted with a card in, so libogc takes its short start-up
+ * path; reads and writes are 512-byte sectors.
+ *
+ * @param sd Card from wii_sd_open(), or NULL for an empty slot; must outlive
+ *           @p ios.
+ */
+void
+wii_ios_attach_sd(wii_ios *ios, wii_sd *sd);
 
 /**
  * @brief Attach the emulated Bluetooth controller.

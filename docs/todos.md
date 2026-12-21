@@ -266,7 +266,12 @@ without interpreter faults or scheduler stalls.
 - [x] `/dev/di` over a raw disc image: ReadDiskID, Read, UnencryptedRead
       (system area only) and the drive-state commands. Not yet: partition
       opening, AES/ticket decryption and WBFS containers.
-- [ ] SDIO and USB storage.
+- [ ] SDIO and USB storage. The front SD slot (`/dev/sdio/slot0`) holds a
+      FAT32 card built from a host folder and synced back at exit (ADR 0012):
+      `sd:/wiiu/vm/sd/` on the Wii U, `WII_SD_ROOT` in `run_guest`. libogc's
+      SD driver and libfat read, write, rename and delete through it
+      (`cpu/tests/guest/sd_probe`). Not yet: USB storage, starting apps from
+      `sd:/apps` with the Homebrew Channel's `argv`.
 - [x] Network sockets: `/dev/net/ip/top` TCP and UDP over host sockets, with
       `/dev/net/ncd/manage` link status and MAC and `/dev/net/kd/request`
       NWC24 startup, so the libogc startup chain and `if_config()` complete

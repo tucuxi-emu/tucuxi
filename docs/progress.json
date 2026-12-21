@@ -45,7 +45,7 @@
         {"name": "PPC IRQ delivery and async completion", "status": "done", "weight": 3},
         {"name": "FS and NAND filesystem", "status": "partial", "weight": 5},
         {"name": "DI and disc image access", "status": "partial", "weight": 5},
-        {"name": "SDIO and USB storage", "status": "todo", "weight": 4},
+        {"name": "SDIO and USB storage", "status": "partial", "weight": 4},
         {"name": "Network sockets", "status": "partial", "weight": 3},
         {"name": "AI, VI and DSP services", "status": "partial", "weight": 4},
         {"name": "WPAD input bridge", "status": "partial", "weight": 3}
