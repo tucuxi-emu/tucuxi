@@ -44,6 +44,7 @@
 #define SO_SHUTDOWN   0x0Eu
 #define SO_SOCKET     0x0Fu
 #define SO_GETHOSTID  0x10u
+#define SO_GETHOSTBYNAME 0x11u
 #define SO_GETINTERFACEOPT 0x1Cu
 #define SO_STARTUP    0x1Fu
 
@@ -63,6 +64,7 @@
 #define MEM2 0x90000000u
 #define PHYS(guest) ((guest) - 0x80000000u)
 #define REQUEST 0x90001000u
+#define REQUEST2 0x90007000u
 #define INPUT   0x90002000u
 #define OUTPUT  0x90003000u
 #define OUTPUT2 0x90004000u
@@ -73,6 +75,9 @@
 #define IPC_RESULT_NOENT 0xFFFFFFFAu /* -6 */
 #define IPC_RESULT_INVALID 0xFFFFFFFCu /* -4 */
 #define IOS_EINPROGRESS (-26)
+#define CMD_REPLY 8u
+/* send_request's result for a request vIOS is holding (no reply yet). */
+#define HELD 0x7FFFFFFF
 #define IOS_EAGAIN (-6)
 
 typedef struct net_fixture
@@ -132,21 +137,38 @@ consume_reply(net_fixture *f)
    WII_CHECK(wii_mem_write(&f->memory, WII_IPC_BASE + 4u, 4, 0x04u));
 }
 
+/* The result of the request at `request`, or HELD while it has no reply. */
+static int32_t
+request_result(net_fixture *f, uint32_t request)
+{
+   uint32_t command = 0;
+   uint32_t result = 0;
+   WII_CHECK(wii_mem_read(&f->memory, request, 4, &command));
+   WII_CHECK(wii_mem_read(&f->memory, request + 4u, 4, &result));
+   return command == CMD_REPLY ? (int32_t) result : HELD;
+}
+
+static int32_t
+send_request_at(net_fixture *f, uint32_t request, uint32_t command, uint32_t fd, uint32_t a0,
+                uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4)
+{
+   const uint32_t words[8] = { command, 0, fd, a0, a1, a2, a3, a4 };
+
+   for (unsigned i = 0; i < 8; i++) {
+      put_u32(f, request + i * 4u, words[i]);
+   }
+   put_u32(f, WII_IPC_BASE + 0u, PHYS(request));
+   put_u32(f, WII_IPC_BASE + 4u, 1u);
+   const int32_t result = request_result(f, request);
+   consume_reply(f);
+   return result;
+}
+
 static int32_t
 send_request(net_fixture *f, uint32_t command, uint32_t fd, uint32_t a0, uint32_t a1,
              uint32_t a2, uint32_t a3, uint32_t a4)
 {
-   const uint32_t words[8] = { command, 0, fd, a0, a1, a2, a3, a4 };
-   uint32_t result = 0;
-
-   for (unsigned i = 0; i < 8; i++) {
-      put_u32(f, REQUEST + i * 4u, words[i]);
-   }
-   put_u32(f, WII_IPC_BASE + 0u, PHYS(REQUEST));
-   put_u32(f, WII_IPC_BASE + 4u, 1u);
-   WII_CHECK(wii_mem_read(&f->memory, REQUEST + 4u, 4, &result));
-   consume_reply(f);
-   return (int32_t) result;
+   return send_request_at(f, REQUEST, command, fd, a0, a1, a2, a3, a4);
 }
 
 static int32_t
@@ -197,12 +219,33 @@ put_sockaddr(net_fixture *f, uint32_t address, const uint8_t ip[4], uint16_t por
 }
 
 static int32_t
-net_socket(net_fixture *f, uint32_t fd, uint32_t type)
+net_fcntl(net_fixture *f, uint32_t fd, uint32_t sd, uint32_t command, uint32_t flags)
+{
+   put_u32(f, INPUT + 0u, sd);
+   put_u32(f, INPUT + 4u, command);
+   put_u32(f, INPUT + 8u, flags);
+   return ioctl_call(f, fd, SO_FCNTL, PHYS(INPUT), 12, 0, 0);
+}
+
+/* A socket as IOS creates it: blocking. */
+static int32_t
+net_socket_blocking(net_fixture *f, uint32_t fd, uint32_t type)
 {
    put_u32(f, INPUT + 0u, 2u); /* AF_INET */
    put_u32(f, INPUT + 4u, type);
    put_u32(f, INPUT + 8u, 0u);
    return ioctl_call(f, fd, SO_SOCKET, PHYS(INPUT), 12, 0, 0);
+}
+
+/* A nonblocking socket (F_SETFL O_NONBLOCK), so tests can poll its calls. */
+static int32_t
+net_socket(net_fixture *f, uint32_t fd, uint32_t type)
+{
+   const int32_t sd = net_socket_blocking(f, fd, type);
+   if (sd >= 0) {
+      WII_CHECK_U32((uint32_t) net_fcntl(f, fd, (uint32_t) sd, 4u, 4u), 0);
+   }
+   return sd;
 }
 
 static int32_t
@@ -476,14 +519,10 @@ WII_TEST(ios_net_tcp_loopback)
                                        0, 0),
                  0);
 
-   put_u32(&f, INPUT + 0u, (uint32_t) sd);
-   put_u32(&f, INPUT + 4u, 3u); /* F_GETFL */
-   WII_CHECK_U32((uint32_t) ioctl_call(&f, (uint32_t) top, SO_FCNTL, PHYS(INPUT), 12, 0, 0),
-                 4);
-   put_u32(&f, INPUT + 4u, 4u); /* F_SETFL */
-   put_u32(&f, INPUT + 8u, 0u);
-   WII_CHECK_U32((uint32_t) ioctl_call(&f, (uint32_t) top, SO_FCNTL, PHYS(INPUT), 12, 0, 0),
-                 0);
+   /* F_GETFL reports the mode the guest set: nonblocking, then blocking. */
+   WII_CHECK_U32((uint32_t) net_fcntl(&f, (uint32_t) top, (uint32_t) sd, 3u, 0u), 4);
+   WII_CHECK_U32((uint32_t) net_fcntl(&f, (uint32_t) top, (uint32_t) sd, 4u, 0u), 0);
+   WII_CHECK_U32((uint32_t) net_fcntl(&f, (uint32_t) top, (uint32_t) sd, 3u, 0u), 0);
 
    put_u32(&f, INPUT + 0u, (uint32_t) sd);
    put_u32(&f, INPUT + 4u, 1u); /* SHUT_WR */
@@ -644,5 +683,141 @@ WII_TEST(ios_net_without_a_model_is_not_available)
    fixture_init(&f);
    wii_ios_attach_net(&f.ios, NULL);
    WII_CHECK_U32((uint32_t) open_path(&f, "/dev/net/ip/top"), IPC_RESULT_NOENT);
+   fixture_free(&f);
+}
+
+static uint32_t
+get_u32(net_fixture *f, uint32_t address)
+{
+   uint32_t value = 0;
+   WII_CHECK(wii_mem_read(&f->memory, address, 4, &value));
+   return value;
+}
+
+/* SO_GETHOSTBYNAME fills the 0x460-byte buffer with a hostent whose
+ * pointers are physical addresses inside it; libogc's net_gethostbyname()
+ * relocates them assuming the name starts 0x10 bytes in. */
+WII_TEST(ios_net_gethostbyname_resolves_localhost)
+{
+   net_fixture f;
+   fixture_init(&f);
+   const int32_t top = open_path(&f, "/dev/net/ip/top");
+   WII_CHECK(top >= 0);
+
+   put_bytes(&f, INPUT, "localhost", 10);
+   WII_CHECK_U32((uint32_t) ioctl_call(&f, (uint32_t) top, SO_GETHOSTBYNAME, PHYS(INPUT),
+                                       10, PHYS(OUTPUT), 0x460),
+                 0);
+   /* h_name, then the IPv4 type and address length. */
+   WII_CHECK_U32(get_u32(&f, OUTPUT), PHYS(OUTPUT) + 0x10u);
+   char name[16] = { 0 };
+   WII_CHECK(wii_mem_read_bytes(&f.memory, OUTPUT + 0x10u, name, sizeof(name) - 1u));
+   WII_CHECK(strcmp(name, "localhost") == 0);
+   WII_CHECK_U32(get_u32(&f, OUTPUT + 8u), 0x00020004u);
+   /* h_aliases is an empty list inside the buffer. */
+   const uint32_t aliases = get_u32(&f, OUTPUT + 4u);
+   WII_CHECK(aliases >= PHYS(OUTPUT) && aliases < PHYS(OUTPUT) + 0x460u);
+   WII_CHECK_U32(get_u32(&f, aliases + 0x80000000u), 0);
+   /* h_addr_list: 127.0.0.1, then the terminator. */
+   const uint32_t list = get_u32(&f, OUTPUT + 12u);
+   WII_CHECK(list >= PHYS(OUTPUT) && list < PHYS(OUTPUT) + 0x460u);
+   const uint32_t first = get_u32(&f, list + 0x80000000u);
+   WII_CHECK(first >= PHYS(OUTPUT) && first < PHYS(OUTPUT) + 0x460u);
+   WII_CHECK_U32(get_u32(&f, first + 0x80000000u), 0x7F000001u);
+   WII_CHECK_U32(get_u32(&f, list + 4u + 0x80000000u), 0);
+
+   /* A name that cannot resolve, and a buffer too small, both fail. */
+   put_bytes(&f, INPUT, "no-such-host.invalid", 21);
+   WII_CHECK((int32_t) ioctl_call(&f, (uint32_t) top, SO_GETHOSTBYNAME, PHYS(INPUT), 21,
+                                  PHYS(OUTPUT), 0x460) < 0);
+   put_bytes(&f, INPUT, "localhost", 10);
+   WII_CHECK((int32_t) ioctl_call(&f, (uint32_t) top, SO_GETHOSTBYNAME, PHYS(INPUT), 10,
+                                  PHYS(OUTPUT), 0x100) < 0);
+   WII_CHECK_U32((uint32_t) close_fd(&f, (uint32_t) top), 0);
+   fixture_free(&f);
+}
+
+/* IOS does not reply to a call on a blocking socket until it completes;
+ * vIOS holds the request and answers it from wii_ios_tick. */
+WII_TEST(ios_net_blocking_socket_holds_recv_until_data)
+{
+   net_fixture f;
+   fixture_init(&f);
+   const int32_t top = open_path(&f, "/dev/net/ip/top");
+   WII_CHECK(top >= 0);
+   const uint8_t loopback[4] = { 127, 0, 0, 1 };
+
+   /* A new socket is blocking, as on IOS. */
+   const int32_t client = net_socket_blocking(&f, (uint32_t) top, 1u);
+   WII_CHECK(client >= 0);
+   WII_CHECK_U32((uint32_t) net_fcntl(&f, (uint32_t) top, (uint32_t) client, 3u, 0u), 0);
+
+   const int32_t listener = net_socket(&f, (uint32_t) top, 1u);
+   WII_CHECK(listener >= 0);
+   WII_CHECK_U32((uint32_t) net_bind(&f, (uint32_t) top, (uint32_t) listener, loopback, 0), 0);
+   WII_CHECK_U32((uint32_t) net_listen(&f, (uint32_t) top, (uint32_t) listener, 1), 0);
+   uint16_t port = 0;
+   WII_CHECK_U32((uint32_t) net_getsockname(&f, (uint32_t) top, (uint32_t) listener,
+                                            NULL, &port),
+                 0);
+
+   /* The blocking connect replies once it has connected, never with
+    * EINPROGRESS. */
+   put_u32(&f, INPUT + 0u, (uint32_t) client);
+   put_u32(&f, INPUT + 4u, 1u);
+   put_sockaddr(&f, INPUT + 8u, loopback, port);
+   int32_t connected = send_request_at(&f, REQUEST2, CMD_IOCTL, (uint32_t) top, SO_CONNECT,
+                                       PHYS(INPUT), 36, 0, 0);
+   for (unsigned i = 0; i < 1000 && connected == HELD; i++) {
+      consume_reply(&f);
+      connected = request_result(&f, REQUEST2);
+   }
+   WII_CHECK_U32((uint32_t) connected, 0);
+
+   int32_t accepted = IOS_EAGAIN;
+   for (unsigned i = 0; i < 1000 && accepted == IOS_EAGAIN; i++) {
+      accepted = net_accept(&f, (uint32_t) top, (uint32_t) listener);
+   }
+   WII_CHECK(accepted >= 0);
+
+   /* recvfrom with nothing to read is held, not answered with EAGAIN. */
+   put_u32(&f, OUTPUT + 0u, (uint32_t) client);
+   put_u32(&f, OUTPUT + 4u, 0u);
+   put_u32(&f, VECTORS + 0x100u, PHYS(OUTPUT));
+   put_u32(&f, VECTORS + 0x104u, 8u);
+   put_u32(&f, VECTORS + 0x108u, PHYS(OUTPUT2));
+   put_u32(&f, VECTORS + 0x10Cu, 16u);
+   put_u32(&f, VECTORS + 0x110u, 0u);
+   put_u32(&f, VECTORS + 0x114u, 0u);
+   WII_CHECK_U32((uint32_t) send_request_at(&f, REQUEST2, CMD_IOCTLV, (uint32_t) top,
+                                            SO_RECVFROM, 1, 2, PHYS(VECTORS + 0x100u), 0),
+                 (uint32_t) HELD);
+   for (unsigned i = 0; i < 5; i++) {
+      consume_reply(&f);
+   }
+   WII_CHECK_U32((uint32_t) request_result(&f, REQUEST2), (uint32_t) HELD);
+
+   /* Data from the peer completes it. */
+   WII_CHECK_U32((uint32_t) net_send(&f, (uint32_t) top, (uint32_t) accepted, "hi", 2, NULL, 0),
+                 2);
+   struct pollfd wait = { .fd = f.net.sockets[client].host, .events = POLLIN };
+   WII_CHECK(poll(&wait, 1, 1000) > 0);
+   int32_t got = HELD;
+   for (unsigned i = 0; i < 10 && got == HELD; i++) {
+      consume_reply(&f);
+      got = request_result(&f, REQUEST2);
+   }
+   WII_CHECK_U32((uint32_t) got, 2);
+   char text[2] = { 0, 0 };
+   WII_CHECK(wii_mem_read_bytes(&f.memory, OUTPUT2, text, 2));
+   WII_CHECK(memcmp(text, "hi", 2) == 0);
+
+   /* With MSG_DONTWAIT the same call answers at once. */
+   put_u32(&f, OUTPUT + 4u, 0x04u);
+   WII_CHECK_U32((uint32_t) send_request_at(&f, REQUEST2, CMD_IOCTLV, (uint32_t) top,
+                                            SO_RECVFROM, 1, 2, PHYS(VECTORS + 0x100u), 0),
+                 (uint32_t) IOS_EAGAIN);
+
+   WII_CHECK_U32((uint32_t) close_fd(&f, (uint32_t) top), 0);
    fixture_free(&f);
 }

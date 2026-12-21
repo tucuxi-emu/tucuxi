@@ -62,6 +62,12 @@ extern "C" {
 /** @brief Completed requests waiting to be published to the guest. */
 #define WII_IOS_REPLY_QUEUE 32u
 
+/** @brief Socket requests vIOS can hold while their blocking socket waits. */
+#define WII_IOS_NET_WAITS 16u
+
+/** @brief Timebase ticks between retries of held socket requests (1 ms). */
+#define WII_IOS_NET_RETRY (WII_VI_TB_HZ / 1000u)
+
 /**
  * @brief Timebase ticks from completing a request to publishing its reply
  * (20 us).
@@ -232,6 +238,13 @@ typedef struct wii_ios
    unsigned reply_head;
    /** Number of queued replies. */
    unsigned reply_count;
+   /** Physical addresses of socket requests held until their blocking
+    *  socket is ready, oldest first. */
+   uint32_t net_waits[WII_IOS_NET_WAITS];
+   /** Number of held socket requests. */
+   unsigned net_wait_count;
+   /** Timebase at which held socket requests are next retried. */
+   uint64_t net_retry_due;
    /** Replies dropped because the queue was full; non-zero means a hang. */
    uint32_t reply_overflow;
    /** True from publishing a reply until the guest acknowledges it (Y1). */

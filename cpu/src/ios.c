@@ -993,6 +993,18 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
 #define NET_IOCTL_SO_SHUTDOWN      0x0Eu
 #define NET_IOCTL_SO_SOCKET        0x0Fu
 #define NET_IOCTL_SO_GETHOSTID     0x10u
+#define NET_IOCTL_SO_GETHOSTBYNAME 0x11u
+
+/* SO_GETHOSTBYNAME output: a hostent followed by the data it points to, all
+ * as physical addresses inside the buffer. libogc's net_gethostbyname()
+ * relocates the pointers on the assumption that the name starts right
+ * after the 16-byte hostent; the address pointer list sits at 0x340, which
+ * SDK code also assumes (as in Dolphin). */
+#define NET_HOSTENT_SIZE        0x460u
+#define NET_HOSTENT_NAME        0x10u
+#define NET_HOSTENT_NAME_MAX    0x100u
+#define NET_HOSTENT_ADDRESSES   0x110u
+#define NET_HOSTENT_POINTERS    0x340u
 #define NET_IOCTLV_SO_GETINTERFACEOPT 0x1Cu
 #define NET_IOCTL_SO_STARTUP       0x1Fu
 
@@ -1032,6 +1044,10 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
 
 #define NET_RESULT_INVALID (-28) /* IOS EINVAL */
 #define NET_RESULT_NOMEM   (-49) /* IOS ENOMEM */
+/* Results that mean "not yet" on a nonblocking socket. */
+#define NET_RESULT_AGAIN      (-6)  /* IOS EAGAIN */
+#define NET_RESULT_ALREADY    (-7)  /* IOS EALREADY */
+#define NET_RESULT_INPROGRESS (-26) /* IOS EINPROGRESS */
 
 static bool
 net_guest_read_u32(wii_ios *ios, uint32_t guest, uint32_t *value)
@@ -1088,10 +1104,68 @@ net_option_is_int(uint32_t option)
    }
 }
 
-/* /dev/net/ip/top IOCTL. `input` and `output` are physical addresses. */
+static void
+net_store_be32(uint8_t *p, uint32_t value)
+{
+   p[0] = (uint8_t) (value >> 24);
+   p[1] = (uint8_t) (value >> 16);
+   p[2] = (uint8_t) (value >> 8);
+   p[3] = (uint8_t) value;
+}
+
+/* SO_GETHOSTBYNAME: resolve the name in `input` and build the hostent in
+ * `output` (physical addresses, as the request carries them). */
+static int32_t
+net_gethostbyname(wii_ios *ios, uint32_t input, uint32_t input_length, uint32_t output,
+                  uint32_t output_length)
+{
+   char name[NET_HOSTENT_NAME_MAX];
+   const uint32_t base = output;
+   input = fs_buffer(ios, input, input_length, 1);
+   output = fs_buffer(ios, output, output_length, NET_HOSTENT_SIZE);
+   if (!input || !output) {
+      return NET_RESULT_INVALID;
+   }
+   const uint32_t copy = input_length < sizeof(name) ? input_length : sizeof(name);
+   if (!wii_mem_read_bytes(ios->memory, input, name, copy)) {
+      return NET_RESULT_INVALID;
+   }
+   if (!memchr(name, '\0', copy)) {
+      return NET_RESULT_INVALID;
+   }
+   uint8_t addresses[WII_NET_MAX_ADDRESSES][4];
+   const int count = wii_net_resolve(ios->net, name, addresses, WII_NET_MAX_ADDRESSES);
+   if (count < 0) {
+      return count;
+   }
+
+   uint8_t buffer[NET_HOSTENT_SIZE];
+   memset(buffer, 0, sizeof(buffer));
+   const size_t name_length = strlen(name) + 1u;
+   const uint32_t pointers = base + NET_HOSTENT_POINTERS;
+   /* The aliases list is empty: it points at the address list's terminator. */
+   const uint32_t aliases = pointers + (uint32_t) count * 4u;
+   net_store_be32(buffer + 0u, base + NET_HOSTENT_NAME);
+   net_store_be32(buffer + 4u, aliases);
+   net_store_be32(buffer + 8u, 0x00020004u); /* AF_INET, 4-byte addresses */
+   net_store_be32(buffer + 12u, pointers);
+   memcpy(buffer + NET_HOSTENT_NAME, name, name_length);
+   for (int i = 0; i < count; i++) {
+      memcpy(buffer + NET_HOSTENT_ADDRESSES + (unsigned) i * 4u, addresses[i], 4);
+      net_store_be32(buffer + NET_HOSTENT_POINTERS + (unsigned) i * 4u,
+                     base + NET_HOSTENT_ADDRESSES + (uint32_t) i * 4u);
+   }
+   if (!wii_mem_write_bytes(ios->memory, output, buffer, sizeof(buffer))) {
+      return NET_RESULT_INVALID;
+   }
+   return 0;
+}
+
+/* /dev/net/ip/top IOCTL. `input` and `output` are physical addresses. A
+ * call that can block sets `*wait_sd` to its socket. */
 static int32_t
 net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
-                 uint32_t output, uint32_t output_length)
+                 uint32_t output, uint32_t output_length, int *wait_sd)
 {
    uint32_t sd = 0;
    uint32_t value = 0;
@@ -1138,9 +1212,11 @@ net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_le
       if (value != 0 && !net_read_sockaddr(ios, guest + 8u, address, &port)) {
          return NET_RESULT_INVALID;
       }
-      return ioctl == NET_IOCTL_SO_BIND
-                ? wii_net_bind(ios->net, (int) sd, address, port)
-                : wii_net_connect(ios->net, (int) sd, address, port);
+      if (ioctl == NET_IOCTL_SO_BIND) {
+         return wii_net_bind(ios->net, (int) sd, address, port);
+      }
+      *wait_sd = (int) sd;
+      return wii_net_connect(ios->net, (int) sd, address, port);
    }
    case NET_IOCTL_SO_LISTEN: {
       guest = fs_buffer(ios, input, input_length, 8);
@@ -1160,6 +1236,7 @@ net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_le
       if (!guest || !out || !net_guest_read_u32(ios, guest, &sd)) {
          return NET_RESULT_INVALID;
       }
+      *wait_sd = (int) sd;
       const int result = wii_net_accept(ios->net, (int) sd, &accepted, address, &port);
       if (result < 0) {
          return result;
@@ -1195,12 +1272,22 @@ net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_le
           !net_guest_read_u32(ios, guest + 4u, &command)) {
          return NET_RESULT_INVALID;
       }
-      /* F_GETFL reports that every socket is nonblocking; F_SETFL cannot
-       * make one blocking because that would stall the guest thread. */
-      if (command == 3u) {
-         return NET_MSG_NONBLOCK;
+      /* The mode is the guest's: the host socket is always nonblocking, and
+       * a blocking socket's calls are held until they complete. */
+      if (command == 3u) { /* F_GETFL */
+         if (sd >= WII_NET_MAX_SOCKETS || !ios->net->sockets[sd].open) {
+            return -8; /* IOS EBADF */
+         }
+         return wii_net_is_nonblocking(ios->net, (int) sd) ? (int32_t) NET_MSG_NONBLOCK : 0;
       }
-      return command == 4u ? 0 : NET_RESULT_INVALID;
+      if (command == 4u) { /* F_SETFL */
+         uint32_t flags = 0;
+         if (!net_guest_read_u32(ios, guest + 8u, &flags)) {
+            return NET_RESULT_INVALID;
+         }
+         return wii_net_set_nonblocking(ios->net, (int) sd, (flags & NET_MSG_NONBLOCK) != 0);
+      }
+      return NET_RESULT_INVALID;
    }
    case NET_IOCTL_SO_SETSOCKOPT: {
       guest = fs_buffer(ios, input, input_length, 16);
@@ -1234,6 +1321,8 @@ net_device_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_le
    }
    case NET_IOCTL_SO_GETHOSTID:
       return (int32_t) wii_net_gethostid(ios->net);
+   case NET_IOCTL_SO_GETHOSTBYNAME:
+      return net_gethostbyname(ios, input, input_length, output, output_length);
    case NET_IOCTL_SO_STARTUP:
       return 0;
    default:
@@ -1257,10 +1346,11 @@ net_read_vector(wii_memory *memory, uint32_t vectors, uint32_t index, uint32_t *
    return true;
 }
 
-/* /dev/net/ip/top IOCTLV: sendto, recvfrom and the interface options. */
+/* /dev/net/ip/top IOCTLV: sendto, recvfrom and the interface options. A
+ * call that can block sets `*wait_sd` to its socket. */
 static int32_t
-net_device_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
-                  uint32_t vectors)
+net_device_ioctlv(wii_ios *ios, int *wait_sd, uint32_t ioctl, uint32_t count_in,
+                  uint32_t count_io, uint32_t vectors)
 {
    switch (ioctl) {
    case NET_IOCTLV_SO_SENDTO: {
@@ -1287,6 +1377,9 @@ net_device_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t coun
       if (has_destination != 0 &&
           !net_read_sockaddr(ios, params + 12u, address, &port)) {
          return NET_RESULT_INVALID;
+      }
+      if (!(flags & NET_MSG_NONBLOCK)) {
+         *wait_sd = (int) sd;
       }
       void *buffer = length ? malloc(length) : NULL;
       if (length && (!buffer || !wii_mem_read_bytes(ios->memory, data, buffer, length))) {
@@ -1318,6 +1411,9 @@ net_device_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t coun
       if (!net_guest_read_u32(ios, params, &sd) ||
           !net_guest_read_u32(ios, params + 4u, &flags)) {
          return NET_RESULT_INVALID;
+      }
+      if (!(flags & NET_MSG_NONBLOCK)) {
+         *wait_sd = (int) sd;
       }
       void *buffer = length ? malloc(length) : NULL;
       if (length && !buffer) {
@@ -1773,6 +1869,86 @@ sdio_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
 }
 
 /* Returns true when the request completed now, false when it was deferred. */
+/* Run a /dev/net/ip/top request (guest address). Returns false, leaving
+ * `*result` unused, when the call would block on a socket the guest left
+ * blocking: IOS would not reply yet. */
+static bool
+net_attempt(wii_ios *ios, uint32_t request, int32_t *result)
+{
+   /* command, result, fd, ioctl, then four arguments. */
+   uint32_t words[8] = { 0 };
+   for (unsigned i = 0; i < 8; i++) {
+      if (!wii_mem_read(ios->memory, request + i * 4u, 4, &words[i])) {
+         *result = NET_RESULT_INVALID;
+         return true;
+      }
+   }
+   const uint32_t command = words[0];
+   const uint32_t ioctl = words[3];
+   int wait_sd = -1;
+   if (command == IPC_CMD_IOCTL) {
+      *result = net_device_ioctl(ios, ioctl, words[4], words[5], words[6], words[7],
+                                 &wait_sd);
+   } else if (command == IPC_CMD_IOCTLV) {
+      const uint32_t vectors = physical_to_guest(words[6]);
+      *result = vectors ? net_device_ioctlv(ios, &wait_sd, ioctl, words[4], words[5],
+                                            vectors)
+                        : NET_RESULT_INVALID;
+   } else {
+      *result = NET_RESULT_INVALID;
+   }
+   const bool not_yet = *result == NET_RESULT_AGAIN || *result == NET_RESULT_ALREADY ||
+                        *result == NET_RESULT_INPROGRESS;
+   return !(not_yet && wait_sd >= 0 && !wii_net_is_nonblocking(ios->net, wait_sd));
+}
+
+/* Answer a /dev/net/ip/top request, or hold it while its blocking socket
+ * waits (wii_ios_tick retries it). Returns false when held. */
+static bool
+net_request(wii_ios *ios, uint32_t request)
+{
+   int32_t result = 0;
+   if (net_attempt(ios, request, &result)) {
+      write_request_result(ios, request, (uint32_t) result);
+      return true;
+   }
+   if (ios->net_wait_count == WII_IOS_NET_WAITS) {
+      /* No room to hold it: answer as a nonblocking socket would. */
+      write_request_result(ios, request, (uint32_t) NET_RESULT_AGAIN);
+      return true;
+   }
+   ios->net_waits[ios->net_wait_count++] = ios->ppcmsg;
+   return false;
+}
+
+/* Retry held socket requests and reply to those that have completed. */
+static void
+net_retry_waits(wii_ios *ios)
+{
+   if (ios->net_wait_count == 0) {
+      return;
+   }
+   if (ios->tb) {
+      if (*ios->tb < ios->net_retry_due) {
+         return;
+      }
+      ios->net_retry_due = *ios->tb + WII_IOS_NET_RETRY;
+   }
+   unsigned kept = 0;
+   for (unsigned i = 0; i < ios->net_wait_count; i++) {
+      const uint32_t physical = ios->net_waits[i];
+      const uint32_t request = physical_to_guest(physical);
+      int32_t result = NET_RESULT_INVALID;
+      if (request && !net_attempt(ios, request, &result)) {
+         ios->net_waits[kept++] = physical;
+         continue;
+      }
+      write_deferred_result(ios, physical, (uint32_t) result);
+      queue_reply(ios, physical);
+   }
+   ios->net_wait_count = kept;
+}
+
 static bool
 handle_ioctl(wii_ios *ios, uint32_t request)
 {
@@ -1823,10 +1999,7 @@ handle_ioctl(wii_ios *ios, uint32_t request)
    }
 
    if (ios->net_fd >= 0 && fd == (uint32_t) ios->net_fd) {
-      write_request_result(ios, request,
-                           (uint32_t) net_device_ioctl(ios, ioctl, input, input_length,
-                                                       output, output_length));
-      return true;
+      return net_request(ios, request);
    }
    if (ios->sdio_fd >= 0 && fd == (uint32_t) ios->sdio_fd) {
       write_request_result(ios, request,
@@ -2308,10 +2481,7 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
    }
 
    if (ios->net_fd >= 0 && fd == (uint32_t) ios->net_fd) {
-      write_request_result(ios, request,
-                           (uint32_t) net_device_ioctlv(ios, ioctl, count_in, count_io,
-                                                        vectors));
-      return true;
+      return net_request(ios, request);
    }
    if (ios->sdio_fd >= 0 && fd == (uint32_t) ios->sdio_fd) {
       write_request_result(ios, request,
@@ -2828,6 +2998,8 @@ wii_ios_tick(wii_ios *ios)
    wii_vi_tick(ios->vi);
    /* So does mail the DSP has scheduled. */
    wii_dsp_tick(ios->dsp);
+   /* Socket calls held for a blocking socket complete when it is ready. */
+   net_retry_waits(ios);
    if (ios->irq_active) {
       return;
    }

@@ -16,8 +16,9 @@
  * IOS socket calls are asynchronous and may block an IOS thread; this model
  * is synchronous and every host socket is nonblocking, so a call that would
  * block returns `-EAGAIN` (or `-EINPROGRESS` for a connect still in progress)
- * instead of stalling the guest thread. A guest that expects blocking
- * sockets must poll.
+ * instead of stalling the guest thread. Each socket remembers whether the
+ * guest asked for nonblocking mode; for a blocking one, vIOS holds the
+ * request and retries it until it completes, as IOS would before replying.
  *
  * Addresses are four bytes in network order, the same bytes the guest's
  * `sockaddr_in` holds; ports are host-order integers.
@@ -39,6 +40,8 @@ typedef struct wii_net_slot
    bool open;
    /** Host descriptor, or -1 when free. */
    int host;
+   /** The guest made the socket nonblocking (SOCK_NONBLOCK, F_SETFL). */
+   bool nonblocking;
 } wii_net_slot;
 
 /** @brief Interface configuration and the open socket table. */
@@ -158,6 +161,40 @@ wii_net_send(wii_net *net, int descriptor, const void *data, size_t length,
 int
 wii_net_recv(wii_net *net, int descriptor, void *data, size_t length, unsigned flags,
              uint8_t address[4], uint16_t *port, bool *has_address);
+
+/** @brief Whether the guest made a socket nonblocking; false for a bad one. */
+bool
+wii_net_is_nonblocking(const wii_net *net, int descriptor);
+
+/**
+ * @brief Set or clear the guest's nonblocking mode on a socket.
+ *
+ * The host socket stays nonblocking either way; vIOS uses the mode to
+ * decide whether a call that would block is answered or held.
+ *
+ * @return 0, or a negative IOS error for a bad descriptor.
+ */
+int
+wii_net_set_nonblocking(wii_net *net, int descriptor, bool nonblocking);
+
+/** @brief Most IPv4 addresses wii_net_resolve() reports for one name. */
+#define WII_NET_MAX_ADDRESSES 16
+
+/**
+ * @brief Look a host name up with the host's resolver (IPv4 only).
+ *
+ * Blocks until the host's resolver answers, as IOS's own lookup does.
+ *
+ * @param net        The model.
+ * @param name       Host name or dotted address, NUL-terminated.
+ * @param addresses  Receives the addresses, network order, without repeats.
+ * @param max        Capacity of `addresses`.
+ *
+ * @return The number of addresses (at least 1), or a negative IOS error
+ *         when the name does not resolve.
+ */
+int
+wii_net_resolve(wii_net *net, const char *name, uint8_t addresses[][4], unsigned max);
 
 /** @brief Shut down one or both directions of a connection. */
 int

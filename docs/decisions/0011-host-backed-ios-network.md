@@ -68,6 +68,17 @@ Terminate `/dev/net/ip/top` in host sockets.
 - DNS (`SO_GETHOSTBYNAME`), `poll`/`select` with real timeouts, IPv6 and the
   blocking reply path remain open. A guest that expects blocking `recv` sees
   `EAGAIN` and must retry.
+  *Later finding (2026-12-20):* LibreShop uses blocking sockets and gave up
+  on the first `EINPROGRESS`. Sockets now start blocking, as on IOS, and
+  remember the mode the guest sets (`F_SETFL`, `SOCK_NONBLOCK`). On a
+  blocking socket, a `connect`, `accept`, `sendto` or `recvfrom` (without
+  `MSG_DONTWAIT`) that would block is held without a reply and retried every
+  millisecond of guest time from `wii_ios_tick`; it is answered when it
+  completes. The host sockets stay nonblocking, so the guest's other threads
+  keep running. `SO_GETHOSTBYNAME` resolves through the host's
+  `getaddrinfo` (IPv4) and lays out the hostent the way libogc relocates
+  it. Still open: `poll`/`select`, IPv6, and lookups that block the
+  emulator while the host resolver answers.
 - Tests drive the real IPC mailbox and real loopback sockets. They cover the
   libogc startup sequence, TCP listen/accept/connect/send/recv, UDP source
   addressing, interface options and close cleanup. The libogc fixture drives
