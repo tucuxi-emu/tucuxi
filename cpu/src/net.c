@@ -55,6 +55,7 @@
 #define NET_IOS_ETIMEDOUT 76
 
 #include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -260,6 +261,7 @@ net_alloc_slot(wii_net *net, int host)
       if (!net->sockets[i].open) {
          net->sockets[i].open = true;
          net->sockets[i].host = host;
+         net->sockets[i].nonblocking = false;
          return (int) i;
       }
    }
@@ -523,6 +525,7 @@ wii_net_open_socket(wii_net *net, int domain, int type, int protocol)
    if (domain != NET_AF_INET) {
       return -NET_IOS_EAFNOSUPPORT;
    }
+   const bool nonblocking = (type & NET_SOCK_NONBLOCK) != 0;
    type &= ~(NET_SOCK_NONBLOCK | NET_SOCK_CLOEXEC);
    if (type != NET_SOCK_STREAM && type != NET_SOCK_DGRAM) {
       return -NET_IOS_EPROTOTYPE;
@@ -546,6 +549,7 @@ wii_net_open_socket(wii_net *net, int domain, int type, int protocol)
       close(host);
       return descriptor;
    }
+   net->sockets[descriptor].nonblocking = nonblocking;
    return descriptor;
 }
 
@@ -732,6 +736,61 @@ wii_net_recv(wii_net *net, int descriptor, void *data, size_t length, unsigned f
       net_to_host(&peer, address, port);
    }
    return (int) received;
+}
+
+bool
+wii_net_is_nonblocking(const wii_net *net, int descriptor)
+{
+   if (!net || descriptor < 0 || descriptor >= WII_NET_MAX_SOCKETS ||
+       !net->sockets[descriptor].open) {
+      return false;
+   }
+   return net->sockets[descriptor].nonblocking;
+}
+
+int
+wii_net_set_nonblocking(wii_net *net, int descriptor, bool nonblocking)
+{
+   wii_net_slot *slot = net_slot(net, descriptor);
+   if (!slot) {
+      return -NET_IOS_EBADF;
+   }
+   slot->nonblocking = nonblocking;
+   return 0;
+}
+
+int
+wii_net_resolve(wii_net *net, const char *name, uint8_t addresses[][4], unsigned max)
+{
+   if (!net || !net->available || !name || !name[0] || max == 0) {
+      return -NET_IOS_EINVAL;
+   }
+   struct addrinfo hints;
+   memset(&hints, 0, sizeof(hints));
+   hints.ai_family = AF_INET;
+   hints.ai_socktype = SOCK_STREAM;
+   struct addrinfo *results = NULL;
+   if (getaddrinfo(name, NULL, &hints, &results) != 0 || !results) {
+      return -NET_IOS_EHOSTUNREACH;
+   }
+   unsigned count = 0;
+   for (const struct addrinfo *entry = results; entry && count < max; entry = entry->ai_next) {
+      if (entry->ai_family != AF_INET || !entry->ai_addr) {
+         continue;
+      }
+      const struct sockaddr_in *in = (const struct sockaddr_in *) (const void *) entry->ai_addr;
+      uint8_t address[4];
+      memcpy(address, &in->sin_addr.s_addr, 4);
+      bool seen = false;
+      for (unsigned i = 0; i < count && !seen; i++) {
+         seen = memcmp(addresses[i], address, 4) == 0;
+      }
+      if (!seen) {
+         memcpy(addresses[count++], address, 4);
+      }
+   }
+   freeaddrinfo(results);
+   return count ? (int) count : -NET_IOS_EHOSTUNREACH;
 }
 
 int

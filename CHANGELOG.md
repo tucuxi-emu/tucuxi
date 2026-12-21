@@ -36,6 +36,8 @@ semantic versioning once there is a release to version.
   on the Wii U): new and changed files, new directories, and removals.
   libogc's SD driver and libfat mount, read, write, rename and delete
   through it (ADR 0012).
+- Host name lookups for the guest: `SO_GETHOSTBYNAME` resolves through the
+  host's resolver, laid out as libogc's `net_gethostbyname()` expects.
 
 ### Fixed
 
@@ -75,6 +77,11 @@ semantic versioning once there is a release to version.
   wakes; our replies were so fast that the callback ran first and the guest
   slept for ever. LibreShop now gets past "Initializing network" and shows
   its IP address (it then stops at the SD card, which is not emulated).
+- Sockets behave as on IOS: they start blocking, and a `connect`, `accept`,
+  `sendto` or `recvfrom` on a blocking socket gets its reply when it
+  completes instead of `EAGAIN`/`EINPROGRESS`. `fcntl(F_GETFL)` reports the
+  mode the guest set. LibreShop now downloads its repository and installs
+  apps.
 
 ## [0.2.1] - 2026-12-18 (preview)
 

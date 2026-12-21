@@ -279,8 +279,10 @@ without interpreter faults or scheduler stalls.
       and a TCP echo; the blocking `net_init()` works since IOS replies take
       `WII_IOS_REPLY_LATENCY` (LibreShop initializes its network). The Wii U
       build uses the same backend over wut/nsysnet, verified on hardware
-      with LibreShop and `net_probe`. Not yet: DNS, `poll` timeouts and
-      `/dev/net/wd`.
+      with LibreShop and `net_probe`. `SO_GETHOSTBYNAME` resolves through
+      the host, and calls on blocking sockets are held until they complete,
+      so LibreShop downloads its repository and installs apps. Not yet:
+      `poll` timeouts and `/dev/net/wd`.
 - [ ] AI, VI and DSP services. AXWii command lists run and mix PCM16, PCM8 and
       ADPCM voices (`cpu/src/ax.c`); AI DMA playback and GameCube AX lists are
       still open.
