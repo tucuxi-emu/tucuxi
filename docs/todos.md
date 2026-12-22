@@ -131,7 +131,8 @@ Doxygen.
       137,000 vertices a frame; publishing and drawing pictures take 55% of
       the time, menu included.
 - [ ] Run `divw` natively: its helper takes 44% of the time in BetterPii on a
-      Wii U (1.4 billion calls in 31 minutes, 7% of full speed).
+      Wii U, which runs at 7% of full speed (5.7 billion calls in 31 minutes;
+      the report showed 1.4 billion because its 32-bit run counter wrapped).
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a
@@ -145,8 +146,8 @@ Doxygen.
 - [ ] Measure `draw_ms` again on a Wii U.
 - [x] A settings file for the GamePad's buttons, sticks and orientation
       (ADR 0017), tested on the host.
-- [ ] Try the settings file on a Wii U: that it is created, read from the
-      launcher too, and that sideways tilt feels right.
+- [x] The settings file is created and read on a Wii U.
+- [ ] Check on a Wii U that sideways tilt feels right.
 - [ ] Settings for one program, so that one can do without the Nunchuk.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
@@ -450,21 +451,23 @@ Current weighted manifest:
 
 | Area | Score |
 |---|---:|
-| CPU core | 52.3% |
+| CPU core | 72.7% |
 | Memory | 70.6% |
-| Loaders | 41.7% |
-| IOS emulation | 28.4% |
-| GX to GX2 | 37.5% |
-| Platform | 55.6% |
-| Tooling and docs | 88.9% |
-| **Overall** | **47.8%** |
+| Loaders | 58.3% |
+| IOS emulation | 60.8% |
+| GX to GX2 | 62.5% |
+| Platform | 71.7% |
+| Tooling and docs | 100.0% |
+| **Overall** | **68.2%** |
 
 The percentages count checklist items, not whether a game is playable. The
-libogc `main` result is a major integration milestone, but the GX renderer,
-retail IOS services, REL loading and DBT are still open.
+homebrew list has the playable programs. The rest of the GX renderer, retail
+IOS services, REL loading, disc boot and recompiler speed are still open.
 
 ## Recommended next action
 
-0.4.0 is about homebrew compatibility. Fix what the survey of the
-[homebrew list](homebrew.md) found, starting with GX command 0x48;
-the order of work is in the [roadmap](roadmap.md#work-for-040).
+0.4.0 is released. 0.5.0 is about speed (see the
+[roadmap](roadmap.md#release-plan)). First measure `gx_cpu_bench` and the
+programs last run on older builds (Terri-Fried, Flapwii Bird, ASCII Odyssey,
+240p Test Suite) again, then make the small fixes the profiles point to, a few
+at a time.
