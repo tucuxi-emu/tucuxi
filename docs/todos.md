@@ -89,10 +89,12 @@ Doxygen.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a
       Wii U OpenHCL went from 13.2 to 25.0 MIPS and ran at 96% of full speed
       for 409 s, at 95% or more in 162 of 204 two-second intervals.
-- [ ] Measure the same with Tetwiis, which is still slow.
-- [ ] The presenting thread shares core 1 with the guest and outranks it, and
-      redraws both screens each refresh even without a new frame: 22.7 s of
-      409 s with OpenHCL. Skip the redraw when nothing changed.
+- [x] Measure the same with Tetwiis: 26.0 MIPS, 16.3 fps, 29% of full
+      speed. Its menu decodes MP3 through a floating-point equaliser.
+- [x] The presenting thread shares core 1 with the guest and outranks it, and
+      redrew both screens each refresh even without a new frame: 22.7 s of
+      409 s with OpenHCL. It now skips the redraw when nothing changed.
+- [ ] Measure `draw_ms` again on a Wii U.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

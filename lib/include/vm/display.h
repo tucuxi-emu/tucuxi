@@ -75,6 +75,8 @@
 #define VM_CAPTURE_SIZE (256u * 1024u)
 /** @brief Completed frames in flight between the guest and presenting threads. */
 #define VM_DISPLAY_SLOTS 2u
+/** @brief With nothing new to show, redraw once in this many refreshes. */
+#define VM_DISPLAY_REDRAW_INTERVAL 8u
 /** @brief Bytes of decoded RGBA8 texels each handoff slot can carry. */
 #define VM_TEXTURE_POOL_SIZE (4u * 1024u * 1024u)
 /** @brief Converted XFB pictures in flight to the presenting thread. */
@@ -138,7 +140,10 @@ typedef struct vm_display
    OSTime publish_textures;          /**< Time decoding their textures (guest thread). */
    uint32_t texture_failures;        /**< Images not decoded (guest thread). */
    uint32_t texture_hits;            /**< Images already held, not decoded (guest thread). */
-   uint32_t presented;               /**< Refreshes drawn (presenting thread; atomic). */
+   uint32_t presented;               /**< Refreshes passed (presenting thread; atomic). */
+   uint32_t redraws_skipped;         /**< Refreshes that kept the last picture. */
+   uint32_t unchanged;               /**< Refreshes skipped since the last redraw. */
+   float shown_rgb[3];               /**< Background colour last drawn. */
    uint32_t max_upload_us;           /**< Longest frame upload (presenting thread). */
    uint32_t set_shaders_us;          /**< vm_display_set_shaders time (presenting thread). */
    /** Longest time in each phase of a refresh and the refresh it happened in
@@ -257,10 +262,13 @@ vm_display_publish(vm_display *display, const uint32_t *stop);
  * @brief Draw the next guest frame over a clear colour on the TV and GamePad.
  *
  * Presenting thread. Takes the oldest handed-over frame, if any, uploads it
- * and returns its slot; otherwise redraws the last one. Uploading keeps the
+ * and returns its slot. With no new frame, picture or colour the screens keep
+ * the last drawing, renewed every ::VM_DISPLAY_REDRAW_INTERVAL refreshes: the
+ * guest runs on the same core and needs the time. Uploading keeps the
  * textures the renderer already holds and uploads the new ones into the
  * free space the replaced images leave. Waits for vsync through
- * WHBGfxFinishRender() and counts the refresh in `presented`.
+ * WHBGfxFinishRender() or, with nothing drawn, GX2WaitForVsync(), and counts
+ * the refresh in `presented`.
  *
  * @param display Display from vm_display_init().
  * @param rgb     Clear colour, each component 0..1.
