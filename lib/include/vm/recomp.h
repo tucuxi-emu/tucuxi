@@ -58,8 +58,10 @@ extern "C" {
 #define VM_RECOMP_HASH_SIZE 32768u
 /** @brief Distinct operations tracked for dispatcher-interpreted steps. */
 #define VM_RECOMP_OP_SLOTS 128u
-/** @brief Most guest instructions a chain runs before returning. */
-#define VM_RECOMP_CHAIN_BUDGET 2048
+/** @brief Most guest instructions a chain runs before returning. Devices tick
+ *  between chains, so a guest that polls one waits up to this long: with
+ *  2048 some programs drew 2-7% fewer frames per instruction. */
+#define VM_RECOMP_CHAIN_BUDGET 1024
 /** @brief Exits waiting for their target block to be compiled. */
 #define VM_RECOMP_MAX_PENDING 8192u
 
@@ -175,6 +177,9 @@ typedef struct vm_recomp
    bool fp_traps;
    /** Where guest RAM is, for the accesses blocks make themselves. */
    uint32_t ram_table[WII_RECOMP_RAM_ENTRIES];
+   /** Blocks that indirect branches find without the dispatcher; emptied
+    *  with the cache. */
+   wii_recomp_jump jumps[WII_RECOMP_JUMP_SLOTS];
 } vm_recomp;
 
 /**

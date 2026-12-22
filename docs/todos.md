@@ -97,16 +97,20 @@ Doxygen.
       72% of a Wii on average (54-93%), against 45% (35-55%) before; 65 MIPS
       against 40; no sound samples dropped. The GX worker cost the guest 0.2%
       in waits.
-- [ ] Next in that profile: dispatch 12.4%, devices 8.8% and GX 5.4% are now
-      mostly the cost of leaving a chain (216M dispatches, 6.5 blocks each).
-      Link or cache indirect branches (`bclr`, `bcctr`, `bcctrl`).
+- [x] Chains go through indirect branches (`bclr`, `bcctr`, `bcctrl`) with a
+      jump table (ADR 0009). In that profile dispatch 12.4%, devices 8.8% and
+      GX 5.4% were mostly the cost of leaving a chain (216M dispatches, 6.5
+      blocks each).
+- [x] The carry-in arithmetic and `lhaux rX,rA,rX` run natively: 19% of
+      Wii-Tac-Toe's time on a Wii U was their interpreter calls.
+- [ ] Measure the jump table on a Wii U with Tetwiis and Flappy Wii (35% of a
+      Wii without it).
 - [ ] `psq_st` still takes 3% in the helper: find which form it is (integer
       type, or the GX pipe).
 - [x] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`): the menu runs
       at 15% of a Wii (48% recompiled code, 22% GX decoding, 12% device
       ticks), play at 55% falling to 35% (33% recompiled code, 22% helpers,
       nearly all paired singles, 15% device ticks, 11% GX decoding).
-- [ ] Link indirect branches (`bclr`, `bcctr`): dispatching takes 6%.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
 - [x] Paired singles run natively (ADR 0009).

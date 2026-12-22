@@ -41,19 +41,20 @@
 #define SAVED_R30   0x5AFE0030u
 
 static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                      STUB_FP, 0, 0, 0 };
+                                      STUB_FP, 0, 0, 0, 0 };
 /* The same with RAM accesses inline: guest 0x80000000-0x807FFFFF is reached
  * through the uncached window, which stands for a different host address. */
 static const wii_recomp_ops k_inline_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
                                              STUB_FP, TABLE_ADDR,
-                                             WII_RECOMP_NATIVE_FP, 0 };
+                                             WII_RECOMP_NATIVE_FP, 0, 0 };
 /* Native arithmetic with every memory access through a helper. */
 static const wii_recomp_ops k_fp_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                         STUB_FP, 0, WII_RECOMP_NATIVE_FP, 0 };
+                                         STUB_FP, 0, WII_RECOMP_NATIVE_FP, 0,
+                                         0 };
 /* Native paired singles too, with inline RAM accesses. */
 static const wii_recomp_ops k_ps_ops = {
    STUB_LOAD, STUB_STORE, STUB_EXEC, STUB_FP, TABLE_ADDR,
-   WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS, 0 };
+   WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS, 0, 0 };
 static unsigned s_memory_calls;
 static unsigned s_execute_calls;
 /* ::wii_recomp_ops.optimise for the blocks under test. */
@@ -595,10 +596,13 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(wii_recomp_is_native(0x7C632215u));  /* add. */
    WII_CHECK(wii_recomp_is_native(0x7C0803A6u));  /* mtlr r0 */
    WII_CHECK(wii_recomp_is_native(0x7CE32014u));  /* addc */
-   WII_CHECK(!wii_recomp_is_native(0x7D032114u)); /* adde */
+   WII_CHECK(wii_recomp_is_native(0x7D032114u));  /* adde */
    WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
    WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
-   WII_CHECK(!wii_recomp_is_native(0x4E800420u)); /* bctr */
+   WII_CHECK(wii_recomp_is_native(0x4E800420u));  /* bctr */
+   WII_CHECK(wii_recomp_is_native(0x4E800421u));  /* bctrl */
+   WII_CHECK(wii_recomp_is_native(0x4D820020u));  /* beqlr */
+   WII_CHECK(!wii_recomp_is_native(0x4E000420u)); /* bcctr counting CTR */
    WII_CHECK(wii_recomp_is_native(0xC0240000u));  /* lfs f1, 0(r4) */
    WII_CHECK(wii_recomp_is_native(0xD4260004u));  /* stfsu f1, 4(r6) */
    WII_CHECK(wii_recomp_is_native(0x7CA544EEu));  /* lfdux f5, r5, r8 */
@@ -778,16 +782,17 @@ WII_TEST(recomp_exec_subfic_sets_guest_carry)
 
    differential(sets, WII_ARRAY_SIZE(sets), setup_subfic,
                 WII_ARRAY_SIZE(sets), &emitter);
-   WII_CHECK_U32(emitter.native_count, 3);
+   WII_CHECK_U32(emitter.native_count, 4);
    differential(clears, WII_ARRAY_SIZE(clears), setup_subfic_carry,
                 WII_ARRAY_SIZE(clears), &emitter);
-   WII_CHECK_U32(emitter.native_count, 3);
+   WII_CHECK_U32(emitter.native_count, 4);
 }
 
 /* --- Block chaining --- */
 
 #define CODE_B_ADDR   0x80014000u
 #define COUNTERS_ADDR 0x80009000u /* a negative low half */
+#define JUMPS_ADDR    0x80098000u /* also negative */
 
 /* Emit the block at guest @p pc to @p code_addr and return its emitter. */
 static void
@@ -802,6 +807,7 @@ emit_at(exec_side *side, uint32_t pc, uint32_t code_addr, uint32_t counter,
    emitter->run_counter = counter;
    wii_recomp_ops ops = k_ops;
    ops.optimise = s_optimise;
+   ops.jump_table = JUMPS_ADDR;
    WII_CHECK(wii_recomp_emit_block(emitter, &block, &ops));
    for (size_t i = 0; i < emitter->count; i++) {
       WII_CHECK(wii_mem_write(&side->memory, code_addr + (uint32_t) i * 4u,
@@ -1053,7 +1059,37 @@ WII_TEST(recomp_exec_native_integer_forms_match_interpreter)
       WII_CHECK_U32(emitter.helper_count, 0);
       differential(carries, WII_ARRAY_SIZE(carries), setup_edges, WII_ARRAY_SIZE(carries),
                    &emitter);
-      WII_CHECK_U32(emitter.helper_count, 6); /* only the adde that read CA */
+      WII_CHECK_U32(emitter.helper_count, 0);
+   }
+}
+
+/* The forms that add the carry in, with CA clear and set, plain and record;
+ * each reads the CA the one before it left. rD is also a source. */
+WII_TEST(recomp_exec_extended_arithmetic_matches_interpreter)
+{
+   static const unsigned xo[] = { 138, 136, 202, 234, 200, 232 };
+   wii_recomp_emitter emitter;
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(xo); i++) {
+      for (uint32_t rc = 0; rc < 2; rc++) {
+         /* adde and subfe take rB; the others have none. */
+         const uint32_t rb = i < 2 ? 4u : 0u;
+         const uint32_t base = 0x7C000000u | (rb << 11) | (xo[i] << 1) | rc;
+         const uint32_t program[] = {
+            base | (8u << 21) | (3u << 16),
+            base | (9u << 21) | (5u << 16),
+            base | (10u << 21) | (6u << 16),
+            base | (3u << 21) | (3u << 16),
+            base | (4u << 21) | (4u << 16),
+            0x7D6102A6u, /* mfxer r11 */
+         };
+
+         for (s_edge = 0; s_edge < EDGES; s_edge++) {
+            differential(program, WII_ARRAY_SIZE(program), setup_edges,
+                         WII_ARRAY_SIZE(program), &emitter);
+            WII_CHECK_U32(emitter.helper_count, 0);
+         }
+      }
    }
 }
 
@@ -1093,6 +1129,47 @@ WII_TEST(recomp_exec_indexed_update_forms_match_interpreter)
    /* The new base must come from the index before the load replaced it. */
    differential(own_index, WII_ARRAY_SIZE(own_index), setup_update, WII_ARRAY_SIZE(own_index),
                 &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+}
+
+static unsigned s_own_index;
+
+static void
+setup_own_index(wii_cpu *cpu, wii_memory *memory)
+{
+   /* In RAM; unaligned, which leaves the inline path; and past the end of
+    * MEM1, which faults and changes neither register. */
+   static const uint32_t index[] = { 4u, 5u, 0x02000000u };
+
+   setup_update(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[7] = index[s_own_index];
+}
+
+/* A loop over 16-bit samples compiles to `lhaux rX, rBase, rX`. The registers
+ * are read again after it, from the cache and from the context. */
+WII_TEST(recomp_exec_load_into_its_own_index_matches_interpreter)
+{
+   static const unsigned xo[] = { 55, 119, 311, 375 }; /* l[wbh]zux, lhaux */
+   wii_recomp_emitter emitter;
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(xo); i++) {
+      for (unsigned cached = 0; cached < 2; cached++) {
+         const uint32_t program[] = {
+            cached ? 0x7D063A14u : 0x60000000u, /* add r8, r6, r7; nop */
+            0x7CE63800u | (xo[i] << 1),         /* l..ux r7, r6, r7 */
+            0x7D263A14u,                        /* add r9, r6, r7 */
+            0x38E70001u,                        /* addi r7, r7, 1 */
+         };
+
+         for (s_own_index = 0; s_own_index < 3; s_own_index++) {
+            differential(program, WII_ARRAY_SIZE(program), setup_own_index,
+                         s_own_index == 2 ? 2 : WII_ARRAY_SIZE(program),
+                         &emitter);
+            WII_CHECK_U32(emitter.helper_count, 0);
+         }
+      }
+   }
 }
 
 static void
@@ -1355,7 +1432,7 @@ WII_TEST(recomp_exec_paired_singles_off_use_the_interpreter)
 {
    const wii_recomp_ops without_fp = {
       STUB_LOAD, STUB_STORE, STUB_EXEC, STUB_FP, TABLE_ADDR,
-      WII_RECOMP_NATIVE_PS, 0 };
+      WII_RECOMP_NATIVE_PS, 0, 0 };
    const wii_recomp_ops *const off[] = { &k_inline_ops, &without_fp };
    const unsigned count = WII_ARRAY_SIZE(k_ps_program);
 
@@ -1685,8 +1762,8 @@ random_alu(void)
    case 2: /* ori .. andis. */
       return ENC(24 + random_below(6), a, d, random_value());
    case 3: { /* two sources, result in rD */
-      static const unsigned xo[] = { 8, 10, 11, 40, 75, 235, 266 };
-      return ENC_X(d, a, b, xo[random_below(7)], rc);
+      static const unsigned xo[] = { 8, 10, 11, 40, 75, 235, 266, 136, 138 };
+      return ENC_X(d, a, b, xo[random_below(9)], rc);
    }
    case 4: { /* two sources, result in rA */
       static const unsigned xo[] = { 24, 28, 60, 124, 284, 316, 412, 444, 476,
@@ -1695,6 +1772,10 @@ random_alu(void)
    }
    case 5: { /* one source */
       static const unsigned xo[] = { 26, 922, 954 };
+      if (random_below(3) == 0) { /* subfze, addze, subfme, addme */
+         return ENC_X(d, a, 0, 200 + 2 * random_below(2) +
+                                  32 * random_below(2), rc);
+      }
       return random_below(4) ? ENC_X(a, d, 0, xo[random_below(3)], rc)
                              : ENC_X(d, a, 0, 104, rc); /* neg */
    }
@@ -2110,4 +2191,141 @@ WII_TEST(recomp_exec_branch_after_compare_matches_interpreter)
          }
       }
    }
+}
+
+/* --- Indirect branches --- */
+
+static unsigned s_indirect_case;
+
+static void
+setup_indirect(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   /* The low two bits are ignored by the branch and kept by LR and CTR. */
+   cpu->lr = 0x80005007u;
+   cpu->ctr = (s_indirect_case & 1u) ? 0x80006005u : 1u;
+   cpu->cr = (s_indirect_case & 2u) ? 0xFFFFFFFFu : 0;
+   cpu->gpr[3] = (s_indirect_case & 4u) ? 1u : 0;
+   cpu->xer = (s_indirect_case & 2u) ? 0x80000000u : 0;
+}
+
+/* bclr and bcctr with every condition the interpreter takes, with and
+ * without a link, straight after a compare and after an add. bclrl goes to
+ * the old LR. */
+WII_TEST(recomp_exec_indirect_branches_match_interpreter)
+{
+   static const unsigned conditions[] = { 4, 12, 16, 18, 20 };
+   wii_recomp_emitter emitter;
+
+   for (unsigned xo = 16; xo <= 528; xo += 512) {
+      for (size_t c = 0; c < WII_ARRAY_SIZE(conditions); c++) {
+         if (xo == 528 && (conditions[c] == 16 || conditions[c] == 18)) {
+            continue; /* invalid: it would count down its own target */
+         }
+         for (unsigned bi = 0; bi < 8; bi++) {
+            for (unsigned link = 0; link < 2; link++) {
+               const uint32_t program[] = {
+                  0x2C030000u, /* cmpwi r3, 0 */
+                  bi & 4u ? 0x7CA41A14u : 0x60000000u, /* add; nop */
+                  0x4C000000u | (conditions[c] << 21) | (bi << 16) |
+                     (xo << 1) | link,
+               };
+
+               for (s_indirect_case = 0; s_indirect_case < 8;
+                    s_indirect_case++) {
+                  differential(program, WII_ARRAY_SIZE(program),
+                               setup_indirect, 3, &emitter);
+               }
+               WII_CHECK_U32(emitter.helper_count, 0);
+            }
+         }
+      }
+   }
+}
+
+static void
+put_jump(exec_side *side, uint32_t slot_pc, uint32_t pc, uint32_t chain)
+{
+   const uint32_t slot = JUMPS_ADDR + wii_recomp_jump_slot(slot_pc) * 8u;
+
+   WII_CHECK(wii_mem_write(&side->memory, slot, 4, pc));
+   WII_CHECK(wii_mem_write(&side->memory, slot + 4u, 4, chain));
+}
+
+static void
+setup_call(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->gpr[3] = 100;
+   cpu->gpr[4] = 200;
+   cpu->ctr = GUEST_ADDR + 8u;
+}
+
+/*
+ * Block A (addi, bctrl) calls block B (addi, blr), which returns to B itself
+ * once: bctrl leaves LR at GUEST_ADDR + 8. B is in the jump table as
+ * @p slot_pc says. The chain must stop where the interpreter is after
+ * @p steps instructions.
+ */
+static void
+check_indirect_chain(uint32_t slot_pc, int32_t budget, unsigned steps)
+{
+   const uint32_t program[] = {
+      0x38630001u, /* addi r3, r3, 1 */
+      0x4E800421u, /* bctrl */
+      0x38840001u, /* addi r4, r4, 1 */
+      0x4E800020u, /* blr */
+   };
+   exec_side ref;
+   exec_side rec;
+   wii_recomp_emitter block_a;
+   wii_recomp_emitter block_b;
+
+   side_init(&ref, program, WII_ARRAY_SIZE(program), setup_call);
+   side_init(&rec, program, WII_ARRAY_SIZE(program), setup_call);
+   emit_at(&rec, GUEST_ADDR, CODE_ADDR, 0, &block_a);
+   emit_at(&rec, GUEST_ADDR + 8u, CODE_B_ADDR, 0, &block_b);
+   put_jump(&rec, GUEST_ADDR + 8u, slot_pc,
+            CODE_B_ADDR + (uint32_t) block_b.chain_entry * 4u);
+   const int32_t left = run_chained(&rec, CODE_ADDR, budget);
+   run_reference(&ref, steps);
+   WII_CHECK_U32((uint32_t) (budget - left), steps);
+   check_same(&ref, &rec);
+   side_free(&ref);
+   side_free(&rec);
+}
+
+WII_TEST(recomp_exec_indirect_branch_chains_through_the_jump_table)
+{
+   static const uint32_t with[] = { WII_RECOMP_OPT_JUMPS, WII_RECOMP_OPT_ALL };
+
+   for (size_t o = 0; o < WII_ARRAY_SIZE(with); o++) {
+      s_optimise = with[o];
+      /* A, then B until the budget is gone: 2 instructions each. */
+      check_indirect_chain(GUEST_ADDR + 8u, 6, 6);
+      check_indirect_chain(GUEST_ADDR + 8u, 7, 8);
+      /* No budget left after A. */
+      check_indirect_chain(GUEST_ADDR + 8u, 2, 2);
+      /* An empty slot, and one another address has taken. */
+      check_indirect_chain(WII_RECOMP_JUMP_EMPTY, 100, 2);
+      check_indirect_chain(GUEST_ADDR + 8u + WII_RECOMP_JUMP_SLOTS * 4u, 100,
+                           2);
+   }
+   /* Without the flag every indirect branch returns. */
+   s_optimise = WII_RECOMP_OPT_ALL & ~WII_RECOMP_OPT_JUMPS;
+   check_indirect_chain(GUEST_ADDR + 8u, 100, 2);
+   s_optimise = 0;
+}
+
+WII_TEST(recomp_jump_table_clear_empties_every_slot)
+{
+   static wii_recomp_jump table[WII_RECOMP_JUMP_SLOTS];
+
+   wii_recomp_jump_table_clear(table);
+   for (unsigned i = 0; i < WII_RECOMP_JUMP_SLOTS; i++) {
+      WII_CHECK_U32(table[i].pc, WII_RECOMP_JUMP_EMPTY);
+   }
+   WII_CHECK(wii_recomp_jump_slot(0x80004000u) !=
+             wii_recomp_jump_slot(0x80004004u));
+   WII_CHECK(wii_recomp_jump_slot(0xFFFFFFFCu) < WII_RECOMP_JUMP_SLOTS);
 }

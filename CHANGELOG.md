@@ -59,6 +59,13 @@ semantic versioning once there is a release to version.
 - Recompiled blocks run paired-single arithmetic, moves, merges and selects on
   the console's FPU, and `psq_l`/`psq_st` of floats in RAM as plain loads and
   stores. Compares, estimates and integer types stay with the interpreter.
+- The recompiler goes straight from one block to the next through indirect
+  branches (`blr`, `bctr`, `bctrl` and the conditional forms) with a table of
+  recent targets, instead of returning to the dispatcher at each. Flappy
+  Wii's gameplay returns 11 times less often, Tetwiis 3 times less.
+- `adde`, `subfe`, `addze`, `addme`, `subfze` and `subfme` are recompiled
+  natively, and so are indexed loads with update that load their own index
+  (`lhaux r9,r7,r9`). They took 19% of Wii-Tac-Toe's time.
 - Recompiled blocks keep guest GPRs and the chain budget in host registers and
   branch on the host's CR0 after a compare: 15-31% fewer host instructions per
   guest instruction in five programs, counted by `WII_RECOMP_SIM`.
