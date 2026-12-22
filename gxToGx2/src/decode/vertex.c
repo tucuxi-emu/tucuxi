@@ -355,6 +355,83 @@ decode_indexed_attribute(reader *r,
    return decode_attribute(&entry, attribute, a, dequantize, out);
 }
 
+bool
+gx_vertex_format_update(gx_vertex_format *format, const gx_cp_state *state, unsigned vat)
+{
+   if (format == NULL || state == NULL || vat >= GX_VAT_COUNT) {
+      return false;
+   }
+   const gx_vat *table = &state->vat[vat];
+   if (format->built && format->vcd_lo == state->vcd_lo && format->vcd_hi == state->vcd_hi &&
+       format->vat.group0 == table->group0 && format->vat.group1 == table->group1 &&
+       format->vat.group2 == table->group2) {
+      return false;
+   }
+   format->built = true;
+   format->vcd_lo = state->vcd_lo;
+   format->vcd_hi = state->vcd_hi;
+   format->vat = *table;
+   format->size = gx_cp_vertex_size(state, vat);
+   format->dequantize = (table->group0 & (1u << VAT_BYTE_DEQUANT)) != 0;
+   format->count = 0;
+   for (unsigned index = 0; index < GX_ATTR_COUNT; index++) {
+      if (gx_cp_attribute(state, vat, (gx_attr)index, &format->description[format->count])) {
+         format->attribute[format->count++] = (uint8_t)index;
+      }
+   }
+   return true;
+}
+
+gx_vertex_status
+gx_vertex_decode_format(const gx_vertex_format *format,
+                        const gx_cp_state *state,
+                        unsigned vat,
+                        const uint8_t *bytes,
+                        uint32_t length,
+                        gx_memory_read read,
+                        void *user,
+                        gx_vertex *out)
+{
+   if (format == NULL || state == NULL || out == NULL || vat >= GX_VAT_COUNT ||
+       (bytes == NULL && length != 0)) {
+      return GX_VERTEX_INVALID_ARGUMENT;
+   }
+
+   memset(out, 0, sizeof(*out));
+   reader r = { bytes, length, 0 };
+
+   for (unsigned i = 0; i < format->count; i++) {
+      const gx_attr attribute = (gx_attr)format->attribute[i];
+      const gx_attribute *a = &format->description[i];
+      out->present[attribute] = true;
+
+      if (attribute <= GX_ATTR_TEX7MTXIDX) {
+         const uint8_t *p = NULL;
+         if (!take(&r, 1, &p)) {
+            return GX_VERTEX_SHORT;
+         }
+         out->matrix_index[attribute] = p[0];
+         continue;
+      }
+
+      gx_vertex_status status;
+      if (a->source == GX_ATTR_DIRECT) {
+         status = decode_attribute(&r, attribute, a, format->dequantize, out);
+      } else if (read == NULL) {
+         /* Without memory the entry cannot be resolved. */
+         status = GX_VERTEX_INDEXED;
+      } else {
+         status = decode_indexed_attribute(&r, state, vat, attribute, a, format->dequantize,
+                                           read, user, out);
+      }
+      if (status != GX_VERTEX_OK) {
+         return status;
+      }
+   }
+
+   return GX_VERTEX_OK;
+}
+
 gx_vertex_status
 gx_vertex_decode_indexed(const gx_cp_state *state,
                          unsigned vat,
@@ -364,48 +441,9 @@ gx_vertex_decode_indexed(const gx_cp_state *state,
                          void *user,
                          gx_vertex *out)
 {
-   if (state == NULL || out == NULL || vat >= GX_VAT_COUNT || (bytes == NULL && length != 0)) {
-      return GX_VERTEX_INVALID_ARGUMENT;
-   }
-
-   memset(out, 0, sizeof(*out));
-   reader r = { bytes, length, 0 };
-   const bool dequantize = (state->vat[vat].group0 & (1u << VAT_BYTE_DEQUANT)) != 0;
-
-   for (unsigned index = 0; index < GX_ATTR_COUNT; index++) {
-      const gx_attr attribute = (gx_attr)index;
-      gx_attribute a;
-
-      if (!gx_cp_attribute(state, vat, attribute, &a)) {
-         continue;
-      }
-      out->present[index] = true;
-
-      if (attribute <= GX_ATTR_TEX7MTXIDX) {
-         const uint8_t *p = NULL;
-         if (!take(&r, 1, &p)) {
-            return GX_VERTEX_SHORT;
-         }
-         out->matrix_index[index] = p[0];
-         continue;
-      }
-
-      gx_vertex_status status;
-      if (a.source == GX_ATTR_DIRECT) {
-         status = decode_attribute(&r, attribute, &a, dequantize, out);
-      } else if (read == NULL) {
-         /* Without memory the entry cannot be resolved. */
-         status = GX_VERTEX_INDEXED;
-      } else {
-         status = decode_indexed_attribute(&r, state, vat, attribute, &a, dequantize, read,
-                                           user, out);
-      }
-      if (status != GX_VERTEX_OK) {
-         return status;
-      }
-   }
-
-   return GX_VERTEX_OK;
+   gx_vertex_format format = { .built = false };
+   gx_vertex_format_update(&format, state, vat);
+   return gx_vertex_decode_format(&format, state, vat, bytes, length, read, user, out);
 }
 
 gx_vertex_status

@@ -106,6 +106,51 @@ gx_vertex_decode(const gx_cp_state *state,
                  gx_vertex *out);
 
 /**
+ * How one VAT's vertices are laid out: only the attributes present, in
+ * stream order. Working this out takes far longer than decoding a small
+ * vertex, so it is kept until the registers it came from change.
+ */
+typedef struct gx_vertex_format {
+   bool built;
+   /* The registers it was built from. */
+   uint32_t vcd_lo;
+   uint32_t vcd_hi;
+   gx_vat vat;
+   uint32_t size;       /**< gx_cp_vertex_size(). */
+   bool dequantize;     /**< 8-bit integers take the VAT's shift too. */
+   uint8_t count;       /**< Entries in use below. */
+   uint8_t attribute[GX_ATTR_COUNT];        /**< #gx_attr. */
+   gx_attribute description[GX_ATTR_COUNT]; /**< Of each `attribute`. */
+} gx_vertex_format;
+
+/**
+ * Make a format describe a VAT, building it only if it does not already.
+ *
+ * @param format Zeroed, or from an earlier call.
+ * @param state  CP state.
+ * @param vat    Vertex attribute table index (0-7).
+ *
+ * @return true if it had to be built. An invalid argument builds nothing.
+ */
+bool
+gx_vertex_format_update(gx_vertex_format *format, const gx_cp_state *state, unsigned vat);
+
+/**
+ * gx_vertex_decode_indexed() with the format at hand, for many vertices.
+ *
+ * @param format From gx_vertex_format_update() for this @p state and @p vat.
+ */
+gx_vertex_status
+gx_vertex_decode_format(const gx_vertex_format *format,
+                        const gx_cp_state *state,
+                        unsigned vat,
+                        const uint8_t *bytes,
+                        uint32_t length,
+                        gx_memory_read read,
+                        void *user,
+                        gx_vertex *out);
+
+/**
  * Decode one vertex whose attributes may be direct or indexed.
  *
  * Direct attributes behave as in gx_vertex_decode(). For an indexed attribute

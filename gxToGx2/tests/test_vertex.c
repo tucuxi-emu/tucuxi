@@ -433,6 +433,49 @@ GX_TEST(vertex_decode_indexed_normals_one_index_or_three)
    GX_CHECK(vertex.normals[2][2] == 8.0f / 64.0f);  /* entry 0, bytes 6-8 */
 }
 
+GX_TEST(vertex_format_is_built_again_only_when_its_registers_change)
+{
+   gx_cp_state state;
+   gx_vertex_format format;
+   gx_vertex vertex;
+
+   memset(&format, 0, sizeof(format));
+   gx_cp_reset(&state);
+   state.vcd_lo = VCD_POS_DIRECT;
+   state.vat[0].group0 = POS_XYZ | POS_FORMAT_F32;
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   GX_CHECK(!gx_vertex_format_update(&format, &state, 0));
+   GX_CHECK(format.size == 12u && format.count == 1u);
+   GX_CHECK(format.attribute[0] == GX_ATTR_POS);
+
+   /* Another VAT, a register of this one, and each VCD register. */
+   GX_CHECK(gx_vertex_format_update(&format, &state, 1));
+   GX_CHECK(format.size == 2u); /* two u8 components */
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   state.vat[0].group1 = 1u;
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   state.vat[0].group2 = 1u;
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   state.vcd_hi = VCD_TEX0_INDEX8;
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   GX_CHECK(format.size == 13u && format.count == 2u);
+   state.vcd_hi = 0;
+   state.vcd_lo |= 1u; /* a matrix index in front */
+   GX_CHECK(gx_vertex_format_update(&format, &state, 0));
+   GX_CHECK(format.size == 13u && format.attribute[0] == GX_ATTR_POSMTXIDX);
+
+   uint8_t bytes[13] = { 0x1E };
+   put_be_float(&bytes[1], 2.5f);
+   GX_CHECK(gx_vertex_decode_format(&format, &state, 0, bytes, sizeof(bytes), NULL, NULL,
+                                    &vertex) == GX_VERTEX_OK);
+   GX_CHECK(vertex.matrix_index[0] == 0x1E && vertex.position[0] == 2.5f);
+
+   GX_CHECK(!gx_vertex_format_update(&format, &state, GX_VAT_COUNT));
+   GX_CHECK(!gx_vertex_format_update(NULL, &state, 0));
+   GX_CHECK(gx_vertex_decode_format(NULL, &state, 0, bytes, sizeof(bytes), NULL, NULL,
+                                    &vertex) == GX_VERTEX_INVALID_ARGUMENT);
+}
+
 GX_TEST(vertex_decode_indexed_reports_unmapped_and_short_vertices)
 {
    gx_cp_state state;

@@ -175,6 +175,10 @@ typedef struct gx_frame_builder
    /** Texture invalidates seen: after one, an image drawn before may have new
     *  texels in guest memory. */
    uint32_t texture_invalidates;
+   /** The last state of `frame` is what the registers still describe, so a
+    *  draw can use it without building its own. */
+   bool state_current;
+   uint32_t states_built;    /**< Draw states built from the registers. */
 } gx_frame_builder;
 
 /** Empty a frame. */

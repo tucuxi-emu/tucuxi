@@ -98,12 +98,22 @@ gx_xf_transform_position(const gx_xf_state *state,
    /* Position matrix: three rows of four words from matrix_index * 4. */
    const uint32_t base = (matrix_index & 0x3Fu) * 4u;
    float view[3];
-   for (unsigned row = 0; row < 3; row++) {
-      const uint32_t r = base + row * 4u;
-      view[row] = gx_xf_float(state, r + 0) * position[0] +
-                  gx_xf_float(state, r + 1) * position[1] +
-                  gx_xf_float(state, r + 2) * position[2] +
-                  gx_xf_float(state, r + 3);
+   if (base + 12u <= GX_XF_MATRIX_WORDS) {
+      /* The usual case, without a range check per word. */
+      float m[12];
+      memcpy(m, &state->matrices[base], sizeof(m));
+      for (unsigned row = 0; row < 3; row++) {
+         const float *r = &m[row * 4u];
+         view[row] = r[0] * position[0] + r[1] * position[1] + r[2] * position[2] + r[3];
+      }
+   } else {
+      for (unsigned row = 0; row < 3; row++) {
+         const uint32_t r = base + row * 4u;
+         view[row] = gx_xf_float(state, r + 0) * position[0] +
+                     gx_xf_float(state, r + 1) * position[1] +
+                     gx_xf_float(state, r + 2) * position[2] +
+                     gx_xf_float(state, r + 3);
+      }
    }
 
    float p[6];
