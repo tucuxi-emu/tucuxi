@@ -58,6 +58,21 @@ typedef enum wii_wpad_extension
  *         the calibration the virtual remote reports (wii_bt_remote). */
 #define WII_WPAD_ACCEL_1G 104
 
+/** @brief A Nunchuk's accelerometer units for 1 g, relative to 0 g; the
+ *         calibration the virtual Nunchuk reports. */
+#define WII_WPAD_NUNCHUK_ACCEL_1G 204
+/** @brief A Nunchuk stick pushed fully along one axis, relative to its
+ *         centre; the calibration the virtual Nunchuk reports. */
+#define WII_WPAD_STICK_MAX 96
+
+/** @brief A Nunchuk's state. */
+typedef struct wii_wpad_nunchuk
+{
+   uint32_t buttons;  /**< WII_WPAD_EXT_BUTTON_Z and _C. */
+   int8_t stick[2];   /**< x to the right, y up; see ::WII_WPAD_STICK_MAX. */
+   int16_t accel[3];  /**< In the remote's axes; at rest (0, 0, 1 g). */
+} wii_wpad_nunchuk;
+
 /** @brief Infrared dots a Wii Remote's camera tracks. */
 #define WII_WPAD_IR_DOTS 4
 /** @brief Width and height of the camera's coordinates. */
@@ -113,6 +128,8 @@ typedef struct wii_wpad_slot
    wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS];
    wii_wpad_extension extension;
    uint32_t extension_buttons;
+   int8_t stick[2];
+   int16_t extension_accel[3];
    int8_t battery;
    uint32_t sequence;
 } wii_wpad_slot;
@@ -207,12 +224,25 @@ wii_wpad_set_pointer(wii_wpad *wpad, unsigned slot, bool visible, float x, float
 /**
  * @brief Set the attached extension and its held buttons.
  *
+ * A newly attached one starts at rest: stick centred, lying flat.
+ *
  * @return true on success, false for an invalid slot, a disconnected slot or
  *         an invalid extension value.
  */
 bool
 wii_wpad_set_extension(wii_wpad *wpad, unsigned slot,
                        wii_wpad_extension extension, uint32_t buttons);
+
+/**
+ * @brief Plug a Nunchuk into a slot, if none is, and set its state.
+ *
+ * wii_wpad_set_extension() with ::WII_WPAD_EXT_NONE unplugs it.
+ *
+ * @return true on success, false for an invalid slot, a disconnected slot or
+ *         NULL state.
+ */
+bool
+wii_wpad_set_nunchuk(wii_wpad *wpad, unsigned slot, const wii_wpad_nunchuk *nunchuk);
 
 /**
  * @brief Set the reported battery percentage.

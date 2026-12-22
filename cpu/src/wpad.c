@@ -212,8 +212,33 @@ wii_wpad_set_extension(wii_wpad *wpad, unsigned slot,
 
    wii_wpad_slot *state = &wpad->slots[slot];
    if (state->extension != extension || state->extension_buttons != buttons) {
+      if (state->extension != extension) {
+         state->stick[0] = 0;
+         state->stick[1] = 0;
+         state->extension_accel[0] = 0;
+         state->extension_accel[1] = 0;
+         state->extension_accel[2] = WII_WPAD_NUNCHUK_ACCEL_1G;
+      }
       state->extension = extension;
       state->extension_buttons = buttons;
+      touch(state);
+   }
+   return true;
+}
+
+bool
+wii_wpad_set_nunchuk(wii_wpad *wpad, unsigned slot, const wii_wpad_nunchuk *nunchuk)
+{
+   if (!nunchuk ||
+       !wii_wpad_set_extension(wpad, slot, WII_WPAD_EXT_NUNCHUK, nunchuk->buttons)) {
+      return false;
+   }
+
+   wii_wpad_slot *state = &wpad->slots[slot];
+   if (memcmp(state->stick, nunchuk->stick, sizeof(state->stick)) != 0 ||
+       memcmp(state->extension_accel, nunchuk->accel, sizeof(state->extension_accel)) != 0) {
+      memcpy(state->stick, nunchuk->stick, sizeof(state->stick));
+      memcpy(state->extension_accel, nunchuk->accel, sizeof(state->extension_accel));
       touch(state);
    }
    return true;
