@@ -110,6 +110,9 @@ semantic versioning once there is a release to version.
   the GPU's byte order. The uniform block was copied as the CPU holds it, so
   every value but 0 and -1 was wrong: with a reference of 127 no pixel passed
   the alpha test, which is how ClassiCube draws its world.
+- A new texture no longer lands on top of others. The renderer put it in the
+  first freed place without checking that it fit there; places are now chosen
+  by `gx/arena.h`, which knows the size of every gap.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

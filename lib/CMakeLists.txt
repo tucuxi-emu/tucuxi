@@ -96,6 +96,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/draw/packet.c
 		${GXTOGX2_DIR}/src/draw/frame_textures.c
 		${GXTOGX2_DIR}/src/draw/texture_cache.c
+		${GXTOGX2_DIR}/src/render/arena.c
 		${GXTOGX2_DIR}/src/render/cull.c
 		${GXTOGX2_DIR}/src/render/screen.c
 		${GXTOGX2_DIR}/src/render/gx2_renderer.c
