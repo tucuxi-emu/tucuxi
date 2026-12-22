@@ -29,6 +29,7 @@ gx_fifo_capture_reset(gx_fifo_capture *capture)
       capture->write_count = 0;
       capture->lost_bytes = 0;
       capture->pipe_slot_mask = 0;
+      capture->wanted = 0;
    }
 }
 
@@ -87,13 +88,20 @@ gx_fifo_capture_drain(gx_fifo_capture *capture, gx_fifo_decoder *decoder)
       return GX_FIFO_INVALID_ARGUMENT;
    }
 
+   if (capture->length < capture->wanted) {
+      return GX_FIFO_TRUNCATED;
+   }
+
    uint32_t consumed = 0;
    const gx_fifo_status status = gx_fifo_decode_run(decoder, capture->bytes, capture->length,
                                                     &consumed);
 
+   capture->wanted = status == GX_FIFO_TRUNCATED ? decoder->wanted : 0;
    /* Keep an incomplete trailing command for the next drain. */
-   memmove(capture->bytes, &capture->bytes[consumed], capture->length - consumed);
-   capture->length -= consumed;
+   if (consumed != 0) {
+      memmove(capture->bytes, &capture->bytes[consumed], capture->length - consumed);
+      capture->length -= consumed;
+   }
    return status;
 }
 
