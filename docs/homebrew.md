@@ -1,8 +1,7 @@
 # Homebrew compatibility list
 
 The programs Tucuxi 0.4.0 is measured against (see the
-[roadmap](roadmap.md#release-plan)). **Draft:** the choice is not final until
-the first survey has run.
+[roadmap](roadmap.md#release-plan)).
 
 **0.4.0 is ready when at least 15 of these 20 are Usable or better on a
 retail Wii U**, with none of them crashing the console.
@@ -30,33 +29,33 @@ description and controls. The survey will confirm it.
 | Program | Version | Tests | Source | Wii U rating |
 |---|---|---|---|---|
 | **Text and system** | | | | |
-| LibreShop | 0.2 | Console text, network, SD card writes | [GPL-3.0](https://github.com/OpenShopChannel/libreshop-client) | Works (0.3.0) |
-| BetterPii | 1.0.0 | Long integer computation, memory | [no licence given](https://github.com/dakotath/betterpii) | Works (0.2.1) |
-| WiiFractals | 1.0 | Floating point | [GPL-3.0](https://github.com/abdelali221/WiiFractals) | - |
-| Text-based Controller Test | 1.3 | Every button; Nunchuk and Classic Controller | [Apache-2.0](https://github.com/sctech-tr/tbct-wii) | - |
+| LibreShop | 0.2 | Console text, network, SD card writes | [GPL-3.0](https://github.com/OpenShopChannel/libreshop-client) | Works (0.4.0-dev): downloads and installs apps |
+| BetterPii | 1.0.0 | Long integer computation, memory | [no licence given](https://github.com/dakotath/betterpii) | Works (0.4.0-dev): ran for 31 minutes, 2,168 digits checked and correct; 7% of full speed |
+| WiiFractals | 1.0 | Floating point | [GPL-3.0](https://github.com/abdelali221/WiiFractals) | Usable (0.4.0-dev): draws correctly, at 23% of full speed |
+| Text-based Controller Test | 1.3 | Every button; Nunchuk and Classic Controller | [Apache-2.0](https://github.com/sctech-tr/tbct-wii) | Works (0.4.0-dev) |
 | **2D graphics** | | | | |
 | BounceWii | 1.0.0 | Simple textured drawing | [GPL-3.0](https://github.com/Greeg0/BounceWii) | Works (0.4.0-dev) |
 | Wii-Tac-Toe | 1.1.0 | GRRLIB menus and text | not found | Usable (0.4.0-dev): correct picture, slow with much text |
-| Wii Static | 1.0.0 | Very many small draws | not found | Starts (0.3.0): a frame every two seconds |
-| Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Fails (0.2.1): too slow to reach its first frame |
-| SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | - |
-| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, but far below full speed (16 frames per second, 29% of a Wii, on average) |
-| GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | - |
-| 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | - |
+| Wii Static | 1.0.0 | Very many small draws | not found | Usable (0.4.0-dev): correct picture, at 34% of full speed (21 frames per second) |
+| Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Usable (0.4.0-dev): plays well |
+| SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | Usable (0.4.0-dev): plays and saves; 70% of full speed on average, and it dropped some sound |
+| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, at 72% of full speed |
+| GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | Usable (0.4.0-dev): at 61% of full speed |
+| 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | Usable (0.4.0-dev): correct picture, at 71% of full speed; some parts are slow |
 | **Sound and complete 2D games** | | | | |
-| ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | - |
-| Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | - |
+| ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.4.0-dev): plays with music, at 54% of full speed |
+| Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.4.0-dev): plays with sound, at 57% of full speed (30 frames per second) |
 | OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 96% of full speed over 7 minutes |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
-| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |
+| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but in a world it runs at 2-16% of full speed, too slow to play |
 | WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | Usable (0.4.0-dev): plays with a real Wii Remote and Nunchuk, at 27% of full speed on average |
 | Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | - |
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Seven of the 20 meet the bar today. The 3D programs and the emulator are the
-most likely to stay too slow before 0.5.0; five misses are allowed for that.
+Sixteen of the 20 meet the bar today, one more than 0.4.0 needs, and none of
+those crashed the console. Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any
@@ -91,8 +90,8 @@ Five stop:
 |---|---|---|
 | Neverball | The GX command stream goes out of step | The `0x48` fault below |
 | SuperTux Wii | The GX command stream stalls; with that fixed it draws a few frames, then exits by itself | The `0x48` fault, then unknown |
-| SnakeWii | Exits: it cannot create a file on the SD card | Its libogc brings up the card but never reads a sector. The commands match LibreShop's in a different order. Not traced further |
-| 240p Test Suite | Waits for ever before setting up video, with or without a Wii Remote | Unknown |
+| SnakeWii | Exits: it cannot create a file on the SD card | Its libogc brings up the card but never reads a sector. The commands match LibreShop's in a different order. Fixed since: the library checks its buffers against the end of MEM1 at `0x80003108`, which was 0 |
+| 240p Test Suite | Waits for ever before setting up video, with or without a Wii Remote | The same word in low memory. Fixed since |
 | FCE Ultra GX | Its exception handler ends the program before video is set up | Unknown |
 
 Faults that affect several programs:

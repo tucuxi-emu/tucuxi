@@ -63,7 +63,11 @@ Doxygen.
 - [x] Survey the [homebrew list](homebrew.md) for 0.4.0 on the host VM.
 - [x] Decode GX commands 0x44 and 0x48 as one byte, and correct the test that
       expected five.
-- [ ] Find why SnakeWii, 240p Test Suite, FCE Ultra GX and SuperTux stop.
+- [x] Find why SnakeWii and 240p Test Suite stop: their libogc checks SD card
+      buffers against the end of MEM1 at `0x80003108`, which was 0.
+- [ ] Find why FCE Ultra GX and SuperTux stop.
+- [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
+- [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).
 - [x] Wii-Tac-Toe's graphics break up in its menu: single-precision results
       left ps1 stale, so its rotation matrices were wrong. Fixed and checked on a Wii U.
 - [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the
@@ -121,6 +125,11 @@ Doxygen.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] Then the SPR and MSR moves, which are next in the reports.
+- [ ] Make ClassiCube playable: 2-16% of a Wii in a world on a Wii U, about
+      137,000 vertices a frame; publishing and drawing pictures take 55% of
+      the time, menu included.
+- [ ] Run `divw` natively: its helper takes 44% of the time in BetterPii on a
+      Wii U (1.4 billion calls in 31 minutes, 7% of full speed).
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a
