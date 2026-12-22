@@ -24,6 +24,8 @@ extern "C" {
 
 /** @brief MSR external-interrupt enable bit. */
 #define WII_MSR_EE (1u << 15)
+/** Power management: the CPU naps until an interrupt. */
+#define WII_MSR_POW (1u << 18)
 /** @brief MSR floating-point exception mode 0 (MSR bit 19). */
 #define WII_MSR_FE0 (1u << 12)
 /** @brief MSR floating-point exception mode 1 (MSR bit 20). */
@@ -304,7 +306,8 @@ wii_cpu_instructions_to_decrementer(const wii_cpu *cpu);
  * its exception is taken on the same timebase as without skipping, and is at
  * most ::WII_CPU_IDLE_MAX_SKIP. The SDK's polling idle loop
  * (wii_cpu_idle_poll_loop()) skips the same way when its branch is about to
- * go round again. Devices that act in the tick (IOS replies,
+ * go round again, and so does an `mtmsr` that sets MSR[POW], the nap of newer
+ * libogc's idle thread. Devices that act in the tick (IOS replies,
  * Bluetooth, the GPU) have already run by then: anything they raised was
  * delivered before the branch.
  *

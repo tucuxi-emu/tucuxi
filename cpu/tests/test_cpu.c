@@ -2147,6 +2147,36 @@ WII_TEST(cpu_idle_skip_needs_ee_an_unlinked_self_branch_and_a_hook)
    fixture_free(&fixture);
 }
 
+/* Newer libogc's idle thread sets MSR[POW] in a loop, which makes the CPU nap
+ * until an interrupt: sync; mtmsr r9; isync; b -12. */
+WII_TEST(cpu_idle_nap_skips_to_the_next_event)
+{
+   cpu_fixture fixture;
+   s_idle_event = 5000u;
+
+   idle_fixture(&fixture, 0x7D200124u /* mtmsr r9 */, true);
+   fixture.cpu.gpr[9] = fixture.cpu.msr | 0x00040000u;
+   const uint32_t msr = fixture.cpu.msr;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.tb, 5000u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   WII_CHECK_U32(fixture.cpu.msr, msr); /* waking clears POW */
+   fixture_free(&fixture);
+
+   /* No nap without POW, and none that an interrupt could not end. */
+   idle_fixture(&fixture, 0x7D200124u, true);
+   fixture.cpu.gpr[9] = fixture.cpu.msr;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
+   fixture_free(&fixture);
+
+   idle_fixture(&fixture, 0x7D200124u, true);
+   fixture.cpu.gpr[9] = (fixture.cpu.msr & ~WII_MSR_EE) | 0x00040000u;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 0u);
+   fixture_free(&fixture);
+}
+
 /* The SDK's idle loop polls a word an interrupt handler sets:
  *    lwz r4, 0(r5); cmpwi r4, 0; beq -8
  * With external interrupts on and the word in RAM, nothing but an

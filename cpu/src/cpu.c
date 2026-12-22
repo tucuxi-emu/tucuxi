@@ -2669,7 +2669,13 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          cpu->gpr[rd] = cpu->msr;
          break;
       case 146: /* mtmsr */
-         cpu->msr = cpu->gpr[rd];
+         /* POW naps until an interrupt, and waking clears it. */
+         cpu->msr = cpu->gpr[rd] & ~WII_MSR_POW;
+         if ((cpu->gpr[rd] & WII_MSR_POW) && cpu->idle && cpu->guest_mode &&
+             (cpu->msr & WII_MSR_EE) && !cpu->dec_pending &&
+             !(cpu->irq && wii_irq_pending(cpu->irq))) {
+            idle_skip(cpu);
+         }
          break;
       case 144: { /* mtcrf */
          const uint32_t mask = (instruction >> 12) & 0xFFu;
