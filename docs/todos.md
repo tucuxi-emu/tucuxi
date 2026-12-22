@@ -259,7 +259,7 @@ for every supported GX vertex format.
       and `gx_efb_copy` emits a texture copy and a display copy. ADR 0010
       chooses an offscreen 640x528 EFB, texture aliases by destination
       address and presentation copies. Colour copies to a texture at full
-      size work in the renderer (not yet seen on a Wii U); half-size,
+      size work (Wii-Tac-Toe on a Wii U, 2026-12-22); half-size,
       intensity and depth copies, and writing copies to guest memory, do not.
 - [ ] XFB/VI presentation path and GamePad output. The VI device, retrace
       interrupts and XFB decoding work on the host (`WII_XFB_DUMP`); libogc
