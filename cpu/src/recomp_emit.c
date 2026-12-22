@@ -538,6 +538,16 @@ emit_guest_carry_from_host(wii_recomp_emitter *emitter)
           emit_stw(emitter, 3, xer_offset(), 31);
 }
 
+/** @brief Copy the guest XER[CA] into the host XER. Clobbers r5. */
+static bool
+emit_host_carry_from_guest(wii_recomp_emitter *emitter)
+{
+   /* CA to bit 0; doubling the word then carries exactly when it was set. */
+   return emit_lwz(emitter, 5, xer_offset(), 31) &&
+          emit_word(emitter, rlwinm_form(5, 5, 2, 0, 0, false)) &&
+          emit_word(emitter, x_form(31, 5, 5, 5, 10, false)); /* addc */
+}
+
 /** @brief Emit a cmp/cmpl/cmpi/cmpli instruction against host CR0. */
 static bool
 emit_compare(wii_recomp_emitter *emitter,
@@ -1587,6 +1597,11 @@ emit_access(wii_recomp_emitter *emitter, const wii_recomp_access *access,
    }
    slow = &emitter->slow[emitter->slow_count];
    slow->access = *access;
+   if (access->own_index) {
+      slow->access.kind = 4;
+      slow->access.helper = ops->execute;
+      slow->access.update = false; /* the interpreter does it */
+   }
    slow->fp_live = emitter->fp_live;
    slow->guard_count = 0;
    if (!emit_address(emitter, access) ||
@@ -1618,9 +1633,9 @@ emit_cache_resume(wii_recomp_emitter *emitter,
                   const wii_recomp_slow_path *slow)
 {
    const wii_recomp_access *access = &slow->access;
-   const int loaded = access->kind == 0 ? (int) ((access->word >> 21) & 0x1Fu)
-                                        : -1;
-   /* The interpreter does the update of a quantized access itself. */
+   const int loaded = access->kind == 0 || access->own_index
+                         ? (int) ((access->word >> 21) & 0x1Fu) : -1;
+   /* The interpreter does the update of its accesses itself. */
    const int updated = access->update || access->kind == 4
                           ? (int) ((access->word >> 16) & 0x1Fu) : -1;
 
@@ -1685,16 +1700,18 @@ emit_memory_load(wii_recomp_emitter *emitter,
    if (!ops) {
       return false;
    }
-   if (update && indexed &&
-       ((word >> 21) & 0x1Fu) == ((word >> 11) & 0x1Fu)) {
-      /* The load replaces the index that the helper path computes the new
-       * base from; the interpreter keeps the address. */
+   /* The load replaces the index that the load helper's path computes the new
+    * base from. The inline path still has the address; the slow path leaves
+    * the instruction to the interpreter, which keeps it too. */
+   const bool own_index = update && indexed &&
+                          ((word >> 21) & 0x1Fu) == ((word >> 11) & 0x1Fu);
+   if (own_index && (ops->ram_table == 0 || ops->execute == 0)) {
       return false;
    }
    const wii_recomp_access access = {
       .word = word, .pc = pc, .helper = ops->load, .kind = 0,
       .size = (uint8_t) size, .sign_extend = sign_extend,
-      .indexed = indexed, .update = update,
+      .indexed = indexed, .update = update, .own_index = own_index,
    };
    return emit_access(emitter, &access, ops);
 }
@@ -2135,6 +2152,21 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
       }
       return gpr_done(emitter, rt, out) &&
              (!record || emit_record_cr0_of(emitter, out));
+   }
+   case 136:   /* subfe */
+   case 138:   /* adde */
+   case 200:   /* subfze */
+   case 202:   /* addze */
+   case 232:   /* subfme */
+   case 234:   /* addme */ {
+      const bool two = xo < 200u;
+      const unsigned a = gpr_in(emitter, ra, 3);
+      const unsigned b = two ? gpr_in(emitter, rb, 4) : 0;
+      const unsigned out = gpr_out(emitter, rt, 0);
+
+      return emit_host_carry_from_guest(emitter) &&
+             emit_word(emitter, x_form(31, out, a, b, xo, false)) &&
+             emit_result_with_carry(emitter, rt, out, record);
    }
    case 24:    /* slw */
    case 28:    /* and */

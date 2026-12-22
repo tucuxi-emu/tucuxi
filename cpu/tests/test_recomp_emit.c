@@ -566,12 +566,11 @@ WII_TEST(recomp_emit_rejects_memory_block)
 }
 
 /* Without the interpreter helper, an instruction with no native form is
- * rejected (adde reads the guest's carry, which the
- * host does not have). */
+ * rejected (CR logic has none). */
 WII_TEST(recomp_emit_rejects_non_native_without_helper)
 {
    const uint32_t program[] = {
-      0x7D032114u, /* adde r8, r3, r4 */
+      0x4CC63182u, /* crxor 6, 6, 6 */
       0x4E800020u, /* blr */
    };
    emit_fixture fixture;

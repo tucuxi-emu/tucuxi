@@ -161,6 +161,7 @@ typedef struct wii_recomp_access
    bool sign_extend;
    bool indexed;     /**< The address is RA+RB, not RA+displacement. */
    bool update;      /**< RA receives the address. */
+   bool own_index;   /**< An indexed update form that loads its own index. */
 } wii_recomp_access;
 
 /** @brief The helper call of an inline access, emitted after the block. */

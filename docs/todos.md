@@ -101,6 +101,8 @@ Doxygen.
       jump table (ADR 0009). In that profile dispatch 12.4%, devices 8.8% and
       GX 5.4% were mostly the cost of leaving a chain (216M dispatches, 6.5
       blocks each).
+- [x] The carry-in arithmetic and `lhaux rX,rA,rX` run natively: 19% of
+      Wii-Tac-Toe's time on a Wii U was their interpreter calls.
 - [ ] Measure the jump table on a Wii U with Tetwiis and Flappy Wii (35% of a
       Wii without it).
 - [ ] `psq_st` still takes 3% in the helper: find which form it is (integer

@@ -596,7 +596,7 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(wii_recomp_is_native(0x7C632215u));  /* add. */
    WII_CHECK(wii_recomp_is_native(0x7C0803A6u));  /* mtlr r0 */
    WII_CHECK(wii_recomp_is_native(0x7CE32014u));  /* addc */
-   WII_CHECK(!wii_recomp_is_native(0x7D032114u)); /* adde */
+   WII_CHECK(wii_recomp_is_native(0x7D032114u));  /* adde */
    WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
    WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
    WII_CHECK(wii_recomp_is_native(0x4E800420u));  /* bctr */
@@ -782,10 +782,10 @@ WII_TEST(recomp_exec_subfic_sets_guest_carry)
 
    differential(sets, WII_ARRAY_SIZE(sets), setup_subfic,
                 WII_ARRAY_SIZE(sets), &emitter);
-   WII_CHECK_U32(emitter.native_count, 3);
+   WII_CHECK_U32(emitter.native_count, 4);
    differential(clears, WII_ARRAY_SIZE(clears), setup_subfic_carry,
                 WII_ARRAY_SIZE(clears), &emitter);
-   WII_CHECK_U32(emitter.native_count, 3);
+   WII_CHECK_U32(emitter.native_count, 4);
 }
 
 /* --- Block chaining --- */
@@ -1059,7 +1059,37 @@ WII_TEST(recomp_exec_native_integer_forms_match_interpreter)
       WII_CHECK_U32(emitter.helper_count, 0);
       differential(carries, WII_ARRAY_SIZE(carries), setup_edges, WII_ARRAY_SIZE(carries),
                    &emitter);
-      WII_CHECK_U32(emitter.helper_count, 6); /* only the adde that read CA */
+      WII_CHECK_U32(emitter.helper_count, 0);
+   }
+}
+
+/* The forms that add the carry in, with CA clear and set, plain and record;
+ * each reads the CA the one before it left. rD is also a source. */
+WII_TEST(recomp_exec_extended_arithmetic_matches_interpreter)
+{
+   static const unsigned xo[] = { 138, 136, 202, 234, 200, 232 };
+   wii_recomp_emitter emitter;
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(xo); i++) {
+      for (uint32_t rc = 0; rc < 2; rc++) {
+         /* adde and subfe take rB; the others have none. */
+         const uint32_t rb = i < 2 ? 4u : 0u;
+         const uint32_t base = 0x7C000000u | (rb << 11) | (xo[i] << 1) | rc;
+         const uint32_t program[] = {
+            base | (8u << 21) | (3u << 16),
+            base | (9u << 21) | (5u << 16),
+            base | (10u << 21) | (6u << 16),
+            base | (3u << 21) | (3u << 16),
+            base | (4u << 21) | (4u << 16),
+            0x7D6102A6u, /* mfxer r11 */
+         };
+
+         for (s_edge = 0; s_edge < EDGES; s_edge++) {
+            differential(program, WII_ARRAY_SIZE(program), setup_edges,
+                         WII_ARRAY_SIZE(program), &emitter);
+            WII_CHECK_U32(emitter.helper_count, 0);
+         }
+      }
    }
 }
 
@@ -1099,6 +1129,47 @@ WII_TEST(recomp_exec_indexed_update_forms_match_interpreter)
    /* The new base must come from the index before the load replaced it. */
    differential(own_index, WII_ARRAY_SIZE(own_index), setup_update, WII_ARRAY_SIZE(own_index),
                 &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+}
+
+static unsigned s_own_index;
+
+static void
+setup_own_index(wii_cpu *cpu, wii_memory *memory)
+{
+   /* In RAM; unaligned, which leaves the inline path; and past the end of
+    * MEM1, which faults and changes neither register. */
+   static const uint32_t index[] = { 4u, 5u, 0x02000000u };
+
+   setup_update(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[7] = index[s_own_index];
+}
+
+/* A loop over 16-bit samples compiles to `lhaux rX, rBase, rX`. The registers
+ * are read again after it, from the cache and from the context. */
+WII_TEST(recomp_exec_load_into_its_own_index_matches_interpreter)
+{
+   static const unsigned xo[] = { 55, 119, 311, 375 }; /* l[wbh]zux, lhaux */
+   wii_recomp_emitter emitter;
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(xo); i++) {
+      for (unsigned cached = 0; cached < 2; cached++) {
+         const uint32_t program[] = {
+            cached ? 0x7D063A14u : 0x60000000u, /* add r8, r6, r7; nop */
+            0x7CE63800u | (xo[i] << 1),         /* l..ux r7, r6, r7 */
+            0x7D263A14u,                        /* add r9, r6, r7 */
+            0x38E70001u,                        /* addi r7, r7, 1 */
+         };
+
+         for (s_own_index = 0; s_own_index < 3; s_own_index++) {
+            differential(program, WII_ARRAY_SIZE(program), setup_own_index,
+                         s_own_index == 2 ? 2 : WII_ARRAY_SIZE(program),
+                         &emitter);
+            WII_CHECK_U32(emitter.helper_count, 0);
+         }
+      }
+   }
 }
 
 static void
@@ -1691,8 +1762,8 @@ random_alu(void)
    case 2: /* ori .. andis. */
       return ENC(24 + random_below(6), a, d, random_value());
    case 3: { /* two sources, result in rD */
-      static const unsigned xo[] = { 8, 10, 11, 40, 75, 235, 266 };
-      return ENC_X(d, a, b, xo[random_below(7)], rc);
+      static const unsigned xo[] = { 8, 10, 11, 40, 75, 235, 266, 136, 138 };
+      return ENC_X(d, a, b, xo[random_below(9)], rc);
    }
    case 4: { /* two sources, result in rA */
       static const unsigned xo[] = { 24, 28, 60, 124, 284, 316, 412, 444, 476,
@@ -1701,6 +1772,10 @@ random_alu(void)
    }
    case 5: { /* one source */
       static const unsigned xo[] = { 26, 922, 954 };
+      if (random_below(3) == 0) { /* subfze, addze, subfme, addme */
+         return ENC_X(d, a, 0, 200 + 2 * random_below(2) +
+                                  32 * random_below(2), rc);
+      }
       return random_below(4) ? ENC_X(a, d, 0, xo[random_below(3)], rc)
                              : ENC_X(d, a, 0, 104, rc); /* neg */
    }
