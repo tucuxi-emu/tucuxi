@@ -9,7 +9,7 @@ semantic versioning once there is a release to version.
 ### Added
 
 - [Graphics list](docs/graphics.md): the 20 graphics features still missing,
-  which programs use them and the proposed goal for 0.5.0.
+  which programs use them and the goal for 0.5.0.
 
 ## [0.4.0] - 2026-12-22 (preview)
 

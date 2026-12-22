@@ -3,7 +3,7 @@
 The parts of the Wii's graphics chip (GX) that Tucuxi does not draw yet, and
 what 0.5.0 is measured against (see the [roadmap](roadmap.md#release-plan)).
 
-**Proposed goal: 0.5.0 is ready when at least 15 of these 20 are Done, and
+**0.5.0 is ready when at least 15 of these 20 are Done, and
 Neverball, SuperTux Wii and ClassiCube show a correct picture on a retail
 Wii U.** The three programs are judged on the picture, not on speed.
 
