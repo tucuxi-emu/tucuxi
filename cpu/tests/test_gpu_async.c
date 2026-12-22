@@ -273,6 +273,24 @@ WII_TEST(gpu_worker_retrace_syncs_once)
    fixture_free(f);
 }
 
+WII_TEST(gpu_worker_retrace_shows_the_frame_submitted_before_it)
+{
+   async_fixture *f = fixture_new();
+   attach_stepped(f);
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_sync(&f->gpu);
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) == NULL);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_retrace(&f->gpu, 1);
+   WII_CHECK_U32(wii_gpu_frames(&f->gpu), 2u);
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) != NULL);
+   wii_gpu_worker_detach(&f->gpu);
+   fixture_free(f);
+}
+
 WII_TEST(gpu_worker_detach_keeps_a_partial_command_for_the_synchronous_path)
 {
    async_fixture *f = fixture_new();

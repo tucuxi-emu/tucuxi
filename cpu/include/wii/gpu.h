@@ -112,6 +112,7 @@ typedef struct wii_gpu
    gx_frame *frames;     /**< Two caller-provided frames: building, completed. */
    unsigned building;    /**< Index of the frame being built. */
    bool frame_ready;     /**< The completed frame has not been taken yet. */
+   bool frame_shown;     /**< And it was the last one at a retrace. */
    uint32_t frames_completed;
    uint32_t frames_published; /**< frames_completed, for wii_gpu_frames(). */
    uint32_t lists_missing; /**< Display lists outside guest memory. */
@@ -234,7 +235,8 @@ wii_gpu_sync(wii_gpu *gpu);
 
 /**
  * Note the VI's retrace interrupt count, and sync when it has moved: a guest
- * may reuse vertex memory after waiting for the retrace.
+ * may reuse vertex memory after waiting for the retrace. The frame completed
+ * last is then the one on the screen (wii_gpu_take_shown_frame()).
  */
 void
 wii_gpu_retrace(wii_gpu *gpu, uint32_t retraces);
@@ -253,6 +255,22 @@ wii_gpu_lost_bytes(const wii_gpu *gpu);
  */
 const gx_frame *
 wii_gpu_take_frame(wii_gpu *gpu);
+
+/**
+ * Take the completed frame if the screen gets to show it.
+ *
+ * A picture replaced before the next retrace is never seen on a Wii. GRRLIB
+ * relies on that: it copies an off-screen picture to the XFB only to clear
+ * the EFB, and copies the real one over it. So a frame is held until
+ * wii_gpu_retrace() has seen a retrace with no later frame.
+ *
+ * @param gpu      GPU; with a worker, after wii_gpu_sync().
+ * @param retraces Whether retraces are reported; if not, nothing is held.
+ *
+ * @return as wii_gpu_take_frame(), and NULL for a frame still held.
+ */
+const gx_frame *
+wii_gpu_take_shown_frame(wii_gpu *gpu, bool retraces);
 
 /** The most recently completed frame, taken or not; NULL before the first. */
 const gx_frame *

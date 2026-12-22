@@ -164,12 +164,14 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
       /* The frame, TMEM and the builder are the worker's until it is idle;
        * it stays idle while this thread is here. */
       wii_gpu_sync(&display->gpu);
-      display->gx_frames_taken = wii_gpu_frames(&display->gpu);
    }
-   const gx_frame *frame = wii_gpu_take_frame(&display->gpu);
+   /* Held until a retrace: a picture replaced before one is never seen. */
+   const gx_frame *frame = wii_gpu_take_shown_frame(
+      &display->gpu, wii_vi_next_event(&display->machine->vi) != UINT64_MAX);
    if (!frame) {
       return publish_xfb(display);
    }
+   display->gx_frames_taken = wii_gpu_frames(&display->gpu);
    OSMessage message;
    const OSTime wait_start = OSGetSystemTime();
    while (!OSReceiveMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE)) {

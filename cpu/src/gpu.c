@@ -89,6 +89,7 @@ complete_frame(wii_gpu *gpu)
       gpu->builder.frame = building_frame(gpu);
    }
    gpu->frame_ready = true;
+   gpu->frame_shown = false;
    count(&gpu->frames_completed);
    __atomic_store_n(&gpu->frames_published, gpu->frames_completed, __ATOMIC_RELEASE);
 }
@@ -458,10 +459,15 @@ wii_gpu_sync(wii_gpu *gpu)
 void
 wii_gpu_retrace(wii_gpu *gpu, uint32_t retraces)
 {
-   if (gpu->worker.attached && retraces != gpu->worker.retraces) {
-      wii_gpu_sync(gpu);
+   if (retraces == gpu->worker.retraces) {
+      return;
    }
    gpu->worker.retraces = retraces;
+   if (gpu->worker.attached) {
+      wii_gpu_sync(gpu);
+   }
+   /* The worker is idle, so its frames are this thread's to look at. */
+   gpu->frame_shown = gpu->frame_ready;
 }
 
 uint32_t
@@ -556,7 +562,14 @@ wii_gpu_take_frame(wii_gpu *gpu)
       return NULL;
    }
    gpu->frame_ready = false;
+   gpu->frame_shown = false;
    return &gpu->frames[gpu->building ^ 1u];
+}
+
+const gx_frame *
+wii_gpu_take_shown_frame(wii_gpu *gpu, bool retraces)
+{
+   return gpu && (gpu->frame_shown || !retraces) ? wii_gpu_take_frame(gpu) : NULL;
 }
 
 const gx_frame *
