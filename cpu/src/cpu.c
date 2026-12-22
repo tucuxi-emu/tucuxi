@@ -1979,6 +1979,11 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             cpu->fpscr |= FPSCR_OX | FPSCR_XX;
          }
          fpu_set_result(cpu, frd, result, single);
+         if (opcode == 59) {
+            /* A single-precision result goes to both paired-single slots;
+             * frsqrte (opcode 63) leaves ps1 alone. */
+            cpu->ps1[frd] = cpu->fpr[frd];
+         }
          break;
       }
 
@@ -2029,6 +2034,7 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       case 12: /* frsp */
          fpu_flag_snan(cpu, cpu->fpr[frc]);
          fpu_set_result(cpu, frd, cpu->fpr[frc], true);
+         cpu->ps1[frd] = cpu->fpr[frd]; /* a single: both slots */
          break;
       case 14: /* fctiw */
          fpu_set_integer_result(cpu, frd,

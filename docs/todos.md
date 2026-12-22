@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 331 host C tests, 150 GX tests and 39 Python tests pass.
+- 332 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,18 +55,20 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 331 C tests, 150 GX tests, 39 Python tests and
+`tools/check.sh` passes: 332 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
 
 - [x] Survey the [homebrew list](homebrew.md) for 0.4.0 on the host VM.
-- [ ] Decode GX command 0x48 as one byte, and correct the test that expects
-      five. Check 0x44, which is decoded the same way.
+- [x] Decode GX commands 0x44 and 0x48 as one byte, and correct the test that
+      expected five.
 - [ ] Find why SnakeWii, 240p Test Suite, FCE Ultra GX and SuperTux stop.
-- [ ] Wii-Tac-Toe's graphics break up in its menu on the Wii U. Not traced
-      yet. Its one `unknown` GX command comes from the 0x48 fault, which
-      programs that draw correctly have too.
+- [x] Wii-Tac-Toe's graphics break up in its menu: single-precision results
+      left ps1 stale, so its rotation matrices were wrong. Fixed and checked on a Wii U.
+- [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the
+      CPU 99% busy. It averages 3 million instructions and 4,000 GX points a
+      frame, so it probably draws its text one pixel at a time.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
       it opens `/dev/net/ip/top` twice and vIOS refuses the second.
 - [ ] A server that closes a download and then resets it can still look like

@@ -97,7 +97,7 @@ typedef struct gx_fifo_callbacks {
                                      struct gx_fifo_decoder *decoder,
                                      uint32_t address,
                                      uint32_t size);
-   /** Called for 0x44 (metrics) and 0x48 (vertex cache invalidate). */
+   /** Called for the one-byte 0x44 (metrics) and 0x48 (vertex cache invalidate). */
    void (*on_misc)(void *user, uint8_t opcode);
    /** Called for any other opcode; decoding continues one byte later. */
    void (*on_unknown)(void *user, uint8_t opcode);

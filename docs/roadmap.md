@@ -26,9 +26,9 @@ retail software needs, and is easier to debug.
    it stops. Fix what blocks the most programs first; the result may change
    the order below. [First results](homebrew.md#host-survey-2026-12-21):
    the length of GX command `0x48` comes first, then the programs that stop.
-2. **Graphics.** Wii-Tac-Toe's menu; culling, which is written but off until
-   the `gx_cull` fixture has run on a Wii U; then logic operations and EFB
-   copies used as textures.
+2. **Graphics.** Culling, which is written but off until the `gx_cull`
+   fixture has run on a Wii U; then logic operations and EFB copies used as
+   textures.
 3. **Sound.** Nothing is played yet, and only Nintendo's AX is emulated.
    Homebrew loads its own DSP programs (five different ones in seven listed
    programs), so this needs an ADR first.

@@ -1336,6 +1336,48 @@ WII_TEST(cpu_psq_float_pair_round_trips_without_touching_gprs)
    fixture_free(&fixture);
 }
 
+WII_TEST(cpu_single_results_fill_both_paired_slots)
+{
+   /* libogc's rotation matrices make 0.0 with fsubs and store it with a
+    * two-element psq_st; a stale ps1 slanted every picture Wii-Tac-Toe drew.
+    * Single-precision results go to ps0 and ps1; moves, double-precision
+    * results and frsqrte leave ps1 alone. */
+   const uint32_t code[] = {
+      0xEC611028u, /* fsubs f3, f1, f2 */
+      0xEC81102Au, /* fadds f4, f1, f2 */
+      0xECA100B2u, /* fmuls f5, f1, f2 */
+      0xECC11024u, /* fdivs f6, f1, f2 */
+      0xECE108BAu, /* fmadds f7, f1, f2, f1 */
+      0xED001030u, /* fres f8, f2 */
+      0xFD200818u, /* frsp f9, f1 */
+      0xFD400890u, /* fmr f10, f1 */
+      0xFD600850u, /* fneg f11, f1 */
+      0xFD81102Au, /* fadd f12, f1, f2 */
+      0xFDA01034u, /* frsqrte f13, f2 */
+      0x44000002u, /* sc */
+   };
+   const double expected[] = { 4.0, 8.0, 12.0, 3.0, 18.0 };
+   cpu_fixture fixture;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   for (unsigned reg = 0; reg < 32; reg++) {
+      fixture.cpu.ps1[reg] = 99.0;
+   }
+   fixture.cpu.fpr[1] = 6.0;
+   fixture.cpu.fpr[2] = 2.0;
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   for (unsigned i = 0; i < WII_ARRAY_SIZE(expected); i++) {
+      WII_CHECK(fixture.cpu.fpr[3 + i] == expected[i]);
+      WII_CHECK(fixture.cpu.ps1[3 + i] == expected[i]);
+   }
+   WII_CHECK(ps1_bits(&fixture.cpu, 8) == fpr_bits(&fixture.cpu, 8));
+   WII_CHECK(fixture.cpu.fpr[9] == 6.0 && fixture.cpu.ps1[9] == 6.0);
+   for (unsigned reg = 10; reg <= 13; reg++) {
+      WII_CHECK(fixture.cpu.ps1[reg] == 99.0);
+   }
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_psq_quantizes_through_gqr_with_update_forms)
 {
    /* GQR1: load s16 with scale 8, store u8 with scale 4. */

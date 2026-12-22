@@ -189,14 +189,11 @@ decode_command(gx_fifo_decoder *decoder,
    }
    case OP_METRICS:
    case OP_INVL_VC:
-      /* Both carry a 4-byte payload that carries no state we track. */
-      if (available < BP_COMMAND_BYTES) {
-         return 0;
-      }
+      /* A single byte each, with no payload. */
       if (cb->on_misc != NULL) {
          cb->on_misc(cb->user, opcode);
       }
-      return BP_COMMAND_BYTES;
+      return 1;
    case OP_LOAD_BP: {
       if (available < BP_COMMAND_BYTES) {
          return 0;

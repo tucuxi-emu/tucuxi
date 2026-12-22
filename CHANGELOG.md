@@ -12,6 +12,17 @@ semantic versioning once there is a release to version.
   retail software) and a draft [homebrew list](docs/homebrew.md): 20 programs
   with ratings, of which 15 must be usable on a Wii U for 0.4.0.
 
+### Fixed
+
+- GX commands `0x44` (metrics) and `0x48` (invalidate vertex cache) are one
+  byte. The decoder skipped four more bytes, so a program lost part of the
+  command behind each one; SuperTux's and Neverball's command streams went
+  out of step and nothing more was drawn.
+- Single-precision results (`fadds`, `fmuls`, `fres`, `frsp`, ...) go to both
+  halves of a paired-single register, as on Broadway. The second half kept
+  its old value, which libogc's rotation matrices then stored: Wii-Tac-Toe's
+  pictures were slanted and cut off.
+
 ## [0.3.0] - 2026-12-21 (preview)
 
 Homebrew has an SD card and a network connection on the Wii U, starts from a

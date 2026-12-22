@@ -34,8 +34,8 @@ its description and controls. The survey will confirm it.
 | WiiFractals | 1.0 | Floating point | [GPL-3.0](https://github.com/abdelali221/WiiFractals) | - |
 | Text-based Controller Test | 1.3 | Every button; Nunchuk and Classic Controller | [Apache-2.0](https://github.com/sctech-tr/tbct-wii) | - |
 | **2D graphics** | | | | |
-| BounceWii | 1.0.0 | Simple textured drawing | [GPL-3.0](https://github.com/Greeg0/BounceWii) | Works (0.3.0) |
-| Wii-Tac-Toe | 1.1.0 | GRRLIB menus and text | not found | Starts (0.3.0): graphics break up |
+| BounceWii | 1.0.0 | Simple textured drawing | [GPL-3.0](https://github.com/Greeg0/BounceWii) | Works (0.4.0-dev) |
+| Wii-Tac-Toe | 1.1.0 | GRRLIB menus and text | not found | Usable (0.4.0-dev): correct picture, slow with much text |
 | Wii Static | 1.0.0 | Very many small draws | not found | Starts (0.3.0): a frame every two seconds |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Fails (0.2.1): too slow to reach its first frame |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | - |
@@ -45,7 +45,7 @@ its description and controls. The survey will confirm it.
 | **Sound and complete 2D games** | | | | |
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | - |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | - |
-| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | - |
+| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well, no sound |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |
@@ -54,7 +54,7 @@ its description and controls. The survey will confirm it.
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Three of the 20 meet the bar today. The 3D programs and the emulator are the
+Five of the 20 meet the bar today. The 3D programs and the emulator are the
 most likely to stay too slow before 0.5.0; five misses are allowed for that.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
@@ -91,8 +91,9 @@ Faults that affect several programs:
   (libogc's `GX_InvVtxCache()` writes only that), but the decoder skips four
   more and so loses part of the next command. `gxToGx2/tests/test_fifo.c`
   repeats the mistake. Every GX program that ran sent it at least once,
-  OpenHCL every frame. With the length corrected in a scratch build, the
-  unknown commands fell to zero in all of the programs rerun.
+  OpenHCL every frame. Fixed after the survey: the unknown commands fell to
+  zero in all of the programs rerun, and Neverball keeps drawing (67 frames
+  in 1 billion instructions, against 2).
 - **Homebrew sound is not emulated.** Seven programs load one of five DSP
   programs of their own; Tucuxi only emulates Nintendo's AX.
 - **LibreShop 0.3** (not on the list) opens `/dev/net/ip/top` a second time
