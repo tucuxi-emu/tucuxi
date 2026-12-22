@@ -259,6 +259,7 @@ sim_compile(recomp_sim *sim, recomp_sim_entry *entry, uint32_t pc)
    entry->code = sim->code_next;
    entry->chain = entry->code + (uint32_t) emitter.chain_entry * 4u;
    entry->instructions = (uint16_t) block.count;
+   entry->words = (uint16_t) emitter.count;
    entry->native = (uint16_t) emitter.native_count;
    sim->code_next += (uint32_t) ((emitter.count * 4u + 63u) & ~(size_t) 63u);
    sim->blocks_compiled++;
@@ -347,6 +348,7 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
          sim_call_helper(sim);
          continue;
       }
+      sim->host_steps++;
       if (wii_cpu_step(host) != WII_HALT_NONE) {
          fprintf(stderr,
                  "recomp sim: host halted (%s) in block %08X at host pc %08X "
@@ -426,6 +428,7 @@ recomp_sim_step(recomp_sim *sim)
    }
    executed = (uint32_t) (budget - cpu->recomp_budget);
    sim->dispatches++;
+   sim->block_instructions += executed;
    cpu->instructions += executed;
    wii_cpu_advance(cpu, executed);
    return true;
@@ -438,6 +441,10 @@ recomp_sim_print(const recomp_sim *sim)
    uint64_t helper = 0;
    uint64_t runs_total = 0;
    uint64_t total;
+   uint64_t static_words = 0;
+   uint64_t static_guest = 0;
+   uint64_t weighted_words = 0;
+   uint64_t weighted_guest = 0;
 
    for (unsigned i = 0; i < RECOMP_SIM_HASH; i++) {
       const recomp_sim_entry *entry = &sim->entries[i];
@@ -450,6 +457,10 @@ recomp_sim_print(const recomp_sim *sim)
       native += (uint64_t) runs * entry->native;
       helper += (uint64_t) runs * (uint32_t) (entry->instructions - entry->native);
       runs_total += runs;
+      static_words += entry->words;
+      static_guest += entry->instructions;
+      weighted_words += (uint64_t) runs * entry->words;
+      weighted_guest += (uint64_t) runs * entry->instructions;
    }
    total = native + helper + sim->interp_steps;
    printf("recomp sim: dispatches=%llu block_runs=%llu chain=%.1f links=%llu "
@@ -467,4 +478,15 @@ recomp_sim_print(const recomp_sim *sim)
           (unsigned long long) sim->helper_calls,
           (unsigned) ((sim->code_next - SIM_CODE) / 1024u),
           sim->failed ? " FAILED" : "");
+   /* Host words emitted per guest instruction (all blocks, then weighted by
+    * runs, as the console profile does) and host instructions executed per
+    * guest instruction, helper bodies not counted. */
+   printf("recomp sim host: words_per_guest=%.2f weighted=%.2f "
+          "executed_per_guest=%.2f\n",
+          static_guest ? (double) static_words / (double) static_guest : 0.0,
+          weighted_guest ? (double) weighted_words / (double) weighted_guest
+                         : 0.0,
+          sim->block_instructions
+             ? (double) sim->host_steps / (double) sim->block_instructions
+             : 0.0);
 }
