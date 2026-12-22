@@ -312,6 +312,9 @@ void
 gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
 {
    gx_frame_builder *builder = user;
+   if (builder && command == GX_BP_TEX_INVALIDATE) {
+      builder->texture_invalidates++;
+   }
    if (builder && gx_bp_load(&builder->bp, command, value)) {
       if (command == GX_BP_TLUT_LOAD) {
          copy_tlut(builder);

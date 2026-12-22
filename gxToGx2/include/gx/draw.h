@@ -172,6 +172,9 @@ typedef struct gx_frame_builder
    /** TMEM byte offset of the most recent TLUT load: the images that read
     *  it are stale after it (gx_texture_cache_invalidate_tlut()). */
    uint32_t last_tlut_offset;
+   /** Texture invalidates seen: after one, an image drawn before may have new
+    *  texels in guest memory. */
+   uint32_t texture_invalidates;
 } gx_frame_builder;
 
 /** Empty a frame. */

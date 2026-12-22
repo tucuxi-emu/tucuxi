@@ -90,6 +90,16 @@ gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, 
 }
 
 void
+gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
+                              uint32_t checked)
+{
+   if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
+      cache->entries[slot].contents = contents;
+      cache->entries[slot].checked = checked;
+   }
+}
+
+void
 gx_texture_cache_set_levels(gx_texture_cache *cache, uint32_t slot, uint8_t levels)
 {
    if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
