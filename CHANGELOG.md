@@ -146,8 +146,8 @@ semantic versioning once there is a release to version.
 - A picture that is replaced before the next retrace is no longer shown.
   GRRLIB programs that draw off screen flashed the off-screen picture.
 - The GX decoder works out a draw's state and its vertex format only after a
-  register changed, not for every primitive and vertex. Programs that draw many small shapes (Wii Static) spent
-  most of their time there.
+  register changed, not for every primitive and vertex. Programs that draw many
+  small shapes (Wii Static) spent most of their time there.
 
 ## [0.3.0] - 2026-12-21 (preview)
 
