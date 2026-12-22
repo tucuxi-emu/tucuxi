@@ -8,10 +8,11 @@
  *
  * This is stage (c) of ADR 0009: translate a discovered block of integer
  * instructions into a host function with the signature
- * `void (*)(wii_cpu *cpu)`. Guest GPRs stay in `cpu->gpr[]` for this stage, so
- * every guest operation is a short load/operate/store sequence against a
- * context pointer in host `r31`. That is slower than pinning guest registers,
- * but it is easy to verify and it removes fetch, decode and dispatch.
+ * `void (*)(wii_cpu *cpu)`. Guest GPRs live in `cpu->gpr[]`, reached through a
+ * context pointer in host `r31`. By default every guest operation is a
+ * load/operate/store sequence; with ::WII_RECOMP_OPT_REGS a block keeps the
+ * GPRs it uses in host r20-r29 (see the contract at the top of
+ * recomp_emit.c).
  *
  * Native forms exist for the integer ALU set listed in ADR 0009 (with
  * record forms, `subfic` and `srawi`), compares, `mfcr`/`mtcrf`, LR/CTR/XER
@@ -45,7 +46,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 40u + 64u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 48u + 64u)
 
 /** @brief Direct exits a block can have (a conditional branch has two). */
 #define WII_RECOMP_MAX_EXITS 2u
@@ -82,7 +83,27 @@ typedef struct wii_recomp_ops
     *  plus the low four FPSCR bits (NI, RN) that C code runs with. The guest
     *  must have no FPSCR exception enabled. */
    uint32_t native_fp;
+   /** ::WII_RECOMP_OPT_REGS and friends; zero emits the plain code. Blocks
+    *  linked to each other must be emitted with the same value. */
+   uint32_t optimise;
 } wii_recomp_ops;
+
+/** @brief Keep guest GPRs in host r20-r29 within a block. */
+#define WII_RECOMP_OPT_REGS 0x1u
+/** @brief Every optimisation in ::wii_recomp_ops.optimise. */
+#define WII_RECOMP_OPT_ALL 0x1u
+
+/** @brief Host registers that cache guest GPRs: r20 to r29. */
+#define WII_RECOMP_CACHE_REGS 10u
+/** @brief The first of them. */
+#define WII_RECOMP_CACHE_FIRST 20u
+
+/** @brief Which guest GPR each cache register holds, at one point in a block. */
+typedef struct wii_recomp_cache
+{
+   int8_t guest[WII_RECOMP_CACHE_REGS]; /**< Guest GPR, or -1 when free. */
+   uint16_t dirty; /**< Bit i: register i is newer than the context. */
+} wii_recomp_cache;
 
 /** @brief Flag in ::wii_recomp_ops.native_fp. */
 #define WII_RECOMP_NATIVE_FP 0x10u
@@ -111,6 +132,8 @@ typedef struct wii_recomp_slow_path
    size_t branch; /**< Word index of the branch that leaves the fast path. */
    size_t resume; /**< Word index to continue at. */
    bool fp_live;  /**< The host FPSCR holds the guest's at that point. */
+   wii_recomp_cache at_branch; /**< Register cache when leaving. */
+   wii_recomp_cache at_resume; /**< Register cache ::resume expects. */
 } wii_recomp_slow_path;
 
 /** @brief Destination for emitted instruction words. */
@@ -139,6 +162,14 @@ typedef struct wii_recomp_emitter
    bool fp_live;
    /** While emitting: ::wii_recomp_ops.native_fp. */
    uint32_t native_fp;
+   /** While emitting: ::wii_recomp_ops.optimise. */
+   uint32_t optimise;
+   /** While emitting: the register cache, and when each entry was used. */
+   wii_recomp_cache cache;
+   uint32_t cache_used[WII_RECOMP_CACHE_REGS];
+   uint32_t cache_clock;
+   /** While emitting: no new registers may be cached (code around calls). */
+   bool cache_frozen;
    /** After a failed emission: index of the instruction that failed. */
    unsigned failed_index;
    /** After a successful emission: instructions written as native code. */

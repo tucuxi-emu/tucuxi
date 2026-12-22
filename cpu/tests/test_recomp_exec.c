@@ -3,6 +3,7 @@
 
 #include <math.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,16 +41,21 @@
 #define SAVED_R30   0x5AFE0030u
 
 static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                      STUB_FP, 0, 0 };
+                                      STUB_FP, 0, 0, 0 };
 /* The same with RAM accesses inline: guest 0x80000000-0x807FFFFF is reached
  * through the uncached window, which stands for a different host address. */
 static const wii_recomp_ops k_inline_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
                                              STUB_FP, TABLE_ADDR,
-                                             WII_RECOMP_NATIVE_FP };
+                                             WII_RECOMP_NATIVE_FP, 0 };
 /* Native arithmetic with every memory access through a helper. */
 static const wii_recomp_ops k_fp_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                         STUB_FP, 0, WII_RECOMP_NATIVE_FP };
+                                         STUB_FP, 0, WII_RECOMP_NATIVE_FP, 0 };
 static unsigned s_memory_calls;
+/* ::wii_recomp_ops.optimise for the blocks under test. */
+static uint32_t s_optimise;
+/* The values every test is run with: plain code, then each set of flags. */
+static const uint32_t k_optimise[] = { 0, WII_RECOMP_OPT_ALL };
+#define SAVED_CACHE 0x5AFE0000u /* plus the register number */
 
 typedef struct exec_side
 {
@@ -200,6 +206,9 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
    host.gpr[3] = MIRROR_ADDR;
    host.gpr[1] = STACK_ADDR;
    host.gpr[30] = SAVED_R30;
+   for (unsigned r = 20; r < 30; r++) {
+      host.gpr[r] = SAVED_CACHE + r;
+   }
    host.lr = EXIT_ADDR;
    WII_CHECK(wii_mem_write(&side->memory, TABLE_ADDR + (0x80000000u >> 23) * 4u,
                            4, 0x40000000u));
@@ -238,6 +247,9 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
    WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
    WII_CHECK_U32(host.gpr[1], STACK_ADDR);
    WII_CHECK_U32(host.gpr[30], SAVED_R30);
+   for (unsigned r = 20; r < 30; r++) {
+      WII_CHECK_U32(host.gpr[r], SAVED_CACHE + r);
+   }
    cpu_from_mirror(&side->memory, &side->cpu);
 }
 
@@ -286,12 +298,18 @@ differential(const uint32_t *program, size_t count, setup_fn setup,
 
    side_init(&ref, program, count, setup);
    run_reference(&ref, steps);
-   for (size_t i = 0; i < WII_ARRAY_SIZE(ops); i++) {
-      exec_side rec;
-      side_init(&rec, program, count, setup);
-      run_recompiled(&rec, emitter, ops[i]);
-      check_same(&ref, &rec);
-      side_free(&rec);
+   /* Plain code last, so the caller sees its emitter counts. */
+   for (size_t o = WII_ARRAY_SIZE(k_optimise); o-- > 0;) {
+      for (size_t i = 0; i < WII_ARRAY_SIZE(ops); i++) {
+         exec_side rec;
+         wii_recomp_ops with = *ops[i];
+
+         with.optimise = k_optimise[o];
+         side_init(&rec, program, count, setup);
+         run_recompiled(&rec, emitter, &with);
+         check_same(&ref, &rec);
+         side_free(&rec);
+      }
    }
    side_free(&ref);
 }
@@ -770,7 +788,9 @@ emit_at(exec_side *side, uint32_t pc, uint32_t code_addr, uint32_t counter,
    WII_CHECK(wii_recomp_discover(&side->memory, pc, &block));
    wii_recomp_emitter_init(emitter, code, WII_ARRAY_SIZE(code));
    emitter->run_counter = counter;
-   WII_CHECK(wii_recomp_emit_block(emitter, &block, &k_ops));
+   wii_recomp_ops ops = k_ops;
+   ops.optimise = s_optimise;
+   WII_CHECK(wii_recomp_emit_block(emitter, &block, &ops));
    for (size_t i = 0; i < emitter->count; i++) {
       WII_CHECK(wii_mem_write(&side->memory, code_addr + (uint32_t) i * 4u,
                               4, code[i]));
@@ -812,6 +832,9 @@ run_chained(exec_side *side, uint32_t entry, int32_t budget)
    host.gpr[3] = MIRROR_ADDR;
    host.gpr[1] = STACK_ADDR;
    host.lr = EXIT_ADDR;
+   for (unsigned r = 20; r < 31; r++) {
+      host.gpr[r] = SAVED_CACHE + r;
+   }
    for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
         steps++) {
       WII_CHECK(host.pc != STUB_LOAD && host.pc != STUB_STORE &&
@@ -820,6 +843,9 @@ run_chained(exec_side *side, uint32_t entry, int32_t budget)
    }
    WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
    WII_CHECK_U32(host.gpr[1], STACK_ADDR);
+   for (unsigned r = 20; r < 31; r++) {
+      WII_CHECK_U32(host.gpr[r], SAVED_CACHE + r);
+   }
    cpu_from_mirror(&side->memory, &side->cpu);
    return (int32_t) get32(&side->memory, offsetof(wii_cpu, recomp_budget));
 }
@@ -887,14 +913,22 @@ check_chained_loop(int32_t budget, unsigned expected_steps,
 WII_TEST(recomp_exec_chained_loop_runs_to_completion)
 {
    /* Five loop iterations, then block B: 12 instructions, all chained. */
-   check_chained_loop(100, 12, 5, 1);
+   for (size_t o = 0; o < WII_ARRAY_SIZE(k_optimise); o++) {
+      s_optimise = k_optimise[o];
+      check_chained_loop(100, 12, 5, 1);
+   }
+   s_optimise = 0;
 }
 
 WII_TEST(recomp_exec_chain_stops_when_budget_runs_out)
 {
    /* Budget 5: A runs at 5, 3 and 1, leaving -1; the third run's exit
     * returns to the dispatcher at A with two iterations still to go. */
-   check_chained_loop(5, 6, 3, 0);
+   for (size_t o = 0; o < WII_ARRAY_SIZE(k_optimise); o++) {
+      s_optimise = k_optimise[o];
+      check_chained_loop(5, 6, 3, 0);
+   }
+   s_optimise = 0;
 }
 
 WII_TEST(recomp_exec_unlinked_exit_returns_with_target_pc)
@@ -908,16 +942,20 @@ WII_TEST(recomp_exec_unlinked_exit_returns_with_target_pc)
    wii_recomp_emitter emitter;
    int32_t left;
 
-   side_init(&ref, program, WII_ARRAY_SIZE(program), setup_loop);
-   side_init(&rec, program, WII_ARRAY_SIZE(program), setup_loop);
-   emit_at(&rec, GUEST_ADDR, CODE_ADDR, 0, &emitter);
-   left = run_chained(&rec, CODE_ADDR, 1000);
-   run_reference(&ref, 2);
-   WII_CHECK_U32((uint32_t) (1000 - left), 2);
-   check_same(&ref, &rec);
-   WII_CHECK_U32(rec.cpu.pc, GUEST_ADDR + 12u);
-   side_free(&ref);
-   side_free(&rec);
+   for (size_t o = 0; o < WII_ARRAY_SIZE(k_optimise); o++) {
+      s_optimise = k_optimise[o];
+      side_init(&ref, program, WII_ARRAY_SIZE(program), setup_loop);
+      side_init(&rec, program, WII_ARRAY_SIZE(program), setup_loop);
+      emit_at(&rec, GUEST_ADDR, CODE_ADDR, 0, &emitter);
+      left = run_chained(&rec, CODE_ADDR, 1000);
+      run_reference(&ref, 2);
+      WII_CHECK_U32((uint32_t) (1000 - left), 2);
+      check_same(&ref, &rec);
+      WII_CHECK_U32(rec.cpu.pc, GUEST_ADDR + 12u);
+      side_free(&ref);
+      side_free(&rec);
+   }
+   s_optimise = 0;
 }
 
 WII_TEST(recomp_link_word_encodes_branch_and_checks_range)
@@ -1217,6 +1255,421 @@ WII_TEST(recomp_exec_enabling_fp_exceptions_leaves_the_block)
 
    differential(program, WII_ARRAY_SIZE(program), setup_fp_arithmetic, 3,
                 &emitter);
+}
+
+/* --- Register cache --- */
+
+/* Registers written earlier in the block must be in the context when a later
+ * access faults, or goes to a helper, or an interpreted instruction reads
+ * them; more of them than the cache holds, so some are evicted. */
+static void
+setup_cache(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_inline(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->gpr[22] = 0x81000000u; /* past the end of MEM1 */
+}
+
+WII_TEST(recomp_exec_cached_registers_are_exact_at_a_fault)
+{
+   const uint32_t program[] = {
+      0x38600001u, /* li r3, 1 */
+      0x38800002u, /* li r4, 2 */
+      0x38A00003u, /* li r5, 3 */
+      0x38C00004u, /* li r6, 4 */
+      0x38E00005u, /* li r7, 5 */
+      0x39000006u, /* li r8, 6 */
+      0x39200007u, /* li r9, 7 */
+      0x39400008u, /* li r10, 8 */
+      0x39600009u, /* li r11, 9 */
+      0x3980000Au, /* li r12, 10 */
+      0x39A0000Bu, /* li r13, 11 (evicts r3) */
+      0x7DC32214u, /* add r14, r3, r4 */
+      0x81F40000u, /* lwz r15, 0(r20) (inline) */
+      0x7E0F1A14u, /* add r16, r15, r3 */
+      0x82340002u, /* lwz r17, 2(r20) (helper) */
+      0x7E518214u, /* add r18, r17, r16 */
+      0x7D720114u, /* adde r11, r18, r0 (interpreter) */
+      0x3A6B0001u, /* addi r19, r11, 1 */
+      0x96750004u, /* stwu r19, 4(r21) */
+      0x86F60004u, /* lwzu r23, 4(r22) -> DSI */
+      0x38600063u, /* li r3, 99 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_cache, 20, &emitter);
+}
+
+/* A load that replaces a register the block already holds, inline and
+ * through the helper, and a store of one just computed. */
+WII_TEST(recomp_exec_cached_registers_follow_helper_loads)
+{
+   const uint32_t program[] = {
+      0x39000001u, /* li r8, 1 */
+      0x39200002u, /* li r9, 2 */
+      0x81140002u, /* lwz r8, 2(r20) (helper) */
+      0x7D484A14u, /* add r10, r8, r9 */
+      0x81340000u, /* lwz r9, 0(r20) */
+      0x7D684A14u, /* add r11, r8, r9 */
+      0x91750003u, /* stw r11, 3(r21) (helper) */
+      0x85940001u, /* lwzu r12, 1(r20) (helper) */
+      0x7DACA214u, /* add r13, r12, r20 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_inline,
+                WII_ARRAY_SIZE(program), &emitter);
+}
+
+/* --- Random blocks --- */
+
+static uint32_t s_random;
+
+static uint32_t
+random_u32(void)
+{
+   s_random ^= s_random << 13;
+   s_random ^= s_random >> 17;
+   s_random ^= s_random << 5;
+   return s_random;
+}
+
+static unsigned
+random_below(unsigned n)
+{
+   return random_u32() % n;
+}
+
+static uint32_t
+random_value(void)
+{
+   static const uint32_t edges[] = {
+      0, 1, 2, 31, 32, 0x7FFFu, 0x8000u, 0x7FFFFFFFu, 0x80000000u,
+      0xFFFFFFFFu, 0xFFFF8000u,
+   };
+   return random_below(3) == 0 ? edges[random_below(WII_ARRAY_SIZE(edges))]
+                               : random_u32();
+}
+
+#define ENC(op, rt, ra, low)                                              \
+   (((uint32_t) (op) << 26) | ((uint32_t) (rt) << 21) |                   \
+    ((uint32_t) (ra) << 16) | ((uint32_t) (low) & 0xFFFFu))
+#define ENC_X(rt, ra, rb, xo, rc)                                         \
+   ENC(31, rt, ra, ((rb) << 11) | ((xo) << 1) | (rc))
+
+/* r0 and r3-r18 hold data and are written; r20-r25 are bases, r26-r28 small
+ * indexes; only update forms write a base. */
+static unsigned
+random_data(void)
+{
+   const unsigned r = random_below(17);
+   /* Favour a few, so values are reused. */
+   return random_below(2) ? 3u + random_below(4) : r == 16 ? 0u : 3u + r;
+}
+
+static unsigned
+random_source(void)
+{
+   return random_below(5) ? random_data() : random_below(32);
+}
+
+static uint32_t
+random_alu(void)
+{
+   const unsigned d = random_data();
+   const unsigned a = random_source();
+   const unsigned b = random_source();
+   const unsigned rc = random_below(4) == 0;
+   const unsigned field = random_below(3) ? 0 : random_below(8);
+
+   switch (random_below(12)) {
+   case 0: { /* addi, addis */
+      return ENC(14 + random_below(2), d, random_below(4) ? a : 0,
+                 random_value());
+   }
+   case 1: { /* mulli, subfic, addic, addic. */
+      static const unsigned op[] = { 7, 8, 12, 13 };
+      return ENC(op[random_below(4)], d, a, random_value());
+   }
+   case 2: /* ori .. andis. */
+      return ENC(24 + random_below(6), a, d, random_value());
+   case 3: { /* two sources, result in rD */
+      static const unsigned xo[] = { 8, 10, 11, 40, 75, 235, 266 };
+      return ENC_X(d, a, b, xo[random_below(7)], rc);
+   }
+   case 4: { /* two sources, result in rA */
+      static const unsigned xo[] = { 24, 28, 60, 124, 284, 316, 412, 444, 476,
+                                     536, 792 };
+      return ENC_X(a, d, b, xo[random_below(11)], rc);
+   }
+   case 5: { /* one source */
+      static const unsigned xo[] = { 26, 922, 954 };
+      return random_below(4) ? ENC_X(a, d, 0, xo[random_below(3)], rc)
+                             : ENC_X(d, a, 0, 104, rc); /* neg */
+   }
+   case 6: { /* rlwimi, rlwinm, rlwnm */
+      static const unsigned op[] = { 20, 21, 23 };
+      const unsigned which = op[random_below(3)];
+      return ENC(which, a, d,
+                 ((which == 23 ? b : random_below(32)) << 11) |
+                 (random_below(32) << 6) | (random_below(32) << 1) | rc);
+   }
+   case 7: /* srawi */
+      return ENC_X(a, d, random_below(32), 824, rc);
+   case 8: /* cmpli, cmpi */
+   case 9:
+      return ENC(10 + random_below(2), field << 2, a,
+                 random_below(2) ? random_below(4) : random_value());
+   case 10: /* cmp, cmpl */
+      return ENC_X(field << 2, a, b, random_below(2) ? 32 : 0, 0);
+   default:
+      switch (random_below(4)) {
+      case 0: /* mfcr */
+         return ENC_X(d, 0, 0, 19, 0);
+      case 1: /* mtcrf */
+         return ENC(31, a, 0, (random_below(256) << 12) | (144 << 1));
+      case 2: { /* mfspr XER, LR, CTR */
+         static const unsigned spr[] = { 1, 8, 9 };
+         return ENC_X(d, spr[random_below(3)], 0, 339, 0);
+      }
+      default: { /* mtspr */
+         static const unsigned spr[] = { 1, 8, 9 };
+         return ENC_X(a, spr[random_below(3)], 0, 467, 0);
+      }
+      }
+   }
+}
+
+static uint32_t
+random_memory(void)
+{
+   const unsigned base = 20 + random_below(6);
+   const unsigned index = 26 + random_below(3);
+   int32_t d = (int32_t) random_below(33) - 16;
+
+   if (random_below(3)) {
+      d *= 4; /* mostly aligned */
+   }
+   if (random_below(5) == 0) { /* FP */
+      const unsigned fr = random_below(8);
+      const unsigned op = 48 + random_below(8);
+      if (random_below(6) == 0) {
+         return ENC_X(fr, base, index, 983, 0); /* stfiwx */
+      }
+      if (random_below(3) == 0) {
+         return ENC_X(fr, base, index, 535 + 32 * (op - 48), 0);
+      }
+      return ENC(op, fr, base, d);
+   }
+   const bool indexed = random_below(3) == 0;
+   const unsigned which = random_below(14); /* lwz .. sthu */
+   const unsigned op = 32 + which;
+   const bool load = op < 36 || (op >= 40 && op < 44);
+   const bool update = (op & 1u) != 0;
+   unsigned rt = load ? random_data() : random_source();
+
+   if (load && update && rt == base) {
+      rt = 3;
+   }
+   if (indexed) {
+      static const unsigned xo[] = { 23, 55, 87, 119, 151, 183, 215, 247, 279,
+                                     311, 343, 375, 407, 439 };
+      if (!update && random_below(5) == 0) {
+         return ENC_X(rt, 0, base, xo[which], 0); /* RA = 0 */
+      }
+      return ENC_X(rt, base, index, xo[which], 0);
+   }
+   return ENC(op, rt, !update && random_below(16) == 0 ? 0 : base, d);
+}
+
+/* Instructions that run in the interpreter between native ones. */
+static uint32_t
+random_other(void)
+{
+   const unsigned d = random_data();
+
+   switch (random_below(4)) {
+   case 0:
+      return ENC_X(d, random_source(), random_source(), 138, 0); /* adde */
+   case 1:
+      return 0x4CC63182u; /* crxor 6,6,6 */
+   case 2:
+      return ENC(46, 29, 20 + random_below(6), 4 * random_below(8)); /* lmw */
+   default:
+      return ENC(47, 18, 20 + random_below(6), 4 * random_below(8)); /* stmw */
+   }
+}
+
+static unsigned
+random_program(uint32_t *program)
+{
+   const unsigned body = 1 + random_below(random_below(4) ? 16 : 56);
+   const unsigned memory = random_below(4); /* share of accesses */
+
+   for (unsigned i = 0; i < body; i++) {
+      program[i] = random_below(20) == 0 ? random_other()
+                 : random_below(8) < memory ? random_memory() : random_alu();
+      /* A compare just before the branch is the common shape. */
+      if (i + 1 == body && random_below(2)) {
+         program[i] = ENC(11, 0, random_source(), random_below(4));
+      }
+   }
+   switch (random_below(8)) {
+   case 0:
+      program[body] = 0x4E800020u; /* blr */
+      break;
+   case 1:
+      program[body] = 0x48000040u | random_below(2); /* b, bl */
+      break;
+   case 2: { /* bdnz, bdz */
+      program[body] = ENC(16, 16 + 2 * random_below(2), 0,
+                          0x40 | random_below(2));
+      break;
+   }
+   default: /* bc on a CR bit, mostly of CR0 */
+      program[body] = ENC(16, random_below(2) ? 12 : 4,
+                          random_below(3) ? random_below(4) : random_below(32),
+                          0x40 | random_below(2));
+      break;
+   }
+   return body + 1;
+}
+
+static uint32_t
+random_address(void)
+{
+   const uint32_t offset = 0x400u + random_below(0x100) * 4u +
+                           (random_below(4) ? 0u : random_below(4));
+
+   switch (random_below(24)) {
+   case 0:
+      return 0x81000000u + offset; /* unmapped */
+   case 1:
+      return 0xCC006000u + offset; /* device registers */
+   case 2:
+      return 0xC0000000u + (DATA_ADDR & 0x00FFFFFFu) + offset; /* uncached */
+   case 3:
+      return (DATA_ADDR & 0x00FFFFFFu) + offset; /* physical */
+   default:
+      return DATA_ADDR + offset;
+   }
+}
+
+static uint32_t s_case_seed;
+
+static void
+setup_random(wii_cpu *cpu, wii_memory *memory)
+{
+   const uint32_t saved = s_random;
+
+   s_random = s_case_seed;
+   wii_cpu_set_guest_mode(cpu, random_below(2) != 0);
+   for (unsigned i = 0; i < 32; i++) {
+      cpu->gpr[i] = random_value();
+   }
+   for (unsigned i = 20; i < 26; i++) {
+      cpu->gpr[i] = random_address();
+   }
+   for (unsigned i = 26; i < 29; i++) {
+      cpu->gpr[i] = random_below(17) * 4u + (random_below(4) ? 0u : 1u);
+   }
+   for (unsigned i = 0; i < 8; i++) {
+      cpu->fpr[i] = (double) (int32_t) random_u32() / 16.0;
+      cpu->ps1[i] = i;
+   }
+   cpu->cr = random_u32();
+   cpu->xer = random_u32() & 0xE0000000u;
+   cpu->ctr = random_below(2) ? 1u : random_u32();
+   cpu->lr = random_u32() & ~3u;
+   for (uint32_t i = 0; i < 0x1000u; i += 4u) {
+      WII_CHECK(wii_mem_write(memory, DATA_ADDR + i, 4, random_u32()));
+   }
+   s_random = saved;
+}
+
+/* The interpreter runs the block, until a fault or halt takes it elsewhere. */
+static void
+run_reference_block(exec_side *side, unsigned count)
+{
+   for (unsigned i = 0; i < count && side->cpu.halt == WII_HALT_NONE; i++) {
+      if (side->cpu.pc != GUEST_ADDR + i * 4u) {
+         return;
+      }
+      wii_cpu_step(&side->cpu);
+   }
+}
+
+static void
+check_random_blocks(uint32_t seed, unsigned cases)
+{
+   const wii_recomp_ops *const ops[] = { &k_inline_ops, &k_fp_ops };
+   unsigned faults = 0;
+
+   s_random = seed;
+   for (unsigned n = 0; n < cases; n++) {
+      uint32_t program[WII_RECOMP_MAX_BLOCK];
+      const unsigned count = random_program(program);
+      exec_side ref;
+      wii_recomp_block block;
+
+      s_case_seed = random_u32() | 1u;
+      side_init(&ref, program, count, setup_random);
+      WII_CHECK(wii_recomp_discover(&ref.memory, GUEST_ADDR, &block));
+      run_reference_block(&ref, block.count);
+      faults += ref.cpu.exception_count != 0 || ref.cpu.halt != WII_HALT_NONE;
+      for (size_t o = 0; o < WII_ARRAY_SIZE(k_optimise); o++) {
+         for (size_t i = 0; i < WII_ARRAY_SIZE(ops); i++) {
+            exec_side rec;
+            wii_recomp_emitter emitter;
+            wii_recomp_ops with = *ops[i];
+            bool same;
+
+            with.optimise = k_optimise[o];
+            side_init(&rec, program, count, setup_random);
+            run_recompiled(&rec, &emitter, &with);
+            same = memcmp(ref.cpu.gpr, rec.cpu.gpr, sizeof(ref.cpu.gpr)) == 0 &&
+                   ref.cpu.cr == rec.cpu.cr && ref.cpu.xer == rec.cpu.xer &&
+                   ref.cpu.pc == rec.cpu.pc && ref.cpu.halt == rec.cpu.halt;
+            check_same(&ref, &rec);
+            /* Low memory, guest code and data; the harness's own code and
+             * stubs lie above. */
+            same = same && memcmp(ref.mem1, rec.mem1, EXIT_ADDR & 0xFFFFFu) == 0 &&
+                   memcmp(ref.mem1 + 0x8000, rec.mem1 + 0x8000, 0x8000) == 0;
+            WII_CHECK(same);
+            if (!same) {
+               for (unsigned r = 0; r < 32; r++) {
+                  if (ref.cpu.gpr[r] != rec.cpu.gpr[r]) {
+                     fprintf(stderr, "r%u %08X != %08X\n", r, rec.cpu.gpr[r],
+                             ref.cpu.gpr[r]);
+                  }
+               }
+               fprintf(stderr, "cr %08X %08X xer %08X %08X pc %08X %08X\n",
+                       rec.cpu.cr, ref.cpu.cr, rec.cpu.xer, ref.cpu.xer,
+                       rec.cpu.pc, ref.cpu.pc);
+               fprintf(stderr, "random block %u, seed %08X, optimise %u, "
+                       "ops %zu, %u words:\n", n, seed, with.optimise, i,
+                       block.count);
+               for (unsigned w = 0; w < block.count; w++) {
+                  fprintf(stderr, "  %08X\n", program[w]);
+               }
+               side_free(&rec);
+               side_free(&ref);
+               return;
+            }
+            side_free(&rec);
+         }
+      }
+      side_free(&ref);
+   }
+   /* Both outcomes are exercised. */
+   WII_CHECK(faults > cases / 20 && faults < cases * 3 / 4);
+}
+
+WII_TEST(recomp_exec_random_blocks_match_interpreter)
+{
+   check_random_blocks(0x1D872B41u, 1500);
 }
 
 static void

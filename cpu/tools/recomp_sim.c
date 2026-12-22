@@ -33,9 +33,10 @@
  * the emitted code loops. */
 #define SIM_MAX_HOST_STEPS 1000000u
 
-static const wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
+static wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
                                           SIM_FP, SIM_TABLE,
-                                          WII_RECOMP_NATIVE_FP };
+                                          WII_RECOMP_NATIVE_FP,
+                                          WII_RECOMP_OPT_ALL };
 
 bool
 recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
@@ -44,6 +45,10 @@ recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
 
    memset(sim, 0, sizeof(*sim));
    sim->guest = guest;
+   /* WII_RECOMP_OPT=<bits> selects ::wii_recomp_ops.optimise. */
+   const char *opt = getenv("WII_RECOMP_OPT");
+   k_sim_ops.optimise = opt ? (uint32_t) strtoul(opt, NULL, 0)
+                            : WII_RECOMP_OPT_ALL;
    sim->mem1 = calloc(1, SIM_MEM_SIZE);
    sim->mem2 = calloc(1, 0x10000);
    if (!sim->mem1 || !sim->mem2 ||
@@ -336,6 +341,9 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
    host->gpr[3] = SIM_MIRROR;
    host->gpr[30] = SIM_SAVED;
    host->lr = SIM_EXIT;
+   for (unsigned r = 20; r < 30; r++) {
+      host->gpr[r] = SIM_SAVED + r;
+   }
 
    for (unsigned steps = 0; host->pc != SIM_EXIT; steps++) {
       if (steps >= SIM_MAX_HOST_STEPS) {
@@ -359,6 +367,13 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
       }
    }
    guest_from_mirror(sim);
+   for (unsigned r = 20; r < 30; r++) {
+      if (host->gpr[r] != SIM_SAVED + r) {
+         fprintf(stderr, "recomp sim: block %08X left r%u=%08X\n", entry->pc,
+                 r, host->gpr[r]);
+         return false;
+      }
+   }
    if (host->gpr[1] != SIM_STACK || host->gpr[30] != SIM_SAVED) {
       fprintf(stderr, "recomp sim: block %08X left r1=%08X r30=%08X\n",
               entry->pc, host->gpr[1], host->gpr[30]);
