@@ -72,6 +72,7 @@ reset_hid(wii_bt_remote *remote)
    /* A sentinel, so the first update after a mode is set sends a report. */
    remote->last_sequence = 0xFFFFFFFFu;
    remote->reports_sent = 0;
+   remote->status_sent = false;
 }
 
 void
@@ -663,6 +664,39 @@ eeprom_byte(uint32_t address)
    return 0;
 }
 
+/* A Nunchuk's identifier and calibration (WiiBrew "Wiimote/Extension
+ * Controllers"): 0 g and 1 g for each axis with their low bits, then the
+ * stick's largest, smallest and centre value for x and for y. They are the
+ * model's units, WII_WPAD_NUNCHUK_ACCEL_1G and WII_WPAD_STICK_MAX. */
+static const uint8_t s_nunchuk_identifier[6] = {0x00, 0x00, 0xA4, 0x20, 0x00, 0x00};
+static const uint8_t s_nunchuk_calibration[14] = {
+   0x80, 0x80, 0x80, 0x00, 0xB3, 0xB3, 0xB3, 0x00, 0xE0, 0x20, 0x80, 0xE0, 0x20, 0x80,
+};
+
+/* The extension's registers, 0xA40000-0xA400FF. */
+static uint8_t
+nunchuk_byte(const wii_bt_remote *remote, uint8_t address)
+{
+   if (address < sizeof(remote->nunchuk_data)) {
+      return remote->nunchuk_data[address];
+   }
+   if (address >= 0x20u && address < 0x40u) { /* the calibration, twice */
+      const unsigned at = address & 0x0Fu;
+      if (at < sizeof(s_nunchuk_calibration)) {
+         return s_nunchuk_calibration[at];
+      }
+      uint8_t sum = at == 14u ? 0x55u : 0xAAu;
+      for (unsigned i = 0; i < sizeof(s_nunchuk_calibration); i++) {
+         sum = (uint8_t) (sum + s_nunchuk_calibration[i]);
+      }
+      return sum;
+   }
+   if (address >= 0xFAu) {
+      return s_nunchuk_identifier[address - 0xFAu];
+   }
+   return 0;
+}
+
 static bool
 send_hidp(wii_bt *bt, const wii_bt_remote *remote, const wii_bt_remote_channel *channel,
           uint8_t header, const uint8_t *data, size_t length)
@@ -773,10 +807,47 @@ build_ir(uint8_t *data, unsigned length, const wii_wpad_slot *slot)
    }
 }
 
+/* The Nunchuk's data: stick, the accelerometer's high eight bits, and a
+ * byte with its low bits and the buttons, which read 0 while held. */
+static void
+build_nunchuk(uint8_t data[6], const wii_wpad_slot *slot)
+{
+   const uint16_t x = raw_accel(slot->extension_accel[0]);
+   const uint16_t y = raw_accel(slot->extension_accel[1]);
+   const uint16_t z = raw_accel(slot->extension_accel[2]);
+   data[0] = (uint8_t) (0x80 + slot->stick[0]);
+   data[1] = (uint8_t) (0x80 + slot->stick[1]);
+   data[2] = (uint8_t) (x >> 2);
+   data[3] = (uint8_t) (y >> 2);
+   data[4] = (uint8_t) (z >> 2);
+   data[5] = (uint8_t) ((~slot->extension_buttons &
+                         (WII_WPAD_EXT_BUTTON_Z | WII_WPAD_EXT_BUTTON_C)) |
+                        ((x & 0x03u) << 2) | ((y & 0x03u) << 4) | ((z & 0x03u) << 6));
+}
+
+/* Input report 0x20: buttons, LEDs and flags, battery. */
+static void
+hidp_send_status(wii_bt *bt, wii_bt_remote *remote)
+{
+   uint8_t report[7];
+   report[0] = 0x20;
+   core_buttons(report + 1, remote->last_buttons);
+   report[3] = (uint8_t) (((remote->leds & 0x0Fu) << 4) |
+                          (remote->ir_enable == 0x03u ? 0x08u : 0u) |
+                          (remote->nunchuk ? 0x02u : 0u));
+   report[4] = 0;
+   report[5] = 0;
+   report[6] = 0xC0u;
+   const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+   send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
+             sizeof(report));
+   remote->status_sent = true;
+}
+
 /* Data reports 0x30-0x37 (WiiBrew "Wiimote", data reporting): core buttons,
  * then in order the accelerometer (3 bytes), IR and extension bytes each
- * mode carries. The IR bytes are all ones while the camera is off, and no
- * extension is plugged in (zeros). */
+ * mode carries. The IR bytes are all ones while the camera is off, and the
+ * extension bytes zero while none is plugged in and past its data. */
 static bool
 report_layout(uint8_t mode, unsigned *accel, unsigned *ir, unsigned *extension)
 {
@@ -827,6 +898,9 @@ hidp_send_data(wii_bt *bt, wii_bt_remote *remote, const wii_wpad_slot *slot)
    }
    data += ir;
    memset(data, 0x00, extension);
+   if (extension && remote->nunchuk) {
+      memcpy(data, remote->nunchuk_data, sizeof(remote->nunchuk_data));
+   }
    data += extension;
    send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
              (size_t) (data - report));
@@ -883,22 +957,11 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
          hidp_ack(bt, remote, id);
       }
       break;
-   case 0x15: { /* status request */
+   case 0x15: /* status request */
       /* The input state comes from the update call; answer with what we
        * know: buttons are read at update time, so use the last report. */
-      uint8_t report[7];
-      report[0] = 0x20;
-      core_buttons(report + 1, remote->last_buttons);
-      report[3] = (uint8_t) (((remote->leds & 0x0Fu) << 4) |
-                             (remote->ir_enable == 0x03u ? 0x08u : 0u));
-      report[4] = 0;
-      report[5] = 0;
-      report[6] = 0xC0u;
-      const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
-      send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
-                sizeof(report));
+      hidp_send_status(bt, remote);
       break;
-   }
    case 0x17: /* read data */
       if (length >= 7) {
          const uint32_t address = ((uint32_t) data[1] << 24) | ((uint32_t) data[2] << 16) |
@@ -910,11 +973,13 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
           * with error 8, and the extension's registers (0xA4xxxx) with
           * error 7 while none is plugged in. Either way one report. */
          uint8_t error = 0;
+         const bool extension = (data[1] & 0x04u) != 0 &&
+                                ((address >> 16) & 0xFFu) == 0xA4u;
          if ((data[1] & 0x04u) == 0) {
             if ((address & 0xFFFFu) + size > 0x1700u) {
                error = 8;
             }
-         } else if (((address >> 16) & 0xFFu) == 0xA4u) {
+         } else if (extension && !remote->nunchuk) {
             error = 7;
          }
          if (error) {
@@ -944,7 +1009,8 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
             report[4] = (uint8_t) ((at >> 8) & 0xFFu);
             report[5] = (uint8_t) (at & 0xFFu);
             for (uint32_t i = 0; i < chunk; i++) {
-               report[6 + i] = eeprom_byte(at + i);
+               report[6 + i] = extension ? nunchuk_byte(remote, (uint8_t) (at + i))
+                                         : eeprom_byte(at + i);
             }
             send_hidp(bt, remote, channel, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
                       sizeof(report));
@@ -1080,6 +1146,38 @@ input_changed(const wii_bt_remote *remote, const wii_wpad_slot *slot)
           remote->last_ir[1] != slot->ir[1];
 }
 
+/* Whether a Nunchuk was plugged in or pulled out since the host was told.
+ * Other extensions are not emulated: the host sees none. */
+static bool
+nunchuk_changed(const wii_bt_remote *remote, const wii_wpad *wpad)
+{
+   if (remote->slot >= WII_WPAD_MAX_SLOTS) {
+      return false;
+   }
+   const wii_wpad_slot *slot = &wpad->slots[remote->slot];
+   return slot->connected &&
+          remote->nunchuk != (slot->extension == WII_WPAD_EXT_NUNCHUK);
+}
+
+/* Take over the Nunchuk's state. A host that already knows about the
+ * remote's extension is told of a change by a status report, after which a
+ * remote sends no data until the host sets the report mode again. */
+static void
+update_nunchuk(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
+{
+   if (remote->slot >= WII_WPAD_MAX_SLOTS) {
+      return;
+   }
+   if (nunchuk_changed(remote, wpad)) {
+      remote->nunchuk = !remote->nunchuk;
+      if (remote->connected && remote->status_sent) {
+         remote->report_mode = 0;
+         hidp_send_status(bt, remote);
+      }
+   }
+   build_nunchuk(remote->nunchuk_data, &wpad->slots[remote->slot]);
+}
+
 uint64_t
 wii_bt_remote_next_update(const wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
 {
@@ -1088,6 +1186,9 @@ wii_bt_remote_next_update(const wii_bt *bt, wii_bt_remote *remote, const wii_wpa
    }
    /* Each test mirrors one in page_host, open_hid_channels and
     * wii_bt_remote_update below; keep them together. */
+   if (wpad && nunchuk_changed(remote, wpad)) {
+      return 0;
+   }
    if (!remote->connected) {
       return remote->enabled && !remote->paging && !remote->refused &&
                    (bt->scan_enable & 0x02u) != 0
@@ -1125,6 +1226,9 @@ wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
 {
    if (!bt || !remote) {
       return;
+   }
+   if (wpad) {
+      update_nunchuk(bt, remote, wpad);
    }
    if (!remote->connected) {
       page_host(bt, remote);

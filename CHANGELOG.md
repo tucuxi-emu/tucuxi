@@ -36,6 +36,11 @@ semantic versioning once there is a release to version.
   copied part as a texture until the guest writes another image to its
   address. A frame with such a copy is no longer dropped when the next one
   finishes before it is shown. Wii-Tac-Toe makes its board this way.
+- The Nunchuk. The virtual Wii Remote identifies one, reports its stick,
+  accelerometer and C and Z buttons, and tells the guest when it is plugged
+  in or pulled out. On the Wii U it comes from a real Nunchuk. `run_guest`
+  takes `WII_WPAD_NUNCHUK=<x>,<y>[,<buttons>[,<n>]]`. WiiDoom can be played
+  with it on the host.
 
 ### Changed
 

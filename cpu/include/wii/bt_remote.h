@@ -106,6 +106,12 @@ typedef struct wii_bt_remote
    bool opening_channels;
    /** Identifier of the last L2CAP request the remote sent. */
    uint8_t signal_ident;
+   /** True when a Nunchuk is plugged in, as far as the host was told. */
+   bool nunchuk;
+   /** The Nunchuk's six data bytes, as the last update left them. */
+   uint8_t nunchuk_data[6];
+   /** True once the host has had a status report on this link. */
+   bool status_sent;
    /** Timebase at which a continuous report is next due. */
    uint64_t next_report_tb;
 } wii_bt_remote;

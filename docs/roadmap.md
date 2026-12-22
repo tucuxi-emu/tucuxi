@@ -33,8 +33,9 @@ retail software needs, and is easier to debug.
    ([ADR 0015](decisions/0015-homebrew-dsp-mixers.md)), which covers the
    listed programs seen to load a DSP program. The Wii U plays the
    result; it still has to be heard with each program.
-4. **Input.** The pointer and acceleration (done for the GamePad), then the gyroscope as a Wii MotionPlus, the Nunchuk and the Classic
-   Controller.
+4. **Input.** The pointer and acceleration (done for the GamePad), the Nunchuk
+   (emulated, not yet tried on a Wii U), then the gyroscope as a Wii MotionPlus
+   and the Classic Controller.
 5. **LibreShop.** Version 0.3's network configuration, and downloads that end
    with a reset.
 
@@ -108,7 +109,8 @@ floating point and paired singles.
 **Goal:** a guest program's own WPAD code (libogc's, and later a game's)
 reads a Wii Remote. Buttons work on a Wii U, from the GamePad or a
 real Wii Remote. The pointer and acceleration work too, from the GamePad's
-touchscreen and tilt; the gyroscope and extensions do not yet.
+touchscreen and tilt. A Nunchuk is emulated but not yet tried on a Wii U; the
+gyroscope and the Classic Controller are not emulated.
 
 **Exit criterion:** a libogc program reads buttons, the accelerometer and IR
 from a Wii Remote or the GamePad through `WPAD_ReadPending` on a Wii U.

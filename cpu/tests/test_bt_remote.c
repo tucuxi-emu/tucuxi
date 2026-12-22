@@ -1247,3 +1247,146 @@ WII_TEST(bt_controller_returns_acl_buffers)
       WII_CHECK(wii_bt_pop(&bt.acl_in, packet, sizeof(packet), &length));
    }
 }
+
+static void
+read_memory(wii_bt *bt, uint16_t intr, uint32_t address, uint8_t size, uint8_t *out)
+{
+   const uint8_t read[] = {0xA2, 0x17, (uint8_t) (address >> 24), (uint8_t) (address >> 16),
+                           (uint8_t) (address >> 8), (uint8_t) address, 0x00, size};
+   WII_CHECK(send_hid(bt, intr, read, sizeof(read)));
+   for (unsigned done = 0; done < size; done += 16u) {
+      uint8_t packet[WII_BT_ACL_MAX];
+      size_t payload_length = 0;
+      const unsigned chunk = size - done < 16u ? size - done : 16u;
+      const uint8_t *reply = pop_hid(bt, HOST_INTR_CID, packet, &payload_length);
+      WII_CHECK_U32(reply[1], 0x21u);
+      WII_CHECK_U32(reply[4], (chunk - 1u) << 4); /* size - 1, no error */
+      memcpy(out + done, reply + 7, chunk);
+   }
+}
+
+/* A plugged-in Nunchuk (WiiBrew "Wiimote/Extension Controllers"): bit 1 of
+ * the status report's flags, the identifier 00 00 A4 20 00 00 at 0xA400FA,
+ * and its calibration at 0xA40020 with a copy at 0xA40030. libogc reads all
+ * of 0xA40020-0xA400FF at once. */
+WII_TEST(bt_remote_identifies_a_nunchuk)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   WII_CHECK(wii_wpad_set_extension(&wpad, 0, WII_WPAD_EXT_NUNCHUK, 0));
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == 0);
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   /* Plugged in before the host asked: nothing to announce. */
+   WII_CHECK_U32(bt.acl_in.count, 0u);
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   const uint8_t status[] = {0xA2, 0x15, 0x00};
+   WII_CHECK(send_hid(&bt, intr, status, sizeof(status)));
+   const uint8_t *reply = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(reply[1], 0x20u);
+   WII_CHECK_U32(reply[4] & 0x02u, 0x02u);
+
+   uint8_t registers[224];
+   read_memory(&bt, intr, 0x04A40020u, sizeof(registers), registers);
+   static const uint8_t calibration[14] = {
+      0x80, 0x80, 0x80, 0x00,             /* 0 g */
+      0xB3, 0xB3, 0xB3, 0x00,             /* 1 g: 204 of ten bits more */
+      0xE0, 0x20, 0x80, 0xE0, 0x20, 0x80, /* stick: max, min, centre */
+   };
+   WII_CHECK(memcmp(registers, calibration, sizeof(calibration)) == 0);
+   uint8_t sum = 0;
+   for (unsigned i = 0; i < sizeof(calibration); i++) {
+      sum = (uint8_t) (sum + calibration[i]);
+   }
+   WII_CHECK_U32(registers[14], (uint8_t) (sum + 0x55u));
+   WII_CHECK_U32(registers[15], (uint8_t) (sum + 0xAAu));
+   WII_CHECK(memcmp(registers, registers + 16, 16) == 0);
+   static const uint8_t identifier[6] = {0x00, 0x00, 0xA4, 0x20, 0x00, 0x00};
+   WII_CHECK(memcmp(registers + 0xDA, identifier, sizeof(identifier)) == 0);
+}
+
+/* The Nunchuk's six bytes: stick x and y, the accelerometer's high eight
+ * bits, then its low bits with the C and Z buttons, which read 0 while
+ * held. They end the data report, whatever comes before them. */
+WII_TEST(bt_remote_reports_a_nunchuk)
+{
+   static const struct
+   {
+      uint8_t mode;
+      size_t at; /* offset in the payload */
+   } cases[] = {{0x32u, 4u}, {0x34u, 4u}, {0x35u, 7u}, {0x36u, 14u}, {0x37u, 17u}};
+   for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+      wii_bt bt;
+      wii_bt_remote remote;
+      wii_wpad wpad;
+      wii_wpad_init(&wpad);
+      WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+      connect_test_remote(&bt, &remote);
+      const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+      const wii_wpad_nunchuk held = {WII_WPAD_EXT_BUTTON_Z, {96, -96}, {1, -2, 204}};
+      WII_CHECK(wii_wpad_set_nunchuk(&wpad, 0, &held));
+      const uint8_t set_mode[] = {0xA2, 0x12, 0x00, cases[i].mode};
+      WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+      wii_bt_remote_update(&bt, &remote, &wpad);
+
+      uint8_t packet[WII_BT_ACL_MAX];
+      size_t payload_length = 0;
+      const uint8_t *report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+      WII_CHECK_U32(report[1], cases[i].mode);
+      /* Ten bits: x 0x201, y 0x1FE, z 0x2CC. C is up (1), Z held (0). */
+      static const uint8_t expected[6] = {0xE0, 0x20, 0x80, 0x7F, 0xB3,
+                                          0x02u | (1u << 2) | (2u << 4) | (0u << 6)};
+      WII_CHECK(memcmp(report + cases[i].at, expected, sizeof(expected)) == 0);
+
+      uint8_t live[6];
+      read_memory(&bt, intr, 0x04A40000u, sizeof(live), live);
+      WII_CHECK(memcmp(live, expected, sizeof(expected)) == 0);
+   }
+}
+
+/* Plugging or unplugging sends a status report nobody asked for, and the
+ * remote then sends no data until the host sets the report mode again
+ * (WiiBrew "Wiimote", 0x20). */
+WII_TEST(bt_remote_announces_a_nunchuk_coming_and_going)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   const uint8_t status[] = {0xA2, 0x15, 0x00};
+   WII_CHECK(send_hid(&bt, intr, status, sizeof(status)));
+   const uint8_t *report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(report[4] & 0x02u, 0u);
+
+   for (int plugged = 1; plugged >= 0; plugged--) {
+      const uint8_t set_mode[] = {0xA2, 0x12, 0x00, 0x32};
+      WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+      WII_CHECK(wii_wpad_set_extension(
+         &wpad, 0, plugged ? WII_WPAD_EXT_NUNCHUK : WII_WPAD_EXT_NONE, 0));
+      WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == 0);
+      wii_bt_remote_update(&bt, &remote, &wpad);
+      report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+      WII_CHECK_U32(report[1], 0x20u);
+      WII_CHECK_U32(report[4] & 0x02u, plugged ? 0x02u : 0u);
+      WII_CHECK_U32(bt.acl_in.count, 0u);
+
+      WII_CHECK(wii_wpad_set_buttons(&wpad, 0, plugged ? WII_WPAD_BUTTON_A : 0));
+      wii_bt_remote_update(&bt, &remote, &wpad);
+      WII_CHECK_U32(bt.acl_in.count, 0u);
+      WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+      wii_bt_remote_update(&bt, &remote, &wpad);
+      report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+      WII_CHECK_U32(report[1], 0x32u);
+   }
+}
