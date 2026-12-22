@@ -466,8 +466,6 @@ IOS services, REL loading, disc boot and recompiler speed are still open.
 
 ## Recommended next action
 
-0.4.0 is released. 0.5.0 is about speed (see the
-[roadmap](roadmap.md#release-plan)). First measure `gx_cpu_bench` and the
-programs last run on older builds (Terri-Fried, Flapwii Bird, ASCII Odyssey,
-240p Test Suite) again, then make the small fixes the profiles point to, a few
-at a time.
+0.4.0 is released. Choose what 0.5.0 is about ([roadmap](roadmap.md#release-plan)).
+Speed is not a release of its own: the [known slow spots](performance.md) are
+fixed when other work reaches that part of the code.

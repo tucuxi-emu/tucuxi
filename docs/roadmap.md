@@ -10,15 +10,19 @@ progress is in [`progress.md`](progress.md). This page is the overview.
 
 ## Release plan
 
-This plan is tentative. The order is homebrew first, then speed, then retail
-software: homebrew uses the same graphics, input, sound and IOS code that
-retail software needs, and is easier to debug.
+This plan is tentative. The order is homebrew first, then retail software:
+homebrew uses the same graphics, input, sound and IOS code that retail software
+needs, and is easier to debug.
+
+Speed (M2) is not a release of its own. The [known slow spots](performance.md)
+are fixed when other work reaches that part of the code, so that nothing is
+written twice.
 
 | Release | Focus | Ready when |
 |---|---|---|
 | 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | 15 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U |
-| 0.5.0 | Speed (M2) | `gx_cpu_bench` reaches 60 fps, and most simple homebrew runs at a comfortable speed |
-| 0.6.0 to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set after 0.5.0 |
+| 0.5.0 | To be decided | to be decided |
+| Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
 
 ### Work for 0.4.0
 
@@ -43,9 +47,10 @@ Two rules keep the releases apart without blocking either:
 
 - **Speed work in 0.4.0** is limited to faults that stop a listed program
   from being usable, such as the slow 64-bit timer arithmetic that holds up
-  Flapwii Bird. General speed work waits for 0.5.0.
+  Flapwii Bird. Other speed work goes with changes to the same code
+  ([known slow spots](performance.md)).
 - **Retail software** is checked once per release, by booting a WiiWare title
-  on the host VM. That shows early if a change, the 0.5.0 speed work
+  on the host VM. That shows early if a change, speed work
   especially, would not suit it.
 
 ## Milestones
