@@ -72,7 +72,6 @@ Doxygen.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.
 - [ ] Play the audio DMA's blocks on the Wii U (`wii_dsp_set_audio_sink()`).
-- [ ] Check on a Wii U that Tetwiis starts a game, as it does on the host.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
