@@ -126,6 +126,15 @@ wii_homebrew_parse_meta(const char *xml, size_t size, wii_homebrew_meta *meta)
    (void) element(app, end, "version", meta->version, sizeof(meta->version), NULL);
    (void) element(app, end, "short_description", meta->short_description,
                   sizeof(meta->short_description), NULL);
+   /* element() skips this one, so that tags quoted in it are not taken for
+    * the app's own. */
+   static const char long_open[] = "<long_description>";
+   const char *text = find(app, end, long_open);
+   const char *text_end = text ? find(text, end, "</long_description>") : NULL;
+   if (text_end) {
+      copy_text(meta->long_description, sizeof(meta->long_description),
+                text + sizeof(long_open) - 1u, text_end);
+   }
 
    const char *arguments = find(app, end, "<arguments>");
    const char *arguments_end = arguments ? find(arguments, end, "</arguments>") : NULL;
