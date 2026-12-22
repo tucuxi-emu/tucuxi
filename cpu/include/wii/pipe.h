@@ -46,6 +46,10 @@ typedef struct wii_pipe
    uint32_t *write_count;    /**< Counts the accepted four-byte writes. */
    uint32_t *lost_bytes;     /**< Counts the bytes that did not fit. */
    uint32_t *slot_mask;      /**< Bit n is set by a write to word n of the pipe. */
+   /** Called when a write does not fit, to empty the buffer; may be NULL. If
+    *  there is still no room afterwards the write is lost. */
+   void (*make_room)(void *user);
+   void *user;               /**< Passed to @ref make_room. */
 } wii_pipe;
 
 /** @brief Whether a write to @p address goes to a registered pipe. */
@@ -77,11 +81,14 @@ wii_pipe_write(const wii_memory *memory, uint32_t address, unsigned size, uint32
       return false;
    }
    const wii_pipe *pipe = memory->pipe;
+
+   *pipe->slot_mask |= 1u << ((address - WII_PIPE_BASE) / 4u);
+   if (pipe->make_room != NULL && *pipe->capacity - *pipe->length < size) {
+      pipe->make_room(pipe->user);
+   }
    uint8_t *bytes = *pipe->bytes;
    const uint32_t length = *pipe->length;
    const uint32_t capacity = *pipe->capacity;
-
-   *pipe->slot_mask |= 1u << ((address - WII_PIPE_BASE) / 4u);
    if (bytes == NULL || length > capacity || capacity - length < size) {
       *pipe->lost_bytes += size;
       return true;

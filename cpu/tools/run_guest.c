@@ -28,6 +28,7 @@
 #include "wii/gpu.h"
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
+#include "gx_thread.h"
 #include "recomp_sim.h"
 #endif
 
@@ -136,12 +137,24 @@ typedef struct ios_tick_ctx
    wii_cpu *cpu;
 #ifdef WII_HAVE_GXTOGX2
    wii_gpu *gpu;
+   bool gx_lockstep; /**< WII_GX_THREAD=lockstep: sync at every tick. */
 #endif
    /* The recompiler's dispatcher ticks through the gate, as on the Wii U. */
    bool gated;
    /* WII_TICK_CHECK=1: prove the gate's skips on this run. */
    tick_check *check;
 } ios_tick_ctx;
+
+#ifdef WII_HAVE_GXTOGX2
+/* The idle hook with a GX worker: a guest waiting for the GPU must not have
+ * its clock moved past the work, so let the worker finish first. */
+static uint64_t
+gx_idle(void *ctx)
+{
+   ios_tick_ctx *state = ctx;
+   return wii_gpu_sync(state->gpu) ? 0 : wii_ios_next_event(state->ios);
+}
+#endif
 
 
 static void
@@ -192,7 +205,11 @@ ios_tick(void *ctx)
    /* Keep up with the guest's GX stream; this also delivers the pixel engine
     * interrupts GX_DrawDone and GX_SetDrawSync wait for. */
    if (state->gpu != NULL) {
-      wii_gpu_service(state->gpu);
+      if (state->gx_lockstep) {
+         wii_gpu_sync(state->gpu);
+      } else if (!state->gated || wii_gpu_service_due(state->gpu)) {
+         wii_gpu_service(state->gpu);
+      }
    }
 #endif
    /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
@@ -206,6 +223,11 @@ ios_tick(void *ctx)
    } else {
       tick_check_run(state->check, state->ios, irq_active);
    }
+#ifdef WII_HAVE_GXTOGX2
+   if (state->gpu != NULL && state->ios->vi != NULL) {
+      wii_gpu_retrace(state->gpu, state->ios->vi->interrupts);
+   }
+#endif
 }
 
 /* The title the guest runs as, for ES: WII_TITLE_ID (16 hex digits, a dash
@@ -830,6 +852,24 @@ main(int argc, char **argv)
    if (idle_skip) {
       wii_cpu_set_idle(&cpu, wii_ios_next_event, &ios);
    }
+#ifdef WII_HAVE_GXTOGX2
+   /* WII_GX_THREAD=1 decodes GX on a second thread (ADR 0016); =lockstep
+    * also waits for it at every tick, which must match a run without it. */
+   static gx_thread gx_worker;
+   const char *gx_thread_env = getenv("WII_GX_THREAD");
+   bool use_gx_thread = false;
+   if (gx_thread_env && strcmp(gx_thread_env, "0") != 0) {
+      use_gx_thread = gx_thread_start(&gx_worker, &gpu, sizeof(gx_worker.ring));
+      if (!use_gx_thread) {
+         fprintf(stderr, "WII_GX_THREAD: cannot start the thread\n");
+         return 2;
+      }
+      tick_ctx.gx_lockstep = strcmp(gx_thread_env, "lockstep") == 0;
+      if (idle_skip) {
+         wii_cpu_set_idle(&cpu, gx_idle, &tick_ctx);
+      }
+   }
+#endif
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */
    uint32_t trace_size = 0;
@@ -959,6 +999,14 @@ main(int argc, char **argv)
       reason = cpu.halt;
    }
 
+#ifdef WII_HAVE_GXTOGX2
+   if (use_gx_thread) {
+      gx_thread_stop(&gx_worker);
+      printf("gx thread bytes=%llu room_waits=%u sync_waits=%u\n",
+             (unsigned long long) gpu.worker.bytes, gpu.worker.room_waits,
+             gpu.worker.sync_waits);
+   }
+#endif
    if (recomp_stats) {
       recomp_estimate_print(&recomp_est);
    }

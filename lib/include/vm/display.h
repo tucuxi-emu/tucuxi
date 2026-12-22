@@ -27,6 +27,11 @@
  * vm_display_invalidate_texture() when a program knows it rewrote an image's
  * texels in place.
  *
+ * Decoding can run on a thread on another core
+ * (vm_display_start_gx_worker(), ADR 0016). The guest's thread then only
+ * hands the bytes over, and waits for the worker at retrace, when idle and
+ * before publishing a frame.
+ *
  * vm_display_run_frame() runs the guest in chunks of VM_CHUNK_STEPS until it
  * completes a frame or VM_SLICE_STEPS pass, so a guest that draws nothing
  * still returns regularly.
@@ -62,6 +67,7 @@
 #include "gx/frame_textures.h"
 #include "gx/gx2_renderer.h"
 #include "gx/texture_cache.h"
+#include "vm/gx_worker.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "wii/gpu.h"
@@ -106,8 +112,8 @@ typedef struct vm_xfb_target
 /**
  * @brief GX device, renderer and pacing state.
  *
- * @note Large (it holds the capture buffer and four frames): give it static
- *       storage. The machine's tick points at `gpu`, so it must not move
+ * @note Large (it holds the capture buffer, four frames and the GX worker):
+ *       give it static storage. The machine's tick points at `gpu`, so it must not move
  *       after vm_display_init(). Fields up to `executed` belong to the guest
  *       thread, the renderer to the presenting thread; the slots change hands
  *       only through the two queues.
@@ -174,7 +180,28 @@ typedef struct vm_display
    uint32_t xfb_presented;           /**< Refreshes that showed a picture. */
    vm_rect efb_shown;                /**< Part of the EFB the guest last copied to
                                       *   its XFB: what a Wii would show. */
+   uint32_t gx_frames_taken;         /**< With a GX worker: frames seen (guest thread). */
+   vm_gx_worker gx;                  /**< The optional decoding thread. */
 } vm_display;
+
+/**
+ * @brief Decode the guest's GX commands on @p core from now on.
+ *
+ * Call after vm_display_init() and before the guest thread starts.
+ *
+ * @return false if the thread did not start; decoding stays on the guest's.
+ */
+bool
+vm_display_start_gx_worker(vm_display *display, unsigned core);
+
+/**
+ * @brief Finish the worker's decoding and end it.
+ *
+ * Guest thread, or any thread once the guest's has ended. Safe if it never
+ * started. Call it before vm_display_summary().
+ */
+void
+vm_display_stop_gx_worker(vm_display *display);
 
 /**
  * @brief Attach the GX device to the machine and set up the renderer.

@@ -62,6 +62,9 @@ semantic versioning once there is a release to version.
 - Recompiled blocks keep guest GPRs and the chain budget in host registers and
   branch on the host's CR0 after a compare: 15-31% fewer host instructions per
   guest instruction in five programs, counted by `WII_RECOMP_SIM`.
+- `vm_test` decodes the guest's GX commands on core 0 (ADR 0016), and
+  `run_guest` can do the same with `WII_GX_THREAD`. A large primitive that has
+  only partly arrived is no longer examined again on every tick.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time

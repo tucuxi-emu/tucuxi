@@ -147,6 +147,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_RECOMP_STATS=1` | Estimate how the recompiler would run each executed instruction (native, helper, interpreted) and list the top helper operations. |
 | `WII_RECOMP_SIM=1` | Run the guest through recompiled blocks, executed by a second interpreter acting as the Wii U host; must give the same result as a plain run. |
 | `WII_RECOMP_OPT=<bits>` | With `WII_RECOMP_SIM=1`, the emitter shortcuts to use (`WII_RECOMP_OPT_*`); 0 emits the plain code. |
+| `WII_GX_THREAD=1\|lockstep` | Decode GX on a second thread; `lockstep` waits for it at every tick and must match a plain run. |
 | `WII_TICK_CHECK=1` | With `WII_RECOMP_SIM=1`, run the device ticks the gate skips anyway and report any that changes device state. |
 | `WII_IDLE_SKIP=1` | Skip the time the guest spends in its idle loop (libogc's `b .`, or the SDK's loop polling a word in RAM, `wii_cpu_idle_poll_loop()`) to the next retrace, as the Wii U build does; the `idle:` line reports skips and ticks. Off by default so instruction counts stay comparable. |
 | `WII_SC_HALT=0` | Deliver every `sc` to the guest as a system call. By default only an exit `sc` ends the run: r0 = `WII_SC_EXIT_MARKER` (`0x54554358`, as the fixtures end) or no guest handler at 0xC00; any other `sc` is delivered, since libogc and the SDK use it for the hardware sync. `WII_SC_HALT=1` halts at any `sc`, as before 0.2.1. |

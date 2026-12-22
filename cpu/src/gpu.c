@@ -79,14 +79,50 @@ complete_frame(wii_gpu *gpu)
    gpu->builder.frame = building_frame(gpu);
    gpu->frame_ready = true;
    count(&gpu->frames_completed);
+   __atomic_store_n(&gpu->frames_published, gpu->frames_completed, __ATOMIC_RELEASE);
 }
 
+/* The guest's thread only: it owns the PE bits and the interrupt controller. */
 static void
 raise_pe(wii_gpu *gpu, uint16_t pending, uint16_t enable, uint32_t cause)
 {
    gpu->pe_pending |= pending;
    if ((gpu->pe_control & enable) && gpu->irq) {
       wii_irq_raise(gpu->irq, cause);
+   }
+}
+
+/* Count an event for the guest's thread; only the worker writes these. */
+static void
+publish_event(uint32_t *events)
+{
+   const uint32_t next = __atomic_load_n(events, __ATOMIC_RELAXED) + 1u;
+   __atomic_store_n(events, next, __ATOMIC_RELEASE);
+}
+
+static void
+draw_done(wii_gpu *gpu)
+{
+   if (gpu->worker.attached) {
+      publish_event(&gpu->worker.finish_events);
+   } else {
+      raise_pe(gpu, PE_FINISH_PENDING, PE_FINISH_ENABLE, WII_GPU_PI_PE_FINISH);
+   }
+}
+
+static void
+set_token(wii_gpu *gpu, uint16_t token, bool interrupt)
+{
+   if (gpu->worker.attached) {
+      __atomic_store_n(&gpu->worker.token, token, __ATOMIC_RELAXED);
+      if (interrupt) {
+         publish_event(&gpu->worker.token_events);
+      }
+      return;
+   }
+   gpu->pe_token = token;
+   if (interrupt) {
+      raise_pe(gpu, PE_TOKEN_PENDING, PE_TOKEN_ENABLE, WII_GPU_PI_PE_TOKEN);
    }
 }
 
@@ -133,15 +169,14 @@ on_bp(void *user, uint8_t command, uint32_t value)
       if (value & BP_DRAW_DONE_BIT) {
          count(&gpu->counts.draw_done);
          complete_frame(gpu);
-         raise_pe(gpu, PE_FINISH_PENDING, PE_FINISH_ENABLE, WII_GPU_PI_PE_FINISH);
+         draw_done(gpu);
       }
       break;
    case BP_TOKEN:
-      gpu->pe_token = (uint16_t) value;
+      set_token(gpu, (uint16_t) value, false);
       break;
    case BP_TOKEN_INTERRUPT:
-      gpu->pe_token = (uint16_t) value;
-      raise_pe(gpu, PE_TOKEN_PENDING, PE_TOKEN_ENABLE, WII_GPU_PI_PE_TOKEN);
+      set_token(gpu, (uint16_t) value, true);
       break;
    case BP_COPY_EXECUTE:
       if (value & BP_COPY_TO_XFB) {
@@ -229,6 +264,65 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
    return true;
 }
 
+/* Give the worker everything captured, waiting for room as needed. */
+static void
+hand_over(wii_gpu *gpu)
+{
+   wii_gpu_worker *worker = &gpu->worker;
+   uint32_t sent = 0;
+
+   worker->held_services = 0;
+   while (sent < gpu->capture.length) {
+      const uint32_t n = gx_ring_write(&worker->ring, gpu->capture.bytes + sent,
+                                       gpu->capture.length - sent);
+      if (n != 0) {
+         sent += n;
+         worker->hooks.wake(worker->hooks.user);
+      } else {
+         worker->room_waits++;
+         worker->hooks.wait(worker->hooks.user);
+      }
+   }
+   worker->bytes += sent;
+   gpu->capture.length = 0;
+   gpu->capture.wanted = 0;
+}
+
+/* Raise what the worker has reported. The counters are read first, with
+ * acquire, so the token is at least as new as the interrupt it belongs to and
+ * the guest's later writes follow the worker's reads. */
+static bool
+apply_events(wii_gpu *gpu)
+{
+   wii_gpu_worker *worker = &gpu->worker;
+   const uint32_t finish = __atomic_load_n(&worker->finish_events, __ATOMIC_ACQUIRE);
+   const uint32_t token = __atomic_load_n(&worker->token_events, __ATOMIC_ACQUIRE);
+   bool raised = false;
+
+   gpu->pe_token = (uint16_t) __atomic_load_n(&worker->token, __ATOMIC_RELAXED);
+   if (finish != worker->finish_seen) {
+      worker->finish_seen = finish;
+      raise_pe(gpu, PE_FINISH_PENDING, PE_FINISH_ENABLE, WII_GPU_PI_PE_FINISH);
+      raised = true;
+   }
+   if (token != worker->token_seen) {
+      worker->token_seen = token;
+      raise_pe(gpu, PE_TOKEN_PENDING, PE_TOKEN_ENABLE, WII_GPU_PI_PE_TOKEN);
+      raised = true;
+   }
+   return raised;
+}
+
+/* A pipe write found the capture full: a worker can take what is in it. */
+static void
+pipe_make_room(void *user)
+{
+   wii_gpu *gpu = user;
+   if (gpu->worker.attached) {
+      hand_over(gpu);
+   }
+}
+
 void
 wii_gpu_attach_pipe(wii_gpu *gpu)
 {
@@ -243,8 +337,133 @@ wii_gpu_attach_pipe(wii_gpu *gpu)
       .write_count = &capture->write_count,
       .lost_bytes = &capture->lost_bytes,
       .slot_mask = &capture->pipe_slot_mask,
+      .make_room = pipe_make_room,
+      .user = gpu,
    };
    gpu->memory->pipe = &gpu->pipe;
+}
+
+bool
+wii_gpu_worker_attach(wii_gpu *gpu, uint8_t *ring, uint32_t ring_size, uint8_t *staging,
+                      uint32_t staging_size, const wii_gpu_worker_hooks *hooks)
+{
+   if (!gpu || gpu->worker.attached || !staging || staging_size == 0 || !hooks ||
+       !hooks->wake || !hooks->wait) {
+      return false;
+   }
+   wii_gpu_worker *worker = &gpu->worker;
+   memset(worker, 0, sizeof(*worker));
+   if (!gx_ring_init(&worker->ring, ring, ring_size) ||
+       !gx_fifo_capture_init(&worker->staging, staging, staging_size)) {
+      return false;
+   }
+   worker->hooks = *hooks;
+   worker->token = gpu->pe_token;
+   worker->attached = true;
+   return true;
+}
+
+bool
+wii_gpu_worker_step(wii_gpu *gpu)
+{
+   wii_gpu_worker *worker = &gpu->worker;
+   gx_fifo_capture *staging = &worker->staging;
+   uint32_t room = staging->capacity - staging->length;
+
+   if (room == 0) {
+      /* A command longer than the buffer, or a stream stopped on an error:
+       * the synchronous capture would be full and refuse these too. */
+      uint8_t dropped[256];
+      const uint32_t n = gx_ring_peek(&worker->ring, dropped, sizeof(dropped));
+      staging->lost_bytes += n;
+      gx_ring_consume(&worker->ring, n);
+      return n != 0;
+   }
+   if (room > WII_GPU_WORKER_CHUNK) {
+      room = WII_GPU_WORKER_CHUNK;
+   }
+   const uint32_t n = gx_ring_peek(&worker->ring, staging->bytes + staging->length, room);
+   if (n == 0) {
+      return false;
+   }
+   staging->length += n;
+   const gx_fifo_status status = gx_fifo_capture_drain(staging, &gpu->decoder);
+   __atomic_store_n(&worker->status, (uint32_t) status, __ATOMIC_RELAXED);
+   /* Released only now: an empty ring means everything has been decoded. */
+   gx_ring_consume(&worker->ring, n);
+   return true;
+}
+
+void
+wii_gpu_worker_detach(wii_gpu *gpu)
+{
+   if (!gpu || !gpu->worker.attached) {
+      return;
+   }
+   wii_gpu_worker *worker = &gpu->worker;
+   /* Nobody else runs the worker's side now: do its part here. */
+   uint32_t sent = 0;
+   do {
+      sent += gx_ring_write(&worker->ring, gpu->capture.bytes + sent,
+                            gpu->capture.length - sent);
+      while (wii_gpu_worker_step(gpu)) {
+      }
+   } while (sent < gpu->capture.length);
+   worker->bytes += sent;
+   apply_events(gpu);
+   worker->attached = false;
+
+   gx_fifo_capture *staging = &worker->staging;
+   uint32_t keep = staging->length;
+   if (keep > gpu->capture.capacity) {
+      staging->lost_bytes += keep;
+      keep = 0;
+   }
+   memcpy(gpu->capture.bytes, staging->bytes, keep);
+   gpu->capture.length = keep;
+   gpu->capture.wanted = keep ? staging->wanted : 0;
+   gpu->capture.lost_bytes += staging->lost_bytes;
+   staging->lost_bytes = 0;
+}
+
+bool
+wii_gpu_sync(wii_gpu *gpu)
+{
+   if (!gpu->worker.attached) {
+      wii_gpu_service(gpu);
+      return false;
+   }
+   wii_gpu_worker *worker = &gpu->worker;
+   hand_over(gpu);
+   if (gx_ring_used(&worker->ring) != 0) {
+      worker->sync_waits++;
+      do {
+         worker->hooks.wait(worker->hooks.user);
+      } while (gx_ring_used(&worker->ring) != 0);
+   }
+   return apply_events(gpu);
+}
+
+void
+wii_gpu_retrace(wii_gpu *gpu, uint32_t retraces)
+{
+   if (gpu->worker.attached && retraces != gpu->worker.retraces) {
+      wii_gpu_sync(gpu);
+   }
+   gpu->worker.retraces = retraces;
+}
+
+uint32_t
+wii_gpu_frames(const wii_gpu *gpu)
+{
+   return __atomic_load_n(&gpu->frames_published, __ATOMIC_ACQUIRE);
+}
+
+uint32_t
+wii_gpu_lost_bytes(const wii_gpu *gpu)
+{
+   return gpu->capture.lost_bytes +
+          (gpu->worker.attached ? gpu->worker.staging.lost_bytes : 0);
 }
 
 bool
@@ -256,6 +475,12 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
    }
 
    if (address >= WII_PE_BASE && address < WII_PE_BASE + WII_PE_SIZE) {
+      /* A guest polling a sync point: send what it waits for and look. Not
+       * before a write, which would clear an event the guest has not seen. */
+      if (!write && gpu->worker.attached) {
+         hand_over(gpu);
+         apply_events(gpu);
+      }
       if (address == WII_PE_INTERRUPT_STATUS && size == 2) {
          if (write) {
             gpu->pe_control = (uint16_t) (*value & PE_ENABLE_MASK);
@@ -288,6 +513,9 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       return true;
    }
 
+   if (gpu->worker.attached && write && gpu->capture.capacity - gpu->capture.length < 4u) {
+      hand_over(gpu);
+   }
    return gx_mmio(&gpu->capture, address, size, write, value);
 }
 
@@ -296,6 +524,16 @@ wii_gpu_service(wii_gpu *gpu)
 {
    if (!gpu) {
       return GX_FIFO_INVALID_ARGUMENT;
+   }
+   if (gpu->worker.attached) {
+      wii_gpu_worker *worker = &gpu->worker;
+      if (gpu->capture.length != 0 &&
+          (gpu->capture.length >= WII_GPU_HANDOFF_BYTES ||
+           ++worker->held_services >= WII_GPU_HANDOFF_TICKS)) {
+         hand_over(gpu);
+      }
+      apply_events(gpu);
+      return (gx_fifo_status) __atomic_load_n(&worker->status, __ATOMIC_RELAXED);
    }
    return gx_fifo_capture_drain(&gpu->capture, &gpu->decoder);
 }

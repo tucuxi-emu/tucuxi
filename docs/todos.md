@@ -89,6 +89,8 @@ Doxygen.
       323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
       core about 45% idle.
 - [x] Guest GPRs stay in host registers within a block (ADR 0009).
+- [ ] Measure the GX worker on a Wii U: the `gx_thread` line in `vm_test.txt`,
+      and the speed with `VM_GX_THREAD` 0 and 1.
 - [ ] Measure the emitter's `optimise` flags on a Wii U; then consider caching
       FPRs and shorter slow paths.
 - [ ] Profile again with device ticks only when due and the direct GX pipe
