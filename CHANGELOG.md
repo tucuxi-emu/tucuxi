@@ -143,6 +143,8 @@ semantic versioning once there is a release to version.
 - A picture ends when it is copied to the XFB, no longer at every draw done. A
   program that waits for the GPU between its draws showed only part of its
   picture (240p Test Suite: the last quad).
+- A picture that is replaced before the next retrace is no longer shown.
+  GRRLIB programs that draw off screen flashed the off-screen picture.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

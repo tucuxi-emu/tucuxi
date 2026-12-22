@@ -198,6 +198,40 @@ WII_TEST(gpu_disabled_pe_interrupts_stay_pending_without_irq)
    fixture_free(f);
 }
 
+/* GRRLIB copies an off-screen picture to the XFB to clear the EFB, and the
+ * real one over it before the retrace. */
+WII_TEST(gpu_shows_the_last_frame_before_a_retrace)
+{
+   gpu_fixture *f = fixture_new();
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   wii_gpu_retrace(&f->gpu, 0); /* no retrace yet */
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) == NULL);
+
+   pipe_triangle(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) == NULL);
+   wii_gpu_retrace(&f->gpu, 1);
+   const gx_frame *frame = wii_gpu_take_shown_frame(&f->gpu, true);
+   WII_CHECK(frame != NULL);
+   WII_CHECK_U32(frame ? frame->vertex_count : 0u, 6u);
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) == NULL);
+
+   /* A frame after the retrace waits for the next one. */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   wii_gpu_retrace(&f->gpu, 1);
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, true) == NULL);
+   /* Without retraces it would wait for ever. */
+   WII_CHECK(wii_gpu_take_shown_frame(&f->gpu, false) != NULL);
+   fixture_free(f);
+}
+
 WII_TEST(gpu_only_a_copy_to_xfb_ends_a_frame)
 {
    gpu_fixture *f = fixture_new();
