@@ -16,9 +16,10 @@
  * Native forms exist for the integer ALU set listed in ADR 0009 (with
  * record forms, `subfic` and `srawi`), compares, `mfcr`/`mtcrf`, LR/CTR/XER
  * moves, `b`, `bl`, `bc`, `bdnz`, `bdz`, `blr` and, with helpers, the common
- * integer loads and stores and the scalar FP loads and stores. "Native"
- * memory access still calls a C helper for translation; only the decode and
- * dispatch are gone. Every other instruction in a block
+ * integer loads and stores and the scalar FP loads and stores. With
+ * ::wii_recomp_ops.ram_table an aligned access to RAM runs inside the block;
+ * the rest (MMIO, unaligned, unmapped) calls a C helper, as every access does
+ * without the table. Every other instruction in a block
  * (FP arithmetic, paired singles, CR logic, other SPR access,
  * indirect branches, ...) becomes a call to @ref wii_recomp_execute when
  * ::wii_recomp_ops.execute is set, so it runs with the interpreter's exact
@@ -44,7 +45,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 24u + 64u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 32u + 64u)
 
 /** @brief Direct exits a block can have (a conditional branch has two). */
 #define WII_RECOMP_MAX_EXITS 2u
@@ -73,7 +74,33 @@ typedef struct wii_recomp_ops
    /** Address of @ref wii_recomp_fp; zero leaves FP loads and stores to
     *  ::execute. */
    uint32_t fp;
+   /** Host address of the table filled by @ref wii_recomp_ram_table_init.
+    *  With it, aligned accesses to RAM are emitted inline and only the others
+    *  call a helper; zero makes every access call one. */
+   uint32_t ram_table;
 } wii_recomp_ops;
+
+/** @brief One guest memory access to emit. */
+typedef struct wii_recomp_access
+{
+   uint32_t word;    /**< Guest instruction. */
+   uint32_t pc;      /**< Its guest address. */
+   uint32_t helper;  /**< Address of the helper that can do any access. */
+   uint8_t kind;     /**< 0 integer load, 1 integer store, 2 scalar FP. */
+   uint8_t size;     /**< Bytes: 1, 2, 4, or 8 for lfd and stfd. */
+   uint8_t fp_kind;  /**< For FP: 0 lfs, 2 lfd, 4 stfs, 6 stfd. */
+   bool sign_extend;
+   bool indexed;     /**< The address is RA+RB, not RA+displacement. */
+   bool update;      /**< RA receives the address. */
+} wii_recomp_access;
+
+/** @brief The helper call of an inline access, emitted after the block. */
+typedef struct wii_recomp_slow_path
+{
+   wii_recomp_access access;
+   size_t branch; /**< Word index of the branch that leaves the fast path. */
+   size_t resume; /**< Word index to continue at. */
+} wii_recomp_slow_path;
 
 /** @brief Destination for emitted instruction words. */
 typedef struct wii_recomp_emitter
@@ -93,6 +120,10 @@ typedef struct wii_recomp_emitter
    size_t exit_fixups[WII_RECOMP_MAX_BLOCK + 2u * WII_RECOMP_MAX_EXITS];
    /** Number of entries in ::exit_fixups. */
    unsigned exit_fixup_count;
+   /** Inline accesses whose helper call is still to be emitted. */
+   wii_recomp_slow_path slow[WII_RECOMP_MAX_BLOCK];
+   /** Number of entries in ::slow. */
+   unsigned slow_count;
    /** After a failed emission: index of the instruction that failed. */
    unsigned failed_index;
    /** After a successful emission: instructions written as native code. */

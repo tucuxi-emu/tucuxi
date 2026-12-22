@@ -108,7 +108,7 @@ WII_TEST(recomp_memory_emitter_accepts_supported_block)
       0x88A40001u, /* lbz r5, 1(r4) */
       0x4E800020u, /* blr */
    };
-   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0 };
+   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0, 0 };
    mem_fixture fixture;
    uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
    wii_recomp_emitter emitter;
@@ -164,7 +164,7 @@ WII_TEST(recomp_memory_emitter_accepts_indexed_block)
       0x7C64292Eu, /* stwx r3, r4, r5 */
       0x4E800020u, /* blr */
    };
-   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0 };
+   const wii_recomp_ops ops = { 0x02000000u, 0x02000100u, 0, 0, 0 };
    mem_fixture fixture;
    uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
    wii_recomp_emitter emitter;
@@ -182,4 +182,28 @@ WII_TEST(recomp_memory_emitter_accepts_indexed_block)
    WII_CHECK(emitter.count > 0);
 
    fixture_free(&fixture);
+}
+
+WII_TEST(recomp_ram_table_maps_whole_aligned_pages_of_ram)
+{
+   static uint32_t table[WII_RECOMP_RAM_ENTRIES];
+   wii_memory memory = { 0 };
+   unsigned mapped = 0;
+
+   memory.mem1_size = WII_MEM1_SIZE;
+   memory.mem2_size = WII_MEM2_SIZE - 0x100000u; /* the last page is partial */
+   memset(table, 0xFF, sizeof(table));
+   wii_recomp_ram_table_init(table, &memory, 0x11000000u, 0x20000000u);
+
+   WII_CHECK_U32(0x80001234u + table[0x80001234u >> 23], 0x11001234u);
+   WII_CHECK_U32(0x817FFFFCu + table[0x817FFFFCu >> 23], 0x127FFFFCu);
+   WII_CHECK_U32(0xC0800000u + table[0xC0800000u >> 23], 0x11800000u);
+   WII_CHECK_U32(0x90000000u + table[0x90000000u >> 23], 0x20000000u);
+   WII_CHECK_U32(0xD37FFFFCu + table[0xD37FFFFCu >> 23], 0x237FFFFCu);
+   WII_CHECK_U32(table[0x81800000u >> 23], 0);
+   WII_CHECK_U32(table[0x93800000u >> 23], 0);
+   for (unsigned i = 0; i < WII_RECOMP_RAM_ENTRIES; i++) {
+      mapped += table[i] != 0;
+   }
+   WII_CHECK_U32(mapped, 2u * (3u + 7u));
 }

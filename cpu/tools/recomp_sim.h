@@ -6,8 +6,9 @@
  * The emitter writes PowerPC code, which a Mac cannot execute, so this
  * simulator runs the emitted blocks on a second wii_cpu acting as the host
  * CPU, with its own small address space for the code, a stack and a mirror
- * of the guest registers. Helper calls land on stub addresses; the bridge
- * syncs the registers the emitted code uses (GPRs, PC, LR, CTR, CR, XER,
+ * of the guest registers. The guest's RAM (MEM1 and MEM2 in one buffer) is
+ * mapped there too, for the accesses blocks make without a helper. Helper calls land on stub addresses; the bridge
+ * syncs the registers the emitted code uses (GPRs, FPRs, PC, LR, CTR, CR, XER,
  * the chain budget)
  * between the mirror and the real guest CPU and calls the C helper.
  *

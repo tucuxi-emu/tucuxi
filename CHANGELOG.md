@@ -35,8 +35,10 @@ semantic versioning once there is a release to version.
   update forms (`lwzux`, `lbzux`, `stbux`, ...) no longer end a block.
 - Guest loads and stores to MEM1 and MEM2 find their host address with two
   compares and move whole words, instead of a search through every window and
-  a loop over the bytes. The interpreter takes about 31% less time on a Mac;
-  not measured on a Wii U yet.
+  a loop over the bytes. The interpreter takes about 31% less time on a Mac.
+- Recompiled blocks load and store aligned RAM themselves, through a table of
+  8 MiB pages, integer and scalar FP; only MMIO, unaligned and unmapped
+  accesses call a helper.
 
 ### Fixed
 

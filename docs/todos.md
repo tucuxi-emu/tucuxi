@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 354 host C tests, 151 GX tests and 39 Python tests pass.
+- 358 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 354 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 358 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -80,8 +80,13 @@ Doxygen.
       MIPS and from about half to 73% of full speed.
 - [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
       the same reports.
-- [ ] Measure the direct RAM path (`wii_mem_ram()`) on a Wii U; then emit RAM
-      loads and stores inside the block, without the call.
+- [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
+      13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
+- [ ] Measure on a Wii U: RAM accesses emitted inside the block, and flushing
+      only new code (`compile_ms`, `speed` and `draw_ms` in `vm_test.txt`).
+- [ ] The presenting thread shares core 1 with the guest and outranks it, and
+      redraws both screens each refresh even without a new frame. If `draw_ms`
+      is large, skip the redraw.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

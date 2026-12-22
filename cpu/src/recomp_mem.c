@@ -1,6 +1,30 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "wii/recomp_mem.h"
 
+#include <string.h>
+
+static void
+map_bank(uint32_t *table, uint32_t guest, size_t size, uint32_t host)
+{
+   for (uint32_t page = 0; page < (uint32_t) (size >> 23); page++) {
+      table[(guest >> 23) + page] = host - guest;
+   }
+}
+
+void
+wii_recomp_ram_table_init(uint32_t *table, const wii_memory *memory,
+                          uint32_t host_mem1, uint32_t host_mem2)
+{
+   if (!table || !memory) {
+      return;
+   }
+   memset(table, 0, WII_RECOMP_RAM_ENTRIES * sizeof(*table));
+   map_bank(table, WII_MEM1_BASE, memory->mem1_size, host_mem1);
+   map_bank(table, WII_MEM1_UNC_BASE, memory->mem1_size, host_mem1);
+   map_bank(table, WII_MEM2_BASE, memory->mem2_size, host_mem2);
+   map_bank(table, WII_MEM2_UNC_BASE, memory->mem2_size, host_mem2);
+}
+
 bool
 wii_recomp_load(wii_cpu *cpu,
                 uint32_t address,

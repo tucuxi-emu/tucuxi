@@ -6,7 +6,8 @@
  * Stages (c) and (d) of ADR 0009. Guest GPRs live in the wii_cpu context;
  * host r31 points at the context. Each guest operation loads its sources
  * into host r3 and r4, computes into r0 and stores the result. Memory
- * accesses call fault-aware helpers, and instructions without a native form
+ * accesses reach RAM through a table (host r30) and call fault-aware helpers
+ * for the rest, and instructions without a native form
  * call the interpreter through wii_recomp_execute. Guest state lives only in
  * the context between instructions, so it is complete at every helper call
  * and at every return.
@@ -106,6 +107,20 @@ gpr_offset(unsigned reg)
 {
    return (int) (offsetof(wii_cpu, gpr) +
                  sizeof(((wii_cpu *) 0)->gpr[0]) * reg);
+}
+
+/** @brief Byte offset of paired-single slot 0 of guest FPR @p reg. */
+static int
+fpr_offset(unsigned reg)
+{
+   return (int) (offsetof(wii_cpu, fpr) + sizeof(double) * reg);
+}
+
+/** @brief Byte offset of paired-single slot 1 of guest FPR @p reg. */
+static int
+ps1_offset(unsigned reg)
+{
+   return (int) (offsetof(wii_cpu, ps1) + sizeof(double) * reg);
 }
 
 /** @brief Byte offset of the guest PC in ::wii_cpu. */
@@ -579,7 +594,147 @@ emit_address_x(wii_recomp_emitter *emitter, uint32_t word)
           emit_word(emitter, x_form(31, 4, 4, 5, 266, false));
 }
 
-/** @brief Emit a load through wii_recomp_load. */
+/** @brief Compute the address of @p access into host r4. */
+static bool
+emit_address(wii_recomp_emitter *emitter, const wii_recomp_access *access)
+{
+   return access->indexed ? emit_address_x(emitter, access->word)
+                          : emit_address_d(emitter, access->word);
+}
+
+/** @brief Call the helper for @p access, whose address is in host r4. */
+static bool
+emit_access_call(wii_recomp_emitter *emitter, const wii_recomp_access *access)
+{
+   const int32_t rt = (int32_t) ((access->word >> 21) & 0x1Fu);
+   bool ok = emit_mr(emitter, 3, 31);
+
+   switch (access->kind) {
+   case 0:
+      ok = ok && emit_li(emitter, 5, access->size) &&
+           emit_li(emitter, 6, access->sign_extend ? 1 : 0) &&
+           emit_li(emitter, 7, rt);
+      break;
+   case 1:
+      ok = ok && emit_li(emitter, 5, access->size) &&
+           emit_load_gpr(emitter, 6, (unsigned) rt);
+      break;
+   default:
+      ok = ok && emit_li(emitter, 5, access->fp_kind) &&
+           emit_li(emitter, 6, rt);
+      break;
+   }
+   if (!ok || !emit_call_absolute(emitter, access->helper) ||
+       !emit_require_success(emitter)) {
+      return false;
+   }
+   return !access->update ||
+          (emit_address(emitter, access) &&
+           emit_store_gpr(emitter, (access->word >> 16) & 0x1Fu, 4));
+}
+
+/** @brief Move the value between host RAM at r5 + r4 and the context. */
+static bool
+emit_ram_move(wii_recomp_emitter *emitter, const wii_recomp_access *access)
+{
+   const unsigned rt = (access->word >> 21) & 0x1Fu;
+   unsigned xo;
+
+   switch (access->kind) {
+   case 0:
+      xo = access->size == 4 ? 23u              /* lwzx */
+         : access->size == 1 ? 87u              /* lbzx */
+         : access->sign_extend ? 343u : 279u;   /* lhax, lhzx */
+      return emit_word(emitter, x_form(31, 0, 5, 4, xo, false)) &&
+             emit_store_gpr(emitter, rt, 0);
+   case 1:
+      xo = access->size == 4 ? 151u             /* stwx */
+         : access->size == 1 ? 215u : 407u;     /* stbx, sthx */
+      return emit_load_gpr(emitter, 0, rt) &&
+             emit_word(emitter, x_form(31, 0, 5, 4, xo, false));
+   default:
+      /* lfsx, lfdx, stfsx, stfdx through host f0. */
+      xo = 535u + ((uint32_t) access->fp_kind << 5);
+      if (access->fp_kind >= 4) {
+         return emit_d(emitter, 50, 0, 31, fpr_offset(rt)) &&
+                emit_word(emitter, x_form(31, 0, 5, 4, xo, false));
+      }
+      return emit_word(emitter, x_form(31, 0, 5, 4, xo, false)) &&
+             emit_d(emitter, 54, 0, 31, fpr_offset(rt)) &&
+             /* lfs fills both paired-single slots. */
+             (access->fp_kind != 0 ||
+              emit_d(emitter, 54, 0, 31, ps1_offset(rt)));
+   }
+}
+
+/**
+ * @brief Emit one guest memory access.
+ *
+ * With a RAM table (its address is in host r30) the access runs inline and
+ * the helper call is queued for after the block, where it costs nothing
+ * unless it is taken.
+ */
+static bool
+emit_access(wii_recomp_emitter *emitter, const wii_recomp_access *access,
+            const wii_recomp_ops *ops)
+{
+   /* The mask keeps the page number and the bits an aligned address lacks. */
+   const unsigned mask_begin = access->size == 8 ? 18u
+                             : access->size == 4 ? 19u
+                             : access->size == 2 ? 20u : 21u;
+   wii_recomp_slow_path *slow;
+
+   if (access->helper == 0 ||
+       (access->update && ((access->word >> 16) & 0x1Fu) == 0)) {
+      /* The update forms with RA=0 are invalid; the interpreter decides. */
+      return false;
+   }
+   if (ops->ram_table == 0) {
+      return emit_store_pc(emitter, access->pc) &&
+             emit_address(emitter, access) &&
+             emit_access_call(emitter, access);
+   }
+   if (emitter->slow_count >= WII_ARRAY_SIZE(emitter->slow)) {
+      return false;
+   }
+   slow = &emitter->slow[emitter->slow_count];
+   slow->access = *access;
+   if (!emit_address(emitter, access) ||
+       !emit_word(emitter, rlwinm_form(4, 5, 11, mask_begin, 29, false)) ||
+       !emit_word(emitter, x_form(31, 5, 30, 5, 23, false)) ||
+       !emit_word(emitter, cmpi_form(11u, 5u, 0)) ||
+       !emit_bc_placeholder(emitter, 12u, 2u, &slow->branch) ||
+       !emit_ram_move(emitter, access) ||
+       (access->update &&
+        !emit_store_gpr(emitter, (access->word >> 16) & 0x1Fu, 4))) {
+      return false;
+   }
+   slow->resume = emitter->count;
+   emitter->slow_count++;
+   return true;
+}
+
+/** @brief Emit the queued helper calls of the block's inline accesses. */
+static bool
+emit_slow_paths(wii_recomp_emitter *emitter)
+{
+   for (unsigned i = 0; i < emitter->slow_count; i++) {
+      const wii_recomp_slow_path *slow = &emitter->slow[i];
+      uint32_t back;
+
+      if (!patch_bc(emitter, slow->branch, emitter->count) ||
+          !emit_store_pc(emitter, slow->access.pc) ||
+          !emit_access_call(emitter, &slow->access) ||
+          !wii_recomp_link_word((uint32_t) emitter->count * 4u,
+                                (uint32_t) slow->resume * 4u, &back) ||
+          !emit_word(emitter, back)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+/** @brief Emit an integer load. */
 static bool
 emit_memory_load(wii_recomp_emitter *emitter,
                  uint32_t word,
@@ -590,42 +745,24 @@ emit_memory_load(wii_recomp_emitter *emitter,
                  bool update,
                  const wii_recomp_ops *ops)
 {
-   const unsigned rt = (word >> 21) & 0x1Fu;
-   const unsigned ra = (word >> 16) & 0x1Fu;
-
-   if (!ops || ops->load == 0) {
+   if (!ops) {
       return false;
    }
-   if (update && indexed && rt == ((word >> 11) & 0x1Fu)) {
-      /* The load replaces the index that the new base is computed from
-       * below; the interpreter keeps the address. */
+   if (update && indexed &&
+       ((word >> 21) & 0x1Fu) == ((word >> 11) & 0x1Fu)) {
+      /* The load replaces the index that the helper path computes the new
+       * base from; the interpreter keeps the address. */
       return false;
    }
-   if (!emit_store_pc(emitter, pc) ||
-       !(indexed ? emit_address_x(emitter, word)
-                 : emit_address_d(emitter, word)) ||
-       !emit_mr(emitter, 3, 31) ||
-       !emit_li(emitter, 5, (int32_t) size) ||
-       !emit_li(emitter, 6, sign_extend ? 1 : 0) ||
-       !emit_li(emitter, 7, (int32_t) rt) ||
-       !emit_call_absolute(emitter, ops->load) ||
-       !emit_require_success(emitter)) {
-      return false;
-   }
-   if (update) {
-      if (ra == 0) {
-         return false;
-      }
-      if (!(indexed ? emit_address_x(emitter, word)
-                    : emit_address_d(emitter, word)) ||
-          !emit_store_gpr(emitter, ra, 4)) {
-         return false;
-      }
-   }
-   return true;
+   const wii_recomp_access access = {
+      .word = word, .pc = pc, .helper = ops->load, .kind = 0,
+      .size = (uint8_t) size, .sign_extend = sign_extend,
+      .indexed = indexed, .update = update,
+   };
+   return emit_access(emitter, &access, ops);
 }
 
-/** @brief Emit a store through wii_recomp_store. */
+/** @brief Emit an integer store. */
 static bool
 emit_memory_store(wii_recomp_emitter *emitter,
                   uint32_t word,
@@ -635,37 +772,18 @@ emit_memory_store(wii_recomp_emitter *emitter,
                   bool update,
                   const wii_recomp_ops *ops)
 {
-   const unsigned rt = (word >> 21) & 0x1Fu;
-   const unsigned ra = (word >> 16) & 0x1Fu;
-
-   if (!ops || ops->store == 0) {
+   if (!ops) {
       return false;
    }
-   if (!emit_store_pc(emitter, pc) ||
-       !(indexed ? emit_address_x(emitter, word)
-                 : emit_address_d(emitter, word)) ||
-       !emit_mr(emitter, 3, 31) ||
-       !emit_li(emitter, 5, (int32_t) size) ||
-       !emit_load_gpr(emitter, 6, rt) ||
-       !emit_call_absolute(emitter, ops->store) ||
-       !emit_require_success(emitter)) {
-      return false;
-   }
-   if (update) {
-      if (ra == 0) {
-         return false;
-      }
-      if (!(indexed ? emit_address_x(emitter, word)
-                    : emit_address_d(emitter, word)) ||
-          !emit_store_gpr(emitter, ra, 4)) {
-         return false;
-      }
-   }
-   return true;
+   const wii_recomp_access access = {
+      .word = word, .pc = pc, .helper = ops->store, .kind = 1,
+      .size = (uint8_t) size, .indexed = indexed, .update = update,
+   };
+   return emit_access(emitter, &access, ops);
 }
 
 /**
- * @brief Emit a scalar FP load or store through wii_recomp_fp.
+ * @brief Emit a scalar FP load or store.
  *
  * @param kind 0 lfs, 2 lfd, 4 stfs, 6 stfd.
  */
@@ -678,27 +796,15 @@ emit_fp_memory(wii_recomp_emitter *emitter,
                bool update,
                const wii_recomp_ops *ops)
 {
-   const unsigned fr = (word >> 21) & 0x1Fu;
-   const unsigned ra = (word >> 16) & 0x1Fu;
-
-   if (!ops || ops->fp == 0 || (update && ra == 0)) {
-      /* The update forms with RA=0 are invalid; the interpreter decides. */
+   if (!ops) {
       return false;
    }
-   if (!emit_store_pc(emitter, pc) ||
-       !(indexed ? emit_address_x(emitter, word)
-                 : emit_address_d(emitter, word)) ||
-       !emit_mr(emitter, 3, 31) ||
-       !emit_li(emitter, 5, (int32_t) kind) ||
-       !emit_li(emitter, 6, (int32_t) fr) ||
-       !emit_call_absolute(emitter, ops->fp) ||
-       !emit_require_success(emitter)) {
-      return false;
-   }
-   return !update ||
-          ((indexed ? emit_address_x(emitter, word)
-                    : emit_address_d(emitter, word)) &&
-           emit_store_gpr(emitter, ra, 4));
+   const wii_recomp_access access = {
+      .word = word, .pc = pc, .helper = ops->fp, .kind = 2,
+      .size = (kind & 2u) ? 8u : 4u, .fp_kind = (uint8_t) kind,
+      .indexed = indexed, .update = update,
+   };
+   return emit_access(emitter, &access, ops);
 }
 
 /** @brief Emit one of the supported integer memory instructions. */
@@ -800,22 +906,26 @@ emit_memory(wii_recomp_emitter *emitter,
 }
 
 static bool
-emit_prologue(wii_recomp_emitter *emitter)
+emit_prologue(wii_recomp_emitter *emitter, uint32_t ram_table)
 {
    /* stwu r1,-16(r1); mflr r0; stw r0,20(r1); stw r31,12(r1); mr r31,r3 */
    return emit_d(emitter, 37, 1, 1, -16) &&
           emit_word(emitter, spr_form(31, 0, 8, 339)) &&
           emit_stw(emitter, 0, 20, 1) &&
           emit_stw(emitter, 31, 12, 1) &&
-          emit_word(emitter, x_form(31, 3, 31, 3, 444, false));
+          emit_word(emitter, x_form(31, 3, 31, 3, 444, false)) &&
+          /* stw r30,8(r1); r30 = the RAM table */
+          (ram_table == 0 || (emit_stw(emitter, 30, 8, 1) &&
+                              emit_load_constant(emitter, 30, ram_table)));
 }
 
 static bool
-emit_epilogue(wii_recomp_emitter *emitter)
+emit_epilogue(wii_recomp_emitter *emitter, uint32_t ram_table)
 {
    /* lwz r0,20(r1); lwz r31,12(r1); mtlr r0; addi r1,r1,16; blr */
    return emit_lwz(emitter, 0, 20, 1) &&
           emit_lwz(emitter, 31, 12, 1) &&
+          (ram_table == 0 || emit_lwz(emitter, 30, 8, 1)) &&
           emit_word(emitter, spr_form(31, 0, 8, 467)) &&
           emit_d(emitter, 14, 1, 1, 16) &&
           emit_word(emitter, 0x4E800020u);
@@ -1181,6 +1291,7 @@ emit_one(wii_recomp_emitter *emitter,
 {
    const size_t mark = emitter->count;
    const unsigned fixups = emitter->exit_fixup_count;
+   const unsigned slow = emitter->slow_count;
 
    if (emit_instruction(emitter, word, pc, ops)) {
       emitter->native_count++;
@@ -1191,6 +1302,7 @@ emit_one(wii_recomp_emitter *emitter,
    }
    emitter->count = mark;
    emitter->exit_fixup_count = fixups;
+   emitter->slow_count = slow;
    if (!emit_execute(emitter, word, pc, ops, false)) {
       return false;
    }
@@ -1245,6 +1357,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
 {
    const size_t start = emitter ? emitter->count : 0;
    const unsigned start_fixups = emitter ? emitter->exit_fixup_count : 0;
+   const uint32_t ram_table = ops ? ops->ram_table : 0;
    bool last_is_exit;
    unsigned body;
 
@@ -1256,6 +1369,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    emitter->helper_count = 0;
    emitter->chain_entry = 0;
    emitter->exit_count = 0;
+   emitter->slow_count = 0;
 
    switch (block->end) {
    case WII_RECOMP_END_LIMIT:
@@ -1276,7 +1390,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    }
    body = last_is_exit ? block->count - 1u : block->count;
 
-   if (!emit_prologue(emitter)) {
+   if (!emit_prologue(emitter, ram_table)) {
       goto fail;
    }
    emitter->chain_entry = emitter->count - start;
@@ -1322,6 +1436,10 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    {
       const size_t epilogue_index = emitter->count;
 
+      if (!emit_epilogue(emitter, ram_table) || !emit_slow_paths(emitter)) {
+         emitter->failed_index = block->count;
+         goto fail;
+      }
       for (unsigned i = start_fixups; i < emitter->exit_fixup_count; i++) {
          if (!patch_bc(emitter, emitter->exit_fixups[i], epilogue_index)) {
             goto fail;
@@ -1329,10 +1447,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
       }
    }
 
-   if (emit_epilogue(emitter)) {
-      return true;
-   }
-   emitter->failed_index = block->count;
+   return true;
 
 fail:
    emitter->count = start;
@@ -1360,7 +1475,7 @@ bool
 wii_recomp_is_native(uint32_t instruction)
 {
    static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0,
-                                       0x01000200u };
+                                       0x01000200u, 0 };
    uint32_t code[64];
    wii_recomp_emitter emitter;
    wii_recomp_block block;
@@ -1408,6 +1523,7 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->native_count = 0;
    emitter->helper_count = 0;
    emitter->run_counter = 0;
+   emitter->slow_count = 0;
    emitter->chain_entry = 0;
    emitter->exit_count = 0;
 }

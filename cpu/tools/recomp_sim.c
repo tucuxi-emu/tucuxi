@@ -20,6 +20,11 @@
 #define SIM_COUNTERS 0x80020000u
 #define SIM_COUNTERS_END 0x80080000u
 #define SIM_STACK  0x80010000u
+/* A value for the nonvolatile r30, which blocks must restore. */
+#define SIM_SAVED  0x5AFE0030u
+#define SIM_TABLE  0x80080000u
+/* The guest's MEM1 and MEM2, one after the other. */
+#define SIM_GUEST  WII_MEM2_BASE
 #define SIM_CODE   0x80100000u
 #define SIM_CODE_END 0x81700000u
 #define SIM_MEM_SIZE 0x01800000u
@@ -29,11 +34,13 @@
 #define SIM_MAX_HOST_STEPS 1000000u
 
 static const wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
-                                          SIM_FP };
+                                          SIM_FP, SIM_TABLE };
 
 bool
 recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
 {
+   static uint32_t table[WII_RECOMP_RAM_ENTRIES];
+
    memset(sim, 0, sizeof(*sim));
    sim->guest = guest;
    sim->mem1 = calloc(1, SIM_MEM_SIZE);
@@ -43,6 +50,18 @@ recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
                         0x10000)) {
       recomp_sim_free(sim);
       return false;
+   }
+   if (guest->memory->mem2 != guest->memory->mem1 + guest->memory->mem1_size) {
+      fprintf(stderr, "recomp sim: guest memory is not one buffer\n");
+      recomp_sim_free(sim);
+      return false;
+   }
+   sim->memory.mem2 = guest->memory->mem1;
+   sim->memory.mem2_size = guest->memory->mem1_size + guest->memory->mem2_size;
+   wii_recomp_ram_table_init(table, guest->memory, SIM_GUEST,
+                             SIM_GUEST + (uint32_t) guest->memory->mem1_size);
+   for (uint32_t i = 0; i < WII_RECOMP_RAM_ENTRIES; i++) {
+      (void) wii_mem_write(&sim->memory, SIM_TABLE + i * 4u, 4, table[i]);
    }
    sim->code_next = SIM_CODE;
    sim->counter_next = SIM_COUNTERS;
@@ -87,9 +106,30 @@ mirror_get(recomp_sim *sim, size_t offset)
 }
 
 static void
+mirror_put_double(recomp_sim *sim, size_t offset, double value)
+{
+   uint64_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   mirror_put(sim, offset, (uint32_t) (bits >> 32));
+   mirror_put(sim, offset + 4u, (uint32_t) bits);
+}
+
+static double
+mirror_get_double(recomp_sim *sim, size_t offset)
+{
+   const uint64_t bits = ((uint64_t) mirror_get(sim, offset) << 32) |
+                         mirror_get(sim, offset + 4u);
+   double value;
+   memcpy(&value, &bits, sizeof(value));
+   return value;
+}
+
+static void
 mirror_from_guest(recomp_sim *sim)
 {
    for (unsigned i = 0; i < 32; i++) {
+      mirror_put_double(sim, offsetof(wii_cpu, fpr) + i * 8u, sim->guest->fpr[i]);
+      mirror_put_double(sim, offsetof(wii_cpu, ps1) + i * 8u, sim->guest->ps1[i]);
       mirror_put(sim, offsetof(wii_cpu, gpr) + i * 4u, sim->guest->gpr[i]);
    }
    for (size_t i = 0; i < WII_ARRAY_SIZE(k_sim_scalars); i++) {
@@ -101,6 +141,8 @@ static void
 guest_from_mirror(recomp_sim *sim)
 {
    for (unsigned i = 0; i < 32; i++) {
+      sim->guest->fpr[i] = mirror_get_double(sim, offsetof(wii_cpu, fpr) + i * 8u);
+      sim->guest->ps1[i] = mirror_get_double(sim, offsetof(wii_cpu, ps1) + i * 8u);
       sim->guest->gpr[i] = mirror_get(sim, offsetof(wii_cpu, gpr) + i * 4u);
    }
    for (size_t i = 0; i < WII_ARRAY_SIZE(k_sim_scalars); i++) {
@@ -290,6 +332,7 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
    wii_cpu_init(host, &sim->memory, entry->code);
    host->gpr[1] = SIM_STACK;
    host->gpr[3] = SIM_MIRROR;
+   host->gpr[30] = SIM_SAVED;
    host->lr = SIM_EXIT;
 
    for (unsigned steps = 0; host->pc != SIM_EXIT; steps++) {
@@ -313,9 +356,9 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
       }
    }
    guest_from_mirror(sim);
-   if (host->gpr[1] != SIM_STACK) {
-      fprintf(stderr, "recomp sim: block %08X left r1=%08X\n", entry->pc,
-              host->gpr[1]);
+   if (host->gpr[1] != SIM_STACK || host->gpr[30] != SIM_SAVED) {
+      fprintf(stderr, "recomp sim: block %08X left r1=%08X r30=%08X\n",
+              entry->pc, host->gpr[1], host->gpr[30]);
       return false;
    }
    return true;

@@ -35,9 +35,16 @@
 #define CODE_ADDR   0x80010000u
 #define MIRROR_ADDR 0x80020000u
 #define STACK_ADDR  0x80030000u
+#define TABLE_ADDR  0x80090000u
+#define SAVED_R30   0x5AFE0030u
 
 static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                      STUB_FP };
+                                      STUB_FP, 0 };
+/* The same with RAM accesses inline: guest 0x80000000-0x807FFFFF is reached
+ * through the uncached window, which stands for a different host address. */
+static const wii_recomp_ops k_inline_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
+                                             STUB_FP, TABLE_ADDR };
+static unsigned s_memory_calls;
 
 typedef struct exec_side
 {
@@ -165,7 +172,8 @@ cpu_from_mirror(wii_memory *memory, wii_cpu *cpu)
  * return side->cpu holds the guest state the block left in the mirror.
  */
 static void
-run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
+run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
+               const wii_recomp_ops *ops)
 {
    uint32_t code[WII_RECOMP_MAX_CODE_WORDS];
    wii_recomp_block block;
@@ -173,7 +181,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
 
    WII_CHECK(wii_recomp_discover(&side->memory, GUEST_ADDR, &block));
    wii_recomp_emitter_init(emitter, code, WII_ARRAY_SIZE(code));
-   WII_CHECK(wii_recomp_emit_block(emitter, &block, &k_ops));
+   WII_CHECK(wii_recomp_emit_block(emitter, &block, ops));
    WII_CHECK(!emitter->overflow);
    for (size_t i = 0; i < emitter->count; i++) {
       WII_CHECK(wii_mem_write(&side->memory, CODE_ADDR + (uint32_t) i * 4u,
@@ -186,7 +194,11 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
    wii_cpu_init(&host, &side->memory, CODE_ADDR);
    host.gpr[3] = MIRROR_ADDR;
    host.gpr[1] = STACK_ADDR;
+   host.gpr[30] = SAVED_R30;
    host.lr = EXIT_ADDR;
+   WII_CHECK(wii_mem_write(&side->memory, TABLE_ADDR + (0x80000000u >> 23) * 4u,
+                           4, 0x40000000u));
+   s_memory_calls = 0;
 
    for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
         steps++) {
@@ -195,6 +207,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
          bool ok;
 
          cpu_from_mirror(&side->memory, &side->cpu);
+         s_memory_calls += host.pc != STUB_EXEC;
          if (host.pc == STUB_LOAD) {
             ok = wii_recomp_load(&side->cpu, host.gpr[4], host.gpr[5],
                                  host.gpr[6] != 0, host.gpr[7]);
@@ -208,6 +221,9 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
             ok = wii_recomp_execute(&side->cpu, host.gpr[4], host.gpr[5]);
          }
          mirror_from_cpu(&side->memory, &side->cpu);
+         for (unsigned r = 4; r <= 12; r++) {
+            host.gpr[r] = 0xDEAD0000u | r; /* volatile across a call */
+         }
          host.gpr[3] = ok ? 1u : 0u;
          host.pc = host.lr;
          continue;
@@ -215,6 +231,8 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter)
       wii_cpu_step(&host);
    }
    WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
+   WII_CHECK_U32(host.gpr[1], STACK_ADDR);
+   WII_CHECK_U32(host.gpr[30], SAVED_R30);
    cpu_from_mirror(&side->memory, &side->cpu);
 }
 
@@ -258,16 +276,19 @@ static void
 differential(const uint32_t *program, size_t count, setup_fn setup,
              unsigned steps, wii_recomp_emitter *emitter)
 {
+   const wii_recomp_ops *const ops[] = { &k_ops, &k_inline_ops };
    exec_side ref;
-   exec_side rec;
 
    side_init(&ref, program, count, setup);
-   side_init(&rec, program, count, setup);
    run_reference(&ref, steps);
-   run_recompiled(&rec, emitter);
-   check_same(&ref, &rec);
+   for (size_t i = 0; i < WII_ARRAY_SIZE(ops); i++) {
+      exec_side rec;
+      side_init(&rec, program, count, setup);
+      run_recompiled(&rec, emitter, ops[i]);
+      check_same(&ref, &rec);
+      side_free(&rec);
+   }
    side_free(&ref);
-   side_free(&rec);
 }
 
 static void
@@ -1011,4 +1032,82 @@ WII_TEST(recomp_exec_indexed_update_forms_match_interpreter)
    /* The new base must come from the index before the load replaced it. */
    differential(own_index, WII_ARRAY_SIZE(own_index), setup_update, WII_ARRAY_SIZE(own_index),
                 &emitter);
+}
+
+static void
+setup_inline(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_fp_memory(cpu, memory);
+   for (uint32_t i = 0; i < 64; i += 4) {
+      WII_CHECK(wii_mem_write(memory, DATA_ADDR + 0x800u + i, 4,
+                              0x81F27384u + i * 0x01030507u));
+   }
+   cpu->gpr[3] = 0x89ABCDEFu;
+   cpu->gpr[20] = DATA_ADDR + 0x800u;
+   cpu->gpr[21] = DATA_ADDR + 0x900u;
+}
+
+/* Aligned accesses to RAM must not leave the block. */
+WII_TEST(recomp_exec_aligned_ram_accesses_run_inline)
+{
+   const uint32_t program[] = {
+      0x81140004u, /* lwz r8, 4(r20) */
+      0x89340007u, /* lbz r9, 7(r20) */
+      0xA154000Au, /* lhz r10, 10(r20) */
+      0xA974000Cu, /* lha r11, 12(r20) */
+      0x85940010u, /* lwzu r12, 16(r20) */
+      0x90750000u, /* stw r3, 0(r21) */
+      0x98750005u, /* stb r3, 5(r21) */
+      0xB0750006u, /* sth r3, 6(r21) */
+      0x94750008u, /* stwu r3, 8(r21) */
+      0x82940000u, /* lwz r20, 0(r20) (its own base) */
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xD0350008u, /* stfs f1, 8(r21) */
+      0xC8650008u, /* lfd f3, 8(r5) */
+      0xD8750010u, /* stfd f3, 16(r21) */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_inline,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_memory_calls, 0);
+}
+
+/* Unaligned accesses and unmapped pages take the helper and come back. */
+WII_TEST(recomp_exec_other_accesses_call_the_helper)
+{
+   const uint32_t program[] = {
+      0x81140002u, /* lwz r8, 2(r20) */
+      0xA1540001u, /* lhz r10, 1(r20) */
+      0x90750003u, /* stw r3, 3(r21) */
+      0xC8740004u, /* lfd f3, 4(r20) (word aligned only) */
+      0x85940001u, /* lwzu r12, 1(r20) */
+      0x81607000u, /* lwz r11, 0x7000(0) (physical address) */
+      0x82B50004u, /* lwz r21, 4(r21) (inline again) */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_inline,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_memory_calls, 6);
+}
+
+/* The longest block with the longest accesses fits, and its branches reach. */
+WII_TEST(recomp_exec_full_block_of_update_accesses)
+{
+   uint32_t program[WII_RECOMP_MAX_BLOCK];
+   wii_recomp_emitter emitter;
+
+   for (unsigned i = 0; i < WII_RECOMP_MAX_BLOCK - 1u; i++) {
+      program[i] = (i & 1u) ? 0x7C3444EEu  /* lfdux f1, r20, r8 */
+                            : 0x7C35456Eu; /* stfsux f1, r21, r8 */
+   }
+   program[WII_RECOMP_MAX_BLOCK - 1u] = 0x4E800020u;
+   differential(program, WII_ARRAY_SIZE(program), setup_inline,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
 }

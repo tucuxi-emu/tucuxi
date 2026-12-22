@@ -42,6 +42,7 @@
 #include "vm/codegen.h"
 #include "wii/cpu.h"
 #include "wii/recomp_emit.h"
+#include "wii/recomp_mem.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -162,6 +163,10 @@ typedef struct vm_recomp
    vm_recomp_stats stats;
    /** Emission buffer, kept here rather than on the guest thread's stack. */
    uint32_t scratch[WII_RECOMP_MAX_CODE_WORDS];
+   /** Helper addresses and the RAM table for the emitter. */
+   wii_recomp_ops ops;
+   /** Where guest RAM is, for the accesses blocks make themselves. */
+   uint32_t ram_table[WII_RECOMP_RAM_ENTRIES];
 } vm_recomp;
 
 /**

@@ -7,13 +7,6 @@
 #include "wii/recomp.h"
 #include "wii/recomp_mem.h"
 
-static const wii_recomp_ops s_ops = {
-   (uint32_t) (uintptr_t) &wii_recomp_load,
-   (uint32_t) (uintptr_t) &wii_recomp_store,
-   (uint32_t) (uintptr_t) &wii_recomp_execute,
-   (uint32_t) (uintptr_t) &wii_recomp_fp,
-};
-
 static vm_recomp_entry *
 find_entry(vm_recomp *recomp, uint32_t pc)
 {
@@ -75,12 +68,22 @@ count_op(vm_recomp_op_count *table, unsigned slots, uint32_t word,
 bool
 vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
 {
-   if (!recomp || !cpu || !codegen || !codegen->base) {
+   if (!recomp || !cpu || !cpu->memory || !codegen || !codegen->base) {
       return false;
    }
    memset(recomp, 0, sizeof(*recomp));
    recomp->cpu = cpu;
    recomp->codegen = codegen;
+   recomp->ops = (wii_recomp_ops) {
+      .load = (uint32_t) (uintptr_t) &wii_recomp_load,
+      .store = (uint32_t) (uintptr_t) &wii_recomp_store,
+      .execute = (uint32_t) (uintptr_t) &wii_recomp_execute,
+      .fp = (uint32_t) (uintptr_t) &wii_recomp_fp,
+      .ram_table = (uint32_t) (uintptr_t) recomp->ram_table,
+   };
+   wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
+                             (uint32_t) (uintptr_t) cpu->memory->mem1,
+                             (uint32_t) (uintptr_t) cpu->memory->mem2);
    return true;
 }
 
@@ -99,7 +102,7 @@ emit_prefix(vm_recomp *recomp, wii_recomp_block *block,
       wii_recomp_emitter_init(emitter, recomp->scratch,
                               WII_ARRAY_SIZE(recomp->scratch));
       emitter->run_counter = (uint32_t) (uintptr_t) run_counter;
-      if (wii_recomp_emit_block(emitter, block, &s_ops) && !emitter->overflow) {
+      if (wii_recomp_emit_block(emitter, block, &recomp->ops) && !emitter->overflow) {
          return true;
       }
       if (emitter->failed_index >= block->count) {
