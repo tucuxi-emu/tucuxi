@@ -232,8 +232,8 @@ Paired singles run the same way since 2026-12-21. A pair is moved with two
 host GQR is touched. `psq_l` and `psq_st` read the guest's GQR when they run:
 floats in aligned RAM become `lfs`/`stfs`, and everything else (integer types,
 MMIO, the GX pipe) goes to the interpreter. `WII_RECOMP_NATIVE_PS` turns this
-on; it needs a host with HID2[PSE] set, which `fp_probe` has to confirm for
-Wii U apps. `fres`, `frsqrte`, `ps_res`, `ps_rsqrte`, `ps_cmp*` and the record
+on; it needs a host with HID2[PSE] set, as Wii U apps have (`fp_probe`,
+2026-12-22). `fres`, `frsqrte`, `ps_res`, `ps_rsqrte`, `ps_cmp*` and the record
 forms stay on the helper.
 
 `tools/wiiuprogs/fp_probe` compares every native operation with the

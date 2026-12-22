@@ -104,7 +104,10 @@ Doxygen.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
 - [x] Paired singles run natively (ADR 0009).
-- [ ] Run the extended `fp_probe` on a Wii U to confirm paired singles.
+- [x] `fp_probe` on a Wii U (2026-12-22): apps can run paired singles, and
+      float `psq_l` matches in every case. Moves, merges and `psq_st` differ
+      only for denormals and signalling NaNs, which the interpreter built for
+      the Wii U changes and the hardware keeps.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] Then the SPR and MSR moves, which are next in the reports.
