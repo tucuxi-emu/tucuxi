@@ -594,6 +594,18 @@ main(int argc, char **argv)
          wii_wpad_set_accel(&wpad, slot, (int16_t) x, (int16_t) y, (int16_t) z);
       }
    }
+   /* WII_WPAD_POINTER=<x>,<y>: where the remote points, 0 to 1 across and
+    * down the screen. */
+   const char *wpad_pointer = getenv("WII_WPAD_POINTER");
+   if (wpad_pointer) {
+      float x = 0.0f;
+      float y = 0.0f;
+      if (sscanf(wpad_pointer, "%f,%f", &x, &y) != 2 ||
+          !wii_wpad_set_pointer(&wpad, press_slot, true, x, y)) {
+         fprintf(stderr, "bad WII_WPAD_POINTER, or slot %u is not connected\n", press_slot);
+         return 2;
+      }
+   }
 
 #ifdef WII_HAVE_GXTOGX2
    /* The GX device: pipe capture, decode, PE interrupts and frames. */

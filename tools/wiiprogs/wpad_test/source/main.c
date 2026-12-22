@@ -7,7 +7,8 @@
  *
  *   - the WPAD stack's state and each slot's connection;
  *   - one box per slot 0 button, lit while held, with a count of presses;
- *   - the raw held mask and the last button pressed.
+ *   - the raw held mask and the last button pressed;
+ *   - the acceleration, roll and pitch, and the pointer, with a cross at it.
  *
  * The counts make a short tap visible after it is released. It never exits:
  * HOME is shown like any other button.
@@ -19,6 +20,7 @@
 
 #include <gccore.h>
 #include <stdio.h>
+#include <string.h>
 #include <wiiuse/wpad.h>
 
 #define LEFT 3
@@ -168,6 +170,61 @@ draw_buttons(u32 held, u32 down, const char **last)
    clear_line();
 }
 
+/* The motion and pointer as libogc works them out: gravity in g, the angles
+ * and the pointer in framebuffer pixels. */
+static void
+draw_motion(bool connected)
+{
+   static char shown[2][64];
+   char line[2][64] = { "Motion:  -", "Pointer: -" };
+
+   if (connected) {
+      gforce_t g;
+      orient_t orient;
+      WPAD_GForce(0, &g);
+      WPAD_Orientation(0, &orient);
+      snprintf(line[0], sizeof(line[0]), "Motion:  x%+5.2f y%+5.2f z%+5.2f g  roll%+4d pitch%+4d",
+               g.x, g.y, g.z, (int) orient.roll, (int) orient.pitch);
+      ir_t ir;
+      WPAD_IR(0, &ir);
+      if (ir.valid) {
+         snprintf(line[1], sizeof(line[1]), "Pointer: x%4d y%4d", (int) ir.x, (int) ir.y);
+      } else {
+         snprintf(line[1], sizeof(line[1]), "Pointer: off the screen");
+      }
+   }
+   for (int i = 0; i < 2; i++) {
+      if (strcmp(line[i], shown[i]) != 0) {
+         strcpy(shown[i], line[i]);
+         move_to(BUTTON_ROW + (int) BUTTON_COUNT + 2 + i, LEFT);
+         printf("%s", line[i]);
+         clear_line();
+      }
+   }
+}
+
+/* A cross where the pointer is, drawn by inverting the picture's brightness:
+ * drawing it again in the same place removes it. */
+static void
+invert_cross(int x, int y)
+{
+   for (int i = -12; i <= 12; i++) {
+      for (int j = -1; j <= 1; j++) {
+         const int px[2] = { x + i, x + j };
+         const int py[2] = { y + j, y + i };
+         for (int k = 0; k < 2; k++) {
+            if (k == 1 && i >= -1 && i <= 1) {
+               continue; /* the centre is already inverted */
+            }
+            if (px[k] >= 0 && px[k] < s_mode->fbWidth && py[k] >= 0 &&
+                py[k] < s_mode->xfbHeight) {
+               ((u8 *) s_xfb)[(py[k] * s_mode->fbWidth + px[k]) * VI_DISPLAY_PIX_SZ] ^= 0xFF;
+            }
+         }
+      }
+   }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -190,12 +247,17 @@ main(int argc, char **argv)
 
    draw_static();
    WPAD_Init();
+   WPAD_SetDataFormat(0, WPAD_FMT_BTNS_ACC_IR);
+   WPAD_SetVRes(0, s_mode->fbWidth, s_mode->xfbHeight);
 
    const unsigned rate = (s_mode->viTVMode >> 2) == VI_PAL ? 50u : 60u;
    const char *last = "-";
    unsigned frame = 0;
    unsigned pair_frame = 0;
    bool pairing = false;
+   bool cross = false;
+   int cross_x = 0;
+   int cross_y = 0;
    for (;;) {
       /* Pair once WPAD is up, and again every few seconds while slot 1
        * stays empty. */
@@ -211,10 +273,22 @@ main(int argc, char **argv)
       }
 
       WPAD_ScanPads();
+      if (cross) {
+         invert_cross(cross_x, cross_y);
+      }
       draw_status(frame, rate, pairing);
       draw_buttons(connected ? WPAD_ButtonsHeld(0) : 0, connected ? WPAD_ButtonsDown(0) : 0,
                    &last);
+      draw_motion(connected);
       fflush(stdout);
+      ir_t ir;
+      WPAD_IR(0, &ir);
+      cross = connected && ir.valid;
+      if (cross) {
+         cross_x = (int) ir.x;
+         cross_y = (int) ir.y;
+         invert_cross(cross_x, cross_y);
+      }
 
       VIDEO_WaitVSync();
       frame++;

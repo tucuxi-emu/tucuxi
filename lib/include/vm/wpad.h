@@ -13,11 +13,22 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <vpad/input.h>
+
 #include "wii/wpad.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** @brief A rectangle on a screen, in its pixels. */
+typedef struct vm_rect
+{
+   float x;
+   float y;
+   float width;
+   float height;
+} vm_rect;
 
 /**
  * @brief Start the Wii U WPAD service. Safe when no remote is present.
@@ -36,24 +47,29 @@ void
 vm_wpad_poll(wii_wpad *wpad);
 
 /**
- * @brief Hand the GamePad's held buttons to the guest's Wii Remote.
+ * @brief Hand the GamePad's state to the guest's Wii Remote (ADR 0014).
  *
  * Call from the thread that reads the GamePad (VPADRead), once per new
- * sample. The next vm_wpad_poll() on the guest thread puts the buttons in
- * slot 0, unless a real Wii Remote is connected on WPAD channel 0. Only
- * buttons are carried; motion and the pointer stay at rest.
+ * sample. The next vm_wpad_poll() on the guest thread puts it in slot 0,
+ * unless a real Wii Remote is connected on WPAD channel 0.
  *
- * Mapping, for a remote held upright: D-pad to D-pad, A to A, B to B,
- * X to 1, Y to 2, + to +, - to -, TV to HOME. The GamePad's own HOME is
- * left out: the Wii U system takes it for its HOME Menu. The host must turn
- * the system's TV menu off for TV to be free (VPADSetTVMenuInvalid).
+ * - Buttons, for a remote held upright: D-pad to D-pad, A and R to A, B and
+ *   ZR to B, X to 1, Y to 2, + to +, - to -, TV to HOME. The GamePad's own
+ *   HOME is left out: the Wii U system takes it for its HOME Menu. The host
+ *   must turn the system's TV menu off for TV to be free
+ *   (VPADSetTVMenuInvalid).
+ * - Acceleration: the GamePad's, as if the remote lay on its screen, pointing
+ *   away from the player.
+ * - Pointer: touching the picture points the remote there, and it stays when
+ *   the finger lifts. Touching beside the picture points it away.
  *
- * @param present   false when the GamePad is not connected; slot 0 is then
- *                  disconnected unless a real remote holds it.
- * @param vpad_hold VPADStatus::hold from the latest sample.
+ * @param status  The latest sample, or NULL when the GamePad is not connected;
+ *                slot 0 is then disconnected unless a real remote holds it.
+ * @param picture Where the guest's screen is on the GamePad, in its 854x480
+ *                pixels (vm_display_gamepad_picture()); NULL ignores touches.
  */
 void
-vm_wpad_set_gamepad(bool present, uint32_t vpad_hold);
+vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture);
 
 /** @brief Stop the WPAD service. Safe to call more than once. */
 void

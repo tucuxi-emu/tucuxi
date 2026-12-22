@@ -54,6 +54,26 @@ typedef enum wii_wpad_extension
    WII_WPAD_EXT_CLASSIC
 } wii_wpad_extension;
 
+/** @brief Accelerometer units for 1 g; the values are relative to 0 g. It is
+ *         the calibration the virtual remote reports (wii_bt_remote). */
+#define WII_WPAD_ACCEL_1G 104
+
+/** @brief Infrared dots a Wii Remote's camera tracks. */
+#define WII_WPAD_IR_DOTS 4
+/** @brief Width and height of the camera's coordinates. */
+#define WII_WPAD_IR_WIDTH 1024
+#define WII_WPAD_IR_HEIGHT 768
+
+/** @brief One infrared dot, in the camera's own coordinates: x falls as the
+ *         remote turns right and y grows as it turns down. */
+typedef struct wii_wpad_ir_dot
+{
+   bool visible;
+   uint16_t x;    /**< 0 to 1023. */
+   uint16_t y;    /**< 0 to 767. */
+   uint8_t size;  /**< 0 to 15. */
+} wii_wpad_ir_dot;
+
 /** @brief One snapshot of a slot, including edge-detected buttons. */
 typedef struct wii_wpad_report
 {
@@ -65,7 +85,7 @@ typedef struct wii_wpad_report
    uint32_t buttons_down;
    /** Buttons that changed from held to released since the previous poll. */
    uint32_t buttons_up;
-   /** Raw accelerometer values, as reported by the remote. */
+   /** Accelerometer in ::WII_WPAD_ACCEL_1G units, 0 at 0 g. */
    int16_t accel[3];
    /** True when the IR fields below contain a valid pointer. */
    bool ir_valid;
@@ -90,6 +110,7 @@ typedef struct wii_wpad_slot
    int16_t accel[3];
    bool ir_valid;
    int16_t ir[2];
+   wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS];
    wii_wpad_extension extension;
    uint32_t extension_buttons;
    int8_t battery;
@@ -114,7 +135,8 @@ wii_wpad_init(wii_wpad *wpad);
  * @brief Set a slot's connection state.
  *
  * Disconnecting clears the transient button and extension state. Connecting a
- * slot resets edge detection so the first poll has no spurious button-up bits.
+ * slot resets edge detection so the first poll has no spurious button-up bits,
+ * and puts the remote at rest: lying flat, buttons up, seeing no infrared dot.
  *
  * @return true on success, false for an invalid slot.
  */
@@ -130,7 +152,10 @@ bool
 wii_wpad_set_buttons(wii_wpad *wpad, unsigned slot, uint32_t buttons);
 
 /**
- * @brief Update the raw accelerometer values for a slot.
+ * @brief Update the accelerometer values for a slot.
+ *
+ * In the Wii Remote's axes and ::WII_WPAD_ACCEL_1G units, relative to 0 g. A
+ * remote lying flat with its buttons up reads (0, 0, WII_WPAD_ACCEL_1G).
  *
  * @return true on success, false for an invalid slot or a disconnected slot.
  */
@@ -139,7 +164,7 @@ wii_wpad_set_accel(wii_wpad *wpad, unsigned slot,
                    int16_t x, int16_t y, int16_t z);
 
 /**
- * @brief Update the IR pointer for a slot.
+ * @brief Update the IR pointer for a slot: one dot, the others not visible.
  *
  * @param valid True if the pointer is visible.
  * @return true on success, false for an invalid slot or a disconnected slot.
@@ -147,6 +172,37 @@ wii_wpad_set_accel(wii_wpad *wpad, unsigned slot,
 bool
 wii_wpad_set_ir(wii_wpad *wpad, unsigned slot, bool valid,
                 int16_t x, int16_t y);
+
+/**
+ * @brief Update every infrared dot the remote's camera sees.
+ *
+ * Dots outside the camera's range count as not visible. The slot's `ir`
+ * becomes the first visible one.
+ *
+ * @return true on success, false for an invalid slot, a disconnected slot or
+ *         NULL dots.
+ */
+bool
+wii_wpad_set_ir_dots(wii_wpad *wpad, unsigned slot,
+                     const wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS]);
+
+/**
+ * @brief Point the remote at a place on the screen.
+ *
+ * For a pointer that does not come from a camera, such as a touchscreen:
+ * places the two ends of a sensor bar where the camera would see them, for a
+ * 4:3 screen with the bar above it (the default SYSCONF). Uses
+ * the slot's accelerometer values for the remote's roll, as a guest does when
+ * it works the pointer out, so set those first.
+ *
+ * @param visible false when the remote points away from the screen.
+ * @param x       0.0 (left edge) to 1.0 (right edge).
+ * @param y       0.0 (top edge) to 1.0 (bottom edge).
+ *
+ * @return true on success, false for an invalid slot or a disconnected slot.
+ */
+bool
+wii_wpad_set_pointer(wii_wpad *wpad, unsigned slot, bool visible, float x, float y);
 
 /**
  * @brief Set the attached extension and its held buttons.

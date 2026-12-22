@@ -11,6 +11,14 @@ semantic versioning once there is a release to version.
 - A release plan in the roadmap (homebrew in 0.4.0, speed in 0.5.0, then
   retail software) and a draft [homebrew list](docs/homebrew.md): 20 programs
   with ratings, of which 15 must be usable on a Wii U for 0.4.0.
+- The Wii Remote's pointer. The virtual remote reports infrared dots in the
+  basic and extended formats once the guest has turned the camera on. On the
+  Wii U they come from a real Wii Remote's camera or from the GamePad's
+  touchscreen: touch the picture to point there, or beside it to point away
+  (ADR 0014). R and ZR are now also A and B. `run_guest` takes
+  `WII_WPAD_POINTER=<x>,<y>`.
+- The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
+  roll, pitch and pointer.
 
 ### Fixed
 
@@ -22,6 +30,10 @@ semantic versioning once there is a release to version.
   halves of a paired-single register, as on Broadway. The second half kept
   its old value, which libogc's rotation matrices then stored: Wii-Tac-Toe's
   pictures were slanted and cut off.
+- The accelerometer is reported against its calibration. A remote at rest
+  read about -5 g on every axis from the GamePad, and a real remote's values
+  had no zero point; now it reads 1 g upwards. `WII_WPAD_ACCEL` takes values
+  relative to 0 g, 104 for 1 g.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

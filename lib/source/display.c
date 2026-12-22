@@ -257,6 +257,51 @@ present_xfb(vm_display *display, vm_xfb_target *target, GX2ColorBuffer *buffer)
    return true;
 }
 
+/* Remember which part of the EFB the frame's last copy to the XFB took. */
+static void
+note_shown_efb(vm_display *display, const gx_frame *frame)
+{
+   for (uint32_t i = frame->copy_count; i-- > 0;) {
+      const gx_efb_copy *copy = &frame->copies[i];
+      if (copy->to_xfb) {
+         display->efb_shown = (vm_rect) { (float) copy->src_x, (float) copy->src_y,
+                                          (float) copy->width, (float) copy->height };
+         return;
+      }
+   }
+}
+
+bool
+vm_display_gamepad_picture(const vm_display *display, vm_rect *picture)
+{
+   const float width = 854.0f;
+   const float height = 480.0f;
+
+   if (display->xfb_mode && display->xfb_current) {
+      wii_vi_rect rect;
+      if (!wii_vi_fit(display->xfb_current->width, display->xfb_current->height,
+                      (uint32_t) width, (uint32_t) height, &rect)) {
+         return false;
+      }
+      *picture = (vm_rect) { (float) rect.x, (float) rect.y, (float) rect.width,
+                             (float) rect.height };
+      return true;
+   }
+   if (display->efb_shown.width <= 0.0f) {
+      return false;
+   }
+   /* The renderer draws the whole EFB at 4:3 in the middle of the screen
+    * (gx2_renderer_draw()). */
+   const float view_width = height * 4.0f / 3.0f;
+   const float scale_x = view_width / (float) GX2_RENDERER_EFB_WIDTH;
+   const float scale_y = height / (float) GX2_RENDERER_EFB_HEIGHT;
+   *picture = (vm_rect) { (width - view_width) * 0.5f + display->efb_shown.x * scale_x,
+                          display->efb_shown.y * scale_y,
+                          display->efb_shown.width * scale_x,
+                          display->efb_shown.height * scale_y };
+   return true;
+}
+
 void
 vm_display_present(vm_display *display, const float rgb[3])
 {
@@ -265,6 +310,7 @@ vm_display_present(vm_display *display, const float rgb[3])
       if (display->have_renderer) {
          const gx_frame *slot = message.message;
          const uint32_t index = (uint32_t) (slot - display->slots);
+         note_shown_efb(display, slot);
          const OSTime start = OSGetSystemTime();
          OSLockMutex(&display->texture_lock);
          gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index],

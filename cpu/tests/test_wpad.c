@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "test.h"
 
+#include <math.h>
 #include <stddef.h>
 
 #include "wii/wpad.h"
@@ -76,6 +77,50 @@ WII_TEST(wpad_sensor_extension_and_battery_updates)
    WII_CHECK(report.extension == WII_WPAD_EXT_NUNCHUK);
    WII_CHECK_U32(report.extension_buttons, WII_WPAD_EXT_BUTTON_Z);
    WII_CHECK(report.battery == 73);
+}
+
+/* The dots, read as libogc reads them (interpret_ir_data for a 4:3 screen
+ * with the sensor bar above): mirrored x, turned back by the roll, and the
+ * middle of the two scaled from the 560x420 window at (232, 174 + 110). */
+static void
+expect_pointer(const wii_wpad *wpad, float roll, float x, float y)
+{
+   const wii_wpad_ir_dot *dots = wpad->slots[0].dots;
+   WII_CHECK(dots[0].visible && dots[1].visible);
+   WII_CHECK(!dots[2].visible && !dots[3].visible);
+   const float mid_x = (1023.0f - (dots[0].x + dots[1].x) * 0.5f) - 511.5f;
+   const float mid_y = (dots[0].y + dots[1].y) * 0.5f - 383.5f;
+   const float px = mid_x * cosf(roll) - mid_y * sinf(roll) + 511.5f;
+   const float py = mid_x * sinf(roll) + mid_y * cosf(roll) + 383.5f;
+   WII_CHECK(fabsf((px - 232.0f) / 560.0f - x) < 0.005f);
+   WII_CHECK(fabsf((py - 284.0f) / 420.0f - y) < 0.005f);
+}
+
+WII_TEST(wpad_pointer_places_the_sensor_bar)
+{
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   WII_CHECK(!wii_wpad_set_pointer(&wpad, 0, true, 0.5f, 0.5f));
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   WII_CHECK(wpad.slots[0].accel[2] == WII_WPAD_ACCEL_1G); /* at rest */
+
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, true, 0.5f, 0.5f));
+   expect_pointer(&wpad, 0.0f, 0.5f, 0.5f);
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, true, 0.0f, 0.0f));
+   expect_pointer(&wpad, 0.0f, 0.0f, 0.0f);
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, true, 1.0f, 1.0f));
+   expect_pointer(&wpad, 0.0f, 1.0f, 1.0f);
+
+   /* Rolled by 30 degrees: the same place on the screen. */
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 52, 0, 90));
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, true, 0.25f, 0.75f));
+   expect_pointer(&wpad, atan2f(52.0f, 90.0f), 0.25f, 0.75f);
+
+   const uint32_t sequence = wpad.slots[0].sequence;
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, true, 0.25f, 0.75f));
+   WII_CHECK_U32(wpad.slots[0].sequence, sequence);
+   WII_CHECK(wii_wpad_set_pointer(&wpad, 0, false, 0.25f, 0.75f));
+   WII_CHECK(!wpad.slots[0].ir_valid && !wpad.slots[0].dots[0].visible);
 }
 
 WII_TEST(wpad_slots_are_independent)
