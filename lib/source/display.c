@@ -37,6 +37,7 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
    wii_gpu_init(&display->gpu, &machine->guest, &machine->irq, display->capture,
                 sizeof(display->capture), display->frames);
    wii_ios_attach_broadway(&machine->ios, wii_gpu_mmio, &display->gpu);
+   wii_gpu_attach_pipe(&display->gpu);
    display->machine = machine;
    wii_cpu_set_tick(&machine->cpu, display_tick, display);
 
