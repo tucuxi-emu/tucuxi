@@ -54,6 +54,7 @@ wii_init_boot_info(wii_memory *memory, const char *game_id)
       { 0x80001818u, 0x48000000u }, /* b . */
       { 0x80003100u, WII_MEM1_SIZE },
       { 0x80003104u, WII_MEM1_SIZE },
+      { 0x80003108u, WII_MEM1_BASE + WII_MEM1_SIZE }, /* end of MEM1 */
       { 0x8000310Cu, 0x80004000u },
       { 0x80003110u, 0x817FEC60u },
       { 0x80003118u, WII_MEM2_SIZE },
