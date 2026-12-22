@@ -92,8 +92,11 @@ typedef struct wii_recomp_ops
 #define WII_RECOMP_OPT_REGS 0x1u
 /** @brief Shorter CR updates, and branch on the host's CR0 after a compare. */
 #define WII_RECOMP_OPT_CR 0x2u
+/** @brief Cheaper block entry and exit. With ::WII_RECOMP_OPT_REGS the chain
+ *  budget stays in host r19 from the dispatcher's entry to its return. */
+#define WII_RECOMP_OPT_EXITS 0x4u
 /** @brief Every optimisation in ::wii_recomp_ops.optimise. */
-#define WII_RECOMP_OPT_ALL 0x3u
+#define WII_RECOMP_OPT_ALL 0x7u
 
 /** @brief Host registers that cache guest GPRs: r20 to r29. */
 #define WII_RECOMP_CACHE_REGS 10u
@@ -208,8 +211,9 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * The emitted function saves the host ABI state it uses, keeps the
  * `wii_cpu *` argument in `r31`, executes the guest instructions against
  * `cpu->gpr[]`, writes the guest PC for the block exit, and returns to its
- * caller. Guest state lives only in the context between instructions, so it
- * is complete at every helper call and at every return.
+ * caller. Guest state is complete in the context at every helper call, at a
+ * fault and at every return; with ::WII_RECOMP_OPT_REGS it may lag behind in
+ * host registers between instructions.
  *
  * Block chaining: after the prologue (at ::wii_recomp_emitter.chain_entry)
  * the block increments ::wii_recomp_emitter.run_counter if set and
@@ -217,8 +221,9 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * exit (branch, conditional branch, fall-through) then checks the budget:
  * while it is positive the exit's chain slot runs, which is a jump to the
  * next block's chain entry once linked (@ref wii_recomp_link_word) and the
- * return path until then. All blocks share one stack frame layout, so a
- * chained block returns to the dispatcher with the first block's frame.
+ * return path until then. Blocks emitted with the same
+ * ::wii_recomp_ops.optimise share one stack frame layout, so a chained block
+ * returns to the dispatcher with the first block's frame.
  *
  * On failure the emitter restores ::wii_recomp_emitter.count, leaving the
  * buffer as it was, and sets ::wii_recomp_emitter.failed_index to the

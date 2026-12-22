@@ -341,7 +341,7 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
    host->gpr[3] = SIM_MIRROR;
    host->gpr[30] = SIM_SAVED;
    host->lr = SIM_EXIT;
-   for (unsigned r = 20; r < 30; r++) {
+   for (unsigned r = 19; r < 30; r++) {
       host->gpr[r] = SIM_SAVED + r;
    }
 
@@ -367,7 +367,7 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
       }
    }
    guest_from_mirror(sim);
-   for (unsigned r = 20; r < 30; r++) {
+   for (unsigned r = 19; r < 30; r++) {
       if (host->gpr[r] != SIM_SAVED + r) {
          fprintf(stderr, "recomp sim: block %08X left r%u=%08X\n", entry->pc,
                  r, host->gpr[r]);

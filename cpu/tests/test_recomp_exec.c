@@ -55,7 +55,10 @@ static unsigned s_memory_calls;
 static uint32_t s_optimise;
 /* The values every test is run with: plain code, then each set of flags. */
 static const uint32_t k_optimise[] = { 0, WII_RECOMP_OPT_REGS,
-                                       WII_RECOMP_OPT_CR, WII_RECOMP_OPT_ALL };
+                                       WII_RECOMP_OPT_CR, WII_RECOMP_OPT_EXITS,
+                                       WII_RECOMP_OPT_REGS |
+                                          WII_RECOMP_OPT_EXITS,
+                                       WII_RECOMP_OPT_ALL };
 #define SAVED_CACHE 0x5AFE0000u /* plus the register number */
 
 typedef struct exec_side
@@ -207,7 +210,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
    host.gpr[3] = MIRROR_ADDR;
    host.gpr[1] = STACK_ADDR;
    host.gpr[30] = SAVED_R30;
-   for (unsigned r = 20; r < 30; r++) {
+   for (unsigned r = 19; r < 30; r++) {
       host.gpr[r] = SAVED_CACHE + r;
    }
    host.lr = EXIT_ADDR;
@@ -248,7 +251,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
    WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
    WII_CHECK_U32(host.gpr[1], STACK_ADDR);
    WII_CHECK_U32(host.gpr[30], SAVED_R30);
-   for (unsigned r = 20; r < 30; r++) {
+   for (unsigned r = 19; r < 30; r++) {
       WII_CHECK_U32(host.gpr[r], SAVED_CACHE + r);
    }
    cpu_from_mirror(&side->memory, &side->cpu);
@@ -776,7 +779,7 @@ WII_TEST(recomp_exec_subfic_sets_guest_carry)
 /* --- Block chaining --- */
 
 #define CODE_B_ADDR   0x80014000u
-#define COUNTERS_ADDR 0x80009000u
+#define COUNTERS_ADDR 0x80009000u /* a negative low half */
 
 /* Emit the block at guest @p pc to @p code_addr and return its emitter. */
 static void
@@ -833,7 +836,7 @@ run_chained(exec_side *side, uint32_t entry, int32_t budget)
    host.gpr[3] = MIRROR_ADDR;
    host.gpr[1] = STACK_ADDR;
    host.lr = EXIT_ADDR;
-   for (unsigned r = 20; r < 31; r++) {
+   for (unsigned r = 19; r < 31; r++) {
       host.gpr[r] = SAVED_CACHE + r;
    }
    for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
@@ -844,13 +847,17 @@ run_chained(exec_side *side, uint32_t entry, int32_t budget)
    }
    WII_CHECK_U32((uint32_t) host.halt, (uint32_t) WII_HALT_SC);
    WII_CHECK_U32(host.gpr[1], STACK_ADDR);
-   for (unsigned r = 20; r < 31; r++) {
+   for (unsigned r = 19; r < 31; r++) {
       WII_CHECK_U32(host.gpr[r], SAVED_CACHE + r);
    }
    cpu_from_mirror(&side->memory, &side->cpu);
    return (int32_t) get32(&side->memory, offsetof(wii_cpu, recomp_budget));
 }
 
+/*
+ * The counters' address has the top bit of its low half set, which the
+ * shorter counter update must allow for.
+ */
 static void
 setup_loop(wii_cpu *cpu, wii_memory *memory)
 {

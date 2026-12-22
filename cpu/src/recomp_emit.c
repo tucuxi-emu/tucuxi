@@ -20,7 +20,7 @@
  *    takes the value in `host`". Both are safe anywhere, also on one side of a
  *    branch: they read and update a register that is already cached, and never
  *    change which registers are cached.
- *  - Never put a guest register in r20-r31 yourself, and use the offsets only
+ *  - Never write r19-r31, never put a guest register in one yourself, and use the offsets only
  *    through those two functions.
  *  - emit_call_absolute() writes modified registers to the context before the
  *    call and reloads the cached ones after it, so the helper sees and may
@@ -41,6 +41,9 @@
 
 #include <stddef.h>
 #include <string.h>
+
+/* The host register that holds the chain budget (WII_RECOMP_OPT_EXITS). */
+#define BUDGET_REG 19u
 
 /** @brief Encode a D-form instruction. */
 static uint32_t
@@ -805,6 +808,14 @@ emit_branch_to_epilogue(wii_recomp_emitter *emitter)
  *     b     epilogue
  */
 static bool
+budget_in_register(const wii_recomp_emitter *emitter)
+{
+   const uint32_t both = WII_RECOMP_OPT_REGS | WII_RECOMP_OPT_EXITS;
+
+   return (emitter->optimise & both) == both;
+}
+
+static bool
 emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
 {
    size_t ble;
@@ -812,8 +823,10 @@ emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
 
    if (emitter->exit_count >= WII_RECOMP_MAX_EXITS ||
        !cache_writeback(emitter) ||
-       !emit_lwz(emitter, 0, budget_offset(), 31) ||
-       !emit_word(emitter, cmpi_form(11u, 0, 0)) ||
+       (!budget_in_register(emitter) &&
+        !emit_lwz(emitter, 0, budget_offset(), 31)) ||
+       !emit_word(emitter, cmpi_form(11u, budget_in_register(emitter)
+                                             ? BUDGET_REG : 0u, 0)) ||
        !emit_bc_placeholder(emitter, 4u, 1u, &ble)) {
       return false;
    }
@@ -838,12 +851,28 @@ emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
 static bool
 emit_block_entry(wii_recomp_emitter *emitter, unsigned instructions)
 {
-   if (emitter->run_counter != 0 &&
+   if ((emitter->optimise & WII_RECOMP_OPT_EXITS) != 0 &&
+       emitter->run_counter != 0) {
+      /* The counter's low half is the displacement of both accesses. */
+      const int32_t low = (int16_t) (emitter->run_counter & 0xFFFFu);
+      const uint32_t high = (emitter->run_counter - (uint32_t) low) >> 16;
+
+      if (!emit_d(emitter, 15, 12, 0, (int32_t) high) ||
+          !emit_lwz(emitter, 11, low, 12) ||
+          !emit_d(emitter, 14, 11, 11, 1) ||
+          !emit_stw(emitter, 11, low, 12)) {
+         return false;
+      }
+   } else if (emitter->run_counter != 0 &&
        (!emit_load_constant(emitter, 12, emitter->run_counter) ||
         !emit_lwz(emitter, 11, 0, 12) ||
         !emit_d(emitter, 14, 11, 11, 1) ||
         !emit_stw(emitter, 11, 0, 12))) {
       return false;
+   }
+   if (budget_in_register(emitter)) {
+      return emit_d(emitter, 14, BUDGET_REG, BUDGET_REG,
+                    -(int32_t) instructions);
    }
    return emit_lwz(emitter, 11, budget_offset(), 31) &&
           emit_d(emitter, 14, 11, 11, -(int32_t) instructions) &&
@@ -1415,16 +1444,19 @@ emit_memory(wii_recomp_emitter *emitter,
    }
 }
 
-/** @brief The frame that also saves r20-r29, the register cache. */
+/** @brief The frame that also saves r19 (the budget) and r20-r29 (the
+ *        register cache). */
 static bool
 emit_cache_prologue(wii_recomp_emitter *emitter, uint32_t ram_table)
 {
-   /* stwu r1,-64(r1); mflr r0; stw r0,68(r1); stmw r20,16(r1); mr r31,r3 */
+   /* stwu r1,-64(r1); mflr r0; stw r0,68(r1); stmw r19,12(r1); mr r31,r3 */
    return emit_d(emitter, 37, 1, 1, -64) &&
           emit_word(emitter, spr_form(31, 0, 8, 339)) &&
           emit_stw(emitter, 0, 68, 1) &&
-          emit_d(emitter, 47, WII_RECOMP_CACHE_FIRST, 1, 16) &&
+          emit_d(emitter, 47, BUDGET_REG, 1, 12) &&
           emit_mr(emitter, 31, 3) &&
+          (!budget_in_register(emitter) ||
+           emit_lwz(emitter, BUDGET_REG, budget_offset(), 31)) &&
           (ram_table == 0 || emit_load_constant(emitter, 30, ram_table));
 }
 
@@ -1449,9 +1481,11 @@ static bool
 emit_epilogue(wii_recomp_emitter *emitter, uint32_t ram_table)
 {
    if ((emitter->optimise & WII_RECOMP_OPT_REGS) != 0) {
-      /* lwz r0,68(r1); lmw r20,16(r1); mtlr r0; addi r1,r1,64; blr */
-      return emit_lwz(emitter, 0, 68, 1) &&
-             emit_d(emitter, 46, WII_RECOMP_CACHE_FIRST, 1, 16) &&
+      /* lwz r0,68(r1); lmw r19,12(r1); mtlr r0; addi r1,r1,64; blr */
+      return (!budget_in_register(emitter) ||
+              emit_stw(emitter, BUDGET_REG, budget_offset(), 31)) &&
+             emit_lwz(emitter, 0, 68, 1) &&
+             emit_d(emitter, 46, BUDGET_REG, 1, 12) &&
              emit_word(emitter, spr_form(31, 0, 8, 467)) &&
              emit_d(emitter, 14, 1, 1, 64) &&
              emit_word(emitter, 0x4E800020u);
