@@ -45,10 +45,26 @@ typedef struct gx_texture_cache_entry
    bool used;           /**< false: the slot is free. */
 } gx_texture_cache_entry;
 
+/** Textures copied from the EFB that the renderer can hold. */
+#define GX_EFB_TEXTURES 16u
+
+/** One texture that is a copy of the EFB (gx/efb_textures.h). */
+typedef struct gx_efb_texture
+{
+   uint32_t address;    /**< Where in guest memory the copy belongs. */
+   uint16_t width;
+   uint16_t height;
+   uint8_t format;      /**< GX_TF_*. */
+   bool used;
+   uint32_t stamp;      /**< Last use. */
+   uint32_t contents;   /**< Digest of guest memory there when it was copied. */
+} gx_efb_texture;
+
 /** The cache. */
 typedef struct gx_texture_cache
 {
    gx_texture_cache_entry entries[GX_TEXTURE_CACHE_SLOTS];
+   gx_efb_texture efb[GX_EFB_TEXTURES]; /**< Copies of the EFB held. */
    uint32_t stamp;      /**< Incremented per lookup. */
    uint32_t hits;       /**< Lookups that found an image. */
    uint32_t misses;     /**< Lookups that did not. */

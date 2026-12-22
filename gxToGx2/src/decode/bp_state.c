@@ -246,6 +246,7 @@ gx_bp_efb_copy(const gx_bp_state *state, gx_efb_copy *out)
    out->clear_gb = state->regs[GX_BP_EFB_CLEAR_GB];
    out->clear_z = state->regs[GX_BP_EFB_CLEAR_Z];
    out->pixel_format = (uint8_t) field(trigger, 3, 4);
+   out->efb_format = (uint8_t) field(state->regs[GX_BP_PE_CONTROL], 0, 3);
    out->gamma = (uint8_t) field(trigger, 7, 2);
    out->half_scale = field(trigger, 9, 1) != 0;
    out->scale_invert = field(trigger, 10, 1) != 0;
@@ -257,6 +258,12 @@ gx_bp_efb_copy(const gx_bp_state *state, gx_efb_copy *out)
    out->clamp_top = field(trigger, 0, 1) != 0;
    out->clamp_bottom = field(trigger, 1, 1) != 0;
    return true;
+}
+
+uint8_t
+gx_efb_copy_texture_format(const gx_efb_copy *copy)
+{
+   return (uint8_t) ((copy->pixel_format >> 1) | ((copy->pixel_format & 1u) << 3));
 }
 
 bool

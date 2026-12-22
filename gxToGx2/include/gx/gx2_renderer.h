@@ -120,6 +120,17 @@ typedef struct gx2_renderer
     *  GX2ClearDepthStencilEx overwrite the GPU state on hardware (Cemu does
     *  not model it), so the EFB path sets this context again after them. */
    GX2ContextState *efb_context;
+   /** Copies of the EFB, by the slot the guest's side gave them
+    *  (gx/efb_textures.h), each with memory of its own once it is made. */
+   GX2Texture efb_textures[GX_EFB_TEXTURES];
+   uint32_t shown_first;    /**< First draw of the picture on the screens. */
+   uint32_t copy_count;     /**< Copies of the uploaded frame. */
+   uint32_t copies_done;    /**< Those already carried out. */
+   bool copies_continue;    /**< The EFB still holds the frame before: do not clear. */
+   gx_efb_copy copies[GX_FRAME_MAX_COPIES];
+   uint8_t copy_slot[GX_FRAME_MAX_COPIES];
+   float efb_clear[4];      /**< The guest's clear colour, RGBA. */
+   float efb_clear_depth;   /**< And its clear depth. */
    /** The frame builder's texture cache: the images held and their slots.
     *  Shared with the guest-side build, so dropping an entry here makes the
     *  next frame decode the image again. NULL without a cache. */
@@ -133,6 +144,8 @@ typedef struct gx2_renderer
    uint32_t texture_reuses;    /**< Images kept from an earlier frame. */
    uint32_t mip_levels;        /**< Mip levels generated, all images. */
    uint32_t texture_evictions; /**< Held images dropped for room. */
+   uint32_t efb_copies;        /**< Copies of the EFB made into textures. */
+   uint32_t efb_copies_failed; /**< Copies not supported, or without memory. */
 } gx2_renderer;
 
 /**
@@ -163,6 +176,8 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
  * level 0 (mip upload awaits the GX2 mip arena layout). Textures the frame
  * does not sample stay held for later frames.
  * NULL clears the frame. `textures` may be NULL (draws then sample white).
+ * If the frame starts by copying the picture of the frame before it to a
+ * texture, that is done first, so call it outside a render block too.
  */
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
@@ -180,9 +195,24 @@ void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
                   const GX2DepthBuffer *depth, const gx_screen_view *view);
 
-/** Clear the offscreen EFB and issue the uploaded draws into it. */
+/**
+ * Whether the uploaded frame still has copies of the EFB to make into
+ * textures. They are made once, so everything they show has to be right then.
+ */
+bool
+gx2_renderer_copies_due(const gx2_renderer *renderer);
+
+/** Whether the shaders of the draws that those copies show are all ready, or
+ *  will never be; false until gx2_renderer_set_tev(). */
+bool
+gx2_renderer_copies_ready(const gx2_renderer *renderer);
+
+/**
+ * Draw the uploaded frame in the offscreen EFB and make its copies. Call
+ * outside a WHBGfxBeginRender*() block; waits for the GPU.
+ */
 void
-gx2_renderer_draw_efb(gx2_renderer *renderer, const float clear[3]);
+gx2_renderer_make_copies(gx2_renderer *renderer);
 
 /** Release the shader group, buffers, fetch shaders and textures. */
 void

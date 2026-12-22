@@ -28,6 +28,7 @@
 #include <gx2r/draw.h>
 
 #include "gx/cull.h"
+#include "gx/efb_textures.h"
 #include "gx/shader_id.h"
 #include "gx/tev_glsl.h"
 #include "gx/texture_image.h"
@@ -171,10 +172,11 @@ efb_init(gx2_renderer *renderer)
    }
    renderer->efb_depth.viewNumSlices = 1;
    renderer->efb_depth.depthClear = 1.0f;
+   renderer->efb_clear_depth = 1.0f;
    GX2InitDepthBufferRegs(&renderer->efb_depth);
 
    /* Set up here, outside any render block; it becomes current only in
-    * gx2_renderer_draw_efb(), and the caller's next Begin call sets its own. */
+    * efb_begin(), and the caller's next Begin call sets its own. */
    renderer->efb_context = memalign(GX2_CONTEXT_STATE_ALIGNMENT, sizeof(GX2ContextState));
    if (!renderer->efb_context) {
       free_surface(depth);
@@ -516,7 +518,8 @@ upload_textures(gx2_renderer *renderer, const gx_frame_textures *textures)
       const gx_frame_texture *source = &textures->textures[i];
       const uint32_t slot = source->cache_slot;
       gx_texture_image_key key;
-      if (slot >= GX2_RENDERER_TEXTURES || !gx_texture_image_of(&source->map, &key)) {
+      if (source->state == GX_FRAME_TEXTURE_EFB || slot >= GX2_RENDERER_TEXTURES ||
+          !gx_texture_image_of(&source->map, &key)) {
          continue;
       }
       if (source->state == GX_FRAME_TEXTURE_CACHED) {
@@ -562,6 +565,201 @@ unlock_used(GX2RBuffer *buffer, void *data, uint32_t used)
    }
 }
 
+static void
+draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end);
+
+static void
+set_pixel_size(float width, float height);
+
+/* Make the offscreen EFB the target. GX2's clears and surface copies
+ * overwrite the GPU state on hardware, so this follows each of them. */
+static void
+efb_begin(gx2_renderer *renderer)
+{
+   GX2SetContextState(renderer->efb_context);
+   GX2SetColorBuffer(&renderer->efb, GX2_RENDER_TARGET_0);
+   GX2SetDepthBuffer(&renderer->efb_depth);
+   GX2SetViewport(0.0f, 0.0f, (float) GX2_RENDERER_EFB_WIDTH,
+                  (float) GX2_RENDERER_EFB_HEIGHT, 0.0f, 1.0f);
+   GX2SetScissor(0, 0, GX2_RENDERER_EFB_WIDTH, GX2_RENDERER_EFB_HEIGHT);
+   /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
+   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
+   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   set_pixel_size(1.0f, 1.0f);
+}
+
+/* Clear the EFB to the guest's colour: it shows in what is copied from it. */
+static void
+efb_clear(gx2_renderer *renderer)
+{
+   const float *c = renderer->efb_clear;
+   GX2SetContextState(renderer->efb_context);
+   GX2ClearColor(&renderer->efb, c[0], c[1], c[2], c[3]);
+   GX2ClearDepthStencilEx(&renderer->efb_depth, renderer->efb_clear_depth, 0,
+                          GX2_CLEAR_FLAGS_BOTH);
+   efb_begin(renderer);
+}
+
+/* The clear a copy asks for: AR and GB hold two bytes each. */
+static void
+note_clear(gx2_renderer *renderer, const gx_efb_copy *copy)
+{
+   renderer->efb_clear[0] = (float) (copy->clear_ar & 0xFFu) / 255.0f;
+   renderer->efb_clear[1] = (float) ((copy->clear_gb >> 8) & 0xFFu) / 255.0f;
+   renderer->efb_clear[2] = (float) (copy->clear_gb & 0xFFu) / 255.0f;
+   renderer->efb_clear[3] = (float) ((copy->clear_ar >> 8) & 0xFFu) / 255.0f;
+   renderer->efb_clear_depth = (float) (copy->clear_z & 0xFFFFFFu) / 16777215.0f;
+}
+
+/* Copy a part of the EFB into the texture of a slot. */
+static void
+copy_to_texture(gx2_renderer *renderer, const gx_efb_copy *copy, uint8_t slot)
+{
+   if (slot >= GX_EFB_TEXTURES) {
+      renderer->efb_copies_failed++;
+      return;
+   }
+   GX2Texture *texture = &renderer->efb_textures[slot];
+   GX2Surface *surface = &texture->surface;
+   if (surface->width != copy->width || surface->height != copy->height) {
+      free_surface(surface);
+      memset(texture, 0, sizeof(*texture));
+      surface->dim = GX2_SURFACE_DIM_TEXTURE_2D;
+      surface->width = copy->width;
+      surface->height = copy->height;
+      surface->depth = 1;
+      surface->mipLevels = 1;
+      surface->format = renderer->efb.surface.format;
+      surface->aa = GX2_AA_MODE1X;
+      surface->use = renderer->efb.surface.use;
+      surface->tileMode = GX2_TILE_MODE_DEFAULT;
+      GX2CalcSurfaceSizeAndAlignment(surface);
+      if (!alloc_surface(surface)) {
+         memset(texture, 0, sizeof(*texture));
+         renderer->efb_copies_failed++;
+         return;
+      }
+      texture->viewNumMips = 1;
+      texture->viewNumSlices = 1;
+   }
+   /* An EFB or a texture without alpha reads as opaque (component 5 is 1). */
+   const bool alpha = copy->efb_format == 1u && gx_efb_copy_texture_format(copy) != 4u;
+   texture->compMap = alpha ? 0x00010203u : 0x00010205u;
+   GX2InitTextureRegs(texture);
+
+   GX2Rect from = { copy->src_x, copy->src_y, copy->src_x + copy->width,
+                    copy->src_y + copy->height };
+   GX2Point to = { 0, 0 };
+   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
+                                      GX2_INVALIDATE_MODE_TEXTURE),
+                 renderer->efb.surface.image, renderer->efb.surface.imageSize);
+   GX2CopySurfaceEx(&renderer->efb.surface, 0, 0, surface, 0, 0, 1, &from, &to);
+   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
+                                      GX2_INVALIDATE_MODE_TEXTURE),
+                 surface->image, surface->imageSize);
+   efb_begin(renderer);
+   renderer->efb_copies++;
+}
+
+/* Carry out the next copy: make its texture, then clear if it says so. */
+static void
+do_copy(gx2_renderer *renderer)
+{
+   const gx_efb_copy *copy = &renderer->copies[renderer->copies_done];
+   if (!copy->to_xfb) {
+      copy_to_texture(renderer, copy, renderer->copy_slot[renderer->copies_done]);
+   }
+   if (copy->clear) {
+      note_clear(renderer, copy);
+      efb_clear(renderer);
+   }
+   renderer->copies_done++;
+}
+
+/* Take a new frame's copies. Those that show the picture of the frame before
+ * are made now, while that frame is still uploaded. */
+static void
+take_copies(gx2_renderer *renderer, const gx_frame *frame, const gx_frame_textures *textures)
+{
+   renderer->copy_count = 0;
+   renderer->copies_done = 0;
+   renderer->copies_continue = false;
+   if (!frame || !textures) {
+      return;
+   }
+   memcpy(renderer->copies, frame->copies, frame->copy_count * sizeof(frame->copies[0]));
+   memcpy(renderer->copy_slot, textures->copy_slot, sizeof(renderer->copy_slot));
+   renderer->copy_count = frame->copy_count;
+   if (!gx_frame_copies_previous(frame)) {
+      return;
+   }
+   efb_clear(renderer);
+   draw_draws(renderer, renderer->shown_first, renderer->draw_count);
+   while (renderer->copies_done < renderer->copy_count &&
+          renderer->copies[renderer->copies_done].draw_index == 0) {
+      do_copy(renderer);
+   }
+   renderer->copies_continue = true;
+   GX2DrawDone();
+}
+
+/* The number of copies up to the last one to a texture. */
+static uint32_t
+copies_needed(const gx2_renderer *renderer)
+{
+   uint32_t needed = renderer->copy_count;
+   while (needed > renderer->copies_done && renderer->copies[needed - 1u].to_xfb) {
+      needed--;
+   }
+   return needed;
+}
+
+bool
+gx2_renderer_copies_due(const gx2_renderer *renderer)
+{
+   return renderer && renderer->ready && copies_needed(renderer) > renderer->copies_done;
+}
+
+bool
+gx2_renderer_copies_ready(const gx2_renderer *renderer)
+{
+   if (!renderer->tev) {
+      return false; /* No shader compiler yet. */
+   }
+   const uint32_t needed = copies_needed(renderer);
+   const uint32_t draws = needed ? renderer->copies[needed - 1u].draw_index : 0;
+   for (uint32_t i = 0; i < draws && i < renderer->draw_count; i++) {
+      const uint32_t s = renderer->draws[i].state;
+      const gx_shader_entry *entry = s < renderer->state_count ? renderer->shaders[s] : NULL;
+      if (entry && (entry->status == GX_SHADER_PENDING || entry->status == GX_SHADER_MISSING)) {
+         return false;
+      }
+   }
+   return true;
+}
+
+void
+gx2_renderer_make_copies(gx2_renderer *renderer)
+{
+   if (!gx2_renderer_copies_due(renderer)) {
+      return;
+   }
+   const uint32_t needed = copies_needed(renderer);
+   uint32_t next = 0;
+   if (renderer->copies_continue) {
+      efb_begin(renderer);
+   } else {
+      efb_clear(renderer);
+   }
+   while (renderer->copies_done < needed) {
+      const uint32_t end = renderer->copies[renderer->copies_done].draw_index;
+      draw_draws(renderer, next, end);
+      next = end;
+      do_copy(renderer);
+   }
+   GX2DrawDone();
+}
+
 void
 gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
                     const gx_frame_textures *textures, gx_texture_cache *texture_cache)
@@ -572,8 +770,10 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
    renderer->texture_cache = texture_cache;
    /* The GPU may still read last frame's buffers and textures. */
    GX2DrawDone();
+   take_copies(renderer, frame, textures);
    renderer->draw_count = 0;
    renderer->state_count = 0;
+   renderer->shown_first = 0;
    if (!frame || frame->vertex_count == 0) {
       return;
    }
@@ -593,6 +793,7 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       memcpy(coords, frame->texcoords, frame->texcoord_count * COORD_SET_SIZE);
       memcpy(renderer->draws, frame->draws, frame->draw_count * sizeof(frame->draws[0]));
       renderer->draw_count = frame->draw_count;
+      renderer->shown_first = frame->shown_first;
    }
    const uint32_t vertex_bytes = frame->vertex_count * 4u * sizeof(float);
    unlock_used(&renderer->positions, positions, vertex_bytes);
@@ -618,11 +819,16 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       if (textures) {
          for (unsigned map = 0; map < GX_TEXMAPS; map++) {
             const uint8_t index = textures->index[s][map];
-            renderer->texture_of[s][map] =
-               (index < textures->count &&
-                textures->textures[index].cache_slot < GX2_RENDERER_TEXTURES)
-                  ? (uint8_t) textures->textures[index].cache_slot
-                  : GX_FRAME_NO_TEXTURE;
+            uint8_t place = GX_FRAME_NO_TEXTURE;
+            if (index < textures->count) {
+               const gx_frame_texture *texture = &textures->textures[index];
+               if (texture->state == GX_FRAME_TEXTURE_EFB) {
+                  place = (uint8_t) (GX2_RENDERER_TEXTURES + texture->cache_slot);
+               } else if (texture->cache_slot < GX2_RENDERER_TEXTURES) {
+                  place = (uint8_t) texture->cache_slot;
+               }
+            }
+            renderer->texture_of[s][map] = place;
          }
       } else {
          memset(renderer->texture_of[s], GX_FRAME_NO_TEXTURE, GX_TEXMAPS);
@@ -635,6 +841,15 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
    }
    renderer->state_count = states;
    upload_textures(renderer, textures);
+   if (!gx2_renderer_copies_due(renderer)) {
+      /* Nothing to draw off the screen, but the next frame starts with the
+       * colour this one clears to. */
+      for (uint32_t i = renderer->copies_done; i < renderer->copy_count; i++) {
+         if (renderer->copies[i].clear) {
+            note_clear(renderer, &renderer->copies[i]);
+         }
+      }
+   }
 }
 
 /* GX blend factor (BP 0x41) to GX2. As a source factor, 2 and 3 mean the
@@ -711,6 +926,10 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       const GX2Texture *texture = &renderer->white;
       if (slot < GX2_RENDERER_TEXTURES && renderer->textures[slot].surface.width != 0) {
          texture = &renderer->textures[slot];
+      } else if (slot >= GX2_RENDERER_TEXTURES &&
+                 slot < GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES &&
+                 renderer->efb_textures[slot - GX2_RENDERER_TEXTURES].surface.width != 0) {
+         texture = &renderer->efb_textures[slot - GX2_RENDERER_TEXTURES];
       } else {
          renderer->missing_textures++;
       }
@@ -748,11 +967,12 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
    }
 }
 
-/* Bind the frame's vertex pools and emit its draws into the current target. */
+/* Bind the frame's vertex pools and emit draws `first` to `end` (not
+ * included) into the current target. */
 static void
-draw_draws(gx2_renderer *renderer)
+draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end)
 {
-   for (uint32_t i = 0; i < renderer->draw_count; i++) {
+   for (uint32_t i = first; i < end && i < renderer->draw_count; i++) {
       const gx_frame_draw *draw = &renderer->draws[i];
       const uint32_t s = draw->state < renderer->state_count ? draw->state : 0;
       const gx_draw_state *state = &renderer->states[s];
@@ -832,35 +1052,7 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
    set_pixel_size(view->pixel_width, view->pixel_height);
-   draw_draws(renderer);
-}
-
-void
-gx2_renderer_draw_efb(gx2_renderer *renderer, const float clear[3])
-{
-   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !clear ||
-       !renderer->efb_ready) {
-      return;
-   }
-
-   /* The guest's coordinates are defined against the 640x528 EFB. The
-    * clears overwrite the GPU state on hardware, so the renderer's own
-    * context is set again after them, as WHBGfxClearColor does. */
-   GX2SetContextState(renderer->efb_context);
-   GX2ClearColor(&renderer->efb, clear[0], clear[1], clear[2], 1.0f);
-   GX2ClearDepthStencilEx(&renderer->efb_depth, 1.0f, 0, GX2_CLEAR_FLAGS_BOTH);
-   GX2SetContextState(renderer->efb_context);
-   GX2SetColorBuffer(&renderer->efb, GX2_RENDER_TARGET_0);
-   GX2SetDepthBuffer(&renderer->efb_depth);
-   GX2SetViewport(0.0f, 0.0f, (float) GX2_RENDERER_EFB_WIDTH,
-                  (float) GX2_RENDERER_EFB_HEIGHT, 0.0f, 1.0f);
-   GX2SetScissor(0, 0, GX2_RENDERER_EFB_WIDTH, GX2_RENDERER_EFB_HEIGHT);
-
-   /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
-   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
-   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-   set_pixel_size(1.0f, 1.0f);
-   draw_draws(renderer);
+   draw_draws(renderer, renderer->shown_first, renderer->draw_count);
 }
 
 void
@@ -884,6 +1076,9 @@ gx2_renderer_free(gx2_renderer *renderer)
    free(renderer->texture_arena);
    free(renderer->white.surface.image);
    free(renderer->uniforms);
+   for (unsigned n = 0; n < GX_EFB_TEXTURES; n++) {
+      free_surface(&renderer->efb_textures[n].surface);
+   }
    free_surface(&renderer->efb.surface);
    free_surface(&renderer->efb_depth.surface);
    free(renderer->efb_context);

@@ -53,7 +53,10 @@ enum {
    /** Decoded for this frame: the renderer uploads it (or re-uploads it). */
    GX_FRAME_TEXTURE_NEW = 0,
    /** The renderer already holds this image; nothing is in the pool. */
-   GX_FRAME_TEXTURE_CACHED = 1
+   GX_FRAME_TEXTURE_CACHED = 1,
+   /** A copy of the EFB, which the renderer made itself: `cache_slot` is its
+    *  place among those (#GX_EFB_TEXTURES), not in the texture cache. */
+   GX_FRAME_TEXTURE_EFB = 2
 };
 
 /** A frame's decoded textures. */
@@ -63,6 +66,9 @@ typedef struct gx_frame_textures
    gx_frame_texture textures[GX_FRAME_MAX_TEXTURES];
    /** Texture used by state s's map m, or GX_FRAME_NO_TEXTURE. */
    uint8_t index[GX_FRAME_MAX_STATES][GX_TEXMAPS];
+   /** Where the renderer keeps what each of the frame's copies makes, or
+    *  #GX_FRAME_NO_TEXTURE for one it does not make a texture of. */
+   uint8_t copy_slot[GX_FRAME_MAX_COPIES];
    const uint8_t *pool; /**< The texels (the pool given to the build). */
    size_t pool_used;    /**< Bytes of the pool in use. */
    uint32_t failed;     /**< Images not decoded: no room or undecodable. */

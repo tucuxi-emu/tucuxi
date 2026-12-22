@@ -20,6 +20,7 @@ add_library(gx_to_gx2 STATIC
 	src/capture/capture.c
 	src/capture/ring.c
 	src/draw/packet.c
+	src/draw/efb_textures.c
 	src/draw/frame_textures.c
 	src/draw/texture_cache.c
 	src/render/arena.c
@@ -54,6 +55,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_shader_store.c
 	tests/test_tev_glsl.c
 	tests/test_frame_textures.c
+	tests/test_efb_textures.c
 	tests/test_texture_image.c
 	tests/test_texture_cache.c
 	tests/test_arena.c
