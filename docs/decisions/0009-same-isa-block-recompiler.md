@@ -220,10 +220,14 @@ sets the first one ends its block, and the dispatcher drops all blocks and
 compiles without native FP for the rest of the run (`fp_traps=1` in
 `vm_test.txt`).
 
-`fres`, `frsqrte` and the record forms stay on the helper, and so do paired
-singles. Two questions remain for those: whether user-mode code may load host
-GQRs (needed for `psq_l`/`psq_st` copy-through), and how to move a guest ps1
-into a host register without changing ps0.
+Paired singles run the same way since 2026-12-21. A pair is moved with two
+`lfd` and `ps_merge00`, and back with `stfd`, `ps_merge11` and `stfd`, so no
+host GQR is touched. `psq_l` and `psq_st` read the guest's GQR when they run:
+floats in aligned RAM become `lfs`/`stfs`, and everything else (integer types,
+MMIO, the GX pipe) goes to the interpreter. `WII_RECOMP_NATIVE_PS` turns this
+on; it needs a host with HID2[PSE] set, which `fp_probe` has to confirm for
+Wii U apps. `fres`, `frsqrte`, `ps_res`, `ps_rsqrte`, `ps_cmp*` and the record
+forms stay on the helper.
 
 `tools/wiiuprogs/fp_probe` compares every native operation with the
 interpreter on hardware over a corpus of operands, all rounding modes and both

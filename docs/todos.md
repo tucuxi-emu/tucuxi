@@ -98,8 +98,11 @@ Doxygen.
 - [ ] Link indirect branches (`bclr`, `bcctr`): dispatching takes 6%.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
-- [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,
-      `ps_muls0`, ...), which are next in the reports.
+- [x] Paired singles run natively (ADR 0009).
+- [ ] Run the extended `fp_probe` on a Wii U to confirm paired singles.
+- [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
+      alone, unlike the architecture.
+- [ ] Then the SPR and MSR moves, which are next in the reports.
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a

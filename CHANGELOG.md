@@ -56,6 +56,9 @@ semantic versioning once there is a release to version.
   a register access, input), not before every chain of blocks: 91-98% fewer
   ticks in five programs. `WII_TICK_CHECK=1` with `WII_RECOMP_SIM=1` runs the
   skipped ticks and reports any that would have changed something.
+- Recompiled blocks run paired-single arithmetic, moves, merges and selects on
+  the console's FPU, and `psq_l`/`psq_st` of floats in RAM as plain loads and
+  stores. Compares, estimates and integer types stay with the interpreter.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
@@ -86,6 +89,8 @@ semantic versioning once there is a release to version.
   codes, the places of VXSOFT, VXSQRT and VXCVI, `fcmpu`/`fcmpo` (they set
   FPCC and no longer copy XER[SO] into the CR field), and `fmr`, `fneg`,
   `fabs`, `fnabs` and `fsel`, which leave the FPSCR alone. `mtfsfi` works.
+- Paired-single moves, merges and `ps_sel` leave the FPSCR alone too, and the
+  indexed `psq_lx`/`psq_stx` forms work with W=1 and with GQRs other than 0.
 
 ## [0.3.0] - 2026-12-21 (preview)
 
