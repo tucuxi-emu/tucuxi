@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 350 host C tests, 156 GX tests and 39 Python tests pass.
+- 352 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 350 C tests, 156 GX tests, 39 Python tests and
+`tools/check.sh` passes: 352 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -75,8 +75,11 @@ Doxygen.
       its sound was stretched (`wii/audio_stretch.h`): 273 restarts in 78 s
       became 12 in 57 s.
 - [ ] Listen to Tetwiis on a Wii U, and to the sound after the HOME Menu.
-- [ ] Emit `mulhw`, `mulhwu`, `rlwimi`, `sraw`, `extsh` and `extsb` natively:
-      `mulhw` alone is 48% of OpenHCL's helper calls on a Wii U.
+- [x] Emit the remaining common integer forms natively: `mulhw` alone was 48%
+      of OpenHCL's helper calls. On a Wii U OpenHCL went from 9.3-9.8 to 12.2
+      MIPS and from about half to 73% of full speed.
+- [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
+      the same reports.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

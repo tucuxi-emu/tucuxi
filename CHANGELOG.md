@@ -28,6 +28,12 @@ semantic versioning once there is a release to version.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 
+### Changed
+
+- The recompiler runs the rest of the common integer instructions natively
+  (`mulhw`, `rlwimi`, `sraw`, `extsh`, `addic`, `addc`, ...), and the indexed
+  update forms (`lwzux`, `lbzux`, `stbux`, ...) no longer end a block.
+
 ### Fixed
 
 - The picture's shape. On a 16:9 TV the guest's 4:3 picture was stretched over
