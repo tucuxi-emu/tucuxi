@@ -190,6 +190,12 @@ checksum in 176,504 dispatches instead of 43.6 million block calls, about
 `0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
 integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
+The dispatcher still calls the tick before each chain, but vIOS runs only when
+`wii_ios_tick_due()`: a deadline, pending work, a register access (not the
+gather pipe), host input, a change of MSR[RI], or a cap of 100 us of guest
+time. A device that gains a new kind of work must add it to
+`wii_ios_tick_deadline()` or call `wii_ios_tick_touch()`.
+
 Stores to the GX pipe (0xCC008000) are recognised by the C store helpers
 (`wii/pipe.h`) and appended to the capture; blocks do not append inline. The
 profiler counts them with the block that made them.

@@ -88,7 +88,8 @@ Doxygen.
 - [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
       323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
       core about 45% idle.
-- [ ] Profile again with the direct GX pipe path (`wii/pipe.h`); append inside
+- [ ] Profile again with device ticks only when due and the direct GX pipe
+      path (`wii/pipe.h`); append inside
       the block only if pipe stores still cost much.
 - [x] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`): the menu runs
       at 15% of a Wii (48% recompiled code, 22% GX decoding, 12% device

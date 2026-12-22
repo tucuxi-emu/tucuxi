@@ -52,6 +52,10 @@ semantic versioning once there is a release to version.
   `vm_test.txt` counts the refreshes saved (`redraws_skipped`).
 - Guest writes to the GX write-gather pipe are appended to the capture buffer
   directly instead of going through MMIO dispatch.
+- With the recompiler, devices are ticked only when one has work (a deadline,
+  a register access, input), not before every chain of blocks: 91-98% fewer
+  ticks in five programs. `WII_TICK_CHECK=1` with `WII_RECOMP_SIM=1` runs the
+  skipped ticks and reports any that would have changed something.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
