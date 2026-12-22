@@ -53,6 +53,7 @@
 #include <whb/log_udp.h>
 
 #include "vm/display.h"
+#include "vm/profiler.h"
 #include "vm/runner.h"
 #endif
 
@@ -242,6 +243,9 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
  * (vm/runner.h). */
 #define VM_GUEST_CORE 2u
 
+/* What the guest's core is doing, sampled from core 2 (vm/profiler.h). */
+static vm_profiler s_profiler;
+
 typedef struct graphics_run {
    vm_machine *machine;
    vm_display *display;
@@ -257,12 +261,33 @@ log_interval(void *ctx, const char *text)
    WHBLogPrintf("vm_test: %s", text);
 }
 
+/* Guest thread, once the guest stops: sd:/vm_profile.txt. */
+static void
+report_profile(const vm_machine *machine)
+{
+   static char text[24u * 1024u];
+   if (!s_profiler.started) {
+      return;
+   }
+   vm_profiler_stop(&s_profiler);
+   size_t used = wii_profile_report(&s_profiler.profile, 24, text, sizeof(text));
+   used += vm_recomp_hot_blocks(&machine->recomp, 24, text + used, sizeof(text) - used);
+   char path[320];
+   snprintf(path, sizeof(path), "%s/vm_profile.txt", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "w");
+   if (file) {
+      fwrite(text, 1, used, file);
+      fclose(file);
+   }
+}
+
 /* Guest thread, once the guest stops: the result file and the log. */
 static void
 report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
 {
    graphics_run *run = ctx;
    static char extra[3072];
+   report_profile(run->machine);
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf,
                    &run->machine->cpu,
@@ -620,6 +645,13 @@ run_with_graphics(vm_machine *machine, bool loaded)
    if (!vm_runner_start(
            &runner, machine, &display, guest_core, VM_MAX_STEPS, log_interval, report_run, &run)) {
       WHBLogPrintf("vm_test: could not start the guest thread on core %u", guest_core);
+   } else if (machine->recompiler && guest_core != VM_GUEST_CORE &&
+              !vm_profiler_start(&s_profiler,
+                                 &machine->cpu,
+                                 &display.drawing,
+                                 VM_GUEST_CORE,
+                                 OSGetThreadPriority(OSGetCurrentThread()))) {
+      WHBLogPrint("vm_test: could not start the profiler");
    }
 
 #ifdef VM_HAVE_CAFEGLSL
@@ -698,6 +730,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
     * reports, with halt=step-limit. */
    WHBLogPrint("vm_test: exit: stopping the guest thread");
    vm_runner_join(&runner);
+   vm_profiler_stop(&s_profiler);
    WHBLogPrint("vm_test: exit: guest thread joined");
 #ifdef VM_HAVE_CAFEGLSL
    WHBLogPrintf("vm_test: exit: stopping the shader compiler (initialized=%d)",

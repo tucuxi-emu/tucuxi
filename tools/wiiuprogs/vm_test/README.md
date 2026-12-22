@@ -149,3 +149,15 @@ be identical. If the DOL is missing or malformed, the fallback program runs.
 
 The same fields are written to `sd:/vm_test.txt`, so a hardware run leaves a
 file to copy back.
+
+## Profile
+
+With the recompiler, `vm_test` also writes `sd:/vm_profile.txt` when the guest
+stops (`vm/profiler.h`). `profile_total` is the share of time in each kind of
+work: `native` recompiled code, `helper` instructions that run in C, `memory`
+accesses outside RAM, `dispatch` finding the next block, `devices` and `gx`
+the device tick and graphics decoding, `draw` the presenting thread. The
+`window` lines give the same for every 10 seconds with the guest's speed, so a
+menu and a level can be told apart. `profile_native` lists where chains of
+blocks began, not where the time went inside them; the `block` lines estimate
+that from run counts and code size.

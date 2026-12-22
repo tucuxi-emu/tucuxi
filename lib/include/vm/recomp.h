@@ -76,6 +76,8 @@ typedef struct vm_recomp_entry
    uint16_t instructions;
    /** Of those, the instructions written as native code. */
    uint16_t native;
+   /** Host instructions emitted, slow paths included. */
+   uint16_t words;
    /** Times the block ran, counted by its own code; wraps at 2^32. For an
     *  entry without code, the interpreter steps taken there. */
    uint32_t runs;
@@ -186,6 +188,23 @@ typedef struct vm_recomp
  */
 bool
 vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen);
+
+/**
+ * @brief List the blocks that hold the most work.
+ *
+ * Each block's work is its run count times the host instructions emitted for
+ * it. That counts slow paths that did not run, so it is an upper bound. Blocks
+ * dropped by a flush are missing.
+ *
+ * @param recomp Dispatcher.
+ * @param top    Blocks to list, at most 64.
+ * @param out    Buffer, always terminated.
+ * @param size   Its size; at least 1.
+ *
+ * @return Characters written.
+ */
+size_t
+vm_recomp_hot_blocks(const vm_recomp *recomp, unsigned top, char *out, size_t size);
 
 /**
  * @brief Compile the block at `cpu->pc` if needed, then execute it.

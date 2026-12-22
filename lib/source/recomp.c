@@ -281,6 +281,7 @@ compile(vm_recomp *recomp, uint32_t pc)
       }
       entry->instructions = (uint16_t) block.count;
       entry->native = (uint16_t) emitter.native_count;
+      entry->words = (uint16_t) emitter.count;
       recomp->stats.compiled++;
       recomp->stats.code_bytes += (uint32_t) bytes;
    } else {
@@ -305,6 +306,7 @@ interpret_one(vm_recomp *recomp, uint64_t *reason)
    wii_cpu *cpu = recomp->cpu;
    uint32_t word = 0;
 
+   wii_profile_enter(&cpu->mark, WII_PROFILE_INTERPRET);
    (void) wii_mem_read(cpu->memory, cpu->pc, 4, &word);
    (void) wii_cpu_step(cpu);
    recomp->instructions++;
@@ -329,6 +331,7 @@ vm_recomp_step(vm_recomp *recomp)
    }
 
    cpu = recomp->cpu;
+   wii_profile_enter(&cpu->mark, WII_PROFILE_DISPATCH);
    if (!recomp->fp_traps && (cpu->fpscr & WII_RECOMP_FPSCR_ENABLES) != 0) {
       /* The guest wants FP exceptions, which only the interpreter raises:
        * drop the native arithmetic for the rest of the run. */
@@ -338,7 +341,9 @@ vm_recomp_step(vm_recomp *recomp)
    entry = find_entry(recomp, cpu->pc);
    if (!entry) {
       const OSTime start = OSGetSystemTime();
+      wii_profile_enter(&cpu->mark, WII_PROFILE_COMPILE);
       entry = compile(recomp, cpu->pc);
+      wii_profile_enter(&cpu->mark, WII_PROFILE_DISPATCH);
       recomp->stats.compile_time += OSGetSystemTime() - start;
       if (!entry) {
          interpret_one(recomp, &recomp->stats.interp_full);
@@ -354,7 +359,9 @@ vm_recomp_step(vm_recomp *recomp)
    /* Tick first, as wii_cpu_step does, so an interrupt the tick raises is
     * delivered before the block runs. */
    if (cpu->tick) {
+      wii_profile_enter(&cpu->mark, WII_PROFILE_DEVICES);
       cpu->tick(cpu->tick_ctx);
+      wii_profile_enter(&cpu->mark, WII_PROFILE_DISPATCH);
    }
    if (cpu->halt != WII_HALT_NONE) {
       return true;
@@ -379,7 +386,9 @@ vm_recomp_step(vm_recomp *recomp)
       budget = (int32_t) wii_cpu_instructions_to_decrementer(cpu);
    }
    cpu->recomp_budget = budget;
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, entry->pc);
    ((void (*)(wii_cpu *)) entry->code)(cpu);
+   wii_profile_enter(&cpu->mark, WII_PROFILE_DISPATCH);
    executed = (uint32_t) (budget - cpu->recomp_budget);
 
    recomp->stats.dispatches++;
@@ -508,5 +517,59 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                      WII_ARRAY_SIZE(helper_ops), top);
    used = append_top(out, size, used, "recomp_interp", stats->interp_ops,
                      VM_RECOMP_OP_SLOTS, top);
+   return used < size ? used : size - 1u;
+}
+
+size_t
+vm_recomp_hot_blocks(const vm_recomp *recomp, unsigned top, char *out, size_t size)
+{
+   uint64_t work = 0;
+   uint64_t guest = 0;
+   uint64_t last_work = UINT64_MAX;
+   unsigned last_index = 0;
+   size_t used = 0;
+
+   for (unsigned i = 0; i < recomp->count; i++) {
+      const vm_recomp_entry *entry = &recomp->entries[i];
+      if (entry->code) {
+         work += (uint64_t) entry->runs * entry->words;
+         guest += (uint64_t) entry->runs * entry->instructions;
+      }
+   }
+   const unsigned ratio = guest ? (unsigned) (work * 100u / guest) : 0;
+   int written = snprintf(out, size, "blocks host_per_guest=%u.%02u\n", ratio / 100u,
+                          ratio % 100u);
+   used = written > 0 ? (size_t) written : 0;
+   for (unsigned n = 0; n < top && n < 64u && work != 0 && used < size; n++) {
+      const vm_recomp_entry *best = NULL;
+      unsigned best_index = 0;
+      uint64_t best_work = 0;
+
+      for (unsigned i = 0; i < recomp->count; i++) {
+         const vm_recomp_entry *entry = &recomp->entries[i];
+         const uint64_t entry_work = (uint64_t) entry->runs * entry->words;
+
+         if (!entry->code || entry_work == 0 || entry_work > last_work ||
+             (entry_work == last_work && i <= last_index)) {
+            continue;
+         }
+         if (!best || entry_work > best_work) {
+            best = entry;
+            best_work = entry_work;
+            best_index = i;
+         }
+      }
+      if (!best) {
+         break;
+      }
+      last_work = best_work;
+      last_index = best_index;
+      const unsigned share = (unsigned) (best_work * 10000u / work);
+      written = snprintf(out + used, size - used,
+                         "block %08X share=%u.%02u%% runs=%u guest=%u native=%u host=%u\n",
+                         (unsigned) best->pc, share / 100u, share % 100u,
+                         (unsigned) best->runs, best->instructions, best->native, best->words);
+      used += written > 0 ? (size_t) written : 0;
+   }
    return used < size ? used : size - 1u;
 }

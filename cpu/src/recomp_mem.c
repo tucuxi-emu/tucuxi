@@ -42,8 +42,14 @@ wii_recomp_load(wii_cpu *cpu,
    const uint8_t *ram = wii_mem_ram(cpu->memory, address, size);
    if (ram) {
       value = wii_mem_load_be(ram, size);
-   } else if (!wii_cpu_read_memory(cpu, address, size, &value)) {
-      return false;
+   } else {
+      const uint32_t chain = cpu->mark.detail;
+      wii_profile_enter_detail(&cpu->mark, WII_PROFILE_MEMORY, address);
+      const bool ok = wii_cpu_read_memory(cpu, address, size, &value);
+      wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+      if (!ok) {
+         return false;
+      }
    }
 
    if (sign_extend && size == 1) {
@@ -69,13 +75,24 @@ wii_recomp_store(wii_cpu *cpu,
       wii_mem_store_be(ram, size, value);
       return true;
    }
-   return wii_cpu_write_memory(cpu, address, size, value);
+   const uint32_t chain = cpu->mark.detail;
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_MEMORY, address);
+   const bool ok = wii_cpu_write_memory(cpu, address, size, value);
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+   return ok;
 }
 
 bool
 wii_recomp_fp(wii_cpu *cpu, uint32_t address, unsigned kind, unsigned fr)
 {
-   return wii_cpu_fp_memory(cpu, kind & 6u, fr, address);
+   if (!cpu) {
+      return false;
+   }
+   const uint32_t chain = cpu->mark.detail;
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_MEMORY, address);
+   const bool ok = wii_cpu_fp_memory(cpu, kind & 6u, fr, address);
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+   return ok;
 }
 
 bool
@@ -85,8 +102,12 @@ wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction)
       return false;
    }
    const uint32_t enables = cpu->fpscr & WII_RECOMP_FPSCR_ENABLES;
+   const uint32_t chain = cpu->mark.detail;
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_HELPER, instruction);
    cpu->pc = pc;
-   return wii_cpu_execute(cpu, instruction) == WII_HALT_NONE &&
+   const wii_halt_reason halt = wii_cpu_execute(cpu, instruction);
+   wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+   return halt == WII_HALT_NONE &&
           cpu->pc == pc + 4u &&
           (enables != 0 || (cpu->fpscr & WII_RECOMP_FPSCR_ENABLES) == 0);
 }

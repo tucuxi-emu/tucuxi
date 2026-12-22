@@ -82,7 +82,15 @@ Doxygen.
 - [x] Scalar floating point runs on the host FPU (ADR 0009): 80% fewer helper
       instructions in Tetwiis on the host.
 - [x] Run `fp_probe` on a Wii U: the native forms work (ADR 0009).
-- [ ] Measure OpenHCL and Tetwiis on a Wii U with native floating point.
+- [x] Measure Tetwiis on a Wii U with native floating point: 43.4 MIPS, 22.1
+      fps, 43% of full speed over 32 s (26.0, 16.3 and 29% before, over a
+      longer run and perhaps other scenes).
+- [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
+      323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
+      core about 45% idle.
+- [ ] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`) and choose
+      between paired singles, keeping guest registers in host registers, and
+      linking indirect branches.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
 - [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,

@@ -25,6 +25,10 @@ semantic versioning once there is a release to version.
   through a buffer of about 100 ms (`vm/audio.h`). The sound of a guest below
   full speed is stretched at the same pitch, so it has no gaps down to about
   a third of full speed.
+- A profiler for the recompiler on the Wii U. A thread on core 2 samples what
+  the guest's core is doing about 1000 times a second, and `vm_test` writes
+  the shares, in total and for every 10 seconds, with the busiest blocks to
+  `sd:/vm_profile.txt`.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 
