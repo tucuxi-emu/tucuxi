@@ -17,6 +17,14 @@ semantic versioning once there is a release to version.
   touchscreen: touch the picture to point there, or beside it to point away
   (ADR 0014). R and ZR are now also A and B. `run_guest` takes
   `WII_WPAD_POINTER=<x>,<y>`.
+- Homebrew's sound programs. libogc's two DSP mixers, ASND and AESND, are
+  emulated (ADR 0015), so voices play, end and call back as they should.
+  Tetwiis no longer hangs on Play. `run_guest` records the sound with
+  `WII_AUDIO_DUMP=<file.wav>`.
+- Sound on the Wii U. The guest's audio DMA plays on the TV and the GamePad
+  through a buffer of about 100 ms (`vm/audio.h`). The sound of a guest below
+  full speed is stretched at the same pitch, so it has no gaps down to about
+  a third of full speed.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 
@@ -30,6 +38,8 @@ semantic versioning once there is a release to version.
   halves of a paired-single register, as on Broadway. The second half kept
   its old value, which libogc's rotation matrices then stored: Wii-Tac-Toe's
   pictures were slanted and cut off.
+- The audio DMA runs at 48 kHz when the guest asks for it, not always at
+  32 kHz, and the idle skip no longer jumps over its interrupts.
 - The accelerometer is reported against its calibration. A remote at rest
   read about -5 g on every axis from the GamePad, and a real remote's values
   had no zero point; now it reads 1 g upwards. `WII_WPAD_ACCEL` takes values

@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 335 host C tests, 151 GX tests and 39 Python tests pass.
+- 350 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 335 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 350 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -71,9 +71,12 @@ Doxygen.
       frame, so it probably draws its text one pixel at a time.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.
-- [ ] libogc's ASND DSP program (CRC `CC2FD441`), or an answer to it that
-      keeps time: without one a voice never uses up its samples, and a
-      program that waits for its music hangs (Tetwiis). ADR first.
+- [x] Play sound on a Wii U. OpenHCL, at half of full speed, was choppy until
+      its sound was stretched (`wii/audio_stretch.h`): 273 restarts in 78 s
+      became 12 in 57 s.
+- [ ] Listen to Tetwiis on a Wii U, and to the sound after the HOME Menu.
+- [ ] Emit `mulhw`, `mulhwu`, `rlwimi`, `sraw`, `extsh` and `extsb` natively:
+      `mulhw` alone is 48% of OpenHCL's helper calls on a Wii U.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

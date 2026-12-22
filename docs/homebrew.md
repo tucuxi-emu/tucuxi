@@ -39,13 +39,13 @@ its description and controls. The survey will confirm it.
 | Wii Static | 1.0.0 | Very many small draws | not found | Starts (0.3.0): a frame every two seconds |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Fails (0.2.1): too slow to reach its first frame |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | - |
-| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Starts (0.4.0-dev): the menu works by touch; Play hangs, waiting for sound |
+| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays well, no sound |
 | GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | - |
 | 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | - |
 | **Sound and complete 2D games** | | | | |
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | - |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | - |
-| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well, no sound |
+| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at half speed |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |
@@ -54,7 +54,7 @@ its description and controls. The survey will confirm it.
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Five of the 20 meet the bar today. The 3D programs and the emulator are the
+Six of the 20 meet the bar today. The 3D programs and the emulator are the
 most likely to stay too slow before 0.5.0; five misses are allowed for that.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
@@ -94,12 +94,12 @@ Faults that affect several programs:
   OpenHCL every frame. Fixed after the survey: the unknown commands fell to
   zero in all of the programs rerun, and Neverball keeps drawing (67 frames
   in 1 billion instructions, against 2).
-- **Homebrew sound is not emulated.** Seven programs load one of five DSP
-  programs of their own; Tucuxi only emulates Nintendo's AX. This can hang a
-  program: Tetwiis's Play stops the menu music with libogc's
-  `MP3Player_Stop()`, which waits for a thread that waits for room in a full
-  sound buffer. Nothing empties it, on the host as on the Wii U, where the
-  screen turns green (the empty XFB, shown when GX frames stop).
+- **Homebrew sound was not emulated.** Seven programs load a DSP program of
+  their own, libogc's ASND or AESND, and Tucuxi only knew Nintendo's AX. This
+  could hang a program: Tetwiis's Play stops the menu music with libogc's
+  `MP3Player_Stop()`, which waits for a thread that waited for room in a full
+  sound buffer. Fixed after the survey: Tetwiis starts and plays on a Wii
+  U, and the music recorded on the host matches its MP3 file.
 - **LibreShop 0.3** (not on the list) opens `/dev/net/ip/top` a second time
   and is refused, which probably explains "Network configuration failed".
 
