@@ -193,6 +193,8 @@ for every supported GX vertex format.
       until the GX2 mip arena (surface.mipmaps, per-level pitch/offset) is
       implemented. Anisotropy, the min filter's mip-vs-linear detail and GX's
       LOD bias are not.
+- [ ] Point and line sizes (BP 0x22): every point and line is one EFB pixel
+      thick, which is the usual size.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, blend and alpha test reach GX2; culling is translated
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the

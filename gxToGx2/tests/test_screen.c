@@ -22,6 +22,8 @@ GX_TEST(screen_shows_480_lines_as_4_3_on_a_wide_tv)
    GX_CHECK(is(&view.picture, 160, 0, 960, 720));
    /* 1.5 times both ways; the EFB's last 48 lines fall below the screen. */
    GX_CHECK(is(&view.viewport, 160, 0, 960, 792));
+   /* Text drawn point by point has gaps unless the points grow too. */
+   GX_CHECK(view.pixel_width == 1.5f && view.pixel_height == 1.5f);
 }
 
 GX_TEST(screen_fills_a_4_3_tv_with_a_wide_target)
@@ -38,6 +40,7 @@ GX_TEST(screen_is_pixel_exact_on_the_gamepad)
    GX_CHECK(gx_screen_place(854, 480, 854.0f / 480.0f, NULL, &view));
    GX_CHECK(is(&view.picture, 107, 0, 640, 480));
    GX_CHECK(is(&view.viewport, 107, 0, 640, 528));
+   GX_CHECK(view.pixel_width == 1.0f && view.pixel_height == 1.0f);
 }
 
 GX_TEST(screen_scales_a_part_of_the_efb_to_the_whole_picture)

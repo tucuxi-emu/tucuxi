@@ -36,6 +36,8 @@ gx_screen_place(uint32_t width, uint32_t height, float aspect, const gx_screen_r
 
    const float scale_x = picture->width / shown->width;
    const float scale_y = picture->height / shown->height;
+   view->pixel_width = scale_x;
+   view->pixel_height = scale_y;
    view->viewport.x = picture->x - shown->x * scale_x;
    view->viewport.y = picture->y - shown->y * scale_y;
    view->viewport.width = GX_SCREEN_EFB_WIDTH * scale_x;

@@ -832,6 +832,18 @@ draw_draws(gx2_renderer *renderer)
    }
 }
 
+/* Make points and lines one EFB pixel thick, GX's usual size (the sizes in
+ * BP 0x22 are not decoded yet). GX2 counts in pixels of the target. */
+static void
+set_pixel_size(float width, float height)
+{
+   const float small = width < height ? width : height;
+   const float large = width < height ? height : width;
+   GX2SetPointSize(width, height);
+   GX2SetPointLimits(small, large);
+   GX2SetLineWidth(small);
+}
+
 void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
                   const GX2DepthBuffer *depth, const gx_screen_view *view)
@@ -851,6 +863,7 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   set_pixel_size(view->pixel_width, view->pixel_height);
    draw_draws(renderer);
 }
 
@@ -878,6 +891,7 @@ gx2_renderer_draw_efb(gx2_renderer *renderer, const float clear[3])
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   set_pixel_size(1.0f, 1.0f);
    draw_draws(renderer);
 }
 

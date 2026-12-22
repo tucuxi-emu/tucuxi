@@ -29,6 +29,8 @@ typedef struct gx_screen_rect {
 typedef struct gx_screen_view {
    gx_screen_rect picture;  /**< The guest's screen; whole pixels, for the scissor. */
    gx_screen_rect viewport; /**< The whole EFB; may reach outside the target. */
+   float pixel_width;       /**< Size of one EFB pixel on the target, which */
+   float pixel_height;      /**< points and lines have to grow with. */
 } gx_screen_view;
 
 /**
