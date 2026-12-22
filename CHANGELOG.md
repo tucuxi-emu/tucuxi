@@ -55,6 +55,8 @@ times faster, and the pointer, tilt and Nunchuk work. Release notes:
   stick, L and ZL are now a Nunchuk's stick, C and Z, and the right stick is a
   second D-pad (ADR 0017). The GamePad's TV button is also HOME for a real Wii
   Remote, whose own HOME button opens the Wii U's menu.
+- Launcher: any paired Wii Remote works the menu, with the same buttons as
+  the GamePad.
 
 ### Changed
 

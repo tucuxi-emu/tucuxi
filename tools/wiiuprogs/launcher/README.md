@@ -1,7 +1,7 @@
 # launcher — pick a Wii program on the SD card and run it
 
 `vm_test` always runs `sd:/wiiu/vm/test.dol`. The launcher lists the `.dol`
-files in `sd:/wiiu/vm` and runs the one chosen with the GamePad.
+files in `sd:/wiiu/vm` and runs the one chosen with the GamePad or a Wii Remote.
 
 It is a thin harness over the same `tucuxi_vm` (`vm/machine.h`) and
 `tucuxi_vm_gx` (`vm/display.h`, `vm/runner.h`) libraries as `vm_test`: each run
@@ -12,6 +12,9 @@ shaders once they compile; until then the fixed position/colour shader is used
 (see [ADR 0008](../../../docs/decisions/0008-launcher.md)).
 
 ## Controls
+
+The same buttons work on the GamePad and on any paired Wii Remote, held
+upright.
 
 | Button | Action |
 |---|---|
@@ -52,10 +55,10 @@ see the same saved data from either host.
 
 ## First-version scope
 
-In: one folder, `.dol` only, name-sorted list, GamePad navigation, one fresh
+In: one folder, `.dol` only, name-sorted list, GamePad and Wii Remote navigation, one fresh
 machine per run, the result line.
 
 Not yet: subfolders and ELF/REL files, recent programs, per-program settings,
-disc images, Wii Remote menu input, and a graphical menu.
+disc images, and a graphical menu.
 [ADR 0008](../../../docs/decisions/0008-launcher.md) records the reasons and
 what should come next.

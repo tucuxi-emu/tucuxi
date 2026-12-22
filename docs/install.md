@@ -45,7 +45,8 @@ Open **Tucuxi** from the Wii U Menu. It lists:
   name in their `meta.xml`, as the Homebrew Channel shows them;
 - then the `.dol` files in `sd:/wiiu/vm`, marked `[test]`.
 
-Choose one with the D-pad and press **A**. Tucuxi hands it to **Tucuxi VM**,
+Choose one with the D-pad of the GamePad or of a paired Wii Remote, and press
+**A**. Tucuxi hands it to **Tucuxi VM**,
 which starts it (this takes a couple of seconds) and comes back to the menu
 when the program exits. **B** rescans the card; **HOME** leaves.
 
