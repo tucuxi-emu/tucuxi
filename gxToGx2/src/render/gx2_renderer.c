@@ -174,7 +174,7 @@ efb_init(gx2_renderer *renderer)
    GX2InitDepthBufferRegs(&renderer->efb_depth);
 
    /* Set up here, outside any render block; it becomes current only in
-    * gx2_renderer_draw(), and the caller's next Begin call sets its own. */
+    * gx2_renderer_draw_efb(), and the caller's next Begin call sets its own. */
    renderer->efb_context = memalign(GX2_CONTEXT_STATE_ALIGNMENT, sizeof(GX2ContextState));
    if (!renderer->efb_context) {
       free_surface(depth);
@@ -832,39 +832,46 @@ draw_draws(gx2_renderer *renderer)
    }
 }
 
+/* Make points and lines one EFB pixel thick, GX's usual size (the sizes in
+ * BP 0x22 are not decoded yet). GX2 counts in pixels of the target. */
+static void
+set_pixel_size(float width, float height)
+{
+   const float small = width < height ? width : height;
+   const float large = width < height ? height : width;
+   GX2SetPointSize(width, height);
+   GX2SetPointLimits(small, large);
+   GX2SetLineWidth(small);
+}
+
 void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
-                  GX2ScanTarget scan_target, const float clear[3])
+                  const GX2DepthBuffer *depth, const gx_screen_view *view)
 {
-   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !target || !clear) {
+   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !target || !depth ||
+       !view) {
       return;
    }
+   const gx_screen_rect *picture = &view->picture;
+   const gx_screen_rect *viewport = &view->viewport;
+   GX2SetColorBuffer((GX2ColorBuffer *) target, GX2_RENDER_TARGET_0);
+   GX2SetDepthBuffer((GX2DepthBuffer *) depth);
+   GX2SetViewport(viewport->x, viewport->y, viewport->width, viewport->height, 0.0f, 1.0f);
+   /* The EFB's unused lines are outside the picture. */
+   GX2SetScissor((uint32_t) picture->x, (uint32_t) picture->y, (uint32_t) picture->width,
+                 (uint32_t) picture->height);
+   /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
+   GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
+   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   set_pixel_size(view->pixel_width, view->pixel_height);
+   draw_draws(renderer);
+}
 
-   /* The GamePad keeps the direct path: a 640x528 EFB copy to its scan
-    * target is not accepted yet. */
-   if (scan_target == GX2_SCAN_TARGET_DRC) {
-      GX2SetColorBuffer((GX2ColorBuffer *) target, GX2_RENDER_TARGET_0);
-      GX2SetDepthBuffer(WHBGfxGetDRCDepthBuffer());
-      const float width = (float) target->surface.width;
-      const float height = (float) target->surface.height;
-      float view_w = height * 4.0f / 3.0f;
-      float view_h = height;
-      if (view_w > width) {
-         view_w = width;
-         view_h = width * 3.0f / 4.0f;
-      }
-      const float view_x = (width - view_w) * 0.5f;
-      const float view_y = (height - view_h) * 0.5f;
-      GX2SetViewport(view_x, view_y, view_w, view_h, 0.0f, 1.0f);
-      GX2SetScissor((uint32_t) view_x, (uint32_t) view_y, (uint32_t) view_w,
-                    (uint32_t) view_h);
-      GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
-      GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-      draw_draws(renderer);
-      return;
-   }
-
-   if (!renderer->efb_ready) {
+void
+gx2_renderer_draw_efb(gx2_renderer *renderer, const float clear[3])
+{
+   if (!renderer || !renderer->ready || renderer->draw_count == 0 || !clear ||
+       !renderer->efb_ready) {
       return;
    }
 
@@ -884,17 +891,8 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   set_pixel_size(1.0f, 1.0f);
    draw_draws(renderer);
-}
-
-void
-gx2_renderer_present(gx2_renderer *renderer, GX2ScanTarget scan_target)
-{
-   if (!renderer || !renderer->efb_ready || scan_target != GX2_SCAN_TARGET_TV) {
-      return;
-   }
-   /* The TV scan buffer scales the fixed 640x528 EFB. */
-   GX2CopyColorBufferToScanBuffer(&renderer->efb, scan_target);
 }
 
 void

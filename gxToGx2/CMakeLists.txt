@@ -22,6 +22,7 @@ add_library(gx_to_gx2 STATIC
 	src/draw/frame_textures.c
 	src/draw/texture_cache.c
 	src/render/cull.c
+	src/render/screen.c
 	src/shader/shader_id.c
 	src/shader/shader_cache.c
 	src/shader/shader_store.c
@@ -53,6 +54,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_texture_image.c
 	tests/test_texture_cache.c
 	tests/test_cull.c
+	tests/test_screen.c
 )
 target_link_libraries(gx_to_gx2_tests PRIVATE gx_to_gx2 m)
 target_include_directories(gx_to_gx2_tests PRIVATE tests)

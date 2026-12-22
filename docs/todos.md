@@ -196,6 +196,8 @@ for every supported GX vertex format.
       until the GX2 mip arena (surface.mipmaps, per-level pitch/offset) is
       implemented. Anisotropy, the min filter's mip-vs-linear detail and GX's
       LOD bias are not.
+- [ ] Point and line sizes (BP 0x22): every point and line is one EFB pixel
+      thick, which is the usual size.
 - [ ] Raster state: depth, cull, blend, alpha test, logic op, dither and
       scissor. Depth, blend and alpha test reach GX2; culling is translated
       (`gx/cull.h`) but stays off until `tools/wiiprogs/gx_cull` fixes the
@@ -212,9 +214,10 @@ for every supported GX vertex format.
       threading demo's console shows on the TV and GamePad at 1x through
       the shader-free XFB path. On 2026-12-18 `console_demo` kept 60 Hz
       guest time but the XFB path showed only about 23 pictures a second
-      (as before). The GamePad clips the picture at its wider aspect
-      ratio; TV/GamePad parity on a 16:9 TV is not checked yet (the TV was
-      tested on a 4:3 CRT). The TV showed no picture for XFB
+      (as before). GX pictures were stretched on a 16:9 TV and showed the
+      EFB's unused lines; they are now placed at 4:3 (`gx/screen.h`),
+      checked on a Wii U with a 720p TV. The bars show the blue debugging
+      background; make its colour a setting later. The TV showed no picture for XFB
       programs from 0.2.0 until 0.2.1 (the EFB scan-out covered it); fixed
       and checked on the TV and GamePad. Next: EFB-to-XFB copies for GX programs,
       and leaving CPU time for system threads (FTP stalls while vm_test
