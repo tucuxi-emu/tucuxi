@@ -39,9 +39,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <coreinit/time.h>
+
 #include "vm/codegen.h"
 #include "wii/cpu.h"
 #include "wii/recomp_emit.h"
+#include "wii/recomp_mem.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -128,6 +131,8 @@ typedef struct vm_recomp_stats
    uint32_t truncated;
    /** Start addresses remembered as "interpret here". */
    uint32_t uncompilable;
+   /** Time spent compiling, cache flushes included. */
+   OSTime compile_time;
    /** Bytes of code emitted. */
    uint32_t code_bytes;
    /** Operations run by the dispatcher's interpreter step. */
@@ -162,6 +167,10 @@ typedef struct vm_recomp
    vm_recomp_stats stats;
    /** Emission buffer, kept here rather than on the guest thread's stack. */
    uint32_t scratch[WII_RECOMP_MAX_CODE_WORDS];
+   /** Helper addresses and the RAM table for the emitter. */
+   wii_recomp_ops ops;
+   /** Where guest RAM is, for the accesses blocks make themselves. */
+   uint32_t ram_table[WII_RECOMP_RAM_ENTRIES];
 } vm_recomp;
 
 /**

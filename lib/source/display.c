@@ -361,7 +361,8 @@ vm_display_present(vm_display *display, const float rgb[3])
    const uint32_t tev_before = display->renderer.tev_draws;
    OSTime marks[5];
    marks[0] = OSGetSystemTime();
-   WHBGfxBeginRender();
+   WHBGfxBeginRender(); /* may wait for the last swap */
+   const OSTime draw_start = OSGetSystemTime();
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (show_xfb) {
@@ -383,6 +384,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    }
    WHBGfxFinishRenderTV();
    marks[2] = OSGetSystemTime();
+   display->draw_time += marks[2] - draw_start;
    /* How long the GPU takes to run this refresh's commands. */
    GX2Flush();
    GX2DrawDone();

@@ -69,6 +69,12 @@ into Espresso machine code at run time:
    the existing `wii_mem_read`/`wii_mem_write` dispatch and may raise a guest
    DSI. Generated code never dereferences an address it has not translated
    and bounds-checked.
+   Implemented (2026-12-21) with a table of 8 MiB pages instead of 16
+   segments: MEM1 is 24 MiB, so whole pages need no bound check, and the
+   index includes the address bits that are zero in an aligned access, so
+   unaligned accesses find an empty entry and take the helper. One load, one
+   compare and one branch replace the call. The helper calls stand after the
+   block's epilogue, out of the way of the usual path.
 6. **Branches and fallback.** Direct branches to the same block become host
    branches. `blr`, `bclr`, `bctr` and `bcctr` read the guest LR/CTR from the
    context. A branch that leaves the block writes the guest PC and returns to

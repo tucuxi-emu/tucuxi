@@ -4,15 +4,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <coreinit/time.h>
+
 #include "wii/recomp.h"
 #include "wii/recomp_mem.h"
-
-static const wii_recomp_ops s_ops = {
-   (uint32_t) (uintptr_t) &wii_recomp_load,
-   (uint32_t) (uintptr_t) &wii_recomp_store,
-   (uint32_t) (uintptr_t) &wii_recomp_execute,
-   (uint32_t) (uintptr_t) &wii_recomp_fp,
-};
 
 static vm_recomp_entry *
 find_entry(vm_recomp *recomp, uint32_t pc)
@@ -75,12 +70,22 @@ count_op(vm_recomp_op_count *table, unsigned slots, uint32_t word,
 bool
 vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
 {
-   if (!recomp || !cpu || !codegen || !codegen->base) {
+   if (!recomp || !cpu || !cpu->memory || !codegen || !codegen->base) {
       return false;
    }
    memset(recomp, 0, sizeof(*recomp));
    recomp->cpu = cpu;
    recomp->codegen = codegen;
+   recomp->ops = (wii_recomp_ops) {
+      .load = (uint32_t) (uintptr_t) &wii_recomp_load,
+      .store = (uint32_t) (uintptr_t) &wii_recomp_store,
+      .execute = (uint32_t) (uintptr_t) &wii_recomp_execute,
+      .fp = (uint32_t) (uintptr_t) &wii_recomp_fp,
+      .ram_table = (uint32_t) (uintptr_t) recomp->ram_table,
+   };
+   wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
+                             (uint32_t) (uintptr_t) cpu->memory->mem1,
+                             (uint32_t) (uintptr_t) cpu->memory->mem2);
    return true;
 }
 
@@ -99,7 +104,7 @@ emit_prefix(vm_recomp *recomp, wii_recomp_block *block,
       wii_recomp_emitter_init(emitter, recomp->scratch,
                               WII_ARRAY_SIZE(recomp->scratch));
       emitter->run_counter = (uint32_t) (uintptr_t) run_counter;
-      if (wii_recomp_emit_block(emitter, block, &s_ops) && !emitter->overflow) {
+      if (wii_recomp_emit_block(emitter, block, &recomp->ops) && !emitter->overflow) {
          return true;
       }
       if (emitter->failed_index >= block->count) {
@@ -125,6 +130,7 @@ link_slot(vm_recomp *recomp, uint32_t *slot, const vm_recomp_entry *target)
    if (wii_recomp_link_word((uint32_t) (uintptr_t) slot,
                             (uint32_t) (uintptr_t) target->chain, &word)) {
       *slot = word;
+      vm_codegen_dirty(recomp->codegen, slot, sizeof(*slot));
       recomp->stats.links++;
    }
 }
@@ -132,8 +138,8 @@ link_slot(vm_recomp *recomp, uint32_t *slot, const vm_recomp_entry *target)
 /**
  * @brief Link the new block's exits, and earlier exits that wait for it.
  *
- * Called while the code area is writable; vm_codegen_close flushes the
- * whole used range, so the older blocks' patched slots are covered.
+ * Called while the code area is writable; link_slot notes the older blocks'
+ * patched slots, so vm_codegen_close flushes them with the new block.
  */
 static void
 link_block(vm_recomp *recomp, vm_recomp_entry *entry,
@@ -312,7 +318,9 @@ vm_recomp_step(vm_recomp *recomp)
    cpu = recomp->cpu;
    entry = find_entry(recomp, cpu->pc);
    if (!entry) {
+      const OSTime start = OSGetSystemTime();
       entry = compile(recomp, cpu->pc);
+      recomp->stats.compile_time += OSGetSystemTime() - start;
       if (!entry) {
          interpret_one(recomp, &recomp->stats.interp_full);
          return true;
@@ -442,7 +450,8 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       "recomp native=%llu helper=%llu interpreted=%llu "
                       "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
                       "links=%u no_block=%llu events=%llu full=%llu "
-                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u\n",
+                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u "
+                      "compile_ms=%llu\n",
                       (unsigned long long) native,
                       (unsigned long long) helper,
                       (unsigned long long) stats->interpreted,
@@ -453,7 +462,8 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       (unsigned long long) stats->interp_event,
                       (unsigned long long) stats->interp_full,
                       stats->flushes, stats->compiled, stats->truncated, stats->uncompilable,
-                      stats->code_bytes / 1024u);
+                      stats->code_bytes / 1024u,
+                      (unsigned long long) OSTicksToMilliseconds(stats->compile_time));
    used = written > 0 ? (size_t) written : 0;
 
    memset(helper_ops, 0, sizeof(helper_ops));

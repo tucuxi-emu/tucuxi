@@ -506,13 +506,13 @@ main(int argc, char **argv)
       return 2;
    }
 
-   uint8_t *mem1 = calloc(1, WII_MEM1_SIZE);
-   uint8_t *mem2 = calloc(1, WII_MEM2_SIZE);
-   if (!mem1 || !mem2) {
+   /* One buffer: the recompiler simulator maps it as one piece. */
+   uint8_t *mem1 = calloc(1, WII_MEM1_SIZE + WII_MEM2_SIZE);
+   uint8_t *mem2 = mem1 ? mem1 + WII_MEM1_SIZE : NULL;
+   if (!mem1) {
       fprintf(stderr, "out of memory\n");
       free(file_data);
       free(mem1);
-      free(mem2);
       return 2;
    }
 
@@ -521,7 +521,6 @@ main(int argc, char **argv)
       fprintf(stderr, "failed to initialise guest memory\n");
       free(file_data);
       free(mem1);
-      free(mem2);
       return 2;
    }
 
@@ -534,7 +533,6 @@ main(int argc, char **argv)
       fprintf(stderr, "failed to write the boot information\n");
       free(file_data);
       free(mem1);
-      free(mem2);
       return 2;
    }
    wii_ios ios;
@@ -588,7 +586,6 @@ main(int argc, char **argv)
          fprintf(stderr, "disc: cannot open %s\n", disc_path);
          free(file_data);
          free(mem1);
-         free(mem2);
          return 2;
       }
       wii_ios_attach_di(&ios, &di);
@@ -609,7 +606,6 @@ main(int argc, char **argv)
       wii_di_close(&di);
       free(file_data);
       free(mem1);
-      free(mem2);
       return 2;
    }
    if (nand.enabled) {
@@ -701,7 +697,6 @@ main(int argc, char **argv)
       fprintf(stderr, "load failed: %s\n", error);
       free(file_data);
       free(mem1);
-      free(mem2);
       return 1;
    }
 
@@ -1118,6 +1113,5 @@ main(int argc, char **argv)
    const int result = reason == WII_HALT_SC ? 0 : 1;
    free(file_data);
    free(mem1);
-   free(mem2);
    return result;
 }

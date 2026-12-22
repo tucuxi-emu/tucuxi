@@ -6,9 +6,10 @@
  * @defgroup wii_recomp_mem Recompiler memory helpers
  * @{
  *
- * Generated code does not inline guest address translation yet. A load or
- * store first writes the guest PC to the context, then calls one of these
- * helpers with the context, address and access arguments. The helper uses
+ * Generated code reaches aligned RAM itself, through the table that
+ * @ref wii_recomp_ram_table_init fills. For any other access it writes the
+ * guest PC to the context, then calls one of these helpers with the context,
+ * address and access arguments. The helper uses
  * @ref wii_cpu_read_memory / @ref wii_cpu_write_memory, so a fault becomes a
  * precise guest DSI (or a halt in harness mode) and the generated block exits
  * without applying the update form.
@@ -24,6 +25,29 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/** @brief Words in a RAM table: 8 misalignments of 512 pages of 8 MiB. */
+#define WII_RECOMP_RAM_ENTRIES 4096u
+
+/**
+ * @brief Fill the table that inline accesses find guest RAM with.
+ *
+ * The index is the guest address rotated left by 9: the page number
+ * (address >> 23) in the low bits, and above it the address bits that are
+ * zero in an aligned access. An entry is what to add to the guest address to
+ * get the host address, modulo 2^32, or zero to call the helper. Only pages
+ * that lie wholly in MEM1 or MEM2, through their cached and uncached windows,
+ * have one, and only in the aligned part of the table, so an inline access
+ * can neither miss RAM nor run past its end.
+ *
+ * @param table     ::WII_RECOMP_RAM_ENTRIES words.
+ * @param memory    Guest memory; only the sizes are read.
+ * @param host_mem1 Address of MEM1 as the emitted code sees it.
+ * @param host_mem2 Address of MEM2 as the emitted code sees it.
+ */
+void
+wii_recomp_ram_table_init(uint32_t *table, const wii_memory *memory,
+                          uint32_t host_mem1, uint32_t host_mem2);
 
 /**
  * @brief Load guest memory into a GPR.

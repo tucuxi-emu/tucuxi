@@ -33,6 +33,16 @@ semantic versioning once there is a release to version.
 - The recompiler runs the rest of the common integer instructions natively
   (`mulhw`, `rlwimi`, `sraw`, `extsh`, `addic`, `addc`, ...), and the indexed
   update forms (`lwzux`, `lbzux`, `stbux`, ...) no longer end a block.
+- Guest loads and stores to MEM1 and MEM2 find their host address with two
+  compares and move whole words, instead of a search through every window and
+  a loop over the bytes. The interpreter takes about 31% less time on a Mac.
+- Recompiled blocks load and store aligned RAM themselves, through a table of
+  8 MiB pages, integer and scalar FP; only MMIO, unaligned and unmapped
+  accesses call a helper.
+- Compiling a block flushes and invalidates the new code only, not all code
+  compiled so far.
+- `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
+  spent compiling (`compile_ms`), decoding textures and drawing.
 
 ### Fixed
 

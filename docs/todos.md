@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 352 host C tests, 151 GX tests and 39 Python tests pass.
+- 358 host C tests, 156 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 352 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 358 C tests, 156 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -74,12 +74,22 @@ Doxygen.
 - [x] Play sound on a Wii U. OpenHCL, at half of full speed, was choppy until
       its sound was stretched (`wii/audio_stretch.h`): 273 restarts in 78 s
       became 12 in 57 s.
-- [ ] Listen to Tetwiis on a Wii U, and to the sound after the HOME Menu.
+- [x] Listen to Tetwiis on a Wii U: its music plays.
+- [ ] Listen to the sound after the HOME Menu.
 - [x] Emit the remaining common integer forms natively: `mulhw` alone was 48%
       of OpenHCL's helper calls. On a Wii U OpenHCL went from 9.3-9.8 to 12.2
       MIPS and from about half to 73% of full speed.
 - [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
       the same reports.
+- [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
+      13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
+- [x] RAM accesses emitted inside the block, and flushing only new code: on a
+      Wii U OpenHCL went from 13.2 to 25.0 MIPS and ran at 96% of full speed
+      for 409 s, at 95% or more in 162 of 204 two-second intervals.
+- [ ] Measure the same with Tetwiis, which is still slow.
+- [ ] The presenting thread shares core 1 with the guest and outranks it, and
+      redraws both screens each refresh even without a new frame: 22.7 s of
+      409 s with OpenHCL. Skip the redraw when nothing changed.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

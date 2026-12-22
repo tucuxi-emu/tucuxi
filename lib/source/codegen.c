@@ -50,7 +50,29 @@ vm_codegen_alloc(vm_codegen *codegen, size_t bytes, size_t alignment)
    }
 
    codegen->used = (uint32_t) (aligned + bytes);
+   vm_codegen_dirty(codegen, codegen->base + aligned, bytes);
    return codegen->base + aligned;
+}
+
+void
+vm_codegen_dirty(vm_codegen *codegen, const void *code, size_t bytes)
+{
+   if (!codegen || !codegen->base || bytes == 0) {
+      return;
+   }
+   const uint32_t start = (uint32_t) ((const uint8_t *) code - codegen->base);
+   const uint32_t end = start + (uint32_t) bytes;
+   if (codegen->dirty_count < VM_CODEGEN_RANGES) {
+      codegen->dirty[codegen->dirty_count].start = start;
+      codegen->dirty[codegen->dirty_count].end = end;
+      codegen->dirty_count++;
+      return;
+   }
+   /* No room: widen the last range to cover this one too. */
+   uint32_t *last_start = &codegen->dirty[VM_CODEGEN_RANGES - 1u].start;
+   uint32_t *last_end = &codegen->dirty[VM_CODEGEN_RANGES - 1u].end;
+   *last_start = start < *last_start ? start : *last_start;
+   *last_end = end > *last_end ? end : *last_end;
 }
 
 bool
@@ -83,11 +105,18 @@ vm_codegen_close(vm_codegen *codegen)
    if (!codegen || !codegen->writable || !codegen->base || codegen->used == 0) {
       return false;
    }
-   DCFlushRange(codegen->base, codegen->used);
+   for (uint32_t i = 0; i < codegen->dirty_count; i++) {
+      DCFlushRange(codegen->base + codegen->dirty[i].start,
+                   codegen->dirty[i].end - codegen->dirty[i].start);
+   }
    if (!OSSwitchSecCodeGenMode(CODEGEN_R_X)) {
       return false;
    }
-   ICInvalidateRange(codegen->base, codegen->used);
+   for (uint32_t i = 0; i < codegen->dirty_count; i++) {
+      ICInvalidateRange(codegen->base + codegen->dirty[i].start,
+                        codegen->dirty[i].end - codegen->dirty[i].start);
+   }
+   codegen->dirty_count = 0;
    codegen->writable = false;
    return true;
 }

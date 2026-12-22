@@ -34,6 +34,13 @@ typedef struct vm_perf
    OSTime log_guest;           /**< `guest` at the last report. */
    uint32_t log_frames;        /**< Guest frames at the last report. */
    OSTime log_wall;            /**< Wall clock at the last report. */
+   uint64_t log_tb;            /**< Guest timebase at the last report. */
+   uint32_t log_refreshes;     /**< Display refreshes at the last report. */
+   uint64_t speed_guest_us;    /**< Guest time in the intervals that count. */
+   uint64_t speed_wall_us;     /**< Wall time in the intervals that count. */
+   uint64_t paused_us;         /**< Wall time in the others (HOME Menu). */
+   /** Intervals at 95% of full speed or more, 75%, 50%, and below. */
+   uint32_t speed_bands[4];
 } vm_perf;
 
 /**
@@ -63,16 +70,31 @@ vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *
                 size_t size);
 
 /**
+ * @brief Report how fast the guest ran against a real Wii, in one line.
+ *
+ * Counts the two-second intervals of vm_perf_interval(). One in which the
+ * screen was refreshed at less than half the usual rate counts as paused:
+ * the HOME Menu is open and the guest waits.
+ *
+ * @param perf     Counters.
+ * @param[out] out Receives the line, truncated to `size`.
+ * @param size     Size of `out`.
+ */
+void
+vm_perf_speed(const vm_perf *perf, char *out, size_t size);
+
+/**
  * @brief Report MIPS and frame rate every two seconds.
  *
  * @param perf   Counters; the interval baseline moves on when a report is due.
  * @param cpu    The guest CPU.
  * @param frames Guest frames completed so far.
+ * @param refreshes Display refreshes so far.
  * @param[out] out Receives `mips=... guest_fps=... frames=...` (no newline).
  * @param size   Size of `out`.
  *
  * @return true if an interval ended and `out` holds a report to log.
  */
 bool
-vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
-                 size_t size);
+vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames,
+                 uint32_t refreshes, char *out, size_t size);

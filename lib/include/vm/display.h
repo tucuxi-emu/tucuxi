@@ -145,6 +145,7 @@ typedef struct vm_display
     *  (presenting thread): begin + TV, DRC, waiting for the GPU to finish the
     *  frame's commands (GX2DrawDone), and WHBGfxFinishRender. */
    uint32_t phase_max_us[4];
+   OSTime draw_time;                 /**< Time drawing, waits excluded (presenting thread). */
    uint32_t phase_max_at[4];
    uint32_t first_tev_refresh;       /**< Refresh of the first TEV draw, or 0. */
    /* The XFB path. Guest thread: */
