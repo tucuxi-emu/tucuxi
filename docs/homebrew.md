@@ -39,7 +39,7 @@ its description and controls. The survey will confirm it.
 | Wii Static | 1.0.0 | Very many small draws | not found | Starts (0.3.0): a frame every two seconds |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Fails (0.2.1): too slow to reach its first frame |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | - |
-| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, but far below full speed (9 frames per second at best so far) |
+| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, but far below full speed (16 frames per second, 29% of a Wii, on average) |
 | GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | - |
 | 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | - |
 | **Sound and complete 2D games** | | | | |

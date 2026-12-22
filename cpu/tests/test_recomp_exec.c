@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "test.h"
 
+#include <math.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,11 +40,15 @@
 #define SAVED_R30   0x5AFE0030u
 
 static const wii_recomp_ops k_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                      STUB_FP, 0 };
+                                      STUB_FP, 0, 0 };
 /* The same with RAM accesses inline: guest 0x80000000-0x807FFFFF is reached
  * through the uncached window, which stands for a different host address. */
 static const wii_recomp_ops k_inline_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
-                                             STUB_FP, TABLE_ADDR };
+                                             STUB_FP, TABLE_ADDR,
+                                             WII_RECOMP_NATIVE_FP };
+/* Native arithmetic with every memory access through a helper. */
+static const wii_recomp_ops k_fp_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
+                                         STUB_FP, 0, WII_RECOMP_NATIVE_FP };
 static unsigned s_memory_calls;
 
 typedef struct exec_side
@@ -276,7 +281,7 @@ static void
 differential(const uint32_t *program, size_t count, setup_fn setup,
              unsigned steps, wii_recomp_emitter *emitter)
 {
-   const wii_recomp_ops *const ops[] = { &k_ops, &k_inline_ops };
+   const wii_recomp_ops *const ops[] = { &k_ops, &k_fp_ops, &k_inline_ops };
    exec_side ref;
 
    side_init(&ref, program, count, setup);
@@ -386,9 +391,9 @@ WII_TEST(recomp_exec_scalar_float_block_matches_interpreter)
 
    differential(program, WII_ARRAY_SIZE(program), setup_float,
                 WII_ARRAY_SIZE(program), &emitter);
-   /* The four FP loads and stores and the final branch are native. */
-   WII_CHECK_U32(emitter.native_count, 5);
-   WII_CHECK_U32(emitter.helper_count, WII_ARRAY_SIZE(program) - 5u);
+   /* Only mffs has no native form. */
+   WII_CHECK_U32(emitter.native_count, WII_ARRAY_SIZE(program) - 1u);
+   WII_CHECK_U32(emitter.helper_count, 1);
 }
 
 static void
@@ -554,7 +559,9 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(wii_recomp_is_native(0x38630001u));  /* addi */
    WII_CHECK(wii_recomp_is_native(0x80640000u));  /* lwz */
    WII_CHECK(wii_recomp_is_native(0x4E800020u));  /* blr */
-   WII_CHECK(!wii_recomp_is_native(0xFC22182Au)); /* fadd */
+   WII_CHECK(wii_recomp_is_native(0xFC22182Au));  /* fadd */
+   WII_CHECK(!wii_recomp_is_native(0xFC22182Bu)); /* fadd. */
+   WII_CHECK(!wii_recomp_is_native(0xEC201830u)); /* fres */
    WII_CHECK(wii_recomp_is_native(0x7C632215u));  /* add. */
    WII_CHECK(wii_recomp_is_native(0x7C0803A6u));  /* mtlr r0 */
    WII_CHECK(wii_recomp_is_native(0x7CE32014u));  /* addc */
@@ -567,7 +574,7 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(wii_recomp_is_native(0x7CA544EEu));  /* lfdux f5, r5, r8 */
    WII_CHECK(wii_recomp_is_native(0x20830000u));  /* subfic r4, r3, 0 */
    WII_CHECK(!wii_recomp_is_native(0xC4200004u)); /* lfsu f1, 4(0): invalid */
-   WII_CHECK(!wii_recomp_is_native(0x7CC43FAEu)); /* stfiwx */
+   WII_CHECK(wii_recomp_is_native(0x7CC43FAEu));  /* stfiwx */
 }
 
 static void
@@ -1110,4 +1117,104 @@ WII_TEST(recomp_exec_full_block_of_update_accesses)
    differential(program, WII_ARRAY_SIZE(program), setup_inline,
                 WII_ARRAY_SIZE(program), &emitter);
    WII_CHECK_U32(emitter.helper_count, 0);
+}
+
+static void
+setup_fp_arithmetic(wii_cpu *cpu, wii_memory *memory)
+{
+   static const double values[] = {
+      1.0 / 3.0, -2.5, 1.0e300, -0.0, 1.0e-310, 3.0e9, -7.75, 0.1f,
+   };
+   setup_fp_memory(cpu, memory);
+   for (unsigned i = 0; i < 8; i++) {
+      cpu->fpr[i] = values[i];
+      cpu->ps1[i] = 100.0 + i;
+   }
+   cpu->xer = 0x80000000u;
+   cpu->fpscr = 0x00000004u; /* NI */
+}
+
+static void
+setup_fp_nan(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_fp_arithmetic(cpu, memory);
+   cpu->fpr[1] = (double) NAN;
+   cpu->fpr[2] = (double) INFINITY;
+   cpu->fpr[6] = (double) -INFINITY;
+}
+
+/* Every native form, results, both slots, CR and FPSCR. */
+WII_TEST(recomp_exec_native_fp_arithmetic_matches_interpreter)
+{
+   const uint32_t program[] = {
+      0xED00382Au, /* fadds f8, f0, f7 */
+      0xED213828u, /* fsubs f9, f1, f7 */
+      0xED4001F2u, /* fmuls f10, f0, f7 */
+      0xED613824u, /* fdivs f11, f1, f7 */
+      0xED8109FAu, /* fmadds f12, f1, f7, f1 */
+      0xEDA109F8u, /* fmsubs f13, f1, f7, f1 */
+      0xEDC109FCu, /* fnmsubs f14, f1, f7, f1 */
+      0xEDE109FEu, /* fnmadds f15, f1, f7, f1 */
+      0xFE00382Au, /* fadd f16, f0, f7 */
+      0xFE263028u, /* fsub f17, f6, f6 */
+      0xFE4201B2u, /* fmul f18, f2, f6 */
+      0xFE662024u, /* fdiv f19, f6, f4 */
+      0xFE8009FAu, /* fmadd f20, f0, f7, f1 */
+      0xFEA631EEu, /* fsel f21, f6, f7, f6 */
+      0xFEC01018u, /* frsp f22, f2 (overflows) */
+      0xFEE0281Eu, /* fctiwz f23, f5 (saturates) */
+      0xFF00301Cu, /* fctiw f24, f6 */
+      0xFF200890u, /* fmr f25, f1 */
+      0xFF400850u, /* fneg f26, f1 */
+      0xFF601A10u, /* fabs f27, f3 */
+      0xFF800110u, /* fnabs f28, f0 */
+      0xFD813000u, /* fcmpu cr3, f1, f6 */
+      0xFF033840u, /* fcmpo cr6, f3, f7 */
+      0x7EE02FAEu, /* stfiwx f23, 0, r5 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_arithmetic,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_nan,
+                WII_ARRAY_SIZE(program), &emitter);
+}
+
+/* The guest FPSCR must be in the context at every call out of the block and
+ * back in the host afterwards. */
+WII_TEST(recomp_exec_native_fp_status_survives_calls)
+{
+   const uint32_t program[] = {
+      0xED003824u, /* fdivs f8, f0, f7 (sets XX) */
+      0xFD20048Eu, /* mffs f9 (interpreter) */
+      0xED4001F2u, /* fmuls f10, f0, f7 */
+      0x80C40002u, /* lwz r6, 2(r4) (unaligned: helper) */
+      0xED60382Au, /* fadds f11, f0, f7 */
+      0xFF80110Cu, /* mtfsfi 7, 1 (interpreter) */
+      0xFD80301Cu, /* fctiw f12, f6 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_arithmetic,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 2);
+}
+
+/* Enabling an exception ends the block: native arithmetic cannot trap. */
+WII_TEST(recomp_exec_enabling_fp_exceptions_leaves_the_block)
+{
+   const uint32_t program[] = {
+      0xED00382Au, /* fadds f8, f0, f7 */
+      0xFF01010Cu, /* mtfsfi 6, 0 */
+      0xFF01810Cu, /* mtfsfi 6, 8 (VE), the exit */
+      0xED213828u, /* fsubs f9, f1, f7 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_fp_arithmetic, 3,
+                &emitter);
 }

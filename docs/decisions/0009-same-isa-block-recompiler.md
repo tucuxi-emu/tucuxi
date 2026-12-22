@@ -159,9 +159,8 @@ into Espresso machine code at run time:
   computes the address and applies the update, and `wii_recomp_fp` does the
   access through `wii_cpu_fp_memory`, the interpreter's own conversion code,
   so `lfs` still fills both paired-single slots and `stfs` rounds as the
-  interpreter does. Native floating-point arithmetic is not emitted yet: the host
-  FPU's results and FPSCR status have to be compared with the interpreter's
-  model on hardware first (see "Floating point" below).
+  interpreter does. Scalar arithmetic, moves, conversions and compares are
+  native since 2026-12-21 (see "Floating point" below).
 
 ### Coverage counters
 
@@ -193,21 +192,47 @@ integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
 ### Floating point
 
-Copying floating-point instructions through to the host FPU is the
-intended end state, but the interpreter is the reference and it models
-FPSCR status in software. Before emitting native FP arithmetic, a hardware
-probe must run each FP and paired-single operation over an operand corpus
-(normals, denormals, zeros, infinities, NaNs, every rounding mode) on the
-host FPU and through `wii_cpu_execute`, and compare result bits and FPSCR.
-Operations that match can be emitted natively, with the guest FPSCR
-swapped into the host FPSCR around each run of FP instructions; the rest
-stay on the helper. Two questions for that probe: whether user-mode code
-may load host GQRs (needed for `psq_l`/`psq_st` copy-through), and how to
-move a guest ps1 into a host register without changing ps0.
+Scalar FP arithmetic, `fsel`, the moves, `frsp`, `fctiw`/`fctiwz`, the
+compares and `stfiwx` run on the host FPU, on host f0-f3. The Wii U's FPU is
+Broadway's, so where the two differ the host is right and the interpreter's C
+model is not (it computes singles as doubles and rounds twice, for example).
 
-The interpreter's `fmr` updates FPSCR[FPRF]; the architecture says `fmr`
-does not change the FPSCR. A native `fmr` must not be added until that is
-settled in the interpreter (area `cpu-fpu`).
+The first instruction that needs the FPSCR loads the guest's into the host's,
+and the guest's status then accumulates there. Before any call into C, and at
+the end of the block, it is stored back and the host gets the mode C code runs
+with (NI and RN, read when the block is compiled). Instructions between two FP
+operations that make no call leave it in place, so a run of arithmetic pays
+once.
+
+A guest that sets an FPSCR exception enable (VE, OE, UE, ZE, XE) expects a
+program exception, which native code cannot raise for it. The instruction that
+sets the first one ends its block, and the dispatcher drops all blocks and
+compiles without native FP for the rest of the run (`fp_traps=1` in
+`vm_test.txt`).
+
+`fres`, `frsqrte` and the record forms stay on the helper, and so do paired
+singles. Two questions remain for those: whether user-mode code may load host
+GQRs (needed for `psq_l`/`psq_st` copy-through), and how to move a guest ps1
+into a host register without changing ps0.
+
+`tools/wiiuprogs/fp_probe` compares every native operation with the
+interpreter on hardware over a corpus of operands, all rounding modes and both
+NI settings. On a retail Wii U (2026-12-21) every operation ran and C code's
+FPSCR mode was kept. `fsel`, `fmr`, `fneg`, `fabs`, `fnabs` and the CR results
+of `fcmpu`/`fcmpo` matched in every case. The arithmetic and conversions
+differed in part; the examples in the report trace to the interpreter:
+
+- it ignores the guest's rounding mode and NI bit (C code on the Wii U runs
+  with NI set, so denormals became zero there);
+- singles are rounded twice, and `fmuls` and the fused forms do not round
+  the C operand to 25 bits first, as this FPU does (1/3 times 1 gives
+  0x3EAAAAAA, not 0x3EAAAAAB);
+- `fnmadd` and `fnmsub` negate a NaN, NaN operands of the fused forms are
+  taken in the wrong order, and `fctiw` of a NaN gives 0, not 0x80000000;
+- FX, FR and FI are not modelled.
+
+The report holds counts and one example for each operation and NI setting,
+not every difference.
 
 ## Codegen probe result (2026-12-14)
 

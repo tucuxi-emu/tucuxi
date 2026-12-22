@@ -282,7 +282,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             sizeof(extra) - perf_used,
             "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
             "callback_ms=%llu published=%u pace_sleep_ms=%llu "
-            "textures_ms=%llu draw_ms=%llu\n"
+            "textures_ms=%llu draw_ms=%llu redraws_skipped=%u\n"
             "idle skips=%llu ticks=%llu\n"
             "audio starts=%u dropped=%u jumps=%u\n",
             (unsigned long long)OSTicksToMilliseconds(run->runner->frame_time),
@@ -293,6 +293,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             (unsigned long long)OSTicksToMilliseconds(run->runner->pace_sleep),
             (unsigned long long)OSTicksToMilliseconds(run->display->publish_textures),
             (unsigned long long)OSTicksToMilliseconds(run->display->draw_time),
+            (unsigned)run->display->redraws_skipped,
             (unsigned long long)run->machine->cpu.idle_skips,
             (unsigned long long)run->machine->cpu.idle_ticks,
             (unsigned)audio_starts,

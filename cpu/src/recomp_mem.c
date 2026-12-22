@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "wii/recomp_emit.h"
+
 static void
 map_bank(uint32_t *table, uint32_t guest, size_t size, uint32_t host)
 {
@@ -82,7 +84,9 @@ wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction)
    if (!cpu) {
       return false;
    }
+   const uint32_t enables = cpu->fpscr & WII_RECOMP_FPSCR_ENABLES;
    cpu->pc = pc;
    return wii_cpu_execute(cpu, instruction) == WII_HALT_NONE &&
-          cpu->pc == pc + 4u;
+          cpu->pc == pc + 4u &&
+          (enables != 0 || (cpu->fpscr & WII_RECOMP_FPSCR_ENABLES) == 0);
 }

@@ -79,17 +79,25 @@ Doxygen.
 - [x] Emit the remaining common integer forms natively: `mulhw` alone was 48%
       of OpenHCL's helper calls. On a Wii U OpenHCL went from 9.3-9.8 to 12.2
       MIPS and from about half to 73% of full speed.
-- [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
-      the same reports.
+- [x] Scalar floating point runs on the host FPU (ADR 0009): 80% fewer helper
+      instructions in Tetwiis on the host.
+- [x] Run `fp_probe` on a Wii U: the native forms work (ADR 0009).
+- [ ] Measure OpenHCL and Tetwiis on a Wii U with native floating point.
+- [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
+      mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
+- [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,
+      `ps_muls0`, ...), which are next in the reports.
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a
       Wii U OpenHCL went from 13.2 to 25.0 MIPS and ran at 96% of full speed
       for 409 s, at 95% or more in 162 of 204 two-second intervals.
-- [ ] Measure the same with Tetwiis, which is still slow.
-- [ ] The presenting thread shares core 1 with the guest and outranks it, and
-      redraws both screens each refresh even without a new frame: 22.7 s of
-      409 s with OpenHCL. Skip the redraw when nothing changed.
+- [x] Measure the same with Tetwiis: 26.0 MIPS, 16.3 fps, 29% of full
+      speed. Its menu decodes MP3 through a floating-point equaliser.
+- [x] The presenting thread shares core 1 with the guest and outranks it, and
+      redrew both screens each refresh even without a new frame: 22.7 s of
+      409 s with OpenHCL. It now skips the redraw when nothing changed.
+- [ ] Measure `draw_ms` again on a Wii U.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
@@ -282,10 +290,8 @@ the same visible state as the GX reference.
       native; the host estimate is 92.9% native, the rest FP arithmetic,
       and that build ran at 13.75 MIPS, 26.07 fps. Blocks now chain while
       a budget lasts, and blocks count their own runs: 22.39 MIPS, 42.47
-      fps on hardware (5.6 times the interpreter). Next: inline address
-      translation for RAM, then a hardware probe that
-      compares the host FPU with the interpreter's FPSCR model before any
-      native FP arithmetic is emitted (ADR 0009, "Floating point").
+      fps on hardware (5.6 times the interpreter). RAM accesses
+      and scalar FP arithmetic are native since (ADR 0009, "Floating point").
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the

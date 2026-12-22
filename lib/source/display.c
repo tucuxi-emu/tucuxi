@@ -325,6 +325,7 @@ void
 vm_display_present(vm_display *display, const float rgb[3])
 {
    OSMessage message;
+   bool changed = memcmp(display->shown_rgb, rgb, sizeof(display->shown_rgb)) != 0;
    if (OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (display->have_renderer) {
          const gx_frame *slot = message.message;
@@ -343,6 +344,7 @@ vm_display_present(vm_display *display, const float rgb[3])
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
       display->xfb_mode = false;
+      changed = true;
    }
    /* The newest XFB picture replaces the one held; the older goes back. */
    while (OSReceiveMessage(&display->xfb_ready, &message, OS_MESSAGE_FLAGS_NONE)) {
@@ -353,7 +355,20 @@ vm_display_present(vm_display *display, const float rgb[3])
       display->xfb_current = message.message;
       display->xfb_generation++;
       display->xfb_mode = true;
+      changed = true;
    }
+   /* Drawing takes time from the guest, which shares this core. With nothing
+    * new the last picture stays up; an occasional redraw shows a shader that
+    * finished compiling, and repairs the screen after the HOME Menu. */
+   if (!changed && display->unchanged < VM_DISPLAY_REDRAW_INTERVAL - 1u) {
+      display->unchanged++;
+      display->redraws_skipped++;
+      GX2WaitForVsync();
+      __atomic_add_fetch(&display->presented, 1u, __ATOMIC_RELEASE);
+      return;
+   }
+   display->unchanged = 0;
+   memcpy(display->shown_rgb, rgb, sizeof(display->shown_rgb));
    const bool show_xfb = display->xfb_mode && display->xfb_current;
    bool shown = false;
 

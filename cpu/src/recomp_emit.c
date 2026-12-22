@@ -240,17 +240,19 @@ emit_store_lr(wii_recomp_emitter *emitter, uint32_t lr)
  * bit because the host XER belongs to the C runtime.
  */
 static bool
-emit_cr_field_from_cr0(wii_recomp_emitter *emitter, unsigned field)
+emit_cr_field_from_cr0(wii_recomp_emitter *emitter, unsigned field,
+                       bool integer)
 {
    const unsigned shift = (32u - field * 4u) & 31u;
    const unsigned mb = field * 4u;
    const unsigned me = field * 4u + 3u;
 
    return emit_word(emitter, mfcr_form(0)) &&
-          emit_word(emitter, rlwinm_form(0, 0, 0, 0, 2, false)) &&
-          emit_lwz(emitter, 4, xer_offset(), 31) &&
-          emit_word(emitter, rlwinm_form(4, 4, 29, 3, 3, false)) &&
-          emit_word(emitter, x_form(31, 0, 0, 4, 444, false)) &&
+          (!integer ||
+           (emit_word(emitter, rlwinm_form(0, 0, 0, 0, 2, false)) &&
+            emit_lwz(emitter, 4, xer_offset(), 31) &&
+            emit_word(emitter, rlwinm_form(4, 4, 29, 3, 3, false)) &&
+            emit_word(emitter, x_form(31, 0, 0, 4, 444, false)))) &&
           emit_word(emitter, rlwinm_form(0, 0, shift, mb, me, false)) &&
           emit_lwz(emitter, 3, cr_offset(), 31) &&
           emit_word(emitter, rlwimi_form(0, 3, 0, mb, me)) &&
@@ -268,7 +270,7 @@ static bool
 emit_record_cr0(wii_recomp_emitter *emitter)
 {
    return emit_word(emitter, cmpi_form(11u, 0, 0)) &&
-          emit_cr_field_from_cr0(emitter, 0);
+          emit_cr_field_from_cr0(emitter, 0, true);
 }
 
 /**
@@ -317,7 +319,7 @@ emit_compare(wii_recomp_emitter *emitter,
       }
    }
 
-   return emit_cr_field_from_cr0(emitter, field);
+   return emit_cr_field_from_cr0(emitter, field, true);
 }
 
 /** @brief Emit guest `mfcr`. */
@@ -594,6 +596,151 @@ emit_address_x(wii_recomp_emitter *emitter, uint32_t word)
           emit_word(emitter, x_form(31, 4, 4, 5, 266, false));
 }
 
+/**
+ * @brief Put the guest FPSCR into the host's before native FP arithmetic.
+ *
+ * The state stays there over the following instructions, so a run of
+ * arithmetic pays once. mtfsf takes the low word of f0, so the doubleword
+ * starts 4 bytes before the field.
+ */
+static bool
+emit_fp_enter(wii_recomp_emitter *emitter)
+{
+   if (emitter->fp_live) {
+      return true;
+   }
+   emitter->fp_live = true;
+   return emit_d(emitter, 50, 0, 31, (int) offsetof(wii_cpu, fpscr) - 4) &&
+          emit_word(emitter, 0xFDFE058Eu); /* mtfsf 0xFF,f0 */
+}
+
+/** @brief Store the guest FPSCR back and give C code its own mode. */
+static bool
+emit_fp_save(wii_recomp_emitter *emitter)
+{
+   return emit_word(emitter, 0xFC00048Eu) && /* mffs f0 */
+          emit_d(emitter, 14, 11, 31, (int) offsetof(wii_cpu, fpscr)) &&
+          emit_word(emitter, x_form(31, 0, 0, 11, 983, false)) && /* stfiwx */
+          emit_word(emitter, 0xFF80010Cu | /* mtfsfi 7,NI|RN */
+                             ((emitter->native_fp & 0xFu) << 12));
+}
+
+/** @brief End a run of native FP arithmetic, if one is open. */
+static bool
+emit_fp_leave(wii_recomp_emitter *emitter)
+{
+   if (!emitter->fp_live) {
+      return true;
+   }
+   emitter->fp_live = false;
+   return emit_fp_save(emitter);
+}
+
+/** @brief Load guest FPR @p reg (slot 0) into host FPR @p host. */
+static bool
+emit_load_fpr(wii_recomp_emitter *emitter, unsigned host, unsigned reg)
+{
+   return emit_d(emitter, 50, host, 31, fpr_offset(reg));
+}
+
+/**
+ * @brief Emit scalar FP arithmetic, moves, conversions and compares.
+ *
+ * The guest's FPU is the host's, so the instruction itself runs, on host
+ * f0-f3. The reciprocal estimates stay with the interpreter's tables.
+ */
+static bool
+emit_fp_arithmetic(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const bool single = (word >> 26) == 59;
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned a = (word >> 16) & 0x1Fu;
+   const unsigned b = (word >> 11) & 0x1Fu;
+   const unsigned c = (word >> 6) & 0x1Fu;
+   const unsigned xo = (word >> 1) & 0x3FFu;
+   bool both_slots = single;
+   bool ok;
+
+   if (emitter->native_fp == 0 || (word & 1u) != 0) {
+      return false;
+   }
+
+   switch (xo & 0x1Fu) {
+   case 18: /* fdiv */
+   case 20: /* fsub */
+   case 21: /* fadd */
+      if (c != 0) {
+         return false;
+      }
+      ok = emit_fp_enter(emitter) && emit_load_fpr(emitter, 1, a) &&
+           emit_load_fpr(emitter, 2, b);
+      break;
+   case 25: /* fmul */
+      if (b != 0) {
+         return false;
+      }
+      ok = emit_fp_enter(emitter) && emit_load_fpr(emitter, 1, a) &&
+           emit_load_fpr(emitter, 3, c);
+      break;
+   case 23: /* fsel */
+      if (single) {
+         return false;
+      }
+      ok = emit_load_fpr(emitter, 1, a) && emit_load_fpr(emitter, 2, b) &&
+           emit_load_fpr(emitter, 3, c);
+      break;
+   case 28: /* fmsub */
+   case 29: /* fmadd */
+   case 30: /* fnmsub */
+   case 31: /* fnmadd */
+      ok = emit_fp_enter(emitter) && emit_load_fpr(emitter, 1, a) &&
+           emit_load_fpr(emitter, 2, b) && emit_load_fpr(emitter, 3, c);
+      break;
+   default:
+      if (single) {
+         return false;
+      }
+      switch (xo) {
+      case 0:   /* fcmpu */
+      case 32:  /* fcmpo */
+         return emit_fp_enter(emitter) && emit_load_fpr(emitter, 1, a) &&
+                emit_load_fpr(emitter, 2, b) &&
+                emit_word(emitter, x_form(63, 0, 1, 2, xo, false)) &&
+                emit_cr_field_from_cr0(emitter, (word >> 23) & 7u, false);
+      case 12:  /* frsp */
+         both_slots = true;
+         ok = emit_fp_enter(emitter);
+         break;
+      case 14:  /* fctiw */
+      case 15:  /* fctiwz */
+         ok = emit_fp_enter(emitter);
+         break;
+      case 40:  /* fneg */
+      case 72:  /* fmr */
+      case 136: /* fnabs */
+      case 264: /* fabs */
+         ok = true;
+         break;
+      default:
+         return false;
+      }
+      ok = ok && emit_load_fpr(emitter, 2, b);
+      break;
+   }
+   /* The guest's word with its registers renamed: D=f0, A=f1, B=f2, C=f3.
+    * Fields it leaves zero stay zero. */
+   const uint32_t host = (word & 0xFC00003Eu) |
+                         ((xo & 0x1Fu) >= 18u ? (1u << 16) : 0u) |
+                         ((xo & 0x1Fu) == 25u ? 0u : (2u << 11)) |
+                         ((xo & 0x1Fu) >= 18u && (xo & 0x1Fu) != 18u &&
+                          (xo & 0x1Fu) != 20u && (xo & 0x1Fu) != 21u
+                             ? (3u << 6) : 0u) |
+                         ((xo & 0x1Fu) < 18u ? (word & 0x7C0u) : 0u);
+   return ok && emit_word(emitter, host) &&
+          emit_d(emitter, 54, 0, 31, fpr_offset(rt)) &&
+          (!both_slots || emit_d(emitter, 54, 0, 31, ps1_offset(rt)));
+}
+
 /** @brief Compute the address of @p access into host r4. */
 static bool
 emit_address(wii_recomp_emitter *emitter, const wii_recomp_access *access)
@@ -618,6 +765,10 @@ emit_access_call(wii_recomp_emitter *emitter, const wii_recomp_access *access)
    case 1:
       ok = ok && emit_li(emitter, 5, access->size) &&
            emit_load_gpr(emitter, 6, (unsigned) rt);
+      break;
+   case 3:
+      ok = ok && emit_li(emitter, 5, 4) &&
+           emit_lwz(emitter, 6, fpr_offset((unsigned) rt) + 4, 31);
       break;
    default:
       ok = ok && emit_li(emitter, 5, access->fp_kind) &&
@@ -652,6 +803,9 @@ emit_ram_move(wii_recomp_emitter *emitter, const wii_recomp_access *access)
          : access->size == 1 ? 215u : 407u;     /* stbx, sthx */
       return emit_load_gpr(emitter, 0, rt) &&
              emit_word(emitter, x_form(31, 0, 5, 4, xo, false));
+   case 3: /* the low word of the FPR */
+      return emit_lwz(emitter, 0, fpr_offset(rt) + 4, 31) &&
+             emit_word(emitter, x_form(31, 0, 5, 4, 151, false));
    default:
       /* lfsx, lfdx, stfsx, stfdx through host f0. */
       xo = 535u + ((uint32_t) access->fp_kind << 5);
@@ -690,7 +844,7 @@ emit_access(wii_recomp_emitter *emitter, const wii_recomp_access *access,
       return false;
    }
    if (ops->ram_table == 0) {
-      return emit_store_pc(emitter, access->pc) &&
+      return emit_fp_leave(emitter) && emit_store_pc(emitter, access->pc) &&
              emit_address(emitter, access) &&
              emit_access_call(emitter, access);
    }
@@ -699,6 +853,7 @@ emit_access(wii_recomp_emitter *emitter, const wii_recomp_access *access,
    }
    slow = &emitter->slow[emitter->slow_count];
    slow->access = *access;
+   slow->fp_live = emitter->fp_live;
    if (!emit_address(emitter, access) ||
        !emit_word(emitter, rlwinm_form(4, 5, 11, mask_begin, 29, false)) ||
        !emit_word(emitter, x_form(31, 5, 30, 5, 23, false)) ||
@@ -722,9 +877,12 @@ emit_slow_paths(wii_recomp_emitter *emitter)
       const wii_recomp_slow_path *slow = &emitter->slow[i];
       uint32_t back;
 
+      emitter->fp_live = !slow->fp_live;
       if (!patch_bc(emitter, slow->branch, emitter->count) ||
+          (slow->fp_live && !emit_fp_save(emitter)) ||
           !emit_store_pc(emitter, slow->access.pc) ||
           !emit_access_call(emitter, &slow->access) ||
+          !emit_fp_enter(emitter) || /* only if it was live */
           !wii_recomp_link_word((uint32_t) emitter->count * 4u,
                                 (uint32_t) slow->resume * 4u, &back) ||
           !emit_word(emitter, back)) {
@@ -887,6 +1045,13 @@ emit_memory(wii_recomp_emitter *emitter,
          /* XO bits 6-8 select the access as opcodes 48-55; bit 5 is update. */
          return emit_fp_memory(emitter, word, pc, ((xo - 535u) >> 5) & 6u,
                                true, ((xo - 535u) & 0x20u) != 0, ops);
+      case 983: { /* stfiwx */
+         const wii_recomp_access access = {
+            .word = word, .pc = pc, .helper = ops ? ops->store : 0,
+            .kind = 3, .size = 4, .indexed = true,
+         };
+         return ops && emit_access(emitter, &access, ops);
+      }
       default:
          return false;
       }
@@ -1240,6 +1405,7 @@ emit_instruction(wii_recomp_emitter *emitter,
       case 695: /* stfsux */
       case 727: /* stfdx */
       case 759: /* stfdux */
+      case 983: /* stfiwx */
          return emit_memory(emitter, word, pc, ops);
       default:
          break;
@@ -1248,6 +1414,9 @@ emit_instruction(wii_recomp_emitter *emitter,
          return emit_srawi(emitter, word);
       }
       return emit_opcode31(emitter, word);
+   case 59:
+   case 63:
+      return emit_fp_arithmetic(emitter, word);
    default:
       /* Branches are emitted by the block end; opcode 19 also holds the CR
        * logical operations, which have no native form here. */
@@ -1292,6 +1461,7 @@ emit_one(wii_recomp_emitter *emitter,
    const size_t mark = emitter->count;
    const unsigned fixups = emitter->exit_fixup_count;
    const unsigned slow = emitter->slow_count;
+   const bool live = emitter->fp_live;
 
    if (emit_instruction(emitter, word, pc, ops)) {
       emitter->native_count++;
@@ -1303,7 +1473,9 @@ emit_one(wii_recomp_emitter *emitter,
    emitter->count = mark;
    emitter->exit_fixup_count = fixups;
    emitter->slow_count = slow;
-   if (!emit_execute(emitter, word, pc, ops, false)) {
+   emitter->fp_live = live;
+   if (!emit_fp_leave(emitter) ||
+       !emit_execute(emitter, word, pc, ops, false)) {
       return false;
    }
    emitter->helper_count++;
@@ -1370,6 +1542,8 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    emitter->chain_entry = 0;
    emitter->exit_count = 0;
    emitter->slow_count = 0;
+   emitter->fp_live = false;
+   emitter->native_fp = ops ? ops->native_fp : 0;
 
    switch (block->end) {
    case WII_RECOMP_END_LIMIT:
@@ -1406,6 +1580,10 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
       }
    }
 
+   if (!emit_fp_leave(emitter)) {
+      emitter->failed_index = body;
+      goto fail;
+   }
    if (last_is_exit) {
       const uint32_t last = block->words[body];
       const uint32_t last_pc = block->start_pc + body * 4u;
@@ -1475,7 +1653,7 @@ bool
 wii_recomp_is_native(uint32_t instruction)
 {
    static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0,
-                                       0x01000200u, 0 };
+                                       0x01000200u, 0, WII_RECOMP_NATIVE_FP };
    uint32_t code[64];
    wii_recomp_emitter emitter;
    wii_recomp_block block;
@@ -1524,6 +1702,8 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->helper_count = 0;
    emitter->run_counter = 0;
    emitter->slow_count = 0;
+   emitter->fp_live = false;
+   emitter->native_fp = 0;
    emitter->chain_entry = 0;
    emitter->exit_count = 0;
 }

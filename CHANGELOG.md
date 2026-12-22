@@ -39,6 +39,13 @@ semantic versioning once there is a release to version.
 - Recompiled blocks load and store aligned RAM themselves, through a table of
   8 MiB pages, integer and scalar FP; only MMIO, unaligned and unmapped
   accesses call a helper.
+- Recompiled blocks run scalar floating point (`fadds`, `fmadd`, `frsp`,
+  `fctiwz`, `fcmpu`, `stfiwx`, ...) on the console's own FPU, except record
+  forms and the reciprocal estimates. In 660 million instructions of Tetwiis
+  80% fewer go through the interpreter.
+- The Wii U redraws its screens when there is a new picture, or every eighth
+  refresh, not every refresh: drawing takes time from the guest.
+  `vm_test.txt` counts the refreshes saved (`redraws_skipped`).
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
@@ -65,6 +72,10 @@ semantic versioning once there is a release to version.
   read about -5 g on every axis from the GamePad, and a real remote's values
   had no zero point; now it reads 1 g upwards. `WII_WPAD_ACCEL` takes values
   relative to 0 g, 104 for 1 g.
+- FPSCR details that differed from the architecture: the result class (FPRF)
+  codes, the places of VXSOFT, VXSQRT and VXCVI, `fcmpu`/`fcmpo` (they set
+  FPCC and no longer copy XER[SO] into the CR field), and `fmr`, `fneg`,
+  `fabs`, `fnabs` and `fsel`, which leave the FPSCR alone. `mtfsfi` works.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

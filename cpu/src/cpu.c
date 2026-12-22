@@ -48,13 +48,15 @@
 #define FPSCR_VXZDZ  0x00200000u
 #define FPSCR_VXIMZ  0x00100000u
 #define FPSCR_VXVC   0x00080000u
-#define FPSCR_VXSOFT 0x00040000u
-#define FPSCR_VXSQRT 0x00020000u
-#define FPSCR_VXCVI  0x00010000u
+/* Bits 21-23, below FR, FI and FPRF. */
+#define FPSCR_VXSOFT 0x00000400u
+#define FPSCR_VXSQRT 0x00000200u
+#define FPSCR_VXCVI  0x00000100u
 #define FPSCR_VX_MASK (FPSCR_VXSNAN | FPSCR_VXISI | FPSCR_VXIDI | \
                        FPSCR_VXZDZ | FPSCR_VXIMZ | FPSCR_VXVC | \
                        FPSCR_VXSOFT | FPSCR_VXSQRT | FPSCR_VXCVI)
 #define FPSCR_FPRF_MASK 0x0001F000u
+#define FPSCR_FPCC_MASK 0x0000F000u
 /* Exception enable bits. */
 #define FPSCR_VE 0x00000080u
 #define FPSCR_OE 0x00000040u
@@ -165,15 +167,15 @@ fpu_result_class(double value)
       return 0x11u; /* QNaN; signaling NaNs are folded into this class. */
    }
    if (isinf(value)) {
-      return signbit(value) ? 0x02u : 0x10u;
+      return signbit(value) ? 0x09u : 0x05u;
    }
    if (value == 0.0) {
-      return signbit(value) ? 0x08u : 0x0Au;
+      return signbit(value) ? 0x12u : 0x02u;
    }
    if (fabs(value) < DBL_MIN) {
-      return signbit(value) ? 0x06u : 0x0Cu;
+      return signbit(value) ? 0x18u : 0x14u;
    }
-   return signbit(value) ? 0x04u : 0x0Eu;
+   return signbit(value) ? 0x08u : 0x04u;
 }
 
 static void
@@ -1881,9 +1883,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             }
             break;
          case 23: /* fsel */
-            single = false;
-            result = (a >= 0.0) ? c : b;
-            break;
+            cpu->fpr[frd] = (a >= 0.0) ? c : b;
+            cpu->pc = next_pc;
+            return cpu->halt; /* no FPSCR change */
          case 24: /* fres */
             single = true;
             fpu_flag_snan(cpu, b);
@@ -1988,46 +1990,21 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       }
 
       switch (xo) {
-      case 0: { /* fcmpu */
-         const unsigned crfd = (instruction >> 23) & 7u;
-         const double a = cpu->fpr[fra];
-         const double b = cpu->fpr[frc];
-         uint32_t value = (cpu->xer >> 31) & 1u;
-         if (isnan(a) || isnan(b)) {
-            value |= 1u;
-         } else if (a < b) {
-            value |= 8u;
-         } else if (a > b) {
-            value |= 4u;
-         } else {
-            value |= 2u;
-         }
-         cr_set_field(cpu, crfd, value);
-         fpu_update_summary(cpu);
-         break;
-      }
+      case 0:    /* fcmpu */
       case 32: { /* fcmpo */
-         const unsigned crfd = (instruction >> 23) & 7u;
          const double a = cpu->fpr[fra];
          const double b = cpu->fpr[frc];
-         uint32_t value = (cpu->xer >> 31) & 1u;
-         if (isnan(a) || isnan(b)) {
-            value |= 1u;
-            /* A quiet NaN is an invalid ordered comparison. A signalling
-             * NaN also raises VXSNAN; VE is never enabled in this model, so
-             * VXVC is raised as well. */
+         const uint32_t value = isnan(a) || isnan(b) ? 1u
+                              : a < b ? 8u : a > b ? 4u : 2u;
+         fpu_flag_snan(cpu, a);
+         fpu_flag_snan(cpu, b);
+         if (value == 1u && xo == 32) {
+            /* An ordered comparison with a NaN is invalid. VXVC is raised
+             * for a signalling one too: VE is never enabled in this model. */
             cpu->fpscr |= FPSCR_VXVC;
-            if (fpu_is_snan(a) || fpu_is_snan(b)) {
-               cpu->fpscr |= FPSCR_VXSNAN;
-            }
-         } else if (a < b) {
-            value |= 8u;
-         } else if (a > b) {
-            value |= 4u;
-         } else {
-            value |= 2u;
          }
-         cr_set_field(cpu, crfd, value);
+         cr_set_field(cpu, (instruction >> 23) & 7u, value);
+         cpu->fpscr = (cpu->fpscr & ~FPSCR_FPCC_MASK) | (value << 12);
          fpu_update_summary(cpu);
          break;
       }
@@ -2057,7 +2034,7 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          break;
       }
       case 40: /* fneg */
-         fpu_set_result(cpu, frd, -cpu->fpr[frc], false);
+         cpu->fpr[frd] = -cpu->fpr[frc];
          break;
       case 64: { /* mcrfs */
          const unsigned crfd = (instruction >> 23) & 7u;
@@ -2071,15 +2048,20 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       }
       case 72: /* fmr */
          cpu->fpr[frd] = cpu->fpr[frc];
-         cpu->fpscr = (cpu->fpscr & ~FPSCR_FPRF_MASK) |
-                      (fpu_result_class(cpu->fpr[frd]) << 12);
          break;
       case 136: /* fnabs */
-         fpu_set_result(cpu, frd, -fabs(cpu->fpr[frc]), false);
+         cpu->fpr[frd] = -fabs(cpu->fpr[frc]);
          break;
       case 264: /* fabs */
-         fpu_set_result(cpu, frd, fabs(cpu->fpr[frc]), false);
+         cpu->fpr[frd] = fabs(cpu->fpr[frc]);
          break;
+      case 134: { /* mtfsfi */
+         const unsigned shift = 28u - ((instruction >> 23) & 7u) * 4u;
+         cpu->fpscr = (cpu->fpscr & ~(0xFu << shift)) |
+                      (((instruction >> 12) & 0xFu) << shift);
+         fpu_update_summary(cpu);
+         break;
+      }
       case 583: { /* mffs */
          /* mffs transfers raw FPSCR bits into the low word; it is not a
           * floating-point numeric conversion. The high word is zero. */

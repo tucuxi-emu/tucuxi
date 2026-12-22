@@ -25,7 +25,7 @@ cd "$root"
 )
 
 # Wii U: wut + CMake, same pinned image.
-for program in gx2_triangle gx2_replay cpu_probe priv_probe codegen_probe recomp_probe vm_test launcher; do
+for program in gx2_triangle gx2_replay cpu_probe priv_probe codegen_probe recomp_probe fp_probe vm_test launcher; do
 	(
 		cd "tools/wiiuprogs/${program}"
 		cmake -S . -B build-ci \
@@ -208,6 +208,7 @@ test -s tools/wiiuprogs/cpu_probe/build-ci/cpu_probe.wuhb
 test -s tools/wiiuprogs/priv_probe/build-ci/priv_probe.wuhb
 test -s tools/wiiuprogs/codegen_probe/build-ci/codegen_probe.wuhb
 test -s tools/wiiuprogs/recomp_probe/build-ci/recomp_probe.wuhb
+test -s tools/wiiuprogs/fp_probe/build-ci/fp_probe.wuhb
 test -s tools/wiiuprogs/vm_test/build-ci/vm_test.wuhb
 test -s tools/wiiuprogs/launcher/build-ci/launcher.wuhb
 test -s cpu/tests/guest/start.dol

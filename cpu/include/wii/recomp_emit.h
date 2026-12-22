@@ -45,7 +45,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 32u + 64u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 40u + 64u)
 
 /** @brief Direct exits a block can have (a conditional branch has two). */
 #define WII_RECOMP_MAX_EXITS 2u
@@ -78,7 +78,16 @@ typedef struct wii_recomp_ops
     *  With it, aligned accesses to RAM are emitted inline and only the others
     *  call a helper; zero makes every access call one. */
    uint32_t ram_table;
+   /** Nonzero emits scalar FP arithmetic natively: ::WII_RECOMP_NATIVE_FP
+    *  plus the low four FPSCR bits (NI, RN) that C code runs with. The guest
+    *  must have no FPSCR exception enabled. */
+   uint32_t native_fp;
 } wii_recomp_ops;
+
+/** @brief Flag in ::wii_recomp_ops.native_fp. */
+#define WII_RECOMP_NATIVE_FP 0x10u
+/** @brief FPSCR[VE,OE,UE,ZE,XE]: with one set the guest wants traps. */
+#define WII_RECOMP_FPSCR_ENABLES 0xF8u
 
 /** @brief One guest memory access to emit. */
 typedef struct wii_recomp_access
@@ -86,7 +95,8 @@ typedef struct wii_recomp_access
    uint32_t word;    /**< Guest instruction. */
    uint32_t pc;      /**< Its guest address. */
    uint32_t helper;  /**< Address of the helper that can do any access. */
-   uint8_t kind;     /**< 0 integer load, 1 integer store, 2 scalar FP. */
+   uint8_t kind;     /**< 0 integer load, 1 integer store, 2 scalar FP,
+                      *   3 stfiwx. */
    uint8_t size;     /**< Bytes: 1, 2, 4, or 8 for lfd and stfd. */
    uint8_t fp_kind;  /**< For FP: 0 lfs, 2 lfd, 4 stfs, 6 stfd. */
    bool sign_extend;
@@ -100,6 +110,7 @@ typedef struct wii_recomp_slow_path
    wii_recomp_access access;
    size_t branch; /**< Word index of the branch that leaves the fast path. */
    size_t resume; /**< Word index to continue at. */
+   bool fp_live;  /**< The host FPSCR holds the guest's at that point. */
 } wii_recomp_slow_path;
 
 /** @brief Destination for emitted instruction words. */
@@ -124,6 +135,10 @@ typedef struct wii_recomp_emitter
    wii_recomp_slow_path slow[WII_RECOMP_MAX_BLOCK];
    /** Number of entries in ::slow. */
    unsigned slow_count;
+   /** While emitting: the host FPSCR holds the guest's. */
+   bool fp_live;
+   /** While emitting: ::wii_recomp_ops.native_fp. */
+   uint32_t native_fp;
    /** After a failed emission: index of the instruction that failed. */
    unsigned failed_index;
    /** After a successful emission: instructions written as native code. */
