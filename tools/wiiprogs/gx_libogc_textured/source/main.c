@@ -15,6 +15,8 @@
 
 /* Command FIFO backing store; GX requires a 32-byte aligned buffer. */
 static u8 s_fifo[256 * 1024] __attribute__((aligned(32)));
+/* Where the picture is copied; a frame ends there. Nothing scans it out. */
+static u8 s_xfb[640 * 528 * 2] __attribute__((aligned(32)));
 
 /* Three positions, deliberately stored in the reverse of draw order so a
  * decoder that ignores the index would place them wrongly. */
@@ -86,6 +88,8 @@ main(void)
    GXTlutObj palette;
 
    GX_Init(s_fifo, sizeof(s_fifo));
+   GX_SetDispCopySrc(0, 0, 640, 528);
+   GX_SetDispCopyDst(640, 528);
 
    GX_SetViewport(0.0f, 0.0f, 640.0f, 528.0f, 0.0f, 1.0f);
    GX_SetScissor(0, 0, 640, 528);
@@ -131,6 +135,7 @@ main(void)
    GX_SetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP1, GX_COLOR0A0);
    draw_triangle();
 
+   GX_CopyDisp(s_xfb, GX_TRUE);
    GX_DrawDone();
 
    /* The host and Wii U runners end the run at an sc with the exit marker
