@@ -19,6 +19,8 @@ add_library(wii_cpu STATIC
 	src/di.c
 	src/sysconf.c
 	src/wpad.c
+	src/pad_map.c
+	src/config.c
 	src/bt.c
 	src/bt_remote.c
 	src/pqueue.c
@@ -81,6 +83,8 @@ add_executable(wii_cpu_tests
 	tests/test_ios_stm.c
 	tests/test_ios_di.c
 	tests/test_wpad.c
+	tests/test_pad_map.c
+	tests/test_config.c
 	tests/test_bt.c
 	tests/test_bt_remote.c
 	tests/test_pqueue.c

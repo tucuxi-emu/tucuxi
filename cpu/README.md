@@ -19,6 +19,8 @@ Implemented:
   float-to-integer conversion and FPSCR status;
 - virtual supervisor state, guest exceptions and external/decrementer delivery;
 - asynchronous IOS IPC with a minimal `/dev/es` implementation;
+- the GamePad's mapping onto a Wii Remote with a Nunchuk (`wii/pad_map.h`) and
+  the settings file that changes it (`wii/config.h`);
 - a four-slot WPAD input model and an internal `/dev/wpad` vIOS probe;
 - DSP readiness registers used by early libogc startup;
 - host test suite and a `run_guest` tool;

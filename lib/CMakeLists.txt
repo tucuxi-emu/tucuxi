@@ -35,6 +35,8 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c
 	${CPU_DIR}/src/wpad.c
+	${CPU_DIR}/src/pad_map.c
+	${CPU_DIR}/src/config.c
 	${CPU_DIR}/src/bt.c
 	${CPU_DIR}/src/bt_remote.c
 	${CPU_DIR}/src/pqueue.c
