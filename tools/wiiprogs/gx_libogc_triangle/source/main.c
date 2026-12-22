@@ -11,6 +11,8 @@
 
 /* Command FIFO backing store; GX requires a 32-byte aligned buffer. */
 static u8 s_fifo[256 * 1024] __attribute__((aligned(32)));
+/* Where the picture is copied; a frame ends there. Nothing scans it out. */
+static u8 s_xfb[640 * 528 * 2] __attribute__((aligned(32)));
 
 int
 main(void)
@@ -19,6 +21,8 @@ main(void)
    Mtx44 projection;
 
    GX_Init(s_fifo, sizeof(s_fifo));
+   GX_SetDispCopySrc(0, 0, 640, 528);
+   GX_SetDispCopyDst(640, 528);
 
    GXColor clearColor = {0, 0, 0, 0};
    GX_SetCopyClear(clearColor, GX_MAX_Z24);
@@ -57,6 +61,7 @@ main(void)
    GX_Color4u8(0, 0, 255, 255);
    GX_End();
 
+   GX_CopyDisp(s_xfb, GX_TRUE);
    GX_DrawDone();
 
    /* The host and Wii U runners end the run at an sc with the exit marker

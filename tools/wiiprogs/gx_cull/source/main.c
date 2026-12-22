@@ -31,6 +31,8 @@
 #define HOLD_LOOPS 3000000u
 
 static u8 s_fifo[256 * 1024] __attribute__((aligned(32)));
+/* Where the picture is copied; a frame ends there. Nothing scans it out. */
+static u8 s_xfb[640 * 528 * 2] __attribute__((aligned(32)));
 
 /* 2x2 RGB5A3: the whole image is inside one 4x4 block of 32 bytes (16
  * texels, 2 bytes each), and only the top-left 2x2 texels are the image;
@@ -93,6 +95,8 @@ main(void)
    GXTexObj image;
 
    GX_Init(s_fifo, sizeof(s_fifo));
+   GX_SetDispCopySrc(0, 0, 640, 528);
+   GX_SetDispCopyDst(640, 528);
    GX_SetViewport(0.0f, 0.0f, 640.0f, 528.0f, 0.0f, 1.0f);
    GX_SetScissor(0, 0, 640, 528);
    GX_SetZMode(GX_DISABLE, GX_ALWAYS, GX_DISABLE);
@@ -125,6 +129,7 @@ main(void)
    for (u8 cull = 0; cull < 4; cull++) {
       draw_quad(cull);
    }
+   GX_CopyDisp(s_xfb, GX_TRUE);
    GX_DrawDone();
 
    /* Keep the picture up (the presenter repeats the last frame) while a

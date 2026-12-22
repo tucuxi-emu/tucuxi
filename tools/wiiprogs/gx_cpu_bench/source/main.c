@@ -35,6 +35,8 @@
 #define STEP_SIN 0.03489950f
 
 static u8 s_fifo[256 * 1024] __attribute__((aligned(32)));
+/* Where the picture is copied; a frame ends there. Nothing scans it out. */
+static u8 s_xfb[640 * 528 * 2] __attribute__((aligned(32)));
 
 static u32 s_crc_table[256];
 static u8 s_buffer[4096];
@@ -184,6 +186,8 @@ main(void)
    volatile u32 *const results = (volatile u32 *) 0x80001000;
 
    GX_Init(s_fifo, sizeof(s_fifo));
+   GX_SetDispCopySrc(0, 0, 640, 528);
+   GX_SetDispCopyDst(640, 528);
    GX_SetViewport(0.0f, 0.0f, 640.0f, 528.0f, 0.0f, 1.0f);
    GX_SetScissor(0, 0, 640, 528);
    GX_SetCullMode(GX_CULL_NONE);
@@ -218,6 +222,7 @@ main(void)
       }
 
       draw_frame(frame, c, s);
+      GX_CopyDisp(s_xfb, GX_TRUE);
       GX_DrawDone();
       results[0] = frame + 1;
       results[1] = checksum;

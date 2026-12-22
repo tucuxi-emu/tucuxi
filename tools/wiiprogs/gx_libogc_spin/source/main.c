@@ -23,6 +23,8 @@
 #define STEP_SIN 0.03489950f
 
 static u8 s_fifo[256 * 1024] __attribute__((aligned(32)));
+/* Where the picture is copied; a frame ends there. Nothing scans it out. */
+static u8 s_xfb[640 * 528 * 2] __attribute__((aligned(32)));
 
 static void
 draw_quad(void)
@@ -72,6 +74,8 @@ main(void)
    volatile u32 *const frames_drawn = (volatile u32 *) 0x80001000;
 
    GX_Init(s_fifo, sizeof(s_fifo));
+   GX_SetDispCopySrc(0, 0, 640, 528);
+   GX_SetDispCopyDst(640, 528);
    GX_SetViewport(0.0f, 0.0f, 640.0f, 528.0f, 0.0f, 1.0f);
    GX_SetScissor(0, 0, 640, 528);
    GX_SetCullMode(GX_CULL_NONE);
@@ -99,6 +103,7 @@ main(void)
    for (u32 frame = 0; frame < SPIN_FRAMES; frame++) {
       draw_quad();
       draw_triangle(c, s);
+      GX_CopyDisp(s_xfb, GX_TRUE);
       GX_DrawDone();
       *frames_drawn = frame + 1;
 
