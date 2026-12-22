@@ -397,3 +397,17 @@ gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out)
    out->alpha_ref[0] = state->alpha.ref0;
    out->alpha_ref[1] = state->alpha.ref1;
 }
+
+void
+gx_tev_uniforms_write(const gx_tev_uniforms *uniforms, uint8_t out[GX_TEV_UNIFORM_BYTES])
+{
+   int32_t words[GX_TEV_UNIFORM_BYTES / 4u];
+   memcpy(words, uniforms, sizeof(words));
+   for (unsigned i = 0; i < GX_TEV_UNIFORM_BYTES / 4u; i++) {
+      const uint32_t word = (uint32_t) words[i];
+      out[i * 4u] = (uint8_t) word;
+      out[i * 4u + 1u] = (uint8_t) (word >> 8);
+      out[i * 4u + 2u] = (uint8_t) (word >> 16);
+      out[i * 4u + 3u] = (uint8_t) (word >> 24);
+   }
+}

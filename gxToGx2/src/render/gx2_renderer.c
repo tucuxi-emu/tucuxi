@@ -646,7 +646,7 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       }
       gx_tev_uniforms uniforms;
       gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
-      memcpy(renderer->uniforms + s * UNIFORM_STRIDE, &uniforms, sizeof(uniforms));
+      gx_tev_uniforms_write(&uniforms, renderer->uniforms + s * UNIFORM_STRIDE);
       if (textures) {
          for (unsigned map = 0; map < GX_TEXMAPS; map++) {
             const uint8_t index = textures->index[s][map];
@@ -806,7 +806,7 @@ draw_draws(gx2_renderer *renderer)
          GX2SetPixelShader(pixel);
          const GX2UniformBlock *block = GX2GetPixelUniformBlock(pixel, "TevState");
          if (block) {
-            GX2SetPixelUniformBlock(block->offset, sizeof(gx_tev_uniforms),
+            GX2SetPixelUniformBlock(block->offset, GX_TEV_UNIFORM_BYTES,
                                     renderer->uniforms + s * UNIFORM_STRIDE);
          }
          bind_textures(renderer, s, pixel);

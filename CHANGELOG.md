@@ -106,6 +106,10 @@ semantic versioning once there is a release to version.
   indexed `psq_lx`/`psq_stx` forms work with W=1 and with GQRs other than 0.
 - Interpreted `rlwimi.` sets CR0, and a recompiled `blr` ignores the low two
   bits of LR.
+- TEV registers, konst colours and alpha test references reach the shader in
+  the GPU's byte order. The uniform block was copied as the CPU holds it, so
+  every value but 0 and -1 was wrong: with a reference of 127 no pixel passed
+  the alpha test, which is how ClassiCube draws its world.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

@@ -401,3 +401,29 @@ GX_TEST(tev_glsl_uniforms_come_from_the_draw_state)
    GX_CHECK(u.konst[3][1] == 64);
    GX_CHECK(u.alpha_ref[0] == 10 && u.alpha_ref[1] == 200 && u.alpha_ref[2] == 0);
 }
+
+/* The GPU reads uniform blocks as little-endian words whatever the CPU is, so
+ * the bytes are fixed here rather than compared through an int32_t. */
+GX_TEST(tev_glsl_uniform_block_is_little_endian)
+{
+   gx_tev_uniforms u;
+   memset(&u, 0, sizeof(u));
+   u.registers[0][0] = 0x01020304;
+   u.registers[1][2] = -1024;
+   u.konst[0][3] = 255;
+   u.alpha_ref[0] = 127;
+   u.alpha_ref[1] = 200;
+   uint8_t block[GX_TEV_UNIFORM_BYTES];
+   memset(block, 0xAA, sizeof(block));
+   gx_tev_uniforms_write(&u, block);
+
+   static const uint8_t first[4] = { 0x04, 0x03, 0x02, 0x01 };
+   static const uint8_t negative[4] = { 0x00, 0xFC, 0xFF, 0xFF };
+   static const uint8_t konst[4] = { 0xFF, 0x00, 0x00, 0x00 };
+   static const uint8_t refs[16] = { 0x7F, 0, 0, 0, 0xC8 };
+   GX_CHECK(sizeof(u) == sizeof(block));
+   GX_CHECK(memcmp(block, first, 4) == 0);
+   GX_CHECK(memcmp(block + 16 + 8, negative, 4) == 0);
+   GX_CHECK(memcmp(block + 64 + 12, konst, 4) == 0);
+   GX_CHECK(memcmp(block + 128, refs, 16) == 0);
+}
