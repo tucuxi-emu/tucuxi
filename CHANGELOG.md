@@ -6,6 +6,13 @@ semantic versioning once there is a release to version.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22 (preview)
+
+Much more homebrew is playable, with sound: 16 of the 20 programs on the
+[homebrew list](docs/homebrew.md) are usable on a Wii U. Programs run several
+times faster, and the pointer, tilt and Nunchuk work. Release notes:
+[docs/releases/0.4.0.md](docs/releases/0.4.0.md).
+
 ### Added
 
 - A release plan in the roadmap (homebrew in 0.4.0, speed in 0.5.0, then

@@ -1,8 +1,8 @@
 # TODO and project status
 
-Updated: 2026-12-21 (0.3.0)
-Baseline commit: `bc0ba54` (merge of the LibreShop install fixes)
-Latest successful CI run: 135 (host checks, Wii and Wii U builds)
+Updated: 2026-12-22 (0.4.0)
+Baseline commit: `12c14d5` (merge of the 0.4.0 homebrew ratings)
+Latest successful CI run: 180 (host checks, Wii and Wii U builds)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. The
@@ -25,9 +25,11 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 358 host C tests, 156 GX tests and 39 Python tests pass.
+- 437 host C tests, 177 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
+- 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
+  retail Wii U (2026-12-22).
 
 ### Integrated since the previous status snapshot
 
@@ -55,7 +57,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 358 C tests, 156 GX tests, 39 Python tests and
+`tools/check.sh` passes: 437 C tests, 177 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0

@@ -13,12 +13,13 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.3.0 preview. Tucuxi cannot run commercial games yet.** On a
-> retail Wii U it runs some libogc homebrew from a menu, with an SD card, a
-> network connection and the GamePad as the Wii Remote, and LibreShop can
-> download more. Much homebrew is still slow or draws incorrectly. A WiiWare
-> title boots on the host VM, but not yet on the Wii U. If you want to play Wii games today, use vWii or
-> Dolphin.
+> **Status: 0.4.0 preview. Tucuxi cannot run commercial games yet.** On a
+> retail Wii U it runs Wii homebrew from a menu, with sound, an SD card, a
+> network connection and the GamePad or a real Wii Remote, and LibreShop can
+> download more. 16 of the 20 programs on the
+> [homebrew list](docs/homebrew.md) are usable; most still run slower than on
+> a Wii. A WiiWare title boots on the host VM, but not yet on the Wii U. If you
+> want to play Wii games today, use vWii or Dolphin.
 
 ![The libogc threading demo's console on a Wii U GamePad through Tucuxi](docs/images/wiiu-console-threading-gamepad.jpg)
 
@@ -47,11 +48,11 @@ Everything below is covered by host tests, and the items marked
 | Memory | Guest MEM1/MEM2 mapped into the Wii U address space with `OSMapMemory` (**hardware**). |
 | IOS | IPC mailbox with asynchronous replies and interrupts; ES serving an installed title's contents (`tools/wad.py` installs a WAD with the user's own key); STM power and reset events; `/dev/fs` with a NAND backed by a host or SD-card directory and a generated SYSCONF. A WiiWare title boots on the host VM. |
 | SD card and network | A FAT32 SD card backed by a folder, and TCP/UDP sockets with host name lookups (**hardware**: LibreShop downloads and installs an app). No USB storage. |
-| Input | An emulated Bluetooth controller and a paired virtual Wii Remote that libogc's and the Nintendo SDK's Bluetooth stacks accept. On the Wii U the GamePad's buttons, or a real Wii Remote, drive it (**hardware**: `wpad_test`). The GamePad's touchscreen is the pointer, and its tilt is passed on. A Nunchuk is emulated (not yet tried on a Wii U). No gyroscope or Classic Controller. |
+| Input | An emulated Bluetooth controller and a paired virtual Wii Remote that libogc's and the Nintendo SDK's Bluetooth stacks accept. On the Wii U the GamePad's buttons, or a real Wii Remote, drive it (**hardware**: `wpad_test`). The GamePad's touchscreen is the pointer, and its tilt is passed on. A Nunchuk is emulated (**hardware**: WiiDoom), and a settings file maps the GamePad's buttons and sticks. No gyroscope or Classic Controller. |
 | Audio | DSP emulation of the mailbox protocol, the SDK's AX command lists and libogc's ASND and AESND mixers, played on the TV and GamePad, and stretched when the guest is too slow (**hardware**: OpenHCL). |
 | Video | Video interface with retrace interrupts timed from the guest's own timing registers; the external framebuffer is converted to RGB with integer maths and shown at whole-number scales on the TV and GamePad (**hardware**: libogc console programs show their text). |
-| Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format, cached across frames), TEV shaders generated per state and compiled on the console, an offscreen EFB and EFB copy capture (**hardware**: a libogc spinning triangle runs at 60 fps, and textured TEV drawing works). Culling and logic ops are not done yet. |
-| Speed | `gx_cpu_bench` on the Wii U: 22.4 MIPS and 42 fps with the recompiler, against 3.98 MIPS with the interpreter (**hardware**). An idle guest skips to its next retrace and sleeps, so a light guest uses little CPU (**hardware**: 8.4%). Real games need several times more (see the [roadmap](docs/roadmap.md)). |
+| Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format, cached across frames), TEV shaders generated per state and compiled on the console, an offscreen EFB, and EFB copies as textures at full size (**hardware**: a libogc spinning triangle runs at 60 fps, and textured 2D and 3D homebrew draws correctly). Culling and logic ops are not done yet. |
+| Speed | `gx_cpu_bench` on the Wii U: 22.4 MIPS and 42 fps with the recompiler, against 3.98 MIPS with the interpreter (**hardware**). An idle guest skips to its next retrace and sleeps, so a light guest uses little CPU (**hardware**: 8.4%). Homebrew runs at 23% to 98% of a Wii's speed in most of the programs tried, OpenHCL at 93% (**hardware**). Real games need several times more (see the [roadmap](docs/roadmap.md)). |
 
 ## Why
 
