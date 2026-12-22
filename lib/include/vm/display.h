@@ -165,6 +165,8 @@ typedef struct vm_display
    bool xfb_mode;                    /**< The last thing received was a picture. */
    vm_xfb_target xfb_targets[2];     /**< TV, GamePad. */
    uint32_t xfb_presented;           /**< Refreshes that showed a picture. */
+   vm_rect efb_shown;                /**< Part of the EFB the guest last copied to
+                                      *   its XFB: what a Wii would show. */
 } vm_display;
 
 /**
@@ -264,6 +266,20 @@ vm_display_publish(vm_display *display, const uint32_t *stop);
  */
 void
 vm_display_present(vm_display *display, const float rgb[3]);
+
+/**
+ * @brief Where the guest's screen is on the GamePad, in its 854x480 pixels.
+ *
+ * Presenting thread. The screen is what a Wii would show, without the rows
+ * of the EFB the guest does not copy to its XFB.
+ *
+ * @param display      Display from vm_display_init().
+ * @param[out] picture Receives the rectangle.
+ *
+ * @return false when nothing has been shown yet.
+ */
+bool
+vm_display_gamepad_picture(const vm_display *display, vm_rect *picture);
 
 /**
  * @brief Summarize the GX traffic in one line ending in a newline.

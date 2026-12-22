@@ -67,6 +67,7 @@ reset_hid(wii_bt_remote *remote)
 {
    remote->report_mode = 0;
    remote->leds = 0;
+   remote->ir_enable = 0;
    remote->continuous = false;
    /* A sentinel, so the first update after a mode is set sends a report. */
    remote->last_sequence = 0xFFFFFFFFu;
@@ -95,6 +96,7 @@ wii_bt_remote_init(wii_bt_remote *remote, unsigned slot)
    remote->slot = slot & 0x03u;
    remote->report_mode = 0;
    remote->leds = 0;
+   remote->ir_enable = 0;
    remote->continuous = false;
    remote->last_buttons = 0;
    memset(remote->last_accel, 0, sizeof(remote->last_accel));
@@ -713,26 +715,68 @@ hidp_ack(wii_bt *bt, wii_bt_remote *remote, uint8_t report_id)
                     sizeof(report));
 }
 
+/* An accelerometer value as the remote sends it: ten bits, with 0 g where
+ * the calibration in s_eeprom_calibration puts it. */
+static uint16_t
+raw_accel(int16_t value)
+{
+   const int raw = 0x200 + value;
+   return (uint16_t) (raw < 0 ? 0 : (raw > 0x3FF ? 0x3FF : raw));
+}
+
 /* Core buttons with the accelerometer's low bits, in the remote's wire
  * layout (WiiBrew "Wiimote", core buttons). The model keeps the Wii U/SDK
  * mask, whose low byte is wire byte 0 (D-pad, +) and whose high byte is
  * wire byte 1 (2, 1, B, A, -, HOME). Byte 0 bits 5-6 carry X's two low
  * bits; byte 1 bits 5 and 6 carry bit 1 of Y and of Z. */
 static void
-build_core(uint8_t core[2], const wii_wpad_slot *slot)
+build_core(uint8_t core[2], const wii_wpad_slot *slot, bool accel)
 {
-   const uint16_t x = (uint16_t) slot->accel[0];
-   const uint16_t y = (uint16_t) slot->accel[1];
-   const uint16_t z = (uint16_t) slot->accel[2];
+   const uint16_t x = accel ? raw_accel(slot->accel[0]) : 0;
+   const uint16_t y = accel ? raw_accel(slot->accel[1]) : 0;
+   const uint16_t z = accel ? raw_accel(slot->accel[2]) : 0;
    core[0] = (uint8_t) ((slot->buttons & 0x1Fu) | ((x & 0x03u) << 5));
    core[1] = (uint8_t) (((slot->buttons >> 8) & 0x9Fu) | (((y >> 1) & 0x01u) << 5) |
                         (((z >> 1) & 0x01u) << 6));
 }
 
+/* The IR camera's dots (WiiBrew "Wiimote", IR camera): 12 bytes are the
+ * extended format, three bytes a dot with its size; 10 bytes the basic one,
+ * five bytes for each two dots. A dot that is not seen is all ones. */
+static void
+build_ir(uint8_t *data, unsigned length, const wii_wpad_slot *slot)
+{
+   uint16_t x[WII_WPAD_IR_DOTS];
+   uint16_t y[WII_WPAD_IR_DOTS];
+   uint8_t size[WII_WPAD_IR_DOTS];
+   for (unsigned i = 0; i < WII_WPAD_IR_DOTS; i++) {
+      const wii_wpad_ir_dot *dot = &slot->dots[i];
+      x[i] = dot->visible ? dot->x : 0x3FFu;
+      y[i] = dot->visible ? dot->y : 0x3FFu;
+      size[i] = dot->visible ? dot->size : 0x0Fu;
+   }
+   if (length == 12u) {
+      for (unsigned i = 0; i < WII_WPAD_IR_DOTS; i++, data += 3) {
+         data[0] = (uint8_t) x[i];
+         data[1] = (uint8_t) y[i];
+         data[2] = (uint8_t) (((y[i] >> 8) << 6) | ((x[i] >> 8) << 4) | size[i]);
+      }
+      return;
+   }
+   for (unsigned i = 0; i < WII_WPAD_IR_DOTS; i += 2, data += 5) {
+      data[0] = (uint8_t) x[i];
+      data[1] = (uint8_t) y[i];
+      data[2] = (uint8_t) (((y[i] >> 8) << 6) | ((x[i] >> 8) << 4) |
+                           ((y[i + 1] >> 8) << 2) | (x[i + 1] >> 8));
+      data[3] = (uint8_t) x[i + 1];
+      data[4] = (uint8_t) y[i + 1];
+   }
+}
+
 /* Data reports 0x30-0x37 (WiiBrew "Wiimote", data reporting): core buttons,
  * then in order the accelerometer (3 bytes), IR and extension bytes each
- * mode carries. No IR object is visible (0xFF) and no extension is
- * plugged in (zeros). */
+ * mode carries. The IR bytes are all ones while the camera is off, and no
+ * extension is plugged in (zeros). */
 static bool
 report_layout(uint8_t mode, unsigned *accel, unsigned *ir, unsigned *extension)
 {
@@ -770,14 +814,17 @@ hidp_send_data(wii_bt *bt, wii_bt_remote *remote, const wii_wpad_slot *slot)
    uint8_t report[1 + 2 + 3 + 12 + 19];
    uint8_t *data = report;
    *data++ = remote->report_mode;
-   build_core(data, slot);
+   build_core(data, slot, accel != 0);
    data += 2;
    if (accel) {
-      *data++ = (uint8_t) (((uint16_t) slot->accel[0] >> 2) & 0xFFu);
-      *data++ = (uint8_t) (((uint16_t) slot->accel[1] >> 2) & 0xFFu);
-      *data++ = (uint8_t) (((uint16_t) slot->accel[2] >> 2) & 0xFFu);
+      *data++ = (uint8_t) (raw_accel(slot->accel[0]) >> 2);
+      *data++ = (uint8_t) (raw_accel(slot->accel[1]) >> 2);
+      *data++ = (uint8_t) (raw_accel(slot->accel[2]) >> 2);
    }
    memset(data, 0xFF, ir);
+   if (ir && remote->ir_enable == 0x03u) {
+      build_ir(data, ir, slot);
+   }
    data += ir;
    memset(data, 0x00, extension);
    data += extension;
@@ -825,13 +872,25 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
          hidp_ack(bt, remote, id);
       }
       break;
+   case 0x13: /* IR camera clock */
+   case 0x1A: /* IR camera logic */
+      if (length >= 2) {
+         const uint8_t bit = id == 0x13 ? 0x01u : 0x02u;
+         remote->ir_enable = (data[1] & 0x04u) ? (uint8_t) (remote->ir_enable | bit)
+                                               : (uint8_t) (remote->ir_enable & ~bit);
+      }
+      if (ack) {
+         hidp_ack(bt, remote, id);
+      }
+      break;
    case 0x15: { /* status request */
       /* The input state comes from the update call; answer with what we
        * know: buttons are read at update time, so use the last report. */
       uint8_t report[7];
       report[0] = 0x20;
       core_buttons(report + 1, remote->last_buttons);
-      report[3] = (uint8_t) ((remote->leds & 0x0Fu) << 4);
+      report[3] = (uint8_t) (((remote->leds & 0x0Fu) << 4) |
+                             (remote->ir_enable == 0x03u ? 0x08u : 0u));
       report[4] = 0;
       report[5] = 0;
       report[6] = 0xC0u;
@@ -899,7 +958,7 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
                * acknowledged */
       hidp_ack(bt, remote, id);
       break;
-   default: /* rumble, IR camera, speaker: acknowledged on request */
+   default: /* rumble, speaker: acknowledged on request */
       if (ack) {
          hidp_ack(bt, remote, id);
       }

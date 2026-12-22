@@ -257,7 +257,9 @@ Connection, and carries L2CAP signalling: it accepts the SDP and HID control
 channels, sends its own configuration requests, accepts the HID interrupt
 channel libbte opens, and speaks HIDP. It acknowledges output reports,
 answers status requests and the accelerometer calibration read at EEPROM
-0x16, and streams report 0x30/0x31/0x35 when the host input model changes.
+0x16, and streams reports 0x30 to 0x37 when the host input model changes,
+with the acceleration against that calibration and, once the guest has
+enabled the camera (0x13 and 0x1A), the infrared dots.
 The `wpad_pair` fixture drives the whole path with libogc's own stack:
 `WPAD_Init` reaches `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the
 remote, `WPAD_Probe(0)` returns `WPAD_ERR_NONE`, and the first data report

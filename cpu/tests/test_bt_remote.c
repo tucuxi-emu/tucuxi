@@ -587,14 +587,101 @@ WII_TEST(bt_remote_core_buttons_use_wire_layout)
       WII_CHECK_U32(report[3], cases[i].byte1);
    }
 
-   /* X = 0x203 (low bits 3), Y = Z = 0x202 (bit 1 set). */
+   /* Raw X = 0x203 (low bits 3), Y = Z = 0x202 (bit 1 set). */
    WII_CHECK(wii_wpad_set_buttons(&wpad, 0, 0));
-   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 0x203, 0x202, 0x202));
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 3, 2, 2));
    wii_bt_remote_update(&bt, &remote, &wpad);
    const uint8_t *report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
    WII_CHECK_U32(report[2], 0x60u);
    WII_CHECK_U32(report[3], 0x60u);
    WII_CHECK_U32(report[4], 0x80u);
+}
+
+/* A remote at rest reads 1 g on Z, 0 g on X and Y, against the calibration
+ * at EEPROM 0x16; values outside ten bits saturate. */
+WII_TEST(bt_remote_reports_calibrated_acceleration)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   const uint8_t set_mode[] = {0xA2, 0x12, 0x04, 0x31, 0x00};
+   WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   const uint8_t *report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(report[4], 0x80u);
+   WII_CHECK_U32(report[5], 0x80u);
+   WII_CHECK_U32(report[6], 0x9Au);
+
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, -2000, 2000, -WII_WPAD_ACCEL_1G));
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(report[2], 0x00u);
+   WII_CHECK_U32(report[3], 0x20u);
+   WII_CHECK_U32(report[4], 0x00u);
+   WII_CHECK_U32(report[5], 0xFFu);
+   WII_CHECK_U32(report[6], 0x66u);
+}
+
+/* WiiBrew "Wiimote", IR camera: extended format in report 0x33, basic in
+ * 0x37. The camera reports nothing until 0x13 and 0x1A have enabled it. */
+WII_TEST(bt_remote_reports_infrared_dots)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   connect_test_remote(&bt, &remote);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   const uint8_t extended[] = {0xA2, 0x12, 0x04, 0x33, 0x00};
+   WII_CHECK(send_hid(&bt, intr, extended, sizeof(extended)));
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   const wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS] = {
+      {true, 0x123, 0x2A5, 4}, {true, 0x3FE, 0x001, 5}, {false, 0, 0, 0}, {false, 0, 0, 0},
+   };
+   WII_CHECK(wii_wpad_set_ir_dots(&wpad, 0, dots));
+
+   uint8_t packet[WII_BT_ACL_MAX];
+   size_t payload_length = 0;
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   const uint8_t *report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   for (unsigned i = 0; i < 12u; i++) {
+      WII_CHECK_U32(report[7 + i], 0xFFu);
+   }
+
+   const uint8_t clock[] = {0xA2, 0x13, 0x06};
+   const uint8_t logic[] = {0xA2, 0x1A, 0x06};
+   WII_CHECK(send_hid(&bt, intr, clock, sizeof(clock)));
+   expect_ack(&bt, 0x13u);
+   WII_CHECK(send_hid(&bt, intr, logic, sizeof(logic)));
+   expect_ack(&bt, 0x1Au);
+   const uint8_t status[] = {0xA2, 0x15, 0x00};
+   WII_CHECK(send_hid(&bt, intr, status, sizeof(status)));
+   report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(report[4], 0x08u); /* IR camera enabled */
+
+   static const uint8_t expected_extended[12] = {
+      0x23, 0xA5, 0x94, 0xFE, 0x01, 0x35, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+   };
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK(memcmp(report + 7, expected_extended, sizeof(expected_extended)) == 0);
+
+   static const uint8_t expected_basic[10] = {
+      0x23, 0xA5, 0x93, 0xFE, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+   };
+   const uint8_t basic[] = {0xA2, 0x12, 0x04, 0x37, 0x00};
+   WII_CHECK(send_hid(&bt, intr, basic, sizeof(basic)));
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   report = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(report[1], 0x37u);
+   WII_CHECK(memcmp(report + 7, expected_basic, sizeof(expected_basic)) == 0);
 }
 
 WII_TEST(bt_remote_streams_input_reports)
@@ -613,7 +700,7 @@ WII_TEST(bt_remote_streams_input_reports)
    wii_wpad_init(&wpad);
    WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
    WII_CHECK(wii_wpad_set_buttons(&wpad, 0, WII_WPAD_BUTTON_A | WII_WPAD_BUTTON_1));
-   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 512, 512, 512));
+   WII_CHECK(wii_wpad_set_accel(&wpad, 0, 0, 0, 0));
 
    wii_bt_remote_update(&bt, &remote, &wpad);
    uint8_t packet[WII_BT_ACL_MAX];

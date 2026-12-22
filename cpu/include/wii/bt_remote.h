@@ -86,6 +86,8 @@ typedef struct wii_bt_remote
    uint8_t report_mode;
    /** LEDs the host switched on, bit 0 is LED1. */
    uint8_t leds;
+   /** IR camera enables: bit 0 its clock (0x13), bit 1 its logic (0x1A). */
+   uint8_t ir_enable;
    /** True when the host asked for continuous reporting. */
    bool continuous;
    /** Input state the last report described, for change detection. */
