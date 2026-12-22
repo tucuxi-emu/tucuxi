@@ -30,6 +30,8 @@ semantic versioning once there is a release to version.
   halves of a paired-single register, as on Broadway. The second half kept
   its old value, which libogc's rotation matrices then stored: Wii-Tac-Toe's
   pictures were slanted and cut off.
+- The audio DMA runs at 48 kHz when the guest asks for it, not always at
+  32 kHz, and the idle skip no longer jumps over its interrupts.
 - The accelerometer is reported against its calibration. A remote at rest
   read about -5 g on every axis from the GamePad, and a real remote's values
   had no zero point; now it reads 1 g upwards. `WII_WPAD_ACCEL` takes values

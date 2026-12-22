@@ -408,6 +408,80 @@ recomp_estimate_print(recomp_estimate *est)
    printf("\n");
 }
 
+/* A WAV file of the audio DMA's blocks. */
+typedef struct audio_dump
+{
+   FILE *file;
+   wii_memory *memory;
+   uint32_t bytes;
+   uint32_t rate;
+} audio_dump;
+
+static void
+put_le(uint8_t *out, uint32_t value, unsigned size)
+{
+   for (unsigned i = 0; i < size; i++) {
+      out[i] = (uint8_t) (value >> (i * 8u));
+   }
+}
+
+static void
+audio_dump_header(const audio_dump *dump)
+{
+   uint8_t header[44] = "RIFF....WAVEfmt ";
+   put_le(&header[4], 36u + dump->bytes, 4);
+   put_le(&header[16], 16u, 4);
+   put_le(&header[20], 1u, 2); /* PCM */
+   put_le(&header[22], 2u, 2); /* stereo */
+   put_le(&header[24], dump->rate, 4);
+   put_le(&header[28], dump->rate * 4u, 4);
+   put_le(&header[32], 4u, 2);
+   put_le(&header[34], 16u, 2);
+   memcpy(&header[36], "data", 4);
+   put_le(&header[40], dump->bytes, 4);
+   fseek(dump->file, 0, SEEK_SET);
+   fwrite(header, 1, sizeof(header), dump->file);
+}
+
+static bool
+audio_dump_open(audio_dump *dump, const char *path, wii_memory *memory)
+{
+   dump->file = fopen(path, "wb");
+   dump->memory = memory;
+   dump->rate = 48000u;
+   if (!dump->file) {
+      fprintf(stderr, "cannot write %s\n", path);
+      return false;
+   }
+   audio_dump_header(dump);
+   return true;
+}
+
+/* wii_dsp_audio_fn: big-endian, right first, to little-endian, left first. */
+static void
+audio_dump_block(void *ctx, uint32_t address, uint32_t bytes, uint32_t rate)
+{
+   audio_dump *dump = ctx;
+   dump->rate = rate;
+   for (uint32_t at = 0; at + 4u <= bytes; at += 4u) {
+      uint8_t in[4] = { 0 };
+      wii_mem_read_bytes(dump->memory, address + at, in, sizeof(in));
+      const uint8_t out[4] = { in[3], in[2], in[1], in[0] };
+      dump->bytes += (uint32_t) fwrite(out, 1, sizeof(out), dump->file);
+   }
+}
+
+static void
+audio_dump_close(audio_dump *dump)
+{
+   if (dump->file) {
+      audio_dump_header(dump);
+      fclose(dump->file);
+      dump->file = NULL;
+      printf("audio: %u ms written\n", dump->bytes / 4u / (dump->rate / 1000u));
+   }
+}
+
 int
 main(int argc, char **argv)
 {
@@ -686,6 +760,13 @@ main(int argc, char **argv)
    wii_ai ai;
    wii_ai_init(&ai, &cpu.tb);
    wii_ios_attach_ai(&ios, &ai);
+   wii_dsp_attach_ai(&dsp, &ai.control);
+   /* WII_AUDIO_DUMP=<file.wav> records what the audio DMA plays. */
+   static audio_dump dump;
+   const char *audio_path = getenv("WII_AUDIO_DUMP");
+   if (audio_path && audio_dump_open(&dump, audio_path, &memory)) {
+      wii_dsp_set_audio_sink(&dsp, audio_dump_block, &dump);
+   }
    /* WII_IDLE_SKIP=1 skips the time the guest spends in `b .` waiting for
     * the next retrace or IOS reply (wii_cpu_set_idle). Off by default, so
     * instruction counts in the fixtures' notes stay comparable. */
@@ -853,6 +934,7 @@ main(int argc, char **argv)
              dsp.ax.running_voices, dsp.ax.mixed_voices, dsp.ax.input_peak,
              dsp.ax.nonzero_inputs, dsp.ax.sample_address,
              dsp.ax.sample_format_seen);
+      audio_dump_close(&dump);
       const char *xfb_path = getenv("WII_XFB_DUMP");
       if (xfb_path && have_picture) {
          uint8_t *rgba = malloc((size_t) picture.width * picture.height * 4u);

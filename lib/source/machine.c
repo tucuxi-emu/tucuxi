@@ -55,6 +55,7 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    wii_ios_attach_timebase(&machine->ios, &machine->cpu.tb);
    wii_ai_init(&machine->ai, &machine->cpu.tb);
    wii_ios_attach_ai(&machine->ios, &machine->ai);
+   wii_dsp_attach_ai(&machine->dsp, &machine->ai.control);
    wii_ios_attach_bt(&machine->ios, &machine->bt);
    /* One virtual Wii Remote in slot 0, reachable for pairing, as in
     * run_guest. It reports whatever the model holds for slot 0: a real

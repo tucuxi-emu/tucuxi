@@ -155,6 +155,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_ARGV="<arg0> <arg1> ..."` | Pass a command line to `main()` the way the Homebrew Channel does (libogc's `_arg` record; space-separated, at most 32 arguments), e.g. `WII_ARGV="sd:/apps/foo/boot.dol --x"`. The `argv:` line says whether the program took it. |
 | `WII_SD_ROOT=<dir>` | Folder the guest's SD card holds (ADR 0012); the guest's changes are written back at the end of the run (`sd: synced ...`). Unset: an empty card that is thrown away. |
 | `WII_XFB_DUMP=<file.ppm>` | Write the picture the VI is scanning out (the guest's XFB, as RGB) at the halt; the `vi:` line reports interrupts and the picture size. |
+| `WII_AUDIO_DUMP=<file.wav>` | Record what the audio DMA plays. |
 
 Map addresses to source with the fixture's `.elf`:
 `llvm-addr2line -f -i -e <file>.elf 0x...`, `llvm-nm -n <file>.elf` and

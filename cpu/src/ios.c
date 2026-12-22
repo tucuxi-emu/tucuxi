@@ -2838,6 +2838,10 @@ wii_ios_next_event(void *ctx)
    if (ios->reply_count > 0 && ios->reply_due[ios->reply_head] < next) {
       next = ios->reply_due[ios->reply_head];
    }
+   const uint64_t dsp = wii_dsp_next_event(ios->dsp);
+   if (dsp < next) {
+      next = dsp;
+   }
    return next;
 }
 

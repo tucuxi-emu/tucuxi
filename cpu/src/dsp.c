@@ -9,6 +9,8 @@
 #define REG_TO_CPU_L 3u
 #define REG_CSR      5u
 
+#define REG_AUDIO_DMA_H      0x18u /* 0xCC005030 */
+#define REG_AUDIO_DMA_L      0x19u
 #define REG_AUDIO_DMA_LENGTH 0x1Bu /* 0xCC005036 */
 
 #define CSR_HALT      0x0004u
@@ -38,7 +40,7 @@
 #define AX_LIST       0xBABE0000u
 
 #define TB_HZ 60750000ull
-#define AUDIO_DMA_RATE 32000u /* AX mixes 32 kHz stereo 16-bit samples */
+#define AICR_RATE 0x40u /* audio DMA: set for 32 kHz, clear for 48 kHz */
 
 static uint64_t
 now(const wii_dsp *dsp)
@@ -93,12 +95,18 @@ push_mail(wii_dsp *dsp, uint32_t mail, bool interrupt, uint64_t delay)
    deliver(dsp);
 }
 
+static uint32_t
+audio_rate(const wii_dsp *dsp)
+{
+   return dsp->ai_control && !(*dsp->ai_control & AICR_RATE) ? 48000u : 32000u;
+}
+
 /* Ticks one audio DMA block lasts: 32 bytes are 8 stereo samples. */
 static uint64_t
 audio_block_ticks(const wii_dsp *dsp)
 {
    const uint64_t blocks = dsp->regs[REG_AUDIO_DMA_LENGTH] & 0x7FFFu;
-   const uint64_t ticks = blocks * 8u * TB_HZ / AUDIO_DMA_RATE;
+   const uint64_t ticks = blocks * 8u * TB_HZ / audio_rate(dsp);
    return ticks ? ticks : 1u;
 }
 
@@ -107,6 +115,12 @@ static void
 audio_block_start(wii_dsp *dsp, uint64_t start)
 {
    dsp->audio_block_end = start + audio_block_ticks(dsp);
+   const uint32_t bytes = (dsp->regs[REG_AUDIO_DMA_LENGTH] & 0x7FFFu) * 32u;
+   if (dsp->audio_sink && bytes > 0) {
+      const uint32_t address = ((uint32_t) (dsp->regs[REG_AUDIO_DMA_H] & 0x1FFFu) << 16) |
+                               (dsp->regs[REG_AUDIO_DMA_L] & 0xFFE0u);
+      dsp->audio_sink(dsp->audio_sink_ctx, address, bytes, audio_rate(dsp));
+   }
    dsp->regs[REG_CSR] |= CSR_AIDINT;
    update_irq(dsp);
 }
@@ -324,6 +338,40 @@ wii_dsp_attach(wii_dsp *dsp, wii_irq *irq, const uint64_t *tb)
       dsp->irq = irq;
       dsp->tb = tb;
    }
+}
+
+void
+wii_dsp_attach_ai(wii_dsp *dsp, const uint32_t *ai_control)
+{
+   if (dsp) {
+      dsp->ai_control = ai_control;
+   }
+}
+
+void
+wii_dsp_set_audio_sink(wii_dsp *dsp, wii_dsp_audio_fn sink, void *ctx)
+{
+   if (dsp) {
+      dsp->audio_sink = sink;
+      dsp->audio_sink_ctx = ctx;
+   }
+}
+
+uint64_t
+wii_dsp_next_event(const wii_dsp *dsp)
+{
+   uint64_t next = UINT64_MAX;
+   if (!dsp) {
+      return next;
+   }
+   /* A mail behind one the CPU has not read waits for the CPU, not for time. */
+   if (dsp->mail_count > 0 && !(dsp->regs[REG_TO_CPU_H] & 0x8000u)) {
+      next = dsp->mails[0].ready;
+   }
+   if (dsp->audio_dma && dsp->audio_block_end < next) {
+      next = dsp->audio_block_end;
+   }
+   return next;
 }
 
 void

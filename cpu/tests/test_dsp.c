@@ -559,3 +559,47 @@ WII_TEST(dsp_ax_variant_follows_the_ucode_hash)
    wii_ax_set_crc(&ax, 0x4e8a8b21u, false);
    WII_CHECK(ax.variant == WII_AX_VARIANT_GC);
 }
+
+typedef struct sink_log
+{
+   unsigned blocks;
+   uint32_t address, bytes, rate;
+} sink_log;
+
+static void
+log_block(void *ctx, uint32_t address, uint32_t bytes, uint32_t rate)
+{
+   sink_log *log = ctx;
+   log->blocks++;
+   log->address = address;
+   log->bytes = bytes;
+   log->rate = rate;
+}
+
+WII_TEST(dsp_audio_dma_plays_at_the_rate_in_aicr)
+{
+   uint64_t tb = 0;
+   uint32_t aicr = 0; /* 48 kHz */
+   sink_log log = { 0 };
+   wii_dsp dsp;
+   wii_dsp_init(&dsp);
+   wii_dsp_attach(&dsp, NULL, &tb);
+   wii_dsp_attach_ai(&dsp, &aicr);
+   wii_dsp_set_audio_sink(&dsp, log_block, &log);
+
+   dsp_write16(&dsp, WII_DSP_BASE + 0x30u, 0x0003u);
+   dsp_write16(&dsp, WII_DSP_BASE + 0x32u, 0x0020u);
+   dsp_write16(&dsp, WII_DSP_BASE + 0x36u, 0x800Cu); /* 384 bytes: 96 samples, 2 ms */
+   WII_CHECK(log.blocks == 1);
+   WII_CHECK_U32(log.address, 0x00030020u);
+   WII_CHECK_U32(log.bytes, 384u);
+   WII_CHECK_U32(log.rate, 48000u);
+   WII_CHECK(wii_dsp_next_event(&dsp) == 121500u);
+
+   aicr = 0x40u; /* 32 kHz from the next block on */
+   tb = 121500u;
+   wii_dsp_tick(&dsp);
+   WII_CHECK(log.blocks == 2);
+   WII_CHECK_U32(log.rate, 32000u);
+   WII_CHECK(wii_dsp_next_event(&dsp) == 121500u + 182250u);
+}
