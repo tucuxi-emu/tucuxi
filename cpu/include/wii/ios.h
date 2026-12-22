@@ -262,6 +262,17 @@ typedef struct wii_ios
    bool irq_active;
    /** True when the current completion IRQ has not been acknowledged. */
    bool completion_latched;
+   /** Tick gate (wii_ios_tick_if_due): a guest or host action since the
+    *  last tick that ran may have given it something to do. */
+   bool tick_touched;
+   /** Timebase of the last tick the gate ran. */
+   uint64_t tick_last;
+   /** Ticks of the timebase after @ref tick_last at which the gate runs the
+    *  next one: the distance to the next device deadline, capped. */
+   uint64_t tick_span;
+   /** Times the gate was asked, and times it ran the tick. */
+   uint64_t tick_checks;
+   uint64_t tick_runs;
 } wii_ios;
 
 /**
@@ -465,6 +476,70 @@ wii_ios_tick(wii_ios *ios);
  */
 void
 wii_ios_set_irq_active(wii_ios *ios, bool active);
+
+/** @brief The longest the tick gate goes without running the tick: 100 us of
+ * guest time (at most 48,600 instructions). Only a safety net: every known
+ * source of work has its own trigger (see wii_ios_tick_deadline). */
+#define WII_IOS_TICK_MAX_SPAN (WII_VI_TB_HZ / 10000u)
+
+/**
+ * @brief Timebase from which wii_ios_tick() has something to do, given the
+ *        state it is in now.
+ *
+ * Covers the display interrupts, DSP mail and audio DMA, held socket
+ * requests, owed acknowledgements, queued replies and the Bluetooth
+ * controller and remote. Guest accesses to device registers, a change of
+ * wii_ios_set_irq_active() and host input are not part of it: they make the
+ * gate run the tick on their own.
+ *
+ * @return 0 for at once, UINT64_MAX for nothing scheduled.
+ */
+uint64_t
+wii_ios_tick_deadline(const wii_ios *ios);
+
+/** @brief Note a host event (new input, say) that the next tick must see. */
+static inline void
+wii_ios_tick_touch(wii_ios *ios)
+{
+   ios->tick_touched = true;
+}
+
+/**
+ * @brief Whether a tick could do anything now.
+ *
+ * @param ios        Mailbox state.
+ * @param irq_active As for wii_ios_set_irq_active().
+ */
+static inline bool
+wii_ios_tick_due(const wii_ios *ios, bool irq_active)
+{
+   /* One unsigned compare for the deadline and the cap; a timebase the
+    * guest set backwards wraps around and counts as due. */
+   return ios->tick_touched || irq_active != ios->irq_active || !ios->tb ||
+          *ios->tb - ios->tick_last >= ios->tick_span;
+}
+
+/** @brief wii_ios_set_irq_active() and wii_ios_tick(), then schedule the next
+ * one. Use wii_ios_tick_if_due(). */
+void
+wii_ios_tick_scheduled(wii_ios *ios, bool irq_active);
+
+/**
+ * @brief The device tick, run only when it can matter.
+ *
+ * Equivalent to wii_ios_set_irq_active() followed by wii_ios_tick() on every
+ * call: a skipped call is one that would have changed nothing. Do not mix it
+ * with direct wii_ios_tick() calls that change what is scheduled without a
+ * wii_ios_tick_touch().
+ */
+static inline void
+wii_ios_tick_if_due(wii_ios *ios, bool irq_active)
+{
+   ios->tick_checks++;
+   if (wii_ios_tick_due(ios, irq_active)) {
+      wii_ios_tick_scheduled(ios, irq_active);
+   }
+}
 
 /**
  * @brief Attach an extra hook for Broadway registers the CPU core does not model.

@@ -285,6 +285,16 @@ wii_bt_remote_acl(wii_bt *bt, wii_bt_remote *remote, const uint8_t *packet, size
 void
 wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad);
 
+/**
+ * @brief Timebase from which wii_bt_remote_update() would do something, in
+ * the state it is in now.
+ *
+ * @return 0 for at once, the next continuous report's time, or UINT64_MAX
+ * until the host or the input changes.
+ */
+uint64_t
+wii_bt_remote_next_update(const wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad);
+
 /** @} */
 
 #ifdef __cplusplus

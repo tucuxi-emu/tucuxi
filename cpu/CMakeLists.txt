@@ -91,6 +91,7 @@ add_executable(wii_cpu_tests
 	tests/test_icache.c
 	tests/test_locked_cache.c
 	tests/test_vi.c
+	tests/test_tick_gate.c
 	tests/test_boot.c
 	tests/test_cpu.c
 	tests/test_supervisor.c

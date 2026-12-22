@@ -44,6 +44,10 @@
 /* Largest HCI command (3-byte header + 255 parameter bytes) or ACL packet. */
 #define BT_TRANSFER_MAX 1024u
 
+/* The GX write-gather pipe, as gx_mmio decodes it. */
+#define GATHER_PIPE_BASE 0xCC008000u
+#define GATHER_PIPE_SIZE 0x40u
+
 static bool
 is_ipc_address(uint32_t address, unsigned *register_index)
 {
@@ -276,6 +280,9 @@ stm_ioctl(wii_ios *ios, uint32_t request, uint32_t fd, uint32_t ioctl, uint32_t 
 bool
 wii_ios_stm_event(wii_ios *ios, uint32_t event)
 {
+   if (ios) {
+      wii_ios_tick_touch(ios);
+   }
    return ios && stm_complete_hook(ios, 0, event);
 }
 
@@ -3052,11 +3059,81 @@ wii_ios_tick(wii_ios *ios)
    }
 }
 
+uint64_t
+wii_ios_tick_deadline(const wii_ios *ios)
+{
+   if (!ios || !ios->tb) {
+      return 0;
+   }
+   uint64_t next = wii_vi_next_event(ios->vi);
+   const uint64_t dsp = wii_dsp_next_event(ios->dsp);
+   if (dsp < next) {
+      next = dsp;
+   }
+   if (ios->net && ios->net_retry_due < next) {
+      next = ios->net_retry_due;
+   }
+   /* The rest of wii_ios_tick waits for the guest to leave its handler. */
+   if (ios->irq_active) {
+      return next;
+   }
+   if (ios->ack_pending > 0) {
+      return 0;
+   }
+   if (ios->bt && ios->bt_fd >= 0) {
+      if ((ios->bt_event_reads.count > 0 && ios->bt->events.count > 0) ||
+          (ios->bt_acl_reads.count > 0 && ios->bt->acl_in.count > 0)) {
+         return 0;
+      }
+      if (ios->wpad) {
+         const uint64_t remote =
+            wii_bt_remote_next_update(ios->bt, ios->bt->remote, ios->wpad);
+         if (remote < next) {
+            next = remote;
+         }
+      }
+   }
+   if (ios->reply_count > 0 && !ios->reply_unread &&
+       ios->reply_due[ios->reply_head] < next) {
+      next = ios->reply_due[ios->reply_head];
+   }
+   return next;
+}
+
+void
+wii_ios_tick_scheduled(wii_ios *ios, bool irq_active)
+{
+   wii_ios_set_irq_active(ios, irq_active);
+   ios->tick_touched = false;
+   wii_ios_tick(ios);
+   ios->tick_runs++;
+
+   const uint64_t deadline = wii_ios_tick_deadline(ios);
+   const uint64_t now = ios->tb ? *ios->tb : 0u;
+   uint64_t span = 0;
+   if (deadline > now) {
+      span = deadline - now;
+      if (span > WII_IOS_TICK_MAX_SPAN) {
+         span = WII_IOS_TICK_MAX_SPAN;
+      }
+   }
+   ios->tick_last = now;
+   ios->tick_span = span;
+}
+
 bool
 wii_ios_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value)
 {
    wii_ios *ios = ctx;
    unsigned reg;
+
+   /* Any register access can give the device tick work, except a write to
+    * the GX gather pipe, which only the GPU consumes and which would
+    * otherwise run the tick all through a frame's drawing. */
+   if (ios && !(write && address >= GATHER_PIPE_BASE &&
+                address < GATHER_PIPE_BASE + GATHER_PIPE_SIZE)) {
+      wii_ios_tick_touch(ios);
+   }
 
    if (ios && ios->broadway && value && address >= 0xCC000000u &&
        address < 0xCD000000u &&
