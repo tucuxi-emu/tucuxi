@@ -113,9 +113,9 @@ RGBA8:
 - A copy is made once, so its frame waits until its shaders are compiled, and
   a frame with a copy is joined to the next instead of being dropped
   (`gx_frame_append()`).
-- The off-screen EFB is only drawn for frames with a texture copy. When a copy
-  comes after draw done, the picture is in the frame before, which is then
-  drawn there first.
+- The off-screen EFB is only drawn for frames with a texture copy. When a frame
+  begins with a copy, the picture is in the frame before, which is then drawn
+  there first.
 
 Half-size, intensity and depth copies still sample guest memory.
 

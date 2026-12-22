@@ -374,6 +374,16 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
          block->end = WII_RECOMP_END_IDLE;
          break;
       }
+      /* mtmsr; isync; b -12: libogc's idle thread napping (MSR[POW]). */
+      if ((instruction & 0xFC1FFFFFu) == 0x7C000124u) {
+         uint32_t after[2] = {0, 0};
+         if (wii_mem_read(memory, pc + count * 4u + 4u, 4, &after[0]) &&
+             wii_mem_read(memory, pc + count * 4u + 8u, 4, &after[1]) &&
+             after[0] == 0x4C00012Cu && after[1] == 0x4BFFFFF4u) {
+            block->end = WII_RECOMP_END_IDLE;
+            break;
+         }
+      }
       /* A polling idle loop (wii_cpu_idle_poll_loop) starts here. */
       const unsigned op = instruction >> 26;
       if (op == 32u || op == 34u || op == 40u) {

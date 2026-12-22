@@ -135,6 +135,14 @@ semantic versioning once there is a release to version.
   `GX_InvalidateTexAll` (SDL does) stayed on its first frame; WiiDoom's is
   black. After an invalidate (BP `0x66`) the texels are compared, and a
   changed image is decoded again.
+- The SD card works in programs built with current libogc (SnakeWii, 240p Test
+  Suite). It checks its buffers against the end of MEM1 in low memory
+  (`0x80003108`), which was 0.
+- Time that current libogc's idle thread spends napping (`mtmsr` with POW) is
+  skipped, as the older `b .` loop's is.
+- A picture ends when it is copied to the XFB, no longer at every draw done. A
+  program that waits for the GPU between its draws showed only part of its
+  picture (240p Test Suite: the last quad).
 
 ## [0.3.0] - 2026-12-21 (preview)
 

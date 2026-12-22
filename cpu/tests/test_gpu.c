@@ -132,7 +132,7 @@ pipe_triangle(gpu_fixture *f)
    }
 }
 
-WII_TEST(gpu_draw_done_completes_frame_and_raises_pe_finish)
+WII_TEST(gpu_draw_done_raises_pe_finish_and_the_copy_completes_the_frame)
 {
    gpu_fixture *f = fixture_new();
    pe_write(f, WII_PE_INTERRUPT_STATUS, 0x0F); /* GX_Init enables both */
@@ -146,7 +146,12 @@ WII_TEST(gpu_draw_done_completes_frame_and_raises_pe_finish)
    wii_gpu_service(&f->gpu);
    WII_CHECK(f->irq.flags & WII_GPU_PI_PE_FINISH);
    WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0x0Bu);
+   /* The picture is not finished: a guest may wait after every draw. */
+   WII_CHECK(wii_gpu_take_frame(&f->gpu) == NULL);
+   WII_CHECK_U32(wii_gpu_pending_frame(&f->gpu)->draw_count, 1u);
 
+   pipe_bp(f, 0x52004000u); /* GX_CopyDisp */
+   wii_gpu_service(&f->gpu);
    const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
    WII_CHECK(frame != NULL);
    WII_CHECK_U32(frame->draw_count, 1u);
@@ -193,7 +198,7 @@ WII_TEST(gpu_disabled_pe_interrupts_stay_pending_without_irq)
    fixture_free(f);
 }
 
-WII_TEST(gpu_copy_to_xfb_ends_frame_before_draw_done)
+WII_TEST(gpu_only_a_copy_to_xfb_ends_a_frame)
 {
    gpu_fixture *f = fixture_new();
    pipe_setup(f);
@@ -202,14 +207,17 @@ WII_TEST(gpu_copy_to_xfb_ends_frame_before_draw_done)
    pipe_triangle(f);
    pipe_triangle(f);
    pipe_bp(f, 0x52000000u); /* EFB to texture copy: not a boundary */
-   pipe_bp(f, 0x45000002u);
+   pipe_bp(f, 0x45000002u); /* nor is draw done */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
    wii_gpu_service(&f->gpu);
    WII_CHECK_U32(f->gpu.frames_completed, 2u);
    const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
    WII_CHECK(frame != NULL);
-   /* The second frame's two triangles share a state: one draw. */
-   WII_CHECK_U32(frame->draw_count, 1u);
+   /* The texture copy keeps the third triangle apart from the first two. */
+   WII_CHECK_U32(frame->draw_count, 2u);
    WII_CHECK_U32(frame->draws[0].count, 6u);
+   WII_CHECK_U32(frame->draws[1].count, 3u);
    fixture_free(f);
 }
 
@@ -300,7 +308,7 @@ WII_TEST(gpu_follows_display_lists_and_indexed_matrices_in_guest_memory)
    pipe_u8(f, 0x40);
    pipe_u32(f, 0x0F000000u);
    pipe_u32(f, 32u);
-   pipe_bp(f, 0x45000002u);
+   pipe_bp(f, 0x52004000u);
 
    WII_CHECK_U32(wii_gpu_service(&f->gpu), GX_FIFO_OK);
    const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
@@ -352,7 +360,7 @@ WII_TEST(gpu_resolves_indexed_attributes_from_guest_arrays)
    pipe_u8(f, 0x00);
    pipe_u8(f, 0x00);
    pipe_u8(f, 0x00);
-   pipe_bp(f, 0x45000002u);
+   pipe_bp(f, 0x52004000u);
 
    WII_CHECK_U32(wii_gpu_service(&f->gpu), GX_FIFO_OK);
    const gx_frame *frame = wii_gpu_take_frame(&f->gpu);

@@ -191,6 +191,31 @@ WII_TEST(recomp_block_stops_before_the_idle_branch)
    fixture_free(&fixture);
 }
 
+/* So is newer libogc's nap, but no other mtmsr. */
+WII_TEST(recomp_block_stops_before_the_idle_nap)
+{
+   const uint32_t program[] = {
+      0x7C0004ACu, /* sync */
+      0x7D200124u, /* mtmsr r9 */
+      0x4C00012Cu, /* isync */
+      0x4BFFFFF4u, /* b -12 */
+   };
+   emit_fixture fixture;
+   fixture_init(&fixture);
+   load_guest(&fixture, program, WII_ARRAY_SIZE(program));
+
+   wii_recomp_block block = discover_guest(&fixture);
+   WII_CHECK_U32((uint32_t) block.end, (uint32_t) WII_RECOMP_END_IDLE);
+   WII_CHECK_U32(block.count, 1u);
+
+   WII_CHECK(wii_mem_write(&fixture.memory, GUEST_ADDR + 12u, 4, 0x4E800020u /* blr */));
+   WII_CHECK(wii_recomp_discover(&fixture.memory, GUEST_ADDR, &block));
+   WII_CHECK(block.end != WII_RECOMP_END_IDLE);
+   WII_CHECK(block.count >= 2u);
+
+   fixture_free(&fixture);
+}
+
 /* The SDK's polling idle loop is left to the interpreter too. */
 WII_TEST(recomp_block_stops_before_the_idle_poll_loop)
 {

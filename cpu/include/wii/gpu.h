@@ -20,8 +20,8 @@
  * holds the texture, TEV and blend state of the current draw.
  *
  * A frame ends at a copy to the external framebuffer (BP 0x52 with the
- * copy-to-XFB bit) or at draw done, whichever comes first; boundaries with no
- * draws do not produce empty frames.
+ * copy-to-XFB bit), and not at draw done, which a guest may wait for several
+ * times in one picture. A copy with no draws does not produce an empty frame.
  *
  * Decoding can run on a second thread (ADR 0016): wii_gpu_worker_attach()
  * turns that on, the caller's thread then loops on wii_gpu_worker_step().

@@ -178,8 +178,8 @@ on_bp(void *user, uint8_t command, uint32_t value)
    switch (command) {
    case BP_DRAW_DONE:
       if (value & BP_DRAW_DONE_BIT) {
+         /* Not the end of the picture: a guest may wait after every draw. */
          count(&gpu->counts.draw_done);
-         complete_frame(gpu);
          draw_done(gpu);
       }
       break;

@@ -27,6 +27,9 @@ WII_TEST(boot_info_defaults)
    WII_CHECK_U32(value, WII_MEM1_SIZE);
    WII_CHECK(wii_mem_read(&memory, 0x800000FCu, 4, &value));
    WII_CHECK_U32(value, 0x2B73A840u);
+   /* libogc reads the card only into buffers below the end of MEM1. */
+   WII_CHECK(wii_mem_read(&memory, 0x80003108u, 4, &value));
+   WII_CHECK(value == 0x81800000u);
    WII_CHECK(wii_mem_read(&memory, 0x80003100u, 4, &value));
    WII_CHECK_U32(value, WII_MEM1_SIZE);
    WII_CHECK(wii_mem_read(&memory, 0x80003118u, 4, &value));
