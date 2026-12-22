@@ -1,6 +1,6 @@
 {
   "project": "Tucuxi",
-  "updated": "2026-12-18",
+  "updated": "2026-12-22",
   "areas": [
     {
       "id": "cpu",
@@ -10,7 +10,7 @@
         {"name": "Branches, CR, LR/CTR and stack operations", "status": "done", "weight": 2},
         {"name": "Floating point and paired-single", "status": "partial", "weight": 3},
         {"name": "Virtual supervisor (SPRs, BATs, exceptions, decrementer)", "status": "done", "weight": 5},
-        {"name": "Guest threading and scheduling", "status": "todo", "weight": 4},
+        {"name": "Guest threading and scheduling", "status": "partial", "weight": 4},
         {"name": "Dynamic binary translator", "status": "partial", "weight": 5}
       ]
     },
@@ -55,7 +55,7 @@
       "id": "gx",
       "name": "GX to GX2",
       "items": [
-        {"name": "GX FIFO capture", "status": "partial", "weight": 5},
+        {"name": "GX FIFO capture", "status": "done", "weight": 5},
         {"name": "GX state decoding", "status": "partial", "weight": 5},
         {"name": "GX2 command emission", "status": "partial", "weight": 5},
         {"name": "Texture, EFB and XFB translation", "status": "partial", "weight": 5}
@@ -70,6 +70,8 @@
         {"name": "In-app debug server", "status": "todo", "weight": 3},
         {"name": "Aroma and MCP bridge", "status": "todo", "weight": 2},
         {"name": "Launcher UI", "status": "partial", "weight": 3},
+        {"name": "Sound output on the TV and GamePad", "status": "done", "weight": 3},
+        {"name": "GamePad mapping and settings file", "status": "done", "weight": 2},
         {"name": "libogc boot probe", "status": "done", "weight": 4}
       ]
     },
@@ -81,7 +83,7 @@
         {"name": "Host unit tests", "status": "done", "weight": 2},
         {"name": "Hardware probes", "status": "done", "weight": 2},
         {"name": "Code standards and Doxygen", "status": "done", "weight": 1},
-        {"name": "CI for build, tests and docs", "status": "partial", "weight": 2}
+        {"name": "CI for build, tests and docs", "status": "done", "weight": 2}
       ]
     }
   ]
