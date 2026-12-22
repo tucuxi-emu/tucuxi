@@ -66,6 +66,7 @@
 #include <gx2r/buffer.h>
 #include <whb/gfx.h>
 
+#include "gx/arena.h"
 #include "gx/draw.h"
 #include "gx/frame_textures.h"
 #include "gx/screen.h"
@@ -81,8 +82,7 @@
 #define GX2_RENDERER_TEXTURE_ARENA (6u * 1024u * 1024u)
 /** Textures the renderer can hold across frames: the cache's slots. */
 #define GX2_RENDERER_TEXTURES GX_TEXTURE_CACHE_SLOTS
-/** Free regions the texture arena tracks; past them it only grows. */
-#define GX2_RENDERER_ARENA_HOLES 16u
+_Static_assert(GX_ARENA_BLOCKS >= GX2_RENDERER_TEXTURES, "one arena block per texture");
 
 typedef struct gx2_renderer
 {
@@ -108,11 +108,9 @@ typedef struct gx2_renderer
    uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS]; /**< Cache slot per map. */
    uint8_t *uniforms;       /**< One 256-byte block per state. */
    GX2Texture textures[GX2_RENDERER_TEXTURES]; /**< Images held, by cache slot. */
-   /** Bump allocator over `texture_arena`: images are never moved while the
-    *  GPU may read them, so replaced ones leave holes that are reused. */
-   uint32_t arena_used;
-   uint32_t arena_free[GX2_RENDERER_ARENA_HOLES]; /**< Hole offsets. */
-   uint32_t arena_free_count;
+   /** Where the images are in `texture_arena`. An image is never moved while
+    *  the GPU may read it. */
+   gx_arena arena;
    uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
    GX2ColorBuffer efb;      /**< 640x528 offscreen colour target. */

@@ -74,6 +74,18 @@ typedef struct gx_tev_uniforms
 void
 gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out);
 
+/** Bytes of the uniform block gx_tev_uniforms_write() fills. */
+#define GX_TEV_UNIFORM_BYTES (9u * 16u)
+
+/**
+ * Write the uniform block as the GPU reads it: 32-bit words in little-endian
+ * order. The Wii U's CPU is big-endian and nothing swaps a uniform block on
+ * the way to the shader (vertex buffers have an endian mode, blocks do not),
+ * so a block copied from a struct gives the shader 0x7F000000 for 127.
+ */
+void
+gx_tev_uniforms_write(const gx_tev_uniforms *uniforms, uint8_t out[GX_TEV_UNIFORM_BYTES]);
+
 /**
  * Write the pixel shader for a shader ID, in GLSL 4.50.
  *

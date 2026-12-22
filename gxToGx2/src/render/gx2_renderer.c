@@ -271,6 +271,7 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    renderer->uniforms = memalign(GX2_UNIFORM_BLOCK_ALIGNMENT,
                                  GX_FRAME_MAX_STATES * UNIFORM_STRIDE);
    renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);
+   gx_arena_init(&renderer->arena, GX2_RENDERER_TEXTURE_ARENA);
    bool fetch_ok = true;
    for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
       renderer->fetch_sizes[n] = GX2CalcFetchShaderSizeEx(
@@ -390,42 +391,10 @@ held_texture(gx2_renderer *renderer, uint32_t slot, const gx_texture_image_key *
    return texture;
 }
 
-/* Free space for `size` bytes: the free list first, then the end of the
- * arena. */
-static uint8_t *
-arena_reserve(gx2_renderer *renderer, uint32_t size, uint32_t alignment)
-{
-   for (uint32_t i = 0; i < renderer->arena_free_count; i++) {
-      const uint32_t offset = renderer->arena_free[i];
-      const uint32_t start = align_up(offset, alignment);
-      /* A hole is usable when it reaches to the water mark. */
-      if (start >= offset && start <= renderer->arena_used &&
-          size <= renderer->arena_used - start) {
-         renderer->arena_free[i] = renderer->arena_free[--renderer->arena_free_count];
-         return renderer->texture_arena + start;
-      }
-   }
-   const uint32_t offset = align_up(renderer->arena_used, alignment);
-   if (offset < renderer->arena_used || offset > GX2_RENDERER_TEXTURE_ARENA ||
-       size > GX2_RENDERER_TEXTURE_ARENA - offset) {
-      return NULL;
-   }
-   renderer->arena_used = offset + size;
-   return renderer->texture_arena + offset;
-}
-
 static void
-arena_release(gx2_renderer *renderer, uint8_t *image)
+arena_release(gx2_renderer *renderer, const uint8_t *image)
 {
-   if (!image || image < renderer->texture_arena ||
-       image >= renderer->texture_arena + renderer->arena_used) {
-      return;
-   }
-   if (renderer->arena_free_count == GX2_RENDERER_ARENA_HOLES) {
-      return; /* Not tracked: the arena only grows, which is safe. */
-   }
-   renderer->arena_free[renderer->arena_free_count++] =
-      (uint32_t) (image - renderer->texture_arena);
+   gx_arena_release(&renderer->arena, (uint32_t) (image - renderer->texture_arena));
 }
 
 /* Drop a renderer texture slot: its image, its GX2 state and its cache
@@ -463,13 +432,12 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
    if (image) {
       arena_release(renderer, image);
    }
-   uint32_t alignment = texture->surface.alignment;
-   if (renderer->arena_used) {
-      alignment = alignment ? alignment : 1u;
-      alignment = align_up(align_up(alignment, ARENA_ALIGN), ARENA_ALIGN);
-   }
-   texture->surface.image = arena_reserve(renderer, texture->surface.imageSize,
-                                          alignment ? alignment : ARENA_ALIGN);
+   const uint32_t alignment = align_up(
+      texture->surface.alignment ? texture->surface.alignment : 1u, ARENA_ALIGN);
+   const uint32_t offset =
+      gx_arena_reserve(&renderer->arena, texture->surface.imageSize, alignment);
+   texture->surface.image =
+      offset == GX_ARENA_NONE ? NULL : renderer->texture_arena + offset;
    if (!texture->surface.image) {
       texture->surface.width = 0;
       return NULL;
@@ -646,7 +614,7 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       }
       gx_tev_uniforms uniforms;
       gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
-      memcpy(renderer->uniforms + s * UNIFORM_STRIDE, &uniforms, sizeof(uniforms));
+      gx_tev_uniforms_write(&uniforms, renderer->uniforms + s * UNIFORM_STRIDE);
       if (textures) {
          for (unsigned map = 0; map < GX_TEXMAPS; map++) {
             const uint8_t index = textures->index[s][map];
@@ -806,7 +774,7 @@ draw_draws(gx2_renderer *renderer)
          GX2SetPixelShader(pixel);
          const GX2UniformBlock *block = GX2GetPixelUniformBlock(pixel, "TevState");
          if (block) {
-            GX2SetPixelUniformBlock(block->offset, sizeof(gx_tev_uniforms),
+            GX2SetPixelUniformBlock(block->offset, GX_TEV_UNIFORM_BYTES,
                                     renderer->uniforms + s * UNIFORM_STRIDE);
          }
          bind_textures(renderer, s, pixel);
