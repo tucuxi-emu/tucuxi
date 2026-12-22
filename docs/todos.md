@@ -85,7 +85,9 @@ Doxygen.
 - [x] Measure Tetwiis on a Wii U with native floating point: 43.4 MIPS, 22.1
       fps, 43% of full speed over 32 s (26.0, 16.3 and 29% before, over a
       longer run and perhaps other scenes).
-- [ ] Measure OpenHCL the same way.
+- [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
+      323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
+      core about 45% idle.
 - [ ] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`) and choose
       between paired singles, keeping guest registers in host registers, and
       linking indirect branches.
