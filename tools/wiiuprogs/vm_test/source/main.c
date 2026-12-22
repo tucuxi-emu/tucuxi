@@ -262,14 +262,17 @@ static void
 report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
 {
    graphics_run *run = ctx;
-   static char extra[2048];
+   static char extra[3072];
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf,
                    &run->machine->cpu,
                    run->display->gpu.frames_completed,
                    extra + used,
                    sizeof(extra) - (size_t)used);
-   /* Where the guest thread's time outside the interpreter went. */
+   const size_t speed_used = strlen(extra);
+   vm_perf_speed(perf, extra + speed_used, sizeof(extra) - speed_used);
+   /* Where the guest thread's time outside the interpreter went, and what
+    * drawing takes from it on the same core. */
    const size_t perf_used = strlen(extra);
    uint32_t audio_starts;
    uint32_t audio_dropped;
@@ -278,7 +281,8 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
    snprintf(extra + perf_used,
             sizeof(extra) - perf_used,
             "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
-            "callback_ms=%llu published=%u pace_sleep_ms=%llu\n"
+            "callback_ms=%llu published=%u pace_sleep_ms=%llu "
+            "textures_ms=%llu draw_ms=%llu\n"
             "idle skips=%llu ticks=%llu\n"
             "audio starts=%u dropped=%u jumps=%u\n",
             (unsigned long long)OSTicksToMilliseconds(run->runner->frame_time),
@@ -287,6 +291,8 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             (unsigned long long)OSTicksToMilliseconds(run->runner->callback_time),
             run->display->published,
             (unsigned long long)OSTicksToMilliseconds(run->runner->pace_sleep),
+            (unsigned long long)OSTicksToMilliseconds(run->display->publish_textures),
+            (unsigned long long)OSTicksToMilliseconds(run->display->draw_time),
             (unsigned long long)run->machine->cpu.idle_skips,
             (unsigned long long)run->machine->cpu.idle_ticks,
             (unsigned)audio_starts,
@@ -762,7 +768,7 @@ main(int argc, char **argv)
       vm_perf_start(&perf, &machine.cpu);
       const wii_halt_reason reason = vm_machine_run(&machine, 1000000);
       perf.guest = OSGetSystemTime() - perf.start;
-      static char extra[2048];
+      static char extra[3072];
       vm_perf_summary(&perf, &machine.cpu, 0, extra, sizeof(extra));
       append_recomp(&machine, extra, sizeof(extra));
       report(&machine.cpu, &machine.guest, machine.memory.mapped, loaded, reason, extra);

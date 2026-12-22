@@ -52,7 +52,8 @@ guest_main(int argc, void *argv)
       runner->frame_time += OSGetSystemTime() - frame_start;
       char rate[96];
       if (runner->interval &&
-          vm_perf_interval(&perf, &machine->cpu, display->gpu.frames_completed, rate,
+          vm_perf_interval(&perf, &machine->cpu, display->gpu.frames_completed,
+                           __atomic_load_n(&display->presented, __ATOMIC_ACQUIRE), rate,
                            sizeof(rate))) {
          const OSTime callback_start = OSGetSystemTime();
          runner->interval(runner->ctx, rate);

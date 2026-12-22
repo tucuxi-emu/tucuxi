@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <coreinit/time.h>
+
 #include "wii/recomp.h"
 #include "wii/recomp_mem.h"
 
@@ -316,7 +318,9 @@ vm_recomp_step(vm_recomp *recomp)
    cpu = recomp->cpu;
    entry = find_entry(recomp, cpu->pc);
    if (!entry) {
+      const OSTime start = OSGetSystemTime();
       entry = compile(recomp, cpu->pc);
+      recomp->stats.compile_time += OSGetSystemTime() - start;
       if (!entry) {
          interpret_one(recomp, &recomp->stats.interp_full);
          return true;
@@ -446,7 +450,8 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       "recomp native=%llu helper=%llu interpreted=%llu "
                       "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
                       "links=%u no_block=%llu events=%llu full=%llu "
-                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u\n",
+                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u "
+                      "compile_ms=%llu\n",
                       (unsigned long long) native,
                       (unsigned long long) helper,
                       (unsigned long long) stats->interpreted,
@@ -457,7 +462,8 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       (unsigned long long) stats->interp_event,
                       (unsigned long long) stats->interp_full,
                       stats->flushes, stats->compiled, stats->truncated, stats->uncompilable,
-                      stats->code_bytes / 1024u);
+                      stats->code_bytes / 1024u,
+                      (unsigned long long) OSTicksToMilliseconds(stats->compile_time));
    used = written > 0 ? (size_t) written : 0;
 
    memset(helper_ops, 0, sizeof(helper_ops));

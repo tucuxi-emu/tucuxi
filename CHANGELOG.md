@@ -41,6 +41,8 @@ semantic versioning once there is a release to version.
   accesses call a helper.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
+- `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
+  spent compiling (`compile_ms`), decoding textures and drawing.
 
 ### Fixed
 

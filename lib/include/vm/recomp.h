@@ -39,6 +39,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <coreinit/time.h>
+
 #include "vm/codegen.h"
 #include "wii/cpu.h"
 #include "wii/recomp_emit.h"
@@ -129,6 +131,8 @@ typedef struct vm_recomp_stats
    uint32_t truncated;
    /** Start addresses remembered as "interpret here". */
    uint32_t uncompilable;
+   /** Time spent compiling, cache flushes included. */
+   OSTime compile_time;
    /** Bytes of code emitted. */
    uint32_t code_bytes;
    /** Operations run by the dispatcher's interpreter step. */
