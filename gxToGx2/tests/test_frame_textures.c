@@ -197,3 +197,48 @@ GX_TEST(frame_textures_drop_maps_past_the_texture_limit)
    GX_CHECK(s_textures.index[39][0] == GX_FRAME_NO_TEXTURE);
    GX_CHECK(s_textures.index[31][0] == 31u);
 }
+
+/* The red image is state 0's: whether the build decoded it again. */
+static bool
+red_image_is_new(gx_frame_builder *builder, gx_texture_cache *cache)
+{
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, builder, s_pool,
+                                           sizeof(s_pool), cache));
+   return s_textures.textures[s_textures.index[0][0]].state == GX_FRAME_TEXTURE_NEW;
+}
+
+GX_TEST(frame_textures_decode_rewritten_texels_after_an_invalidate)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   fill_frame();
+   gx_texture_cache_reset(&cache);
+   GX_CHECK(red_image_is_new(&builder, &cache));
+   const uint16_t slot = s_textures.textures[0].cache_slot;
+
+   /* New texels at the address: the last one turns blue. A Wii may go on
+    * using what TMEM holds until the guest invalidates it. */
+   s_memory[30] = 0x00;
+   s_memory[31] = 0x1F;
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+
+   /* GX_InvalidateTexAll. */
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001100u);
+   GX_CHECK(red_image_is_new(&builder, &cache));
+   GX_CHECK(s_textures.textures[0].decoded);
+   GX_CHECK(s_textures.textures[0].cache_slot == slot);
+   const uint8_t *texels = gx_frame_texture_texels(&s_textures, &s_textures.textures[0]);
+   GX_CHECK(texels[0] == 0xFF && texels[2] == 0x00);
+   GX_CHECK(texels[60] == 0x00 && texels[62] == 0xFF);
+
+   /* The other image did not change, so it stays. */
+   GX_CHECK(s_textures.textures[s_textures.index[1][1]].state == GX_FRAME_TEXTURE_CACHED);
+
+   /* An invalidate with nothing rewritten decodes nothing. */
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+}

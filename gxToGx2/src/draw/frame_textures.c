@@ -53,6 +53,45 @@ entry_for(gx_frame_textures *out, const gx_texture_map *map)
    return texture;
 }
 
+/* A digest of all of an image's texels in guest memory; 0 if they are not
+ * readable. Every word counts: a guest may redraw one letter of a screen. */
+static uint32_t
+digest(const gx_frame_builder *builder, const gx_texture_map *map)
+{
+   const uint32_t size = gx_texture_size(map->format, map->width, map->height);
+   const uint8_t *texels = size != 0 && builder->memory_read
+                              ? builder->memory_read(builder->memory_user, map->address, size)
+                              : NULL;
+   if (!texels) {
+      return 0;
+   }
+   uint32_t hash = 2166136261u;
+   for (uint32_t i = 0; i + 4u <= size; i += 4u) {
+      uint32_t word;
+      memcpy(&word, texels + i, sizeof(word));
+      hash = (hash ^ word) * 16777619u;
+      hash ^= hash >> 15;
+   }
+   return hash;
+}
+
+/* Whether the image in a slot still has the texels it was decoded from. They
+ * are only read when the guest has invalidated TMEM since the last look. */
+static bool
+still_current(gx_texture_cache *cache, uint32_t slot, const gx_texture_map *map,
+              const gx_frame_builder *builder)
+{
+   const gx_texture_cache_entry *entry = gx_texture_cache_get(cache, slot);
+   if (entry->checked == builder->texture_invalidates) {
+      return true;
+   }
+   if (digest(builder, map) != entry->contents) {
+      return false;
+   }
+   gx_texture_cache_set_contents(cache, slot, entry->contents, builder->texture_invalidates);
+   return true;
+}
+
 /* The index of a map's image, decoding it on first use. */
 static uint8_t
 texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_builder *builder,
@@ -73,8 +112,14 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
       texture->state = GX_FRAME_TEXTURE_EFB;
       return (uint8_t) (out->count - 1u);
    }
-   if (cache && gx_texture_image_of(map, &key) &&
-       gx_texture_cache_lookup(cache, &key, &slot)) {
+   bool held = cache && gx_texture_image_of(map, &key) &&
+               gx_texture_cache_lookup(cache, &key, &slot);
+   if (held && !still_current(cache, slot, map, builder)) {
+      gx_texture_cache_drop(cache, slot);
+      cache->invalidated++;
+      held = false;
+   }
+   if (held) {
       gx_frame_texture *texture = entry_for(out, map);
       if (!texture) {
          return GX_FRAME_NO_TEXTURE;
@@ -96,16 +141,20 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
    const size_t bytes = (size_t) map->width * map->height * 4u;
    if (bytes != 0 && bytes <= pool_size - out->pool_used) {
       texture->offset = (uint32_t) out->pool_used;
+      /* Before the decode: texels the guest writes meanwhile then differ. */
+      const uint32_t contents = cache ? digest(builder, map) : 0;
       if (gx_frame_builder_decode_texture(builder, map, pool + out->pool_used, bytes)) {
          texture->decoded = true;
          out->pool_used += bytes;
+         if (cache && gx_texture_image_of(map, &key) &&
+             gx_texture_cache_take(cache, &key, 1, &slot)) {
+            texture->cache_slot = (uint16_t) slot;
+            gx_texture_cache_set_contents(cache, slot, contents, builder->texture_invalidates);
+         }
       }
    }
    if (!texture->decoded) {
       out->failed++;
-   } else if (cache && gx_texture_image_of(map, &key) &&
-              gx_texture_cache_take(cache, &key, 1, &slot)) {
-      texture->cache_slot = (uint16_t) slot;
    }
    return (uint8_t) (out->count - 1u);
 }

@@ -130,6 +130,11 @@ semantic versioning once there is a release to version.
 - A new texture no longer lands on top of others. The renderer put it in the
   first freed place without checking that it fit there; places are now chosen
   by `gx/arena.h`, which knows the size of every gap.
+- A picture the guest redraws in place is shown again. Decoded textures were
+  kept for good, so a program that draws into one texture and calls
+  `GX_InvalidateTexAll` (SDL does) stayed on its first frame; WiiDoom's is
+  black. After an invalidate (BP `0x66`) the texels are compared, and a
+  changed image is decoded again.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

@@ -50,6 +50,7 @@ enum {
    GX_BP_COPY_EXECUTE = 0x52, /**< EFB copy trigger and format. */
    GX_BP_TLUT_SOURCE = 0x64,  /**< LOADTLUT0: source address >> 5. */
    GX_BP_TLUT_LOAD = 0x65,    /**< LOADTLUT1: TMEM offset and size; starts the load. */
+   GX_BP_TEX_INVALIDATE = 0x66, /**< Texels held in TMEM are stale (GX_InvalidateTexAll). */
    GX_BP_TEX_MODE0 = 0x80,    /**< 0x80-0x83, then 0xA0-0xA3 for maps 4-7. */
    GX_BP_TEX_MODE1 = 0x84,
    GX_BP_TEX_IMAGE0 = 0x88,   /**< Width, height, format. */

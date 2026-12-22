@@ -11,10 +11,12 @@
  * holds from earlier frames, so those are not decoded again.
  *
  * The cache keys images by gx_texture_image_of(): address, size, format and
- * palette. It does not know when the guest writes new texels to an address
- * it has seen (that would need write tracking in the VM), so callers say so
- * with gx_texture_cache_invalidate(); the frame builder is told when a TLUT
- * load changed a palette, which invalidates every image that reads it.
+ * palette. It does not see the guest write new texels to an address it
+ * holds. A guest that does so invalidates TMEM before it draws with them, so
+ * the frame's build compares the texels of an image with those it decoded
+ * the first time it is sampled after an invalidate. The frame builder is
+ * told when a TLUT load changed a palette, which invalidates every image that
+ * reads it.
  *
  * The cache keeps a fixed number of entries; the least recently used is
  * replaced when a new image arrives. It is plain data: no locking. The
@@ -42,6 +44,8 @@ typedef struct gx_texture_cache_entry
    gx_texture_image_key key;
    uint8_t levels;      /**< Mip levels uploaded, 1 or more. */
    uint32_t stamp;      /**< Last use (a generation counter). */
+   uint32_t contents;   /**< Digest of the texels it was decoded from. */
+   uint32_t checked;    /**< The builder's invalidates when they were last compared. */
    bool used;           /**< false: the slot is free. */
 } gx_texture_cache_entry;
 
@@ -102,6 +106,11 @@ gx_texture_cache_lookup(gx_texture_cache *cache, const gx_texture_image_key *key
 bool
 gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint8_t levels,
                       uint32_t *out);
+
+/** Record the texels a slot's image has, and when they were looked at. */
+void
+gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
+                              uint32_t checked);
 
 /** Update the slot's mip level count after a re-upload at another count. */
 void
