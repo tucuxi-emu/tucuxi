@@ -22,9 +22,10 @@ Tucuxi version given. Host VM results help to find faults but do not count.
 
 ## The list
 
-All are in the [Open Shop Channel](https://oscwii.org/) catalogue; versions
-are those of 2026-12-21. "Tests" is what each is expected to exercise, from
-its description and controls. The survey will confirm it.
+All but one are in the [Open Shop Channel](https://oscwii.org/) catalogue;
+versions are those of 2026-12-21. The exception is WiiDoom, whose fork is
+released on GitHub. "Tests" is what each is expected to exercise, from its
+description and controls. The survey will confirm it.
 
 | Program | Version | Tests | Source | Wii U rating |
 |---|---|---|---|---|
@@ -49,7 +50,7 @@ its description and controls. The survey will confirm it.
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |
-| CavEX | Alpha 0.3.0 | 3D worlds, saves, Nunchuk | [GPL-3.0](https://github.com/xtreme8000/CavEX) | - |
+| WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | - |
 | Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | - |
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
@@ -61,7 +62,12 @@ Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any
 of these programs or their data to the repository.
 
+Test WiiDoom with the `DOOM.WAD` of a copy of Doom you own. That file is
+copyrighted: never commit it, share it or put it in a release package.
+
 ## Host survey, 2026-12-21
+
+This survey predates WiiDoom, which has since replaced CavEX on the list.
 
 Every program ran in `run_guest` for up to 1 billion instructions with a
 Wii Remote connected and, apart from two, no buttons pressed. The host
@@ -109,7 +115,8 @@ Faults that affect several programs:
   exceptions were already tried on the Wii U.
 - Each covers something the others do not.
 - No programs that change a console's system software (IOS or channel
-  installers), and none that need a commercial game.
+  installers), and none that need a commercial game. WiiDoom is the one
+  exception: its engine is free software, and Doom's data is easy to buy.
 
 Replace a program only with a reason in the commit message, and keep the
 number at 20 so results stay comparable.
