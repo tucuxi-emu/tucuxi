@@ -30,7 +30,7 @@ description and controls. The survey will confirm it.
 |---|---|---|---|---|
 | **Text and system** | | | | |
 | LibreShop | 0.2 | Console text, network, SD card writes | [GPL-3.0](https://github.com/OpenShopChannel/libreshop-client) | Works (0.4.0-dev): downloads and installs apps |
-| BetterPii | 1.0.0 | Long integer computation, memory | [no licence given](https://github.com/dakotath/betterpii) | Works (0.2.1) |
+| BetterPii | 1.0.0 | Long integer computation, memory | [no licence given](https://github.com/dakotath/betterpii) | Works (0.4.0-dev): ran for 31 minutes, 2,168 digits checked and correct; 7% of full speed |
 | WiiFractals | 1.0 | Floating point | [GPL-3.0](https://github.com/abdelali221/WiiFractals) | Usable (0.4.0-dev): draws correctly, at 23% of full speed |
 | Text-based Controller Test | 1.3 | Every button; Nunchuk and Classic Controller | [Apache-2.0](https://github.com/sctech-tr/tbct-wii) | Works (0.4.0-dev) |
 | **2D graphics** | | | | |
