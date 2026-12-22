@@ -88,9 +88,13 @@ Doxygen.
 - [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
       323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
       core about 45% idle.
-- [ ] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`) and choose
-      between paired singles, keeping guest registers in host registers, and
-      linking indirect branches.
+- [ ] Profile again with the direct GX pipe path (`wii/pipe.h`); append inside
+      the block only if pipe stores still cost much.
+- [x] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`): the menu runs
+      at 15% of a Wii (48% recompiled code, 22% GX decoding, 12% device
+      ticks), play at 55% falling to 35% (33% recompiled code, 22% helpers,
+      nearly all paired singles, 15% device ticks, 11% GX decoding).
+- [ ] Link indirect branches (`bclr`, `bcctr`): dispatching takes 6%.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
 - [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,

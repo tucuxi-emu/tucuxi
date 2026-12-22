@@ -190,6 +190,10 @@ checksum in 176,504 dispatches instead of 43.6 million block calls, about
 `0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
 integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
+Stores to the GX pipe (0xCC008000) are recognised by the C store helpers
+(`wii/pipe.h`) and appended to the capture; blocks do not append inline. The
+profiler counts them with the block that made them.
+
 ### Floating point
 
 Scalar FP arithmetic, `fsel`, the moves, `frsp`, `fctiw`/`fctiwz`, the

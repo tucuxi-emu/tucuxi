@@ -50,6 +50,8 @@ semantic versioning once there is a release to version.
 - The Wii U redraws its screens when there is a new picture, or every eighth
   refresh, not every refresh: drawing takes time from the guest.
   `vm_test.txt` counts the refreshes saved (`redraws_skipped`).
+- Guest writes to the GX write-gather pipe are appended to the capture buffer
+  directly instead of going through MMIO dispatch.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
