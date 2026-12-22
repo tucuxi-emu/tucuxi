@@ -221,3 +221,31 @@ WII_TEST(wpad_schedule_rejects_bad_text)
    WII_CHECK(!wii_wpad_schedule_parse(&schedule, "800@20,0@10"));
    WII_CHECK(!wii_wpad_schedule_parse(NULL, "800@1"));
 }
+
+WII_TEST(wpad_nunchuk_plugs_in_at_rest_and_keeps_its_state)
+{
+   wii_wpad wpad;
+   wii_wpad_init(&wpad);
+   const wii_wpad_nunchuk pushed = {WII_WPAD_EXT_BUTTON_C, {-96, 40}, {1, 2, 3}};
+   WII_CHECK(!wii_wpad_set_nunchuk(&wpad, 0, &pushed)); /* no remote */
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+   WII_CHECK(!wii_wpad_set_nunchuk(&wpad, 0, NULL));
+
+   WII_CHECK(wii_wpad_set_extension(&wpad, 0, WII_WPAD_EXT_NUNCHUK, 0));
+   const wii_wpad_slot *slot = &wpad.slots[0];
+   WII_CHECK(slot->stick[0] == 0 && slot->stick[1] == 0);
+   WII_CHECK(slot->extension_accel[2] == WII_WPAD_NUNCHUK_ACCEL_1G);
+
+   WII_CHECK(wii_wpad_set_nunchuk(&wpad, 0, &pushed));
+   WII_CHECK(slot->extension == WII_WPAD_EXT_NUNCHUK);
+   WII_CHECK_U32(slot->extension_buttons, WII_WPAD_EXT_BUTTON_C);
+   WII_CHECK(slot->stick[0] == -96 && slot->stick[1] == 40);
+   WII_CHECK(slot->extension_accel[0] == 1 && slot->extension_accel[2] == 3);
+
+   const uint32_t sequence = slot->sequence;
+   WII_CHECK(wii_wpad_set_nunchuk(&wpad, 0, &pushed));
+   WII_CHECK_U32(slot->sequence, sequence); /* unchanged: no new report */
+
+   WII_CHECK(wii_wpad_set_extension(&wpad, 0, WII_WPAD_EXT_NONE, 0));
+   WII_CHECK(slot->stick[0] == 0 && slot->stick[1] == 0);
+}

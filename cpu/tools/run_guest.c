@@ -753,6 +753,28 @@ main(int argc, char **argv)
          return 2;
       }
    }
+   /* WII_WPAD_NUNCHUK=<x>,<y>[,<buttons>[,<instructions>]]: plug in a
+    * Nunchuk with its stick there (-1 to 1, right and up) and C and Z held
+    * (1 Z, 2 C); at rest until that many instructions have run. */
+   const char *wpad_nunchuk = getenv("WII_WPAD_NUNCHUK");
+   wii_wpad_nunchuk nunchuk = {0, {0, 0}, {0, 0, WII_WPAD_NUNCHUK_ACCEL_1G}};
+   unsigned long long nunchuk_at = 0;
+   bool nunchuk_due = false;
+   if (wpad_nunchuk) {
+      float x = 0.0f;
+      float y = 0.0f;
+      unsigned buttons = 0;
+      if (sscanf(wpad_nunchuk, "%f,%f,%u,%llu", &x, &y, &buttons, &nunchuk_at) < 2 ||
+          !(x >= -1.0f && x <= 1.0f && y >= -1.0f && y <= 1.0f) ||
+          !wii_wpad_set_nunchuk(&wpad, press_slot, &nunchuk)) {
+         fprintf(stderr, "bad WII_WPAD_NUNCHUK, or slot %u is not connected\n", press_slot);
+         return 2;
+      }
+      nunchuk.buttons = buttons;
+      nunchuk.stick[0] = (int8_t) (x * WII_WPAD_STICK_MAX);
+      nunchuk.stick[1] = (int8_t) (y * WII_WPAD_STICK_MAX);
+      nunchuk_due = true;
+   }
 
 #ifdef WII_HAVE_GXTOGX2
    /* The GX device: pipe capture, decode, PE interrupts and frames. */
@@ -901,6 +923,11 @@ main(int argc, char **argv)
       if ((use_sim ? cpu.instructions : step) >= max_steps) {
          reason = WII_HALT_STEP_LIMIT;
          break;
+      }
+      if (nunchuk_due && (use_sim ? cpu.instructions : step) >= nunchuk_at) {
+         wii_wpad_set_nunchuk(&wpad, press_slot, &nunchuk);
+         wii_ios_tick_touch(&ios);
+         nunchuk_due = false;
       }
       if (press_schedule.next < press_schedule.count) {
          const uint64_t now = use_sim ? cpu.instructions : step;

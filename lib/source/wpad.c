@@ -135,12 +135,14 @@ update_gamepad_slot(wii_wpad *wpad)
    wii_wpad_set_pointer(wpad, 0, state.pointer, state.x, state.y);
 }
 
-/* Per channel: whether a remote was there at the last poll, and the polls
- * left before its camera is asked for again. */
+/* Per channel: whether a remote was there at the last poll, whether it was
+ * asked for its Nunchuk's data, and the polls left before its camera is
+ * asked for again. */
 #define CAMERA_RETRY_POLLS 64u
 static struct
 {
    bool connected;
+   bool nunchuk;
    unsigned retry;
 } s_remote[4];
 
@@ -163,16 +165,20 @@ vm_wpad_init(wii_wpad *wpad)
 }
 
 /* A remote that has just connected reports its buttons only: ask for the
- * accelerometer and the camera, and again until the camera is on. */
+ * accelerometer and the camera, and again until the camera is on. With a
+ * Nunchuk its data joins them, which leaves room for the camera's basic
+ * format only. */
 static void
-prepare_remote(unsigned channel)
+prepare_remote(unsigned channel, bool nunchuk)
 {
    const WPADChan chan = (WPADChan) channel;
-   if (!s_remote[channel].connected) {
+   const bool changed = s_remote[channel].nunchuk != nunchuk;
+   if (!s_remote[channel].connected || changed) {
       s_remote[channel].connected = true;
+      s_remote[channel].nunchuk = nunchuk;
       s_remote[channel].retry = 0;
    }
-   if (WPADIsDpdEnabled(chan)) {
+   if (WPADIsDpdEnabled(chan) && !changed) {
       return;
    }
    if (s_remote[channel].retry > 0) {
@@ -180,17 +186,22 @@ prepare_remote(unsigned channel)
       return;
    }
    s_remote[channel].retry = CAMERA_RETRY_POLLS;
-   WPADSetDataFormat(chan, WPAD_FMT_CORE_ACC_DPD);
-   WPADControlDpd(chan, WPAD_DPD_FMT_EXTENDED, NULL);
+   WPADSetDataFormat(chan, nunchuk ? WPAD_FMT_NUNCHUK_ACC_DPD : WPAD_FMT_CORE_ACC_DPD);
+   WPADControlDpd(chan, nunchuk ? WPAD_DPD_FMT_BASIC : WPAD_DPD_FMT_EXTENDED, NULL);
 }
 
 /* padscore's acceleration is relative to 0 g, in the remote's own units:
  * scale it to the calibration the virtual remote reports. */
 static int16_t
-scale_accel(int16_t value, int16_t unit)
+scale_accel(int16_t value, int16_t unit, int one_g)
 {
-   const int one_g = unit > 0 ? unit : WII_WPAD_ACCEL_1G;
-   return (int16_t) (value * WII_WPAD_ACCEL_1G / one_g);
+   return (int16_t) (value * one_g / (unit > 0 ? unit : one_g));
+}
+
+static bool
+is_nunchuk(WPADExtensionType extension)
+{
+   return extension == WPAD_EXT_NUNCHUK || extension == WPAD_EXT_MPLUS_NUNCHUK;
 }
 
 static void
@@ -201,9 +212,9 @@ update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
    wii_wpad_set_buttons(wpad, channel, status->buttons);
    WPADVec3D unit = { 0, 0, 0 };
    WPADGetAccGravityUnit((WPADChan) channel, WPAD_EXT_CORE, &unit);
-   wii_wpad_set_accel(wpad, channel, scale_accel(status->acc.x, unit.x),
-                      scale_accel(status->acc.y, unit.y),
-                      scale_accel(status->acc.z, unit.z));
+   wii_wpad_set_accel(wpad, channel, scale_accel(status->acc.x, unit.x, WII_WPAD_ACCEL_1G),
+                      scale_accel(status->acc.y, unit.y, WII_WPAD_ACCEL_1G),
+                      scale_accel(status->acc.z, unit.z, WII_WPAD_ACCEL_1G));
 
    wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS] = { { 0 } };
    for (unsigned i = 0; i < WII_WPAD_IR_DOTS; i++) {
@@ -217,22 +228,40 @@ update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
    }
    wii_wpad_set_ir_dots(wpad, channel, dots);
 
-   wii_wpad_extension model_extension = WII_WPAD_EXT_NONE;
-   uint32_t extension_buttons = 0;
-   if (extension == WPAD_EXT_NUNCHUK ||
-       extension == WPAD_EXT_MPLUS_NUNCHUK) {
-      model_extension = WII_WPAD_EXT_NUNCHUK;
-      if ((status->buttons & WPAD_BUTTON_Z) != 0) {
-         extension_buttons |= WII_WPAD_EXT_BUTTON_Z;
-      }
-      if ((status->buttons & WPAD_BUTTON_C) != 0) {
-         extension_buttons |= WII_WPAD_EXT_BUTTON_C;
-      }
-   } else if (extension == WPAD_EXT_CLASSIC ||
-              extension == WPAD_EXT_MPLUS_CLASSIC) {
-      model_extension = WII_WPAD_EXT_CLASSIC;
+   if (!is_nunchuk(extension)) {
+      const bool classic = extension == WPAD_EXT_CLASSIC ||
+                           extension == WPAD_EXT_MPLUS_CLASSIC;
+      wii_wpad_set_extension(wpad, channel,
+                             classic ? WII_WPAD_EXT_CLASSIC : WII_WPAD_EXT_NONE, 0);
    }
-   wii_wpad_set_extension(wpad, channel, model_extension, extension_buttons);
+}
+
+/* A stick value as the virtual Nunchuk's calibration has it. */
+static int8_t
+to_stick(int8_t value)
+{
+   return value > WII_WPAD_STICK_MAX ? WII_WPAD_STICK_MAX
+        : value < -WII_WPAD_STICK_MAX ? -WII_WPAD_STICK_MAX : value;
+}
+
+static void
+update_nunchuk(wii_wpad *wpad, unsigned channel, const WPADStatusNunchuk *status)
+{
+   wii_wpad_nunchuk nunchuk = {0};
+   if ((status->core.buttons & WPAD_BUTTON_Z) != 0) {
+      nunchuk.buttons |= WII_WPAD_EXT_BUTTON_Z;
+   }
+   if ((status->core.buttons & WPAD_BUTTON_C) != 0) {
+      nunchuk.buttons |= WII_WPAD_EXT_BUTTON_C;
+   }
+   nunchuk.stick[0] = to_stick(status->stick.x);
+   nunchuk.stick[1] = to_stick(status->stick.y);
+   WPADVec3D unit = { 0, 0, 0 };
+   WPADGetAccGravityUnit((WPADChan) channel, WPAD_EXT_NUNCHUK, &unit);
+   nunchuk.accel[0] = scale_accel(status->acc.x, unit.x, WII_WPAD_NUNCHUK_ACCEL_1G);
+   nunchuk.accel[1] = scale_accel(status->acc.y, unit.y, WII_WPAD_NUNCHUK_ACCEL_1G);
+   nunchuk.accel[2] = scale_accel(status->acc.z, unit.z, WII_WPAD_NUNCHUK_ACCEL_1G);
+   wii_wpad_set_nunchuk(wpad, channel, &nunchuk);
 }
 
 void
@@ -258,11 +287,22 @@ vm_wpad_poll(wii_wpad *wpad)
       if (channel == 0) {
          s_gamepad_shown = 0; /* the slot is the real remote's now */
       }
-      prepare_remote(channel);
-      WPADStatus status;
+      const bool nunchuk = is_nunchuk(extension);
+      prepare_remote(channel, nunchuk);
+      /* WPADRead() writes the structure of the format in use, which can lag
+       * behind the one asked for. A Nunchuk's starts with the core's. */
+      union
+      {
+         WPADStatus core;
+         WPADStatusNunchuk nunchuk;
+         WPADStatusProController largest;
+      } status;
       memset(&status, 0, sizeof(status));
-      WPADRead((WPADChan) channel, &status);
-      update_slot(wpad, channel, &status, extension);
+      WPADRead((WPADChan) channel, &status.core);
+      update_slot(wpad, channel, &status.core, extension);
+      if (nunchuk && WPADGetDataFormat((WPADChan) channel) == WPAD_FMT_NUNCHUK_ACC_DPD) {
+         update_nunchuk(wpad, channel, &status.nunchuk);
+      }
    }
 }
 
