@@ -1514,6 +1514,8 @@ emit_native_end(wii_recomp_emitter *emitter, const wii_recomp_block *block)
    case WII_RECOMP_END_RETURN:
       return is_blr(last) &&
              emit_lwz(emitter, 0, lr_offset(), 31) &&
+             /* The branch ignores the low two bits; LR keeps them. */
+             emit_word(emitter, rlwinm_form(0, 0, 0, 0, 29, false)) &&
              emit_stw(emitter, 0, pc_offset(), 31);
    default:
       /* bcctr, bclr forms other than blr, and block-ending system

@@ -1218,3 +1218,21 @@ WII_TEST(recomp_exec_enabling_fp_exceptions_leaves_the_block)
    differential(program, WII_ARRAY_SIZE(program), setup_fp_arithmetic, 3,
                 &emitter);
 }
+
+static void
+setup_odd_lr(wii_cpu *cpu, wii_memory *memory)
+{
+   (void) memory;
+   cpu->lr = 0x80005007u;
+}
+
+/* blr ignores the low two bits of LR, and leaves LR as it was. */
+WII_TEST(recomp_exec_blr_masks_the_low_bits_of_lr)
+{
+   const uint32_t program[] = {
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_odd_lr, 1, &emitter);
+}
