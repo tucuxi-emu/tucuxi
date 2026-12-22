@@ -90,8 +90,10 @@ typedef struct wii_recomp_ops
 
 /** @brief Keep guest GPRs in host r20-r29 within a block. */
 #define WII_RECOMP_OPT_REGS 0x1u
+/** @brief Shorter CR updates, and branch on the host's CR0 after a compare. */
+#define WII_RECOMP_OPT_CR 0x2u
 /** @brief Every optimisation in ::wii_recomp_ops.optimise. */
-#define WII_RECOMP_OPT_ALL 0x1u
+#define WII_RECOMP_OPT_ALL 0x3u
 
 /** @brief Host registers that cache guest GPRs: r20 to r29. */
 #define WII_RECOMP_CACHE_REGS 10u
@@ -170,6 +172,9 @@ typedef struct wii_recomp_emitter
    uint32_t cache_clock;
    /** While emitting: no new registers may be cached (code around calls). */
    bool cache_frozen;
+   /** While emitting: the guest CR field whose LT, GT and EQ bits host CR0
+    *  holds, or -1. */
+   int cr0_field;
    /** After a failed emission: index of the instruction that failed. */
    unsigned failed_index;
    /** After a successful emission: instructions written as native code. */

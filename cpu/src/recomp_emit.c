@@ -31,6 +31,10 @@
  *    starts with an empty cache.
  *  - A slow path queued in emitter->slow[] must record `at_branch` and
  *    `at_resume`.
+ *
+ * With WII_RECOMP_OPT_CR a conditional branch tests host CR0 when it still
+ * holds the guest CR field in question. emit_word() forgets that on any word
+ * keeps_host_cr0() does not know; the context CR is always written.
  */
 
 #include "wii/recomp_emit.h"
@@ -185,6 +189,32 @@ ctr_offset(void)
    return (int) offsetof(wii_cpu, ctr);
 }
 
+/**
+ * @brief True when @p word leaves both host CR0 and the guest CR alone. Any
+ *        word not listed is assumed not to.
+ */
+static bool
+keeps_host_cr0(uint32_t word)
+{
+   const unsigned opcode = word >> 26;
+   const unsigned xo = (word >> 1) & 0x3FFu;
+
+   switch (opcode) {
+   case 7: case 8: case 12: case 14: case 15:
+   case 24: case 25: case 26: case 27:
+      return true;
+   case 20: case 21: case 23:
+      return (word & 1u) == 0;
+   case 31:
+      return (word & 1u) == 0 && xo != 0 && xo != 32 && xo != 144;
+   case 36: /* stw, except to the guest CR */
+      return ((word >> 16) & 0x1Fu) != 31 ||
+             (word & 0xFFFFu) != (uint32_t) cr_offset();
+   default:
+      return opcode >= 32 && opcode <= 55; /* loads and stores */
+   }
+}
+
 static bool
 emit_word(wii_recomp_emitter *emitter, uint32_t word)
 {
@@ -193,6 +223,9 @@ emit_word(wii_recomp_emitter *emitter, uint32_t word)
       return false;
    }
    emitter->code[emitter->count++] = word;
+   if (!keeps_host_cr0(word)) {
+      emitter->cr0_field = -1;
+   }
    return true;
 }
 
@@ -443,6 +476,22 @@ emit_cr_field_from_cr0(wii_recomp_emitter *emitter, unsigned field,
    const unsigned mb = field * 4u;
    const unsigned me = field * 4u + 3u;
 
+   if ((emitter->optimise & WII_RECOMP_OPT_CR) != 0) {
+      /* rlwimi puts XER[SO] over the host's in one step, and inserts the
+       * rotated field into the guest CR in another. */
+      const bool ok =
+         emit_word(emitter, mfcr_form(0)) &&
+         (!integer ||
+          (emit_lwz(emitter, 4, xer_offset(), 31) &&
+           emit_word(emitter, rlwimi_form(4, 0, 29, 3, 3)))) &&
+         emit_lwz(emitter, 3, cr_offset(), 31) &&
+         emit_word(emitter, rlwimi_form(0, 3, shift, mb, me)) &&
+         emit_stw(emitter, 3, cr_offset(), 31);
+
+      /* mfcr, loads, rlwimi and the store all leave CR0 as it was. */
+      emitter->cr0_field = ok ? (int) field : -1;
+      return ok;
+   }
    return emit_word(emitter, mfcr_form(0)) &&
           (!integer ||
            (emit_word(emitter, rlwinm_form(0, 0, 0, 0, 2, false)) &&
@@ -569,6 +618,19 @@ emit_condition(wii_recomp_emitter *emitter, unsigned bo, unsigned bi)
 {
    bo &= ~1u;
 
+   if ((emitter->optimise & WII_RECOMP_OPT_CR) != 0) {
+      /* The record forms compare with zero as they go. */
+      if (bo == 12u || bo == 4u) {
+         return emit_lwz(emitter, 0, cr_offset(), 31) &&
+                emit_word(emitter, rlwinm_form(0, 0, 0, bi, bi, true));
+      }
+      if (bo == 16u || bo == 18u) {
+         return emit_lwz(emitter, 3, ctr_offset(), 31) &&
+                emit_d(emitter, 13, 3, 3, -1) && /* addic. */
+                emit_stw(emitter, 3, ctr_offset(), 31);
+      }
+      return false;
+   }
    if (bo == 12u || bo == 4u) {
       return emit_lwz(emitter, 0, cr_offset(), 31) &&
              emit_word(emitter, rlwinm_form(0, 0, 0, bi, bi, false)) &&
@@ -630,15 +692,24 @@ emit_conditional_end(wii_recomp_emitter *emitter,
    if (condition == 20u) {
       return emit_chain_exit(emitter, block->target);
    }
-   if (!emit_condition(emitter, bo, bi)) {
-      return false;
-   }
+   if ((condition == 12u || condition == 4u) && (bi & 3u) != 3u &&
+       emitter->cr0_field == (int) (bi >> 2)) {
+      /* Host CR0 still holds the field's LT, GT and EQ: test it directly.
+       * SO is not the guest's, so bit 3 reads the context. */
+      if (!emit_bc_placeholder(emitter, condition, bi & 3u, &taken_branch)) {
+         return false;
+      }
+   } else {
+      if (!emit_condition(emitter, bo, bi)) {
+         return false;
+      }
 
-   taken_when_nonzero = condition == 12u || condition == 16u;
-   /* bne is BO=4; beq is BO=12. BI=2 selects CR0[EQ]. */
-   if (!emit_bc_placeholder(emitter, taken_when_nonzero ? 4u : 12u, 2u,
-                            &taken_branch)) {
-      return false;
+      taken_when_nonzero = condition == 12u || condition == 16u;
+      /* bne is BO=4; beq is BO=12. BI=2 selects CR0[EQ]. */
+      if (!emit_bc_placeholder(emitter, taken_when_nonzero ? 4u : 12u, 2u,
+                               &taken_branch)) {
+         return false;
+      }
    }
    if (!emit_chain_exit(emitter, block->next_pc)) {
       return false;
@@ -1817,6 +1888,9 @@ emit_one(wii_recomp_emitter *emitter,
    const wii_recomp_cache cache = emitter->cache;
 
    if (emit_instruction(emitter, word, pc, ops)) {
+      if (!cache_aware(word)) {
+         emitter->cr0_field = -1; /* it may branch internally */
+      }
       emitter->native_count++;
       return true;
    }
@@ -1829,6 +1903,7 @@ emit_one(wii_recomp_emitter *emitter,
    emitter->fp_live = live;
    emitter->cache = cache;
    emitter->cache_frozen = false;
+   emitter->cr0_field = -1;
    if (!emit_fp_leave(emitter) || !cache_flush(emitter) ||
        !emit_execute(emitter, word, pc, ops, false)) {
       return false;
@@ -1906,6 +1981,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    memset(emitter->cache_used, 0, sizeof(emitter->cache_used));
    emitter->cache_clock = 0;
    emitter->cache_frozen = false;
+   emitter->cr0_field = -1;
 
    switch (block->end) {
    case WII_RECOMP_END_LIMIT:
@@ -2074,6 +2150,7 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
    emitter->optimise = 0;
    cache_clear(&emitter->cache);
    emitter->cache_frozen = false;
+   emitter->cr0_field = -1;
    emitter->chain_entry = 0;
    emitter->exit_count = 0;
 }

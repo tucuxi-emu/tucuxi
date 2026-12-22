@@ -54,7 +54,8 @@ static unsigned s_memory_calls;
 /* ::wii_recomp_ops.optimise for the blocks under test. */
 static uint32_t s_optimise;
 /* The values every test is run with: plain code, then each set of flags. */
-static const uint32_t k_optimise[] = { 0, WII_RECOMP_OPT_ALL };
+static const uint32_t k_optimise[] = { 0, WII_RECOMP_OPT_REGS,
+                                       WII_RECOMP_OPT_CR, WII_RECOMP_OPT_ALL };
 #define SAVED_CACHE 0x5AFE0000u /* plus the register number */
 
 typedef struct exec_side
@@ -1688,4 +1689,61 @@ WII_TEST(recomp_exec_blr_masks_the_low_bits_of_lr)
    wii_recomp_emitter emitter;
 
    differential(program, WII_ARRAY_SIZE(program), setup_odd_lr, 1, &emitter);
+}
+
+/* --- Conditional branches on the host's CR0 --- */
+
+static unsigned s_cr_case;
+
+static void
+setup_cr_branch(wii_cpu *cpu, wii_memory *memory)
+{
+   static const uint32_t values[] = { 0, 1, 0xFFFFFFFFu, 0x80000000u };
+   (void) memory;
+   cpu->gpr[3] = values[s_cr_case & 3u];
+   cpu->gpr[4] = 1;
+   cpu->gpr[6] = DATA_ADDR;
+   cpu->cr = (s_cr_case & 4u) ? 0xFFFFFFFFu : 0;
+   cpu->xer = (s_cr_case & 8u) ? 0x80000000u : 0;
+}
+
+/* Every bit and both senses, with what may stand between the compare and the
+ * branch: nothing, an add, a load (which clobbers host CR0), an mtcrf
+ * (which changes the field), and an interpreted crxor. */
+WII_TEST(recomp_exec_branch_after_compare_matches_interpreter)
+{
+   static const uint32_t between[] = {
+      0x60000000u, /* nop (ori r0,r0,0) */
+      0x7CA41A14u, /* add r5, r4, r3 */
+      0x80A60000u, /* lwz r5, 0(r6) */
+      0x7C8FF120u, /* mtcrf 0xFF, r4 */
+      0x4CC63182u, /* crxor 6,6,6 */
+   };
+   static const uint32_t compares[] = {
+      0x2C030000u, /* cmpwi cr0, r3, 0 */
+      0x2F030000u, /* cmpwi cr6, r3, 0 */
+      0x7C632215u, /* add. r3, r3, r4 */
+   };
+   wii_recomp_emitter emitter;
+
+   for (size_t c = 0; c < WII_ARRAY_SIZE(compares); c++) {
+      const unsigned field = c == 1 ? 6u : 0u;
+
+      for (size_t b = 0; b < WII_ARRAY_SIZE(between); b++) {
+         for (unsigned bit = 0; bit < 4; bit++) {
+            for (unsigned bo = 4; bo <= 12; bo += 8) {
+               const uint32_t program[] = {
+                  compares[c],
+                  between[b],
+                  0x40000040u | (bo << 21) | ((field * 4u + bit) << 16),
+               };
+
+               for (s_cr_case = 0; s_cr_case < 16; s_cr_case += 5) {
+                  differential(program, WII_ARRAY_SIZE(program),
+                               setup_cr_branch, 3, &emitter);
+               }
+            }
+         }
+      }
+   }
 }
