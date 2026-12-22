@@ -1006,6 +1006,60 @@ GX_TEST(frame_builder_does_not_merge_across_state_or_efb_copy)
    GX_CHECK(s_frame.copy_count == 1u && s_frame.copies[0].draw_index == 2u);
 }
 
+GX_TEST(frame_builder_builds_a_state_only_after_a_register_changed)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_fifo_callbacks callbacks;
+   init_merge_builder(&builder, &decoder, &callbacks);
+
+   stream s = { .length = 0 };
+   for (unsigned i = 0; i < 20; i++) {
+      s.length = 0;
+      put_list_primitive(&s, 0x80, 4, (float) i);
+      decode_more(&decoder, &s);
+   }
+   GX_CHECK(builder.states_built == 1u);
+
+   /* A matrix moves vertices; it is no part of the state. */
+   const uint8_t one[4] = { 0x3F, 0x80, 0x00, 0x00 };
+   gx_frame_builder_on_xf(&builder, 0x0000, one, 1);
+   s.length = 0;
+   put_list_primitive(&s, 0x80, 4, 0.0f);
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 1u);
+   GX_CHECK(s_frame.state_count == 1u && s_frame.draw_count == 1u);
+
+   /* The number of texgens is, though it is an XF register. */
+   const uint8_t texgens[4] = { 0, 0, 0, 1 };
+   gx_frame_builder_on_xf(&builder, GX_XF_NUM_TEXGENS, texgens, 1);
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 2u);
+   GX_CHECK(s_frame.state_count == 2u && s_frame.states[1].texcoords == 1u);
+
+   gx_frame_builder_on_bp(&builder, 0x40, 0x000017u); /* Z mode */
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 3u);
+   GX_CHECK(s_frame.state_count == 3u && s_frame.states[2].depth.test);
+   gx_frame_builder_on_bp(&builder, 0x40, 0x000017u); /* the same again */
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 3u);
+
+   /* One address holds a TEV colour and a constant in turn, each written as
+    * a pair of registers. */
+   gx_frame_builder_on_bp(&builder, GX_BP_TEV_REGISTER0, 0x000011u);
+   gx_frame_builder_on_bp(&builder, GX_BP_TEV_REGISTER0 + 1u, 0x000022u);
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 4u);
+   GX_CHECK(s_frame.state_count == 4u);
+
+   /* An empty frame has no state to use again. */
+   gx_frame_clear(&s_frame);
+   decode_more(&decoder, &s);
+   GX_CHECK(builder.states_built == 5u);
+   GX_CHECK(s_frame.state_count == 1u && s_frame.states[0].depth.test);
+}
+
 /* VAT 0 with direct XYZ F32 position, RGBA8 colour 0 and ST F32 texcoord 0,
  * and `texgens` texgens that all pass TEX0 through. */
 static void
