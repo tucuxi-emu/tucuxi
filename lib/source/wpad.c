@@ -156,6 +156,18 @@ update_gamepad_slot(wii_wpad *wpad)
    wii_wpad_set_pointer(wpad, 0, state.pointer, state.x, state.y);
 }
 
+/* The GamePad's HOME, for the real remote in slot 0: that remote's own HOME
+ * opens the Wii U's HOME Menu, so the guest would have none. */
+static uint32_t
+gamepad_home(void)
+{
+   OSLockMutex(&s_gamepad_lock);
+   const uint32_t home =
+      s_gamepad.present ? s_gamepad.remote.buttons & WII_WPAD_BUTTON_HOME : 0;
+   OSUnlockMutex(&s_gamepad_lock);
+   return home;
+}
+
 /* Per channel: whether a remote was there at the last poll, whether it was
  * asked for its Nunchuk's data, and the polls left before its camera is
  * asked for again. */
@@ -255,7 +267,8 @@ update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
             WPADExtensionType extension)
 {
    wii_wpad_set_connected(wpad, channel, true);
-   wii_wpad_set_buttons(wpad, channel, status->buttons);
+   wii_wpad_set_buttons(wpad, channel,
+                        status->buttons | (channel == 0 ? gamepad_home() : 0));
    WPADVec3D unit = { 0, 0, 0 };
    WPADGetAccGravityUnit((WPADChan) channel, WPAD_EXT_CORE, &unit);
    wii_wpad_set_accel(wpad, channel, scale_accel(status->acc.x, unit.x, WII_WPAD_ACCEL_1G),

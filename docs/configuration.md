@@ -67,6 +67,10 @@ D-pad, its touchscreen is always the pointer, and its HOME button belongs to
 the Wii U. Most programs exit with the Wii Remote's HOME, so keep `home` on
 some button.
 
+With a real Wii Remote connected, the program sees that remote instead of the
+GamePad, with one exception. The remote's HOME button opens the Wii U's HOME
+Menu, so the GamePad's button for `home` (TV) still works.
+
 ### Orientation
 
 `upright` is a Wii Remote that points at the TV. `sideways` is one held like a

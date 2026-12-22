@@ -46,7 +46,8 @@ semantic versioning once there is a release to version.
   held upright or sideways. `vm_test` writes one with the defaults when there
   is none, and reports mistakes in it in `vm_test.txt`. By default the left
   stick, L and ZL are now a Nunchuk's stick, C and Z, and the right stick is a
-  second D-pad (ADR 0017).
+  second D-pad (ADR 0017). The GamePad's TV button is also HOME for a real Wii
+  Remote, whose own HOME button opens the Wii U's menu.
 
 ### Changed
 

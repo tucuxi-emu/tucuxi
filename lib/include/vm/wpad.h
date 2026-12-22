@@ -65,7 +65,8 @@ vm_wpad_set_gamepad_map(const wii_pad_map *map);
  *
  * Call from the thread that reads the GamePad (VPADRead), once per new
  * sample. The next vm_wpad_poll() on the guest thread puts it in slot 0,
- * unless a real Wii Remote is connected on WPAD channel 0.
+ * unless a real Wii Remote is connected on WPAD channel 0; that one only gets
+ * the GamePad's HOME, since its own opens the Wii U's HOME Menu.
  *
  * - Buttons, D-pad and sticks, for the remote and its Nunchuk: as
  *   vm_wpad_set_gamepad_map() says. The GamePad's own HOME is left out: the
