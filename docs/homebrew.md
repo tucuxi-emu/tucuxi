@@ -29,32 +29,32 @@ description and controls. The survey will confirm it.
 | Program | Version | Tests | Source | Wii U rating |
 |---|---|---|---|---|
 | **Text and system** | | | | |
-| LibreShop | 0.2 | Console text, network, SD card writes | [GPL-3.0](https://github.com/OpenShopChannel/libreshop-client) | Works (0.3.0) |
+| LibreShop | 0.2 | Console text, network, SD card writes | [GPL-3.0](https://github.com/OpenShopChannel/libreshop-client) | Works (0.4.0-dev): downloads and installs apps |
 | BetterPii | 1.0.0 | Long integer computation, memory | [no licence given](https://github.com/dakotath/betterpii) | Works (0.2.1) |
 | WiiFractals | 1.0 | Floating point | [GPL-3.0](https://github.com/abdelali221/WiiFractals) | Usable (0.4.0-dev): draws correctly, at 23% of full speed |
 | Text-based Controller Test | 1.3 | Every button; Nunchuk and Classic Controller | [Apache-2.0](https://github.com/sctech-tr/tbct-wii) | Works (0.4.0-dev) |
 | **2D graphics** | | | | |
 | BounceWii | 1.0.0 | Simple textured drawing | [GPL-3.0](https://github.com/Greeg0/BounceWii) | Works (0.4.0-dev) |
 | Wii-Tac-Toe | 1.1.0 | GRRLIB menus and text | not found | Usable (0.4.0-dev): correct picture, slow with much text |
-| Wii Static | 1.0.0 | Very many small draws | not found | Starts (0.3.0): a frame every two seconds |
+| Wii Static | 1.0.0 | Very many small draws | not found | Usable (0.4.0-dev): correct picture, at 34% of full speed (21 frames per second) |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Usable (0.4.0-dev): plays well |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | Usable (0.4.0-dev): plays and saves; 70% of full speed on average, and it dropped some sound |
 | Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, at 72% of full speed |
 | GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | Usable (0.4.0-dev): at 61% of full speed |
-| 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | Usable (0.4.0-dev): nearly perfect picture, at 71% of full speed |
+| 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | Usable (0.4.0-dev): correct picture, at 71% of full speed; some parts are slow |
 | **Sound and complete 2D games** | | | | |
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.4.0-dev): plays with music, at 54% of full speed |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.4.0-dev): plays with sound, at 57% of full speed (30 frames per second) |
 | OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 96% of full speed over 7 minutes |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
-| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |
+| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but about one frame per second when last measured, before the latest speed changes |
 | WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | Usable (0.4.0-dev): plays with a real Wii Remote and Nunchuk, at 27% of full speed on average |
 | Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | - |
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Fifteen of the 20 meet the bar today, the number 0.4.0 needs, and none of
+Sixteen of the 20 meet the bar today, one more than 0.4.0 needs, and none of
 those crashed the console. Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
