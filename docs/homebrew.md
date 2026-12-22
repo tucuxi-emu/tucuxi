@@ -48,7 +48,7 @@ description and controls. The survey will confirm it.
 | OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 96% of full speed over 7 minutes |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
-| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but about one frame per second when last measured, before the latest speed changes |
+| ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but in a world it runs at 2-16% of full speed, too slow to play |
 | WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | Usable (0.4.0-dev): plays with a real Wii Remote and Nunchuk, at 27% of full speed on average |
 | Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | - |
 | **Emulators** | | | | |

@@ -125,6 +125,9 @@ Doxygen.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] Then the SPR and MSR moves, which are next in the reports.
+- [ ] Make ClassiCube playable: 2-16% of a Wii in a world on a Wii U, about
+      137,000 vertices a frame; publishing and drawing pictures take 55% of
+      the time, menu included.
 - [ ] Run `divw` natively: its helper takes 44% of the time in BetterPii on a
       Wii U (1.4 billion calls in 31 minutes, 7% of full speed).
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
