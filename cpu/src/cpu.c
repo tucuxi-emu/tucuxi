@@ -2236,6 +2236,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       const uint32_t mask = mask_mb_me(mb, me);
       const uint32_t rotated = rotate_left(cpu->gpr[rd], sh);
       cpu->gpr[ra] = (cpu->gpr[ra] & ~mask) | (rotated & mask);
+      if (instruction & 1u) {
+         cr_set0(cpu, cpu->gpr[ra]);
+      }
       break;
    }
 

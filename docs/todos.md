@@ -88,6 +88,9 @@ Doxygen.
 - [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
       323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
       core about 45% idle.
+- [x] Guest GPRs stay in host registers within a block (ADR 0009).
+- [ ] Measure the emitter's `optimise` flags on a Wii U; then consider caching
+      FPRs and shorter slow paths.
 - [ ] Profile again with device ticks only when due and the direct GX pipe
       path (`wii/pipe.h`); append inside
       the block only if pipe stores still cost much.

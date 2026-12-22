@@ -2404,3 +2404,22 @@ WII_TEST(cpu_mtfsfi_writes_one_field)
    WII_CHECK_U32((uint32_t) fixture.cpu.halt, (uint32_t) WII_HALT_NONE);
    fixture_free(&fixture);
 }
+
+/* rlwimi. records CR0 from the merged result, like rlwinm. does. */
+WII_TEST(cpu_rlwimi_record_sets_cr0)
+{
+   const uint32_t code[] = {
+      0x3860FFFFu, /* li r3, -1 */
+      0x38800000u, /* li r4, 0 */
+      0x50640001u, /* rlwimi. r4, r3, 0, 0, 0 (r4 = 0x80000000) */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x80000000u);
+   WII_CHECK_U32(fixture.cpu.cr >> 28, 0x8u); /* LT */
+
+   fixture_free(&fixture);
+}

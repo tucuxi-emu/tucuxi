@@ -190,6 +190,13 @@ checksum in 176,504 dispatches instead of 43.6 million block calls, about
 `0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
 integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
+Since 2026-12-21 a block caches guest GPRs in host r20-r29 and keeps the chain
+budget in r19. The context is complete at every helper call, fault and block
+exit, and each slow path records which registers are cached where it leaves and
+where it returns. `wii_recomp_ops.optimise` turns each shortcut off, and
+`WII_RECOMP_OPT` does so in `run_guest`. The contract for new emitter code is at
+the top of `recomp_emit.c`.
+
 The dispatcher still calls the tick before each chain, but vIOS runs only when
 `wii_ios_tick_due()`: a deadline, pending work, a register access (not the
 gather pipe), host input, a change of MSR[RI], or a cap of 100 us of guest

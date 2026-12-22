@@ -59,6 +59,9 @@ semantic versioning once there is a release to version.
 - Recompiled blocks run paired-single arithmetic, moves, merges and selects on
   the console's FPU, and `psq_l`/`psq_st` of floats in RAM as plain loads and
   stores. Compares, estimates and integer types stay with the interpreter.
+- Recompiled blocks keep guest GPRs and the chain budget in host registers and
+  branch on the host's CR0 after a compare: 15-31% fewer host instructions per
+  guest instruction in five programs, counted by `WII_RECOMP_SIM`.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
@@ -91,6 +94,8 @@ semantic versioning once there is a release to version.
   `fabs`, `fnabs` and `fsel`, which leave the FPSCR alone. `mtfsfi` works.
 - Paired-single moves, merges and `ps_sel` leave the FPSCR alone too, and the
   indexed `psq_lx`/`psq_stx` forms work with W=1 and with GQRs other than 0.
+- Interpreted `rlwimi.` sets CR0, and a recompiled `blr` ignores the low two
+  bits of LR.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

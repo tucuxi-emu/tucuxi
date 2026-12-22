@@ -82,6 +82,8 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
       .execute = (uint32_t) (uintptr_t) &wii_recomp_execute,
       .fp = (uint32_t) (uintptr_t) &wii_recomp_fp,
       .ram_table = (uint32_t) (uintptr_t) recomp->ram_table,
+      /* Zero restores the plain code, to rule the emitter's shortcuts out. */
+      .optimise = WII_RECOMP_OPT_ALL,
    };
    wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
                              (uint32_t) (uintptr_t) cpu->memory->mem1,
