@@ -128,6 +128,7 @@ link_slot(vm_recomp *recomp, uint32_t *slot, const vm_recomp_entry *target)
    if (wii_recomp_link_word((uint32_t) (uintptr_t) slot,
                             (uint32_t) (uintptr_t) target->chain, &word)) {
       *slot = word;
+      vm_codegen_dirty(recomp->codegen, slot, sizeof(*slot));
       recomp->stats.links++;
    }
 }
@@ -135,8 +136,8 @@ link_slot(vm_recomp *recomp, uint32_t *slot, const vm_recomp_entry *target)
 /**
  * @brief Link the new block's exits, and earlier exits that wait for it.
  *
- * Called while the code area is writable; vm_codegen_close flushes the
- * whole used range, so the older blocks' patched slots are covered.
+ * Called while the code area is writable; link_slot notes the older blocks'
+ * patched slots, so vm_codegen_close flushes them with the new block.
  */
 static void
 link_block(vm_recomp *recomp, vm_recomp_entry *entry,

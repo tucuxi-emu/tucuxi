@@ -28,6 +28,9 @@
 extern "C" {
 #endif
 
+/** @brief Written ranges remembered one by one; more merge into one. */
+#define VM_CODEGEN_RANGES 32u
+
 /** @brief A writable-then-executable code area. */
 typedef struct vm_codegen
 {
@@ -39,6 +42,10 @@ typedef struct vm_codegen
    uint32_t used;
    /** True between initialisation and @ref vm_codegen_seal. */
    bool writable;
+   /** Ranges (offsets) written since the area was last executable. */
+   struct { uint32_t start; uint32_t end; } dirty[VM_CODEGEN_RANGES];
+   /** Number of entries in ::dirty. */
+   uint32_t dirty_count;
 } vm_codegen;
 
 /**
@@ -66,6 +73,19 @@ void *
 vm_codegen_alloc(vm_codegen *codegen, size_t bytes, size_t alignment);
 
 /**
+ * @brief Note a change to code allocated earlier (a patched branch).
+ *
+ * @ref vm_codegen_alloc notes what it hands out; anything else written must
+ * be noted here, or the CPU may keep running the old instructions.
+ *
+ * @param codegen Writable codegen object.
+ * @param code    First byte changed, inside the area.
+ * @param bytes   Number of bytes changed.
+ */
+void
+vm_codegen_dirty(vm_codegen *codegen, const void *code, size_t bytes);
+
+/**
  * @brief Forget every allocation, so the area is reused from its start.
  * The caller must not run code from the area again until it has rewritten
  * it; the next @ref vm_codegen_close flushes and invalidates what was written.
@@ -89,6 +109,10 @@ vm_codegen_open(vm_codegen *codegen);
 
 /**
  * @brief Flush the written code and switch the area to executable.
+ *
+ * Only what was written since the last close is flushed and invalidated: the
+ * whole area takes longer with every block compiled, and evicts the code
+ * that is running from the caches.
  *
  * @param codegen Initialised codegen object.
  *

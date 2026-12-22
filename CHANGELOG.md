@@ -39,6 +39,8 @@ semantic versioning once there is a release to version.
 - Recompiled blocks load and store aligned RAM themselves, through a table of
   8 MiB pages, integer and scalar FP; only MMIO, unaligned and unmapped
   accesses call a helper.
+- Compiling a block flushes and invalidates the new code only, not all code
+  compiled so far.
 
 ### Fixed
 
