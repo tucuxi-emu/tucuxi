@@ -45,7 +45,7 @@ its description and controls. The survey will confirm it.
 | **Sound and complete 2D games** | | | | |
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | - |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | - |
-| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well, no sound |
+| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at half speed |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | - |

@@ -71,9 +71,10 @@ Doxygen.
       frame, so it probably draws its text one pixel at a time.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.
-- [ ] Listen to the stretched sound (`wii/audio_stretch.h`) on a Wii U. OpenHCL
-      was heard without it, but choppy: it runs at 55% of full speed. Also
-      Tetwiis, HOME Menu and back, and leaving the app.
+- [x] Play sound on a Wii U. OpenHCL, at half of full speed, was choppy until
+      its sound was stretched (`wii/audio_stretch.h`): 273 restarts in 78 s
+      became 12 in 57 s.
+- [ ] Listen to Tetwiis on a Wii U, and to the sound after the HOME Menu.
 - [ ] Emit `mulhw`, `mulhwu`, `rlwimi`, `sraw`, `extsh` and `extsb` natively:
       `mulhw` alone is 48% of OpenHCL's helper calls on a Wii U.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
