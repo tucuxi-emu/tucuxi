@@ -16,7 +16,9 @@
  *   followed by its value); 0x80F3D001 and the start PC boot the microcode.
  * - The init code __OSInitAudioSystem runs (DSPCSR DSPINIT cleared): greets
  *   with 0x80544348 when HALT is released.
- * - The booted microcode is taken to be AX, the SDK's audio microcode. It
+ * - A booted microcode that is one of libogc's mixers, ASND or AESND, greets
+ *   with 0xDCD10000 and is carried out by ::wii_dsp_mixer.
+ * - Any other is taken to be AX, the SDK's audio microcode. It
  *   greets with DSP_INIT (0xDCD10000), answers resume (0xCDD10000) with
  *   0xDCD10001, answers a command list (0xBABExxxx, then its address) with
  *   DSP_YIELD (0xDCD10002) ::WII_DSP_YIELD_DELAY timebase ticks later, and
@@ -39,6 +41,7 @@
 #pragma once
 
 #include "wii/ax.h"
+#include "wii/dsp_mixer.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
 #include "wii/types.h"
@@ -64,13 +67,16 @@ extern "C" {
 /** @brief Timebase ticks from a command list to AX's yield mail: Dolphin's
  *  160,000 CPU cycles (some games hang when it comes sooner). */
 #define WII_DSP_YIELD_DELAY 13333u
+/** @brief Timebase ticks a homebrew mixer takes to answer a command. */
+#define WII_DSP_MIXER_DELAY 1000u
 
 /** @brief What the DSP is running. */
 typedef enum wii_dsp_program
 {
    WII_DSP_ROM = 0, /**< Boot ROM: microcode upload protocol. */
    WII_DSP_INIT,    /**< __OSInitAudioSystem's init code. */
-   WII_DSP_AX       /**< A booted microcode, taken to be AX. */
+   WII_DSP_AX,      /**< A booted microcode, taken to be AX. */
+   WII_DSP_MIXER    /**< A booted microcode that is ASND or AESND. */
 } wii_dsp_program;
 
 /**
@@ -113,6 +119,8 @@ typedef struct wii_dsp
    uint32_t ucode_crc;
    /** AX mixer state and the selected parameter-block layout. */
    wii_ax ax;
+   /** The homebrew mixer, when one is running. */
+   wii_dsp_mixer mixer;
    /** Mail for the CPU, oldest first; the first is in the mailbox once
     *  ready. */
    wii_dsp_mail mails[WII_DSP_MAILS];

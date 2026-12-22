@@ -17,6 +17,10 @@ semantic versioning once there is a release to version.
   touchscreen: touch the picture to point there, or beside it to point away
   (ADR 0014). R and ZR are now also A and B. `run_guest` takes
   `WII_WPAD_POINTER=<x>,<y>`.
+- Homebrew's sound programs. libogc's two DSP mixers, ASND and AESND, are
+  emulated (ADR 0015), so voices play, end and call back as they should.
+  Tetwiis no longer hangs on Play. Nothing is heard on the Wii U yet;
+  `run_guest` records the sound with `WII_AUDIO_DUMP=<file.wav>`.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 

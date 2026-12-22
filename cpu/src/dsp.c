@@ -42,6 +42,10 @@
 #define TB_HZ 60750000ull
 #define AICR_RATE 0x40u /* audio DMA: set for 32 kHz, clear for 48 kHz */
 
+#define MIXER_INIT    0xDCD10000u
+#define MIXER_DONE    0xDCD10004u
+#define MIXER_ENDED   0xDCD10003u
+
 static uint64_t
 now(const wii_dsp *dsp)
 {
@@ -203,6 +207,12 @@ rom_mail(wii_dsp *dsp, uint32_t mail)
       break;
    case ROM_BOOT:
       dsp->ucode_crc = dsp->memory ? ector_crc(dsp->memory, dsp->rom_address, dsp->rom_length) : 0;
+      if (wii_dsp_mixer_identify(&dsp->mixer, dsp->memory, dsp->rom_address,
+                                 dsp->rom_length)) {
+         dsp->program = WII_DSP_MIXER;
+         push_mail(dsp, MIXER_INIT, true, 0);
+         break;
+      }
       wii_ax_set_crc(&dsp->ax, dsp->ucode_crc, wii_ax_ucode(dsp->ucode_crc));
       wii_ax_reset(&dsp->ax);
       dsp->program = WII_DSP_AX;
@@ -234,6 +244,26 @@ ax_mail(wii_dsp *dsp, uint32_t mail)
    }
 }
 
+static void
+mixer_mail(wii_dsp *dsp, uint32_t mail)
+{
+   if (mail == AX_RESET && !dsp->mixer.address_next) {
+      enter_rom(dsp);
+      push_mail(dsp, ROM_GREETING, false, 0);
+      return;
+   }
+   switch (wii_dsp_mixer_mail(&dsp->mixer, dsp->memory, mail)) {
+   case WII_DSP_MIXER_DONE:
+      push_mail(dsp, MIXER_DONE, true, WII_DSP_MIXER_DELAY);
+      break;
+   case WII_DSP_MIXER_ENDED:
+      push_mail(dsp, MIXER_ENDED, true, 0);
+      break;
+   default:
+      break;
+   }
+}
+
 /* The DSP takes a mail from the CPU as soon as its low half is written. */
 static void
 mail_to_dsp(wii_dsp *dsp)
@@ -245,6 +275,8 @@ mail_to_dsp(wii_dsp *dsp)
       rom_mail(dsp, mail);
    } else if (dsp->program == WII_DSP_AX) {
       ax_mail(dsp, mail);
+   } else if (dsp->program == WII_DSP_MIXER) {
+      mixer_mail(dsp, mail);
    }
 }
 

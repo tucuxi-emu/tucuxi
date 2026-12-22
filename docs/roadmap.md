@@ -29,10 +29,10 @@ retail software needs, and is easier to debug.
 2. **Graphics.** Culling, which is written but off until the `gx_cull`
    fixture has run on a Wii U; then logic operations and EFB copies used as
    textures.
-3. **Sound.** Nothing is played yet, and only Nintendo's AX is emulated.
-   Homebrew loads its own DSP programs (five different ones in seven listed
-   programs), so this needs an ADR first. It is more than silence: Tetwiis
-   waits for its music to stop and never starts a game.
+3. **Sound.** Nintendo's AX and homebrew's ASND and AESND are emulated
+   ([ADR 0015](decisions/0015-homebrew-dsp-mixers.md)), which covers the
+   listed programs seen to load a DSP program. Playing the result on the Wii
+   U comes next.
 4. **Input.** The pointer and acceleration (done for the GamePad), then the gyroscope as a Wii MotionPlus, the Nunchuk and the Classic
    Controller.
 5. **LibreShop.** Version 0.3's network configuration, and downloads that end

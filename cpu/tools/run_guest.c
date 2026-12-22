@@ -934,6 +934,11 @@ main(int argc, char **argv)
              dsp.ax.running_voices, dsp.ax.mixed_voices, dsp.ax.input_peak,
              dsp.ax.nonzero_inputs, dsp.ax.sample_address,
              dsp.ax.sample_format_seen);
+      if (dsp.mixer.kind != WII_DSP_MIXER_NONE) {
+         printf("dsp: mixer=%s voices=%u outputs=%u unknown=%u peak=%u\n",
+                dsp.mixer.kind == WII_DSP_MIXER_ASND ? "asnd" : "aesnd", dsp.mixer.voices,
+                dsp.mixer.outputs, dsp.mixer.unknown, dsp.mixer.peak);
+      }
       audio_dump_close(&dump);
       const char *xfb_path = getenv("WII_XFB_DUMP");
       if (xfb_path && have_picture) {
