@@ -81,7 +81,10 @@ Doxygen.
       MIPS and from about half to 73% of full speed.
 - [x] Scalar floating point runs on the host FPU (ADR 0009): 80% fewer helper
       instructions in Tetwiis on the host.
-- [ ] Run `fp_probe` on a Wii U, then measure OpenHCL and Tetwiis there.
+- [x] Run `fp_probe` on a Wii U: the native forms work (ADR 0009).
+- [ ] Measure OpenHCL and Tetwiis on a Wii U with native floating point.
+- [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
+      mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
 - [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,
       `ps_muls0`, ...), which are next in the reports.
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to

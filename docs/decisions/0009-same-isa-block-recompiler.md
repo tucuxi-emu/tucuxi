@@ -217,7 +217,22 @@ into a host register without changing ps0.
 
 `tools/wiiuprogs/fp_probe` compares every native operation with the
 interpreter on hardware over a corpus of operands, all rounding modes and both
-NI settings. It has not been run yet.
+NI settings. On a retail Wii U (2026-12-21) every operation ran and C code's
+FPSCR mode was kept. `fsel`, `fmr`, `fneg`, `fabs`, `fnabs` and the CR results
+of `fcmpu`/`fcmpo` matched in every case. The arithmetic and conversions
+differed in part; the examples in the report trace to the interpreter:
+
+- it ignores the guest's rounding mode and NI bit (C code on the Wii U runs
+  with NI set, so denormals became zero there);
+- singles are rounded twice, and `fmuls` and the fused forms do not round
+  the C operand to 25 bits first, as this FPU does (1/3 times 1 gives
+  0x3EAAAAAA, not 0x3EAAAAAB);
+- `fnmadd` and `fnmsub` negate a NaN, NaN operands of the fused forms are
+  taken in the wrong order, and `fctiw` of a NaN gives 0, not 0x80000000;
+- FX, FR and FI are not modelled.
+
+The report holds counts and one example for each operation and NI setting,
+not every difference.
 
 ## Codegen probe result (2026-12-14)
 
