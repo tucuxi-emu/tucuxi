@@ -41,6 +41,12 @@ semantic versioning once there is a release to version.
   in or pulled out. On the Wii U it comes from a real Nunchuk. `run_guest`
   takes `WII_WPAD_NUNCHUK=<x>,<y>[,<buttons>[,<n>]]`. WiiDoom can be played
   with it on the host.
+- A [settings file](docs/configuration.md), `sd:/wiiu/vm/config.ini`, that
+  says what the GamePad's buttons and sticks do, and whether the Wii Remote is
+  held upright or sideways. `vm_test` writes one with the defaults when there
+  is none, and reports mistakes in it in `vm_test.txt`. By default the left
+  stick, L and ZL are now a Nunchuk's stick, C and Z, and the right stick is a
+  second D-pad (ADR 0017).
 
 ### Changed
 

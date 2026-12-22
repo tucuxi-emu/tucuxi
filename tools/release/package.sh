@@ -123,6 +123,7 @@ unzip -q "$out/downloads/libreshop-$libreshop_version.zip" -d "$stage/wiiu/vm/sd
 
 docs="$stage/wiiu/vm/docs"
 cp "$repo/docs/install.md" "$docs/README.md"
+cp "$repo/docs/configuration.md" "$docs/configuration.md"
 cp "$repo/LICENSE" "$docs/LICENSE"
 cp "$repo/THIRD_PARTY.md" "$docs/THIRD_PARTY.md"
 cp "$out/downloads/libreshop-client-$libreshop_version-source.tar.gz" "$docs/sources/"

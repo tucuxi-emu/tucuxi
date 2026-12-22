@@ -64,6 +64,7 @@ target_compile_options(tucuxi_wii PRIVATE -Wall)
 add_library(tucuxi_vm STATIC
 	source/audio.c
 	source/codegen.c
+	source/config.c
 	source/file.c
 	source/launch.c
 	source/machine.c

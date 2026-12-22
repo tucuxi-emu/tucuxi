@@ -1,0 +1,45 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file config.h
+ * @brief The user's settings file on the SD card (ADR 0017).
+ */
+#pragma once
+
+#include "wii/config.h"
+
+/** @brief The settings file, relative to the SD card's mount path. */
+#define VM_CONFIG_FILE "/wiiu/vm/config.ini"
+
+/** @brief What vm_config_load() found. */
+typedef enum vm_config_status
+{
+   VM_CONFIG_LOADED = 0,  /**< The file was read; see its warnings. */
+   VM_CONFIG_CREATED,     /**< There was none; one with the defaults is there now. */
+   VM_CONFIG_NOT_CREATED, /**< There was none, and it could not be written. */
+   VM_CONFIG_UNREADABLE   /**< There is something, but it could not be read. */
+} vm_config_status;
+
+/**
+ * @brief Read VM_CONFIG_FILE, or write one with the defaults if there is none.
+ *
+ * The SD card must be mounted and sd:/wiiu/vm exist
+ * (vm_machine_attach_sd_card() makes it). A file that exists is never written
+ * to, whatever it holds.
+ *
+ * @param[out] config   Receives the settings: the defaults, except for what
+ *                      the file changes.
+ * @param[out] warnings Receives the file's mistakes.
+ *
+ * @return What was found; @p config is usable in every case.
+ */
+vm_config_status
+vm_config_load(wii_config *config, wii_config_warnings *warnings);
+
+/**
+ * @brief A short name for a status, for logs and reports.
+ *
+ * @param status What vm_config_load() returned.
+ * @return A static string without spaces.
+ */
+const char *
+vm_config_status_name(vm_config_status status);

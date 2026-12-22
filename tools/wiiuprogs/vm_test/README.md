@@ -55,6 +55,14 @@ is the guest's Wii Remote HOME. A `threads` line says where the guest
 thread's time went: `frame_ms` inside the interpreter loop, then waiting for
 a free handoff slot, copying frames (microseconds) and the log callback.
 
+## Settings
+
+`vm_test` reads `sd:/wiiu/vm/config.ini` once, before the guest starts, and
+writes it with the defaults when it is missing
+([docs/configuration.md](../../../docs/configuration.md)). The `config` lines in
+`vm_test.txt` show whether the file was read, the settings in use and any
+mistakes with their line numbers.
+
 ## Shader compile benchmark
 
 Built with CafeGLSL (the build image has it), `vm_test` also measures the

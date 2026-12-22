@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vm/wpad.h"
 
-#include <math.h>
 #include <string.h>
 
 #include <coreinit/mutex.h>
@@ -15,8 +14,7 @@ static bool s_ready;
 typedef struct gamepad_state
 {
    bool present;
-   uint32_t buttons;   /* WII_WPAD_BUTTON_* */
-   int16_t accel[3];   /* the Wii Remote's axes and units */
+   wii_pad_remote remote;
    bool pointer;       /* the remote points at the screen */
    float x, y;         /* where: 0 to 1 */
    uint32_t sequence;  /* counts the updates */
@@ -27,44 +25,47 @@ static gamepad_state s_gamepad;
 /* The update slot 0 already shows, or 0 (guest thread). */
 static uint32_t s_gamepad_shown;
 
+/* What the GamePad's buttons and sticks do, and the directions its sticks hold
+ * (the thread that reads the GamePad). */
+static wii_pad_map s_gamepad_map;
+static wii_pad_memory s_gamepad_memory;
+
 static uint32_t
-map_gamepad(uint32_t hold)
+gamepad_buttons(uint32_t hold)
 {
-   static const struct
-   {
-      uint32_t vpad;
-      uint32_t wii;
-   } map[] = {
-      { VPAD_BUTTON_LEFT, WII_WPAD_BUTTON_LEFT },
-      { VPAD_BUTTON_RIGHT, WII_WPAD_BUTTON_RIGHT },
-      { VPAD_BUTTON_UP, WII_WPAD_BUTTON_UP },
-      { VPAD_BUTTON_DOWN, WII_WPAD_BUTTON_DOWN },
-      { VPAD_BUTTON_A, WII_WPAD_BUTTON_A },
-      { VPAD_BUTTON_B, WII_WPAD_BUTTON_B },
-      { VPAD_BUTTON_X, WII_WPAD_BUTTON_1 },
-      { VPAD_BUTTON_Y, WII_WPAD_BUTTON_2 },
-      { VPAD_BUTTON_PLUS, WII_WPAD_BUTTON_PLUS },
-      { VPAD_BUTTON_MINUS, WII_WPAD_BUTTON_MINUS },
-      { VPAD_BUTTON_TV, WII_WPAD_BUTTON_HOME },
-      /* Within reach while a thumb is on the touchscreen. */
-      { VPAD_BUTTON_R, WII_WPAD_BUTTON_A },
-      { VPAD_BUTTON_ZR, WII_WPAD_BUTTON_B },
+   static const uint32_t vpad[WII_PAD_BUTTON_COUNT] = {
+      [WII_PAD_A] = VPAD_BUTTON_A,
+      [WII_PAD_B] = VPAD_BUTTON_B,
+      [WII_PAD_X] = VPAD_BUTTON_X,
+      [WII_PAD_Y] = VPAD_BUTTON_Y,
+      [WII_PAD_L] = VPAD_BUTTON_L,
+      [WII_PAD_R] = VPAD_BUTTON_R,
+      [WII_PAD_ZL] = VPAD_BUTTON_ZL,
+      [WII_PAD_ZR] = VPAD_BUTTON_ZR,
+      [WII_PAD_PLUS] = VPAD_BUTTON_PLUS,
+      [WII_PAD_MINUS] = VPAD_BUTTON_MINUS,
+      [WII_PAD_TV] = VPAD_BUTTON_TV,
+      [WII_PAD_LEFT_STICK_CLICK] = VPAD_BUTTON_STICK_L,
+      [WII_PAD_RIGHT_STICK_CLICK] = VPAD_BUTTON_STICK_R,
    };
    uint32_t buttons = 0;
-   for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-      if ((hold & map[i].vpad) != 0) {
-         buttons |= map[i].wii;
+   for (unsigned i = 0; i < WII_PAD_BUTTON_COUNT; i++) {
+      if ((hold & vpad[i]) != 0) {
+         buttons |= 1u << i;
       }
    }
    return buttons;
 }
 
-static int16_t
-to_accel(float g)
+static uint32_t
+gamepad_dpad(uint32_t hold)
 {
-   const float limit = 5.0f; /* the remote's ten bits saturate here */
-   const float clamped = g > limit ? limit : (g < -limit ? -limit : g);
-   return (int16_t) lrintf(clamped * (float) WII_WPAD_ACCEL_1G);
+   uint32_t directions = 0;
+   directions |= (hold & VPAD_BUTTON_LEFT) != 0 ? WII_WPAD_BUTTON_LEFT : 0;
+   directions |= (hold & VPAD_BUTTON_RIGHT) != 0 ? WII_WPAD_BUTTON_RIGHT : 0;
+   directions |= (hold & VPAD_BUTTON_UP) != 0 ? WII_WPAD_BUTTON_UP : 0;
+   directions |= (hold & VPAD_BUTTON_DOWN) != 0 ? WII_WPAD_BUTTON_DOWN : 0;
+   return directions;
 }
 
 /* A touch on the picture moves the pointer there, and it stays when the
@@ -89,6 +90,13 @@ update_pointer(gamepad_state *state, const VPADTouchData *raw, const vm_rect *pi
 }
 
 void
+vm_wpad_set_gamepad_map(const wii_pad_map *map)
+{
+   s_gamepad_map = *map;
+   memset(&s_gamepad_memory, 0, sizeof(s_gamepad_memory));
+}
+
+void
 vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture)
 {
    if (!s_ready) {
@@ -97,16 +105,22 @@ vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture)
    gamepad_state next = s_gamepad; /* only this thread writes it */
    next.present = status != NULL;
    if (status) {
-      next.buttons = map_gamepad(status->hold);
       /* VPAD's axes, as KPAD's: x to the right, y out of the screen's back,
-       * z towards the player. The remote's: x to the left, y towards its
-       * front, z out of its buttons; at rest it reads +1 g upwards. */
-      next.accel[0] = to_accel(-status->accelerometer.acc.x);
-      next.accel[1] = to_accel(status->accelerometer.acc.z);
-      next.accel[2] = to_accel(-status->accelerometer.acc.y);
+       * z towards the player. An upright remote's: x to the left, y towards
+       * its front, z out of its buttons; at rest it reads +1 g upwards. */
+      const wii_pad_state pad = {
+         .buttons = gamepad_buttons(status->hold),
+         .dpad = gamepad_dpad(status->hold),
+         .stick = { { status->leftStick.x, status->leftStick.y },
+                    { status->rightStick.x, status->rightStick.y } },
+         .accel = { -status->accelerometer.acc.x, status->accelerometer.acc.z,
+                    -status->accelerometer.acc.y },
+      };
+      wii_pad_map_apply(&s_gamepad_map, &pad, &s_gamepad_memory, &next.remote);
       update_pointer(&next, &status->tpNormal, picture);
    } else {
       next.pointer = false;
+      memset(&s_gamepad_memory, 0, sizeof(s_gamepad_memory));
    }
    next.sequence = next.sequence + 1u ? next.sequence + 1u : 1u;
    OSLockMutex(&s_gamepad_lock);
@@ -130,8 +144,14 @@ update_gamepad_slot(wii_wpad *wpad)
    if (!state.present) {
       return;
    }
-   wii_wpad_set_buttons(wpad, 0, state.buttons);
-   wii_wpad_set_accel(wpad, 0, state.accel[0], state.accel[1], state.accel[2]);
+   const wii_pad_remote *remote = &state.remote;
+   wii_wpad_set_buttons(wpad, 0, remote->buttons);
+   wii_wpad_set_accel(wpad, 0, remote->accel[0], remote->accel[1], remote->accel[2]);
+   if (remote->nunchuk_connected) {
+      wii_wpad_set_nunchuk(wpad, 0, &remote->nunchuk);
+   } else {
+      wii_wpad_set_extension(wpad, 0, WII_WPAD_EXT_NONE, 0);
+   }
    wii_wpad_set_pointer(wpad, 0, state.pointer, state.x, state.y);
 }
 
@@ -155,6 +175,9 @@ vm_wpad_init(wii_wpad *wpad)
    OSInitMutex(&s_gamepad_lock);
    memset(&s_gamepad, 0, sizeof(s_gamepad));
    s_gamepad_shown = 0;
+   wii_pad_map map;
+   wii_pad_map_defaults(&map);
+   vm_wpad_set_gamepad_map(&map);
    memset(s_remote, 0, sizeof(s_remote));
    WPADInit();
    for (unsigned channel = 0; channel < 4; channel++) {

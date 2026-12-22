@@ -132,6 +132,11 @@ Doxygen.
       redrew both screens each refresh even without a new frame: 22.7 s of
       409 s with OpenHCL. It now skips the redraw when nothing changed.
 - [ ] Measure `draw_ms` again on a Wii U.
+- [x] A settings file for the GamePad's buttons, sticks and orientation
+      (ADR 0017), tested on the host.
+- [ ] Try the settings file on a Wii U: that it is created, read from the
+      launcher too, and that sideways tilt feels right.
+- [ ] Settings for one program, so that one can do without the Nunchuk.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

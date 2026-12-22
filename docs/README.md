@@ -13,6 +13,8 @@ from it.
 - [Installing and using Tucuxi](install.md) — the release package, the
   menu, adding homebrew; also shipped in every release as
   `wiiu/vm/docs/README.md`.
+- [Settings](configuration.md) — `sd:/wiiu/vm/config.ini`: what the GamePad's
+  buttons and sticks do; shipped beside the guide above.
 - [Releases](releases/README.md) — the package format and how to build it.
 - [Testing on a Wii U](hardware-testing.md) — running `vm_test`, reference
   results and what to report.
