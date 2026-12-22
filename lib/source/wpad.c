@@ -235,7 +235,8 @@ is_nunchuk(WPADExtensionType extension)
 }
 
 /* Whether the camera sees a dot. Its basic format, the one that fits beside a
- * Nunchuk's data, has no sizes, so there the position has to tell. */
+ * Nunchuk's data, has no sizes, so there the position has to tell: a Wii U
+ * gives (0, 767) for a dot that is not there. */
 static bool
 dot_visible(const WPADIRDot *dot, bool sized)
 {
@@ -243,8 +244,10 @@ dot_visible(const WPADIRDot *dot, bool sized)
       return false;
    }
    return dot->pixels != 0 ||
-          (!sized && (dot->pos.x != 0 || dot->pos.y != 0) &&
-           dot->pos.x < WII_WPAD_IR_WIDTH - 1 && dot->pos.y < WII_WPAD_IR_HEIGHT);
+          (!sized && dot->pos.x < WII_WPAD_IR_WIDTH - 1 &&
+           dot->pos.y < WII_WPAD_IR_HEIGHT &&
+           (dot->pos.x != 0 ||
+            (dot->pos.y != 0 && dot->pos.y != WII_WPAD_IR_HEIGHT - 1)));
 }
 
 static void
@@ -348,7 +351,9 @@ vm_wpad_poll(wii_wpad *wpad)
       s_remote[channel].polls++;
       s_remote[channel].extension = (int) extension;
       s_remote[channel].format = (int) WPADGetDataFormat((WPADChan) channel);
-      s_remote[channel].dot = status.core.ir[0];
+      if (wpad->slots[channel].ir_valid || s_remote[channel].dot_polls == 0) {
+         s_remote[channel].dot = status.core.ir[0];
+      }
       s_remote[channel].dot_polls += wpad->slots[channel].ir_valid ? 1u : 0u;
       if (nunchuk && s_remote[channel].format == WPAD_FMT_NUNCHUK_ACC_DPD) {
          s_remote[channel].nunchuk_polls++;
