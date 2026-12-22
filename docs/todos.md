@@ -69,8 +69,11 @@ Doxygen.
 - [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the
       CPU 99% busy. It averages 3 million instructions and 4,000 GX points a
       frame, so it probably draws its text one pixel at a time.
-- [ ] Check the pointer and acceleration on a Wii U with `wpad_test`: the
-      GamePad's axes, and a real remote's acceleration and infrared dots.
+- [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
+      with `wpad_test`; the GamePad's touch and tilt work.
+- [ ] libogc's ASND DSP program (CRC `CC2FD441`), or an answer to it that
+      keeps time: without one a voice never uses up its samples, and a
+      program that waits for its music hangs (Tetwiis). ADR first.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

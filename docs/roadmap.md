@@ -31,9 +31,9 @@ retail software needs, and is easier to debug.
    textures.
 3. **Sound.** Nothing is played yet, and only Nintendo's AX is emulated.
    Homebrew loads its own DSP programs (five different ones in seven listed
-   programs), so this needs an ADR first.
-4. **Input.** The pointer and acceleration (written, to be checked on a Wii
-   U), then the gyroscope as a Wii MotionPlus, the Nunchuk and the Classic
+   programs), so this needs an ADR first. It is more than silence: Tetwiis
+   waits for its music to stop and never starts a game.
+4. **Input.** The pointer and acceleration (done for the GamePad), then the gyroscope as a Wii MotionPlus, the Nunchuk and the Classic
    Controller.
 5. **LibreShop.** Version 0.3's network configuration, and downloads that end
    with a reset.
@@ -107,8 +107,8 @@ floating point and paired singles.
 
 **Goal:** a guest program's own WPAD code (libogc's, and later a game's)
 reads a Wii Remote. Buttons work on a Wii U, from the GamePad or a
-real Wii Remote. The pointer and acceleration work on the host VM and are to
-be checked on a Wii U; the gyroscope and extensions do not work yet.
+real Wii Remote. The pointer and acceleration work too, from the GamePad's
+touchscreen and tilt; the gyroscope and extensions do not yet.
 
 **Exit criterion:** a libogc program reads buttons, the accelerometer and IR
 from a Wii Remote or the GamePad through `WPAD_ReadPending` on a Wii U.
