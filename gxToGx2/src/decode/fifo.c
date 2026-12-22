@@ -72,6 +72,7 @@ gx_fifo_decoder_init(gx_fifo_decoder *decoder, const gx_fifo_callbacks *callback
    decoder->command_count = 0;
    decoder->max_commands = 0;
    decoder->wanted = 0;
+   memset(decoder->formats, 0, sizeof(decoder->formats));
    return true;
 }
 
@@ -91,7 +92,10 @@ decode_primitive(gx_fifo_decoder *decoder,
    command.primitive = (uint8_t)((bytes[0] & PRIMITIVE_MASK) >> PRIMITIVE_SHIFT);
    command.vat = (uint8_t)(bytes[0] & VAT_MASK);
    command.count = (uint16_t)read_be16(&bytes[1]);
-   command.vertex_size = gx_cp_vertex_size(&decoder->cp, command.vat);
+   gx_vertex_format *format = &decoder->formats[command.vat];
+   gx_vertex_format_update(format, &decoder->cp, command.vat);
+   command.vertex_size = format->size;
+   command.format = format;
 
    if (command.vertex_size == 0 && command.count != 0) {
       return (uint32_t)-1;

@@ -16,6 +16,7 @@
 #include <stdint.h>
 
 #include "gx/cp_state.h"
+#include "gx/vertex.h"
 
 struct gx_fifo_decoder;
 
@@ -56,6 +57,8 @@ typedef struct gx_primitive_command {
    uint8_t vat;        /**< Vertex attribute table used by the vertex bytes. */
    uint16_t count;     /**< Number of vertices that follow. */
    uint32_t vertex_size; /**< Bytes per vertex in this command. */
+   /** The vertices' layout, valid during the callback; NULL if not known. */
+   const gx_vertex_format *format;
 } gx_primitive_command;
 
 /** Result a display-list callback returns. */
@@ -117,6 +120,7 @@ struct gx_fifo_decoder {
     *  opcode; 0 when it stopped for anything else. A streaming consumer need
     *  not try again before it holds that many bytes. */
    uint32_t wanted;
+   gx_vertex_format formats[GX_VAT_COUNT]; /**< Each VAT's layout, when last used. */
 };
 
 /** @see gx_fifo_decoder (declared above as an incomplete type). */

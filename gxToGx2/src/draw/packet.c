@@ -230,6 +230,8 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->tlut_copies = 0;
    builder->tlut_failures = 0;
    builder->last_tlut_offset = 0;
+   builder->state_current = false;
+   builder->states_built = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
    gx_frame_clear(frame);
@@ -312,10 +314,22 @@ void
 gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
 {
    gx_frame_builder *builder = user;
-   if (builder && command == GX_BP_TEX_INVALIDATE) {
+   if (!builder) {
+      return;
+   }
+   if (command == GX_BP_TEX_INVALIDATE) {
       builder->texture_invalidates++;
    }
-   if (builder && gx_bp_load(&builder->bp, command, value)) {
+   const uint32_t before = builder->bp.regs[command];
+   const bool action = gx_bp_load(&builder->bp, command, value);
+   /* The TEV registers are write-through: one address holds a colour and a
+    * constant in turn, so an equal value can still change the state. */
+   if (builder->bp.regs[command] != before ||
+       (command >= GX_BP_TEV_REGISTER0 &&
+        command < GX_BP_TEV_REGISTER0 + 2u * GX_TEV_REGISTERS)) {
+      builder->state_current = false;
+   }
+   if (action) {
       if (command == GX_BP_TLUT_LOAD) {
          copy_tlut(builder);
       }
@@ -369,6 +383,10 @@ gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsi
    gx_frame_builder *builder = user;
    if (builder) {
       gx_xf_load(&builder->xf, address, values, count);
+      /* Matrices and lights lie below the registers. */
+      if ((uint32_t) address + count > GX_XF_REGISTER_BASE) {
+         builder->state_current = false;
+      }
    }
 }
 
@@ -604,12 +622,18 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
  * otherwise a new entry. There is always room: at most one per draw.
  * Sets *same when the previous entry was reused. */
 static uint32_t
-draw_state_index(const gx_frame_builder *builder, gx_frame *frame, bool *same)
+draw_state_index(gx_frame_builder *builder, gx_frame *frame, bool *same)
 {
+   if (builder->state_current && frame->state_count > 0) {
+      *same = true;
+      return frame->state_count - 1u;
+   }
    gx_draw_state state;
    uint8_t record[GX_PACKET_STATE_SIZE];
    gx_frame_builder_state(builder, &state);
+   builder->states_built++;
    encode_state(&state, record);
+   builder->state_current = true;
    *same = frame->state_count > 0 &&
            memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0;
    if (*same) {
@@ -683,14 +707,20 @@ gx_frame_builder_on_primitive(void *user,
    const gx_cp_state *cp = &builder->decoder->cp;
    const uint32_t first = frame->vertex_count;
    const uint32_t texcoord_first = frame->texcoord_count;
+   gx_vertex_format built = { .built = false };
+   const gx_vertex_format *format = command->format;
+   if (!format) {
+      gx_vertex_format_update(&built, cp, command->vat);
+      format = &built;
+   }
    bool transformed = true;
    bool texgen_unsupported = false;
    for (uint32_t i = 0; i < command->count; i++) {
       gx_vertex vertex;
       const gx_vertex_status status =
-         gx_vertex_decode_indexed(cp, command->vat, vertices + i * command->vertex_size,
-                                  command->vertex_size, builder->memory_read,
-                                  builder->memory_user, &vertex);
+         gx_vertex_decode_format(format, cp, command->vat, vertices + i * command->vertex_size,
+                                 command->vertex_size, builder->memory_read,
+                                 builder->memory_user, &vertex);
       if (status != GX_VERTEX_OK) {
          /* Roll back: the draw is all or nothing. */
          frame->vertex_count = first;
@@ -745,6 +775,7 @@ gx_frame_builder_on_primitive(void *user,
       /* No room for a draw of its own: undo the state entry and vertices. */
       if (last && !same) {
          frame->state_count--;
+         builder->state_current = false;
       }
       frame->vertex_count = first;
       frame->texcoord_count = texcoord_first;
