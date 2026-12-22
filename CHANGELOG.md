@@ -140,6 +140,9 @@ semantic versioning once there is a release to version.
   (`0x80003108`), which was 0.
 - Time that current libogc's idle thread spends napping (`mtmsr` with POW) is
   skipped, as the older `b .` loop's is.
+- A picture ends when it is copied to the XFB, no longer at every draw done. A
+  program that waits for the GPU between its draws showed only part of its
+  picture (240p Test Suite: the last quad).
 
 ## [0.3.0] - 2026-12-21 (preview)
 

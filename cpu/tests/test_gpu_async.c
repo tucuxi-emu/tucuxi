@@ -305,6 +305,7 @@ run_frames(uint32_t ring_size)
          pipe_triangle(f);
          wii_gpu_service(&f->gpu);
       }
+      pipe_bp(f, 0x52004000u); /* GX_CopyDisp */
       pipe_bp(f, 0x45000002u);
       unsigned polls = 0;
       while (!(f->irq.flags & WII_GPU_PI_PE_FINISH) && polls++ < 100000000u) {
