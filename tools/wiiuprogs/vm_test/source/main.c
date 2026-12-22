@@ -40,6 +40,7 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
+#include "vm/audio.h"
 #include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
@@ -270,11 +271,15 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
                    sizeof(extra) - (size_t)used);
    /* Where the guest thread's time outside the interpreter went. */
    const size_t perf_used = strlen(extra);
+   uint32_t audio_starts;
+   uint32_t audio_dropped;
+   vm_audio_stats(&audio_starts, &audio_dropped);
    snprintf(extra + perf_used,
             sizeof(extra) - perf_used,
             "threads frame_ms=%llu publish_wait_ms=%llu publish_copy_us=%llu "
             "callback_ms=%llu published=%u pace_sleep_ms=%llu\n"
-            "idle skips=%llu ticks=%llu\n",
+            "idle skips=%llu ticks=%llu\n"
+            "audio starts=%u dropped=%u\n",
             (unsigned long long)OSTicksToMilliseconds(run->runner->frame_time),
             (unsigned long long)OSTicksToMilliseconds(run->display->publish_wait),
             (unsigned long long)OSTicksToMicroseconds(run->display->publish_copy),
@@ -282,7 +287,9 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             run->display->published,
             (unsigned long long)OSTicksToMilliseconds(run->runner->pace_sleep),
             (unsigned long long)run->machine->cpu.idle_skips,
-            (unsigned long long)run->machine->cpu.idle_ticks);
+            (unsigned long long)run->machine->cpu.idle_ticks,
+            (unsigned)audio_starts,
+            (unsigned)audio_dropped);
    append_recomp(run->machine, extra, sizeof(extra));
    report(&run->machine->cpu,
           &run->machine->guest,

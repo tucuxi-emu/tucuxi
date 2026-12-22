@@ -31,8 +31,8 @@ retail software needs, and is easier to debug.
    textures.
 3. **Sound.** Nintendo's AX and homebrew's ASND and AESND are emulated
    ([ADR 0015](decisions/0015-homebrew-dsp-mixers.md)), which covers the
-   listed programs seen to load a DSP program. Playing the result on the Wii
-   U comes next.
+   listed programs seen to load a DSP program. The Wii U plays the
+   result; it still has to be heard with each program.
 4. **Input.** The pointer and acceleration (done for the GamePad), then the gyroscope as a Wii MotionPlus, the Nunchuk and the Classic
    Controller.
 5. **LibreShop.** Version 0.3's network configuration, and downloads that end

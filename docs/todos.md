@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 342 host C tests, 151 GX tests and 39 Python tests pass.
+- 347 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 342 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 347 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -71,7 +71,8 @@ Doxygen.
       frame, so it probably draws its text one pixel at a time.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.
-- [ ] Play the audio DMA's blocks on the Wii U (`wii_dsp_set_audio_sink()`).
+- [ ] Listen to the sound output (`vm/audio.h`) on a Wii U: Tetwiis, OpenHCL,
+      HOME Menu and back, and leaving the app.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

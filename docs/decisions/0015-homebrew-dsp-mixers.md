@@ -31,7 +31,8 @@ Disassembled, they are two: libogc's **AESND** (one version) and **ASND**
   stops at the DSP's next event, because AESND's blocks last only 2 ms, an
   eighth of a retrace.
 - **Sound leaves through a sink** that is handed each DMA block. `run_guest`
-  writes it to a WAV file (`WII_AUDIO_DUMP`); the Wii U will play it.
+  writes it to a WAV file (`WII_AUDIO_DUMP`); the Wii U plays it from a ring
+  buffer (`wii/audio_ring.h`, `vm/audio.h`).
 
 ## Alternatives
 

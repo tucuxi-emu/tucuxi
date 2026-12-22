@@ -42,6 +42,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/dsp.c
 	${CPU_DIR}/src/ax.c
 	${CPU_DIR}/src/dsp_mixer.c
+	${CPU_DIR}/src/audio_ring.c
 	${CPU_DIR}/src/si.c
 	${CPU_DIR}/src/ai.c
 	${CPU_DIR}/src/vi.c
@@ -57,6 +58,7 @@ target_include_directories(tucuxi_wii PUBLIC ${CPU_DIR}/include)
 target_compile_options(tucuxi_wii PRIVATE -Wall)
 
 add_library(tucuxi_vm STATIC
+	source/audio.c
 	source/codegen.c
 	source/file.c
 	source/launch.c

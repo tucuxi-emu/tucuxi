@@ -20,6 +20,7 @@ first user.
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |
+| `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |

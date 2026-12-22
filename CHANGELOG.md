@@ -19,8 +19,10 @@ semantic versioning once there is a release to version.
   `WII_WPAD_POINTER=<x>,<y>`.
 - Homebrew's sound programs. libogc's two DSP mixers, ASND and AESND, are
   emulated (ADR 0015), so voices play, end and call back as they should.
-  Tetwiis no longer hangs on Play. Nothing is heard on the Wii U yet;
-  `run_guest` records the sound with `WII_AUDIO_DUMP=<file.wav>`.
+  Tetwiis no longer hangs on Play. `run_guest` records the sound with
+  `WII_AUDIO_DUMP=<file.wav>`.
+- Sound on the Wii U. The guest's audio DMA plays on the TV and the GamePad
+  through a 64 ms buffer (`vm/audio.h`). A guest below full speed has gaps.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 
