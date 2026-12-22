@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "vm/profiler.h"
+
+#include <string.h>
+
+#include <coreinit/time.h>
+
+/** @brief Low word of a counter another core updates; one aligned load. */
+static uint32_t
+low_word(const uint64_t *counter)
+{
+   return ((const volatile uint32_t *) counter)[1];
+}
+
+static int
+profiler_main(int argc, void *argv)
+{
+   (void) argc;
+   vm_profiler *profiler = argv;
+   const wii_cpu *cpu = profiler->cpu;
+   uint32_t random = 0x2545F491u;
+   uint32_t instructions = low_word(&cpu->instructions);
+   uint32_t ticks = low_word(&cpu->tb);
+   OSTime start = OSGetSystemTime();
+   bool running = true;
+
+   while (running) {
+      random ^= random << 13;
+      random ^= random >> 17;
+      random ^= random << 5;
+      OSSleepTicks(OSMicrosecondsToTicks(700u + random % 601u));
+      running = !__atomic_load_n(&profiler->stop, __ATOMIC_ACQUIRE);
+      if (running) {
+         if (profiler->drawing && *profiler->drawing) {
+            wii_profile_add(&profiler->profile, WII_PROFILE_DRAW, 0);
+         } else {
+            /* A phase that changed between the loads may be paired with the
+             * next one's detail: read again, once. */
+            uint32_t phase = cpu->mark.phase;
+            uint32_t detail = cpu->mark.detail;
+            if (cpu->mark.phase != phase) {
+               phase = cpu->mark.phase;
+               detail = cpu->mark.detail;
+            }
+            wii_profile_add(&profiler->profile, phase, detail);
+         }
+      }
+      const OSTime now = OSGetSystemTime();
+      if (!running || now - start >= (OSTime) OSSecondsToTicks(VM_PROFILER_WINDOW_SECONDS)) {
+         const uint32_t next_instructions = low_word(&cpu->instructions);
+         const uint32_t next_ticks = low_word(&cpu->tb);
+         wii_profile_end_window(&profiler->profile, next_instructions - instructions,
+                                next_ticks - ticks,
+                                (uint32_t) OSTicksToMicroseconds(now - start));
+         instructions = next_instructions;
+         ticks = next_ticks;
+         start = now;
+      }
+   }
+   return 0;
+}
+
+bool
+vm_profiler_start(vm_profiler *profiler, const wii_cpu *cpu,
+                  const volatile uint32_t *drawing, unsigned core, int priority)
+{
+   if (!profiler || !cpu || core > 2u) {
+      return false;
+   }
+   memset(&profiler->thread, 0, sizeof(profiler->thread));
+   wii_profile_init(&profiler->profile);
+   profiler->cpu = cpu;
+   profiler->drawing = drawing;
+   profiler->stop = 0;
+   profiler->started = OSCreateThread(
+      &profiler->thread, profiler_main, 1, profiler, profiler->stack + sizeof(profiler->stack),
+      sizeof(profiler->stack), priority,
+      (OSThreadAttributes) (OS_THREAD_ATTRIB_AFFINITY_CPU0 << core));
+   if (profiler->started) {
+      OSSetThreadName(&profiler->thread, "tucuxi profiler");
+      OSResumeThread(&profiler->thread);
+   }
+   return profiler->started;
+}
+
+void
+vm_profiler_stop(vm_profiler *profiler)
+{
+   if (!profiler || !profiler->started) {
+      return;
+   }
+   int result = 0;
+   __atomic_store_n(&profiler->stop, 1u, __ATOMIC_RELEASE);
+   OSJoinThread(&profiler->thread, &result);
+   profiler->started = false;
+}

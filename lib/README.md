@@ -23,6 +23,7 @@ first user.
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
+| `include/vm/profiler.h` | `vm_profiler`: a thread on another core that samples what the guest's core is doing (`wii/profile.h` counts the samples) |
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |
 | `include/vm/recomp.h` | `vm_recomp`: the block cache and dispatcher; compiles a guest block on first use and calls it from the codegen area |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes into the guest's `wii_wpad` model |

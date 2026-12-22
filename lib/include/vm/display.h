@@ -143,6 +143,7 @@ typedef struct vm_display
    uint32_t presented;               /**< Refreshes passed (presenting thread; atomic). */
    uint32_t redraws_skipped;         /**< Refreshes that kept the last picture. */
    uint32_t unchanged;               /**< Refreshes skipped since the last redraw. */
+   volatile uint32_t drawing;        /**< 1 while the presenting thread draws (vm/profiler.h). */
    float shown_rgb[3];               /**< Background colour last drawn. */
    uint32_t max_upload_us;           /**< Longest frame upload (presenting thread). */
    uint32_t set_shaders_us;          /**< vm_display_set_shaders time (presenting thread). */

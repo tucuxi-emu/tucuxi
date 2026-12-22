@@ -60,8 +60,11 @@ guest_main(int argc, void *argv)
          runner->callback_time += OSGetSystemTime() - callback_start;
       }
       /* Waits for a free slot when the display is behind. */
+      wii_profile_enter(&machine->cpu.mark, WII_PROFILE_PUBLISH);
       vm_display_publish(display, &runner->stop);
+      wii_profile_enter(&machine->cpu.mark, WII_PROFILE_WAIT);
       pace(runner, &machine->cpu);
+      wii_profile_enter(&machine->cpu.mark, WII_PROFILE_OTHER);
    } while (reason == WII_HALT_STEP_LIMIT && display->executed < runner->max_steps &&
             !__atomic_load_n(&runner->stop, __ATOMIC_ACQUIRE));
 

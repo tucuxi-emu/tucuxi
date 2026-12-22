@@ -23,7 +23,9 @@ display_tick(void *ctx)
 {
    vm_display *display = ctx;
    vm_machine_tick_input(display->machine);
+   wii_profile_enter(&display->machine->cpu.mark, WII_PROFILE_GX);
    wii_gpu_service(&display->gpu);
+   wii_profile_enter(&display->machine->cpu.mark, WII_PROFILE_DEVICES);
    vm_machine_tick_ios(display->machine);
 }
 
@@ -333,8 +335,10 @@ vm_display_present(vm_display *display, const float rgb[3])
          note_shown_efb(display, slot);
          const OSTime start = OSGetSystemTime();
          OSLockMutex(&display->texture_lock);
+         display->drawing = 1;
          gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index],
                              &display->texture_cache);
+         display->drawing = 0;
          OSUnlockMutex(&display->texture_lock);
          const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
          if (us > display->max_upload_us) {
@@ -378,6 +382,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    marks[0] = OSGetSystemTime();
    WHBGfxBeginRender(); /* may wait for the last swap */
    const OSTime draw_start = OSGetSystemTime();
+   display->drawing = 1;
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (show_xfb) {
@@ -399,6 +404,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    }
    WHBGfxFinishRenderTV();
    marks[2] = OSGetSystemTime();
+   display->drawing = 0;
    display->draw_time += marks[2] - draw_start;
    /* How long the GPU takes to run this refresh's commands. */
    GX2Flush();

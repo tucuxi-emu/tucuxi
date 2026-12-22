@@ -16,6 +16,7 @@
 
 #include "wii/memory.h"
 #include "wii/irq.h"
+#include "wii/profile.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -188,6 +189,8 @@ typedef struct wii_cpu
    /** Instructions run since the timebase last ticked, below
     *  ::WII_CPU_INSTRUCTIONS_PER_TICK. */
    uint32_t tb_phase;
+   /** What this CPU's thread is doing, for a profiler on another core. */
+   wii_profile_mark mark;
    /** L1 instruction cache. Last, so the recompiler's field offsets stay
     *  small. */
    wii_icache icache;
