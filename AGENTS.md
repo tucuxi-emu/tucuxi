@@ -11,6 +11,8 @@ Tucuxi runs Wii software in Wii U mode: a PowerPC (Broadway) interpreter and
 guest environment, emulated IOS services, and a GX → GX2 graphics translation
 layer. Start with `README.md`, then `docs/todos.md` (current status and
 priorities) and `docs/code-standards.md` (rules every change must follow).
+Before changing graphics, the recompiler, the display or devices, read that
+area's section in `docs/performance.md`.
 
 ## Working alongside other agents
 

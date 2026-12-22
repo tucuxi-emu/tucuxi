@@ -1,0 +1,123 @@
+# Known slow spots
+
+What slows guest programs down on a Wii U, by area of the code. Speed is not a
+release of its own: **when a feature or fix takes you into one of these areas,
+read its section first and shape the new code so that the improvement fits, or
+make it in the same pull request as a commit of its own.** That avoids writing
+the same code twice. Tick an item off here when it is done.
+
+From a review of the code on 2026-12-22 (0.4.0) with the `vm_test.txt` and
+`vm_profile.txt` of 11 programs. Causes were found by reading the code. Gains
+are estimates, as shares of the guest's core (core 1); they overlap, so they do
+not add up. Measure on a Wii U before and after.
+
+Some reports are older than the GX decoder's reuse of draw state and vertex
+formats: Terri-Fried, Flapwii Bird, ASCII Odyssey and 240p Test Suite may be
+faster now.
+
+## 3D shapes
+
+Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
+`gxToGx2/src/draw/packet.c`, `gxToGx2/src/decode/`,
+`gxToGx2/src/render/gx2_renderer.c`, `lib/source/gx_worker.c`.
+
+- [ ] **Guest writes to the GX pipe** miss the block's RAM table and call C,
+      with the register cache flushed around it. The profiler counts them as
+      native. ClassiCube's vertex loop takes about 1,000 cycles a vertex.
+      Append inside the block instead. ClassiCube's world and Wii Static
+      15-20%, Terri-Fried and Flapwii Bird 6-8%.
+- [ ] **The worker's path for a vertex is generic**: it clears a 176-byte
+      `gx_vertex`, builds floats byte by byte, turns colours into floats and
+      back, and works out projection and viewport again. About 1.1 us a vertex.
+      Combine the matrices once per draw and add direct loops for the common
+      formats, with the generic path as the reference in tests. Do this with
+      the item above, or the guest only waits longer for the worker.
+- [ ] **The ring to the worker** holds 256 KiB (`VM_GX_RING_SIZE`); a ClassiCube
+      frame is about 3.3 MB. Try 1 to 2 MiB.
+- [ ] **A finished frame is copied** by `gx_frame_copy` at publish: 48 ms a frame
+      in ClassiCube's world, 11% of Wii Static. Exchange buffers instead.
+- [ ] **It is then copied again** by `gx2_renderer_upload`, with four divisions
+      a vertex for the colour. First bind `gx_frame_vertex` as one interleaved
+      stream with 8-bit colours; later let the GPU read the frame in place.
+- [ ] **Waiting for draw done** switches threads: 240p Test Suite waits after
+      each of 1.4 million quads, 26 us each for 11 us of decoding. Poll briefly
+      before `OSWaitEvent`. About 10% there.
+- [ ] Count `gx_frame.dropped_draws` in `vm_test.txt`. ClassiCube averages 716
+      primitives a frame and a frame holds 512 draws. Most are probably merged,
+      but nothing reports it when one is lost.
+
+## Textures
+
+Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
+
+- [ ] After `GX_InvalidateTexAll` every image in use is hashed in full once a
+      frame, and a changed one is decoded texel by texel, on the guest's core:
+      28% of GRRLIB Examples, 8% of OpenHCL, 4% of Doom. Use a loop per format,
+      then upload simple formats as they are.
+
+## Text and menu pictures (the XFB)
+
+Files: `lib/source/display.c`, `cpu/src/vi.c`.
+
+- [ ] A picture costs about 54 ms of the guest's core, and a retrace is 17 ms.
+      `wii_vi_convert` takes half, reading guest memory a byte at a time through
+      `wii_mem_read_bytes`. Read a line at a time with `wii_mem_ram`.
+- [ ] `present_xfb` takes the other half: a copy by the CPU for each screen.
+      Let the GPU scale one picture.
+- [ ] Both are repeated at every retrace even when nothing changed. Compare lines
+      and keep those that are the same. Core 2 is mostly free for this work.
+
+SnakeWii 60%, ClassiCube's menus over 65%, BetterPii 25%.
+
+## Recompiler
+
+Files: `cpu/src/recomp.c`, `cpu/src/recomp_emit.c`, `cpu/src/recomp_mem.c`.
+
+Hot blocks take 6 to 7 host instructions for one guest instruction.
+
+- [ ] **Every block counts its runs**: 4 instructions used only by the reports.
+      Emit them only when asked. Doom 8%, Flapwii Bird 7%. The counter is also
+      32 bits wide and wraps: BetterPii ran `divw` 5.7 billion times, not the
+      1.4 billion reported.
+- [ ] **`divw` and `divwu`** call C, where `divw` is a 64-bit division. Neither
+      traps, so the host's instruction can run with the interpreter's results
+      for division by zero and overflow. BetterPii about twice as fast, Doom 2%.
+- [ ] **Cache and ordering instructions** (`dcbf`, `dcbst`, `dcbt`, `sync`, ...)
+      do nothing in the VM but call C. Emit nothing; keep `icbi`. GRRLIB
+      Examples 9%, Doom 5%.
+- [ ] **`cror`, `crnor` and `mcrf`** can work on the guest's CR in the block.
+      ASCII Odyssey 4%.
+- [ ] **Loops** that branch to their own start reload and store every register
+      each time round. Keep them in host registers. Doom 9-21%.
+- [ ] **RAM accesses** take 6 instructions. Translate a base register once per
+      block (medium), or map guest RAM at a fixed offset (large, risky). Doom
+      8-23%.
+- [ ] **Compares** take 7 instructions; storing CR fields apart makes it 3.
+      Flapwii Bird 6-9%.
+- [ ] **`mtmsr`, `mfmsr` and the SPR moves** call C, and `mtmsr` ends the chain.
+      240p Test Suite about 10%, SnakeWii 5%. Mind interrupt timing.
+- [ ] **`lmw` and `stmw`** look up memory for each register.
+
+## Devices, sound and network
+
+Files: `cpu/src/ios.c`, `cpu/src/net.c`, `cpu/include/wii/machine.h`,
+`lib/source/audio.c`.
+
+- [ ] `net_retry_waits` calls `recv` on every open stream each guest
+      millisecond, even when no request waits. ClassiCube about 5%.
+- [ ] Any MMIO access or change of MSR[RI] forces a full device tick. Reads of
+      CP, PE and PI cannot give it work. 240p Test Suite 3%.
+- [ ] The Wii Remote is polled every 256 dispatches, up to 1,400 times a second.
+      Poll by time, or on core 2.
+- [ ] A guest that is too slow runs in slow motion: the timebase advances once
+      per 8 instructions (`WII_CPU_INSTRUCTIONS_PER_TICK`). At 4, a program that
+      follows the clock would drop frames instead. Near 1 there were alarm
+      storms, so this needs testing for each program.
+- [ ] Dropped sound (SnakeWii, ASCII Odyssey) is probably not a matter of speed
+      but of opening the HOME Menu or leaving. Log when it happens.
+
+## Not worth work now
+
+Interpreter fallbacks (0.1% at most), the dispatcher, caching FPRs, shader
+compilation (on core 2), and "publish" in OpenHCL, which is mostly waiting for
+the next retrace at full speed.

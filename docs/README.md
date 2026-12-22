@@ -8,6 +8,8 @@ from it.
 
 - [Roadmap](roadmap.md) — milestones M0–M6, their exit criteria and how
   issues are organized.
+- [Known slow spots](performance.md) — what slows guests down on a Wii U, by
+  area; read before changing that area
 - [Homebrew compatibility list](homebrew.md) — the 20 programs 0.4.0 is
   measured against, and how they are rated.
 - [Installing and using Tucuxi](install.md) — the release package, the
