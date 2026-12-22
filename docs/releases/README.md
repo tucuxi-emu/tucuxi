@@ -25,6 +25,7 @@ wiiu/vm/console_demo.dol                 sample programs ([test] entries)
 wiiu/vm/wpad_test.dol
 wiiu/vm/sd/apps/libreshop/               LibreShop (official release)
 wiiu/vm/docs/README.md                   docs/install.md
+wiiu/vm/docs/configuration.md            docs/configuration.md
 wiiu/vm/docs/LICENSE                     Tucuxi's licence
 wiiu/vm/docs/THIRD_PARTY.md
 wiiu/vm/docs/LICENSE-LibreShop.txt

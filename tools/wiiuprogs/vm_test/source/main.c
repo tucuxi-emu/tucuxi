@@ -21,6 +21,9 @@
  * else sd:/wiiu/vm/test.dol. A launched program returns to the launcher
  * when it stops (ADR 0013).
  *
+ * The user's settings are in sd:/wiiu/vm/config.ini (vm/config.h), written
+ * with the defaults when it is missing.
+ *
  * The guest NAND (/dev/fs and NAND file paths) is the SD card directory
  * sd:/wiiu/vm/nand, created on first run with a default SYSCONF and
  * setting.txt. The SD card stays mounted while the guest runs.
@@ -41,9 +44,11 @@
 #include <whb/sdcard.h>
 
 #include "vm/audio.h"
+#include "vm/config.h"
 #include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
+#include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
@@ -99,6 +104,28 @@ attach_nand(vm_machine *machine)
       WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int)installed);
    }
    WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
+}
+
+/* The settings in use and the mistakes in their file, for the report. */
+static char s_config_text[1536];
+
+/* Read sd:/wiiu/vm/config.ini, or write it, and apply it. */
+static void
+load_config(void)
+{
+   wii_config config;
+   wii_config_warnings warnings;
+   const vm_config_status status = vm_config_load(&config, &warnings);
+   vm_wpad_set_gamepad_map(&config.gamepad);
+   const int used = snprintf(s_config_text,
+                             sizeof(s_config_text),
+                             "config file=%s warnings=%u\n",
+                             vm_config_status_name(status),
+                             warnings.count);
+   wii_config_summary(
+       &config, &warnings, s_config_text + used, sizeof(s_config_text) - (size_t)used);
+   WHBLogPrintf("vm_test: sd:%s", VM_CONFIG_FILE);
+   WHBLogPrint(s_config_text);
 }
 
 /* What the launcher asked for, if it did (vm_launch_take()). */
@@ -171,6 +198,10 @@ write_result(bool mapped,
       fprintf(file, "mem80001004=%08X\n", words[1]);
       fprintf(file, "mem80001008=%08X\n", words[2]);
       fprintf(file, "mem8000100C=%08X\n", words[3]);
+      fputs(s_config_text, file);
+      char remotes[640];
+      vm_wpad_report(remotes, sizeof(remotes));
+      fputs(remotes, file);
       if (extra) {
          fputs(extra, file);
       }
@@ -791,6 +822,7 @@ main(int argc, char **argv)
       bool loaded = false;
       if (WHBMountSdCard()) {
          attach_nand(&machine);
+         load_config();
          s_launched = vm_launch_take(&s_launch);
          loaded = s_launched ? load_launched(&machine, &entry) : load_test_dol(&machine, &entry);
       }

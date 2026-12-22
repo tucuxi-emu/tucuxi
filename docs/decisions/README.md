@@ -21,6 +21,7 @@ proposed, accepted, superseded, rejected.
 | [0014](0014-gamepad-as-wii-remote.md) | The GamePad's touchscreen is the Wii Remote's pointer | accepted |
 | [0015](0015-homebrew-dsp-mixers.md) | Homebrew sound programs are carried out, not run | accepted |
 | [0016](0016-gx-decoding-on-another-core.md) | Decoding the guest's GX commands on another core | proposed |
+| [0017](0017-settings-file.md) | Settings are an INI file that people edit | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

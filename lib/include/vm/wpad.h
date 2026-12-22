@@ -11,10 +11,12 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <vpad/input.h>
 
+#include "wii/pad_map.h"
 #include "wii/wpad.h"
 
 #ifdef __cplusplus
@@ -47,19 +49,31 @@ void
 vm_wpad_poll(wii_wpad *wpad);
 
 /**
+ * @brief Choose what the GamePad's buttons and sticks do (ADR 0017).
+ *
+ * vm_wpad_init() sets the defaults (wii_pad_map_defaults()), so call this
+ * after it, from the thread that calls vm_wpad_set_gamepad(). Real Wii Remotes
+ * are not affected.
+ *
+ * @param map Mapping to use from the next sample on; copied.
+ */
+void
+vm_wpad_set_gamepad_map(const wii_pad_map *map);
+
+/**
  * @brief Hand the GamePad's state to the guest's Wii Remote (ADR 0014).
  *
  * Call from the thread that reads the GamePad (VPADRead), once per new
  * sample. The next vm_wpad_poll() on the guest thread puts it in slot 0,
- * unless a real Wii Remote is connected on WPAD channel 0.
+ * unless a real Wii Remote is connected on WPAD channel 0; that one only gets
+ * the GamePad's HOME, since its own opens the Wii U's HOME Menu.
  *
- * - Buttons, for a remote held upright: D-pad to D-pad, A and R to A, B and
- *   ZR to B, X to 1, Y to 2, + to +, - to -, TV to HOME. The GamePad's own
- *   HOME is left out: the Wii U system takes it for its HOME Menu. The host
- *   must turn the system's TV menu off for TV to be free
- *   (VPADSetTVMenuInvalid).
+ * - Buttons, D-pad and sticks, for the remote and its Nunchuk: as
+ *   vm_wpad_set_gamepad_map() says. The GamePad's own HOME is left out: the
+ *   Wii U system takes it for its HOME Menu. The host must turn the system's
+ *   TV menu off for TV to be free (VPADSetTVMenuInvalid).
  * - Acceleration: the GamePad's, as if the remote lay on its screen, pointing
- *   away from the player.
+ *   away from the player, or to the left when the map holds it sideways.
  * - Pointer: touching the picture points the remote there, and it stays when
  *   the finger lifts. Touching beside the picture points it away.
  *
@@ -70,6 +84,16 @@ vm_wpad_poll(wii_wpad *wpad);
  */
 void
 vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture);
+
+/**
+ * @brief Describe the real Wii Remotes seen since vm_wpad_init(), one line
+ *        each, for a report. Empty when the GamePad was the only controller.
+ *
+ * @param text Receives the zero-terminated lines.
+ * @param size Size of @p text in bytes.
+ */
+void
+vm_wpad_report(char *text, size_t size);
 
 /** @brief Stop the WPAD service. Safe to call more than once. */
 void

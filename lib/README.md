@@ -20,6 +20,7 @@ first user.
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/gx_worker.h` | `vm_gx_worker` (in `tucuxi_vm_gx`): decodes the guest's GX commands on another core (ADR 0016); started with `vm_display_start_gx_worker()`, off unless a program asks |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
+| `include/vm/config.h` | `vm_config_load`: the user's settings from `sd:/wiiu/vm/config.ini` (ADR 0017), and a file with the defaults when there is none; `wii/config.h` reads the text |
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
@@ -27,7 +28,7 @@ first user.
 | `include/vm/profiler.h` | `vm_profiler`: a thread on another core that samples what the guest's core is doing (`wii/profile.h` counts the samples) |
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |
 | `include/vm/recomp.h` | `vm_recomp`: the block cache and dispatcher; compiles a guest block on first use and calls it from the codegen area |
-| `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes into the guest's `wii_wpad` model |
+| `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes, or the GamePad through a `wii/pad_map.h` mapping, into the guest's `wii_wpad` model |
 | `source/*.c` | The implementations, one per header |
 | `CMakeLists.txt` | The static libraries: `tucuxi_wii` (the portable VM from `cpu/src`, compiled for the Wii U), `tucuxi_vm` (this directory, linking `tucuxi_wii`) and `tucuxi_vm_gx` (the GX path, when gxToGx2 is present) |
 

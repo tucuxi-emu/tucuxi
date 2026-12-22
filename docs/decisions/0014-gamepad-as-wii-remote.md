@@ -1,6 +1,8 @@
 # 0014: The GamePad's touchscreen is the Wii Remote's pointer
 
-Status: accepted. Touch and tilt were tried on a Wii U with `wpad_test`.
+Status: accepted. Touch and tilt were tried on a Wii U with `wpad_test`. The
+buttons below are now defaults that a settings file can change, and the sticks
+are in use (ADR 0017).
 
 ## Context
 

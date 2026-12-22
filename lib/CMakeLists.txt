@@ -35,6 +35,8 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c
 	${CPU_DIR}/src/wpad.c
+	${CPU_DIR}/src/pad_map.c
+	${CPU_DIR}/src/config.c
 	${CPU_DIR}/src/bt.c
 	${CPU_DIR}/src/bt_remote.c
 	${CPU_DIR}/src/pqueue.c
@@ -62,6 +64,7 @@ target_compile_options(tucuxi_wii PRIVATE -Wall)
 add_library(tucuxi_vm STATIC
 	source/audio.c
 	source/codegen.c
+	source/config.c
 	source/file.c
 	source/launch.c
 	source/machine.c
