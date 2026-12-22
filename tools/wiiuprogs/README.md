@@ -17,6 +17,8 @@ or Cemu.
   hardware question (ADR 0009).
 - `recomp_probe` — emits one integer block, runs it from the codegen area and
   compares it with the interpreter; the first executable emitter check.
+- `fp_probe` — runs every natively emitted FP operation over a set of operands
+  and rounding modes and compares results and FPSCR with the interpreter.
 - `vm_test` — Phase 2 VM host: maps guest RAM, loads a DOL from SD and runs the
   interpreter on hardware.
 - `launcher` — picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it on the

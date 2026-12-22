@@ -169,6 +169,8 @@ typedef struct vm_recomp
    uint32_t scratch[WII_RECOMP_MAX_CODE_WORDS];
    /** Helper addresses and the RAM table for the emitter. */
    wii_recomp_ops ops;
+   /** The guest enabled FPSCR exceptions once: no native FP arithmetic. */
+   bool fp_traps;
    /** Where guest RAM is, for the accesses blocks make themselves. */
    uint32_t ram_table[WII_RECOMP_RAM_ENTRIES];
 } vm_recomp;

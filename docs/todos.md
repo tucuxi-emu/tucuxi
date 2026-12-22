@@ -79,8 +79,11 @@ Doxygen.
 - [x] Emit the remaining common integer forms natively: `mulhw` alone was 48%
       of OpenHCL's helper calls. On a Wii U OpenHCL went from 9.3-9.8 to 12.2
       MIPS and from about half to 73% of full speed.
-- [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
-      the same reports.
+- [x] Scalar floating point runs on the host FPU (ADR 0009): 80% fewer helper
+      instructions in Tetwiis on the host.
+- [ ] Run `fp_probe` on a Wii U, then measure OpenHCL and Tetwiis there.
+- [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,
+      `ps_muls0`, ...), which are next in the reports.
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a
@@ -282,10 +285,8 @@ the same visible state as the GX reference.
       native; the host estimate is 92.9% native, the rest FP arithmetic,
       and that build ran at 13.75 MIPS, 26.07 fps. Blocks now chain while
       a budget lasts, and blocks count their own runs: 22.39 MIPS, 42.47
-      fps on hardware (5.6 times the interpreter). Next: inline address
-      translation for RAM, then a hardware probe that
-      compares the host FPU with the interpreter's FPSCR model before any
-      native FP arithmetic is emitted (ADR 0009, "Floating point").
+      fps on hardware (5.6 times the interpreter). RAM accesses
+      and scalar FP arithmetic are native since (ADR 0009, "Floating point").
       Baseline (`gx_cpu_bench`, 2026-12-13): the interpreter runs at about
       42 MIPS on an x86 host and 3.98 MIPS on a retail Wii U, about 310 host
       cycles per guest instruction, with 98.75% of the time in the

@@ -224,6 +224,16 @@ flush(vm_recomp *recomp)
    stats->flushes++;
 }
 
+/** @brief The FPSCR that C code on this thread runs with. */
+static uint32_t
+host_fpscr(void)
+{
+   union { double value; uint32_t words[2]; } raw;
+
+   __asm__ volatile("mffs %0" : "=d"(raw.value));
+   return raw.words[1];
+}
+
 /** @brief Compile the block at @p pc, or remember that there is none. */
 static vm_recomp_entry *
 compile(vm_recomp *recomp, uint32_t pc)
@@ -238,6 +248,9 @@ compile(vm_recomp *recomp, uint32_t pc)
    if (recomp->full || recomp->count >= VM_RECOMP_MAX_BLOCKS) {
       flush(recomp);
    }
+
+   recomp->ops.native_fp =
+      recomp->fp_traps ? 0 : WII_RECOMP_NATIVE_FP | (host_fpscr() & 0xFu);
 
    entry = &recomp->entries[recomp->count];
    memset(entry, 0, sizeof(*entry));
@@ -316,6 +329,12 @@ vm_recomp_step(vm_recomp *recomp)
    }
 
    cpu = recomp->cpu;
+   if (!recomp->fp_traps && (cpu->fpscr & WII_RECOMP_FPSCR_ENABLES) != 0) {
+      /* The guest wants FP exceptions, which only the interpreter raises:
+       * drop the native arithmetic for the rest of the run. */
+      recomp->fp_traps = true;
+      flush(recomp);
+   }
    entry = find_entry(recomp, cpu->pc);
    if (!entry) {
       const OSTime start = OSGetSystemTime();
@@ -451,7 +470,7 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
                       "links=%u no_block=%llu events=%llu full=%llu "
                       "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u "
-                      "compile_ms=%llu\n",
+                      "compile_ms=%llu fp_traps=%u\n",
                       (unsigned long long) native,
                       (unsigned long long) helper,
                       (unsigned long long) stats->interpreted,
@@ -463,7 +482,8 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       (unsigned long long) stats->interp_full,
                       stats->flushes, stats->compiled, stats->truncated, stats->uncompilable,
                       stats->code_bytes / 1024u,
-                      (unsigned long long) OSTicksToMilliseconds(stats->compile_time));
+                      (unsigned long long) OSTicksToMilliseconds(stats->compile_time),
+                      recomp->fp_traps ? 1u : 0u);
    used = written > 0 ? (size_t) written : 0;
 
    memset(helper_ops, 0, sizeof(helper_ops));

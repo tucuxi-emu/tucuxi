@@ -34,7 +34,8 @@
 #define SIM_MAX_HOST_STEPS 1000000u
 
 static const wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
-                                          SIM_FP, SIM_TABLE };
+                                          SIM_FP, SIM_TABLE,
+                                          WII_RECOMP_NATIVE_FP };
 
 bool
 recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
@@ -82,7 +83,7 @@ recomp_sim_free(recomp_sim *sim)
 static const size_t k_sim_scalars[] = {
    offsetof(wii_cpu, pc), offsetof(wii_cpu, lr), offsetof(wii_cpu, ctr),
    offsetof(wii_cpu, cr), offsetof(wii_cpu, xer),
-   offsetof(wii_cpu, recomp_budget),
+   offsetof(wii_cpu, recomp_budget), offsetof(wii_cpu, fpscr),
 };
 
 static uint32_t *
@@ -375,6 +376,12 @@ recomp_sim_step(recomp_sim *sim)
 
    if (sim->failed) {
       return false;
+   }
+   if ((cpu->fpscr & WII_RECOMP_FPSCR_ENABLES) != 0) {
+      /* Native arithmetic cannot trap; the Wii U build recompiles without. */
+      wii_cpu_step(cpu);
+      sim->interp_steps++;
+      return true;
    }
    entry = sim_slot(sim, cpu->pc, &found);
    if (!entry) {

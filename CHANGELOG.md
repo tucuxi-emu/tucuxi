@@ -39,6 +39,10 @@ semantic versioning once there is a release to version.
 - Recompiled blocks load and store aligned RAM themselves, through a table of
   8 MiB pages, integer and scalar FP; only MMIO, unaligned and unmapped
   accesses call a helper.
+- Recompiled blocks run scalar floating point (`fadds`, `fmadd`, `frsp`,
+  `fctiwz`, `fcmpu`, `stfiwx`, ...) on the console's own FPU, except record
+  forms and the reciprocal estimates. In 660 million instructions of Tetwiis
+  80% fewer go through the interpreter.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time

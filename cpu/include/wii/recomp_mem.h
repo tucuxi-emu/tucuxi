@@ -114,8 +114,10 @@ wii_recomp_fp(wii_cpu *cpu, uint32_t address, unsigned kind, unsigned fr);
  * @param instruction Guest instruction word.
  *
  * @return true if execution continues at `pc + 4`; false if the
- *         instruction branched, raised a guest exception or halted the CPU,
- *         in which case the block must return with `cpu->pc` as it is.
+ *         instruction branched, raised a guest exception, halted the CPU or
+ *         enabled the first FPSCR exception (the rest of the block may hold
+ *         native FP arithmetic, which cannot trap for the guest), in which
+ *         case the block must return with `cpu->pc` as it is.
  */
 bool
 wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction);
