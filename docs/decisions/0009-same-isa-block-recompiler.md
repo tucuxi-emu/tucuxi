@@ -134,10 +134,10 @@ into Espresso machine code at run time:
   exit (branch, conditional branch, fall-through) jumps to the next block's
   chain entry once both are compiled, while `cpu->recomp_budget` lasts. Each
   block subtracts its length on entry; the dispatcher sets the budget to at
-  most 2048 instructions and never past the decrementer, so the device
+  most 1024 instructions and never past the decrementer, so the device
   tick, interrupts and the decrementer still run between chains, and time
-  advances by what the chain charged. `blr`, indirect branches and
-  block-ending system instructions return to the dispatcher. Blocks count
+  advances by what the chain charged. Block-ending system instructions
+  return to the dispatcher. Blocks count
   their own runs, so the dispatcher keeps no per-block statistics. There is
   no invalidation yet. A 1,000,000-iteration integer loop
   measures interpreted and recompiled throughput on hardware. `vm_test` can
@@ -196,6 +196,17 @@ exit, and each slow path records which registers are cached where it leaves and
 where it returns. `wii_recomp_ops.optimise` turns each shortcut off, and
 `WII_RECOMP_OPT` does so in `run_guest`. The contract for new emitter code is at
 the top of `recomp_emit.c`.
+
+Since 2026-12-22 chains also go through `bclr` and `bcctr`
+(`WII_RECOMP_OPT_JUMPS`). The exit looks the target up in a direct-mapped
+table of 4096 guest addresses and chain entries, and returns to the dispatcher
+when it is not there or the budget is gone. The dispatcher writes a block's slot
+each time it runs the block, and a cache flush empties the table. In the host
+simulator Flappy Wii's gameplay makes 11 times fewer dispatches (4.88M to 0.44M
+in 300M instructions) and Tetwiis 3 times fewer, with the same number of frames
+drawn. The chain budget went from 2048 to 1024 for this: devices tick between
+chains, and once chains regularly ran to 2048 instructions, polling guests
+waited longer (OpenHCL drew 7% fewer frames per instruction).
 
 The dispatcher still calls the tick before each chain, but vIOS runs only when
 `wii_ios_tick_due()`: a deadline, pending work, a register access (not the

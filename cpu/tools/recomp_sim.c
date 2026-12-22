@@ -23,6 +23,8 @@
 /* A value for the nonvolatile r30, which blocks must restore. */
 #define SIM_SAVED  0x5AFE0030u
 #define SIM_TABLE  0x80080000u
+/* A negative low half, which the emitted lookup must allow for. */
+#define SIM_JUMPS  0x80098000u
 /* The guest's MEM1 and MEM2, one after the other. */
 #define SIM_GUEST  WII_MEM2_BASE
 #define SIM_CODE   0x80100000u
@@ -38,7 +40,7 @@ static wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
                                           WII_RECOMP_NATIVE_FP |
                                           WII_RECOMP_NATIVE_PS,
 
-                                          WII_RECOMP_OPT_ALL };
+                                          WII_RECOMP_OPT_ALL, SIM_JUMPS };
 
 bool
 recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
@@ -70,6 +72,10 @@ recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
                              SIM_GUEST + (uint32_t) guest->memory->mem1_size);
    for (uint32_t i = 0; i < WII_RECOMP_RAM_ENTRIES; i++) {
       (void) wii_mem_write(&sim->memory, SIM_TABLE + i * 4u, 4, table[i]);
+   }
+   for (uint32_t i = 0; i < WII_RECOMP_JUMP_SLOTS; i++) {
+      (void) wii_mem_write(&sim->memory, SIM_JUMPS + i * 8u, 4,
+                           WII_RECOMP_JUMP_EMPTY);
    }
    sim->code_next = SIM_CODE;
    sim->counter_next = SIM_COUNTERS;
@@ -442,11 +448,17 @@ recomp_sim_step(recomp_sim *sim)
       return true;
    }
 
-   budget = 2048; /* VM_RECOMP_CHAIN_BUDGET */
+   budget = 1024; /* VM_RECOMP_CHAIN_BUDGET */
    if (wii_cpu_instructions_to_decrementer(cpu) < (uint32_t) budget) {
       budget = (int32_t) wii_cpu_instructions_to_decrementer(cpu);
    }
    cpu->recomp_budget = budget;
+   {
+      const uint32_t slot = SIM_JUMPS + wii_recomp_jump_slot(entry->pc) * 8u;
+
+      (void) wii_mem_write(&sim->memory, slot, 4, entry->pc);
+      (void) wii_mem_write(&sim->memory, slot + 4u, 4, entry->chain);
+   }
    if (!sim_run_block(sim, entry)) {
       sim->failed = true;
       return false;

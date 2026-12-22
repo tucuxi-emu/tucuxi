@@ -29,6 +29,8 @@
  *  - gpr_in(), gpr_out() and gpr_set() do allocate cache registers: use them
  *    only in straight-line code. An instruction not listed in cache_aware()
  *    starts with an empty cache.
+ *  - An exit to an address known only at run time puts it in r12 and uses
+ *    emit_indirect_exit(), which may go straight to that address's block.
  *  - A slow path queued in emitter->slow[] must record `at_branch` and
  *    `at_resume`.
  *
@@ -676,6 +678,29 @@ patch_bc(wii_recomp_emitter *emitter, size_t index, size_t target)
 static bool
 emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target);
 
+/** @brief Emit a host `bc` that branches when the guest's would; the caller
+ *         patches its target. */
+static bool
+emit_taken_branch(wii_recomp_emitter *emitter, unsigned bo, unsigned bi,
+                  size_t *taken_branch)
+{
+   const unsigned condition = bo & ~1u;
+
+   if ((condition == 12u || condition == 4u) && (bi & 3u) != 3u &&
+       emitter->cr0_field == (int) (bi >> 2)) {
+      /* Host CR0 still holds the field's LT, GT and EQ: test it directly.
+       * SO is not the guest's, so bit 3 reads the context. */
+      return emit_bc_placeholder(emitter, condition, bi & 3u, taken_branch);
+   }
+   if (!emit_condition(emitter, bo, bi)) {
+      return false;
+   }
+   /* bne is BO=4; beq is BO=12. BI=2 selects CR0[EQ]. */
+   return emit_bc_placeholder(emitter,
+                              condition == 12u || condition == 16u ? 4u : 12u,
+                              2u, taken_branch);
+}
+
 /** @brief Emit the exit paths of a conditional branch block. */
 static bool
 emit_conditional_end(wii_recomp_emitter *emitter,
@@ -684,35 +709,17 @@ emit_conditional_end(wii_recomp_emitter *emitter,
 {
    const unsigned bo = (last >> 21) & 0x1Fu;
    const unsigned bi = (last >> 16) & 0x1Fu;
-   const unsigned condition = bo & ~1u;
    size_t taken_branch;
-   bool taken_when_nonzero;
 
    if ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc)) {
       return false;
    }
 
-   if (condition == 20u) {
+   if ((bo & ~1u) == 20u) {
       return emit_chain_exit(emitter, block->target);
    }
-   if ((condition == 12u || condition == 4u) && (bi & 3u) != 3u &&
-       emitter->cr0_field == (int) (bi >> 2)) {
-      /* Host CR0 still holds the field's LT, GT and EQ: test it directly.
-       * SO is not the guest's, so bit 3 reads the context. */
-      if (!emit_bc_placeholder(emitter, condition, bi & 3u, &taken_branch)) {
-         return false;
-      }
-   } else {
-      if (!emit_condition(emitter, bo, bi)) {
-         return false;
-      }
-
-      taken_when_nonzero = condition == 12u || condition == 16u;
-      /* bne is BO=4; beq is BO=12. BI=2 selects CR0[EQ]. */
-      if (!emit_bc_placeholder(emitter, taken_when_nonzero ? 4u : 12u, 2u,
-                               &taken_branch)) {
-         return false;
-      }
+   if (!emit_taken_branch(emitter, bo, bi, &taken_branch)) {
+      return false;
    }
    if (!emit_chain_exit(emitter, block->next_pc)) {
       return false;
@@ -841,6 +848,114 @@ emit_chain_exit(wii_recomp_emitter *emitter, uint32_t target)
    emitter->exits[emitter->exit_count].target = target;
    emitter->exit_count++;
    return true;
+}
+
+/**
+ * @brief Emit an exit to the guest address in host r12, whose low two bits
+ *        are clear.
+ *
+ * With WII_RECOMP_OPT_JUMPS and a jump table, look the address up and chain
+ * to its block while budget lasts:
+ *
+ *     cmpwi  r19,0            ; or the budget from the context, in r0
+ *     ble    slow
+ *     rlwinm r11,r12,1,...    ; the table offset of its slot
+ *     addis  r11,r11,table@ha
+ *     lwz    r0,table@l(r11)
+ *     cmpw   r0,r12
+ *     bne    slow
+ *     lwz    r0,table@l+4(r11)
+ *     mtctr  r0
+ *     bctr
+ *   slow:
+ *     stw    r12,pc(r31)
+ *     b      epilogue
+ */
+static bool
+emit_indirect_exit(wii_recomp_emitter *emitter)
+{
+   size_t ble;
+   size_t bne;
+
+   if (!cache_writeback(emitter)) {
+      return false;
+   }
+   if ((emitter->optimise & WII_RECOMP_OPT_JUMPS) != 0 &&
+       emitter->jump_table != 0) {
+      const int32_t low = (int16_t) (emitter->jump_table & 0xFFFFu);
+      const uint32_t high = (emitter->jump_table - (uint32_t) low) >> 16;
+
+      if ((!budget_in_register(emitter) &&
+           !emit_lwz(emitter, 0, budget_offset(), 31)) ||
+          !emit_word(emitter, cmpi_form(11u, budget_in_register(emitter)
+                                                ? BUDGET_REG : 0u, 0)) ||
+          !emit_bc_placeholder(emitter, 4u, 1u, &ble) ||
+          !emit_word(emitter, rlwinm_form(12, 11, 1,
+                                          29u - WII_RECOMP_JUMP_BITS, 28,
+                                          false)) ||
+          !emit_d(emitter, 15, 11, 11, (int32_t) high) ||
+          !emit_lwz(emitter, 0, low, 11) ||
+          !emit_word(emitter, cmp_form(0, 0, 12)) ||
+          !emit_bc_placeholder(emitter, 4u, 2u, &bne) ||
+          /* The table is 8-byte aligned, so low + 4 stays in range. */
+          !emit_lwz(emitter, 0, low + 4, 11) ||
+          !emit_word(emitter, spr_form(31, 0, 9, 467)) ||
+          !emit_word(emitter, 0x4E800420u) ||
+          !patch_bc(emitter, ble, emitter->count) ||
+          !patch_bc(emitter, bne, emitter->count)) {
+         return false;
+      }
+   }
+   return emit_stw(emitter, 12, pc_offset(), 31) &&
+          emit_branch_to_epilogue(emitter);
+}
+
+/** @brief Emit the exits of a block that ends in `bclr` or `bcctr`. */
+static bool
+emit_indirect_end(wii_recomp_emitter *emitter, const wii_recomp_block *block,
+                  uint32_t last)
+{
+   const unsigned xo = (last >> 1) & 0x3FFu;
+   const unsigned bo = (last >> 21) & 0x1Fu;
+   const unsigned bi = (last >> 16) & 0x1Fu;
+   const unsigned condition = bo & ~1u;
+   size_t taken_branch;
+
+   if ((last >> 26) != 19 || (xo != 16 && xo != 528) ||
+       /* bcctr cannot count down the register it branches to. */
+       (xo == 528 && condition != 20u && condition != 12u &&
+        condition != 4u)) {
+      return false;
+   }
+   /* The branch ignores the low two bits, which LR and CTR keep. Read the
+    * target first: bclrl replaces LR. */
+   if (!emit_lwz(emitter, 12, xo == 16 ? lr_offset() : ctr_offset(), 31) ||
+       !emit_word(emitter, rlwinm_form(12, 12, 0, 0, 29, false)) ||
+       ((last & 1u) != 0 && !emit_store_lr(emitter, block->next_pc))) {
+      return false;
+   }
+   if (condition == 20u) {
+      return emit_indirect_exit(emitter);
+   }
+   return emit_taken_branch(emitter, bo, bi, &taken_branch) &&
+          emit_chain_exit(emitter, block->next_pc) &&
+          patch_bc(emitter, taken_branch, emitter->count) &&
+          emit_indirect_exit(emitter);
+}
+
+void
+wii_recomp_jump_table_clear(wii_recomp_jump *table)
+{
+   for (unsigned i = 0; i < WII_RECOMP_JUMP_SLOTS; i++) {
+      table[i].pc = WII_RECOMP_JUMP_EMPTY;
+      table[i].chain = 0;
+   }
+}
+
+unsigned
+wii_recomp_jump_slot(uint32_t pc)
+{
+   return (pc >> 2) & (WII_RECOMP_JUMP_SLOTS - 1u);
 }
 
 /**
@@ -2256,7 +2371,7 @@ is_blr(uint32_t word)
           (word & 1u) == 0;
 }
 
-/** @brief Emit the native exit for a block that ends in a direct branch or blr. */
+/** @brief Emit the native exit for a block that ends in a branch. */
 static bool
 emit_native_end(wii_recomp_emitter *emitter, const wii_recomp_block *block)
 {
@@ -2275,14 +2390,11 @@ emit_native_end(wii_recomp_emitter *emitter, const wii_recomp_block *block)
       return (last >> 26) == 16 && block->target_known &&
              emit_conditional_end(emitter, block, last);
    case WII_RECOMP_END_RETURN:
-      return is_blr(last) &&
-             emit_lwz(emitter, 0, lr_offset(), 31) &&
-             /* The branch ignores the low two bits; LR keeps them. */
-             emit_word(emitter, rlwinm_form(0, 0, 0, 0, 29, false)) &&
-             emit_stw(emitter, 0, pc_offset(), 31);
+   case WII_RECOMP_END_INDIRECT:
+      return emit_indirect_end(emitter, block, last);
    default:
-      /* bcctr, bclr forms other than blr, and block-ending system
-       * instructions: only the interpreter call handles them. */
+      /* Block-ending system instructions: only the interpreter call handles
+       * them. */
       return false;
    }
 }
@@ -2310,6 +2422,7 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
    emitter->fp_live = false;
    emitter->native_fp = ops ? ops->native_fp : 0;
    emitter->optimise = ops ? ops->optimise : 0;
+   emitter->jump_table = ops ? ops->jump_table : 0;
    cache_clear(&emitter->cache);
    memset(emitter->cache_used, 0, sizeof(emitter->cache_used));
    emitter->cache_clock = 0;
@@ -2430,7 +2543,7 @@ wii_recomp_is_native(uint32_t instruction)
    /* The helper and table addresses only have to be nonzero. */
    static const wii_recomp_ops ops = {
       0x01000000u, 0x01000100u, 0x01000300u, 0x01000200u, 0x01000400u,
-      WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS, 0 };
+      WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS, 0, 0 };
    uint32_t code[128];
    wii_recomp_emitter emitter;
    wii_recomp_block block;

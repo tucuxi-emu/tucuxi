@@ -84,7 +84,9 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
       .ram_table = (uint32_t) (uintptr_t) recomp->ram_table,
       /* Zero restores the plain code, to rule the emitter's shortcuts out. */
       .optimise = WII_RECOMP_OPT_ALL,
+      .jump_table = (uint32_t) (uintptr_t) recomp->jumps,
    };
+   wii_recomp_jump_table_clear(recomp->jumps);
    wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
                              (uint32_t) (uintptr_t) cpu->memory->mem1,
                              (uint32_t) (uintptr_t) cpu->memory->mem2);
@@ -219,6 +221,7 @@ flush(vm_recomp *recomp)
       }
    }
    memset(recomp->buckets, 0, sizeof(recomp->buckets));
+   wii_recomp_jump_table_clear(recomp->jumps);
    recomp->count = 0;
    recomp->pending_count = 0;
    recomp->full = false;
@@ -389,6 +392,14 @@ vm_recomp_step(vm_recomp *recomp)
       budget = (int32_t) wii_cpu_instructions_to_decrementer(cpu);
    }
    cpu->recomp_budget = budget;
+   /* A chain that returns here at an indirect branch finds this block by
+    * itself the next time. */
+   {
+      wii_recomp_jump *jump = &recomp->jumps[wii_recomp_jump_slot(entry->pc)];
+
+      jump->pc = entry->pc;
+      jump->chain = (uint32_t) (uintptr_t) entry->chain;
+   }
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, entry->pc);
    ((void (*)(wii_cpu *)) entry->code)(cpu);
    wii_profile_enter(&cpu->mark, WII_PROFILE_DISPATCH);

@@ -86,6 +86,10 @@ typedef struct wii_recomp_ops
    /** ::WII_RECOMP_OPT_REGS and friends; zero emits the plain code. Blocks
     *  linked to each other must be emitted with the same value. */
    uint32_t optimise;
+   /** Host address of a table of ::WII_RECOMP_JUMP_SLOTS ::wii_recomp_jump,
+    *  8-byte aligned, for ::WII_RECOMP_OPT_JUMPS; zero returns to the
+    *  dispatcher at every indirect branch. */
+   uint32_t jump_table;
 } wii_recomp_ops;
 
 /** @brief Keep guest GPRs in host r20-r29 within a block. */
@@ -95,8 +99,32 @@ typedef struct wii_recomp_ops
 /** @brief Cheaper block entry and exit. With ::WII_RECOMP_OPT_REGS the chain
  *  budget stays in host r19 from the dispatcher's entry to its return. */
 #define WII_RECOMP_OPT_EXITS 0x4u
+/** @brief Chain through indirect branches (`bclr`, `bcctr`) with
+ *  ::wii_recomp_ops.jump_table. */
+#define WII_RECOMP_OPT_JUMPS 0x8u
 /** @brief Every optimisation in ::wii_recomp_ops.optimise. */
-#define WII_RECOMP_OPT_ALL 0x7u
+#define WII_RECOMP_OPT_ALL 0xFu
+
+/** @brief log2 of ::WII_RECOMP_JUMP_SLOTS. */
+#define WII_RECOMP_JUMP_BITS 12u
+/** @brief Slots in the jump table. */
+#define WII_RECOMP_JUMP_SLOTS (1u << WII_RECOMP_JUMP_BITS)
+/** @brief ::wii_recomp_jump.pc of an empty slot: no branch goes there. */
+#define WII_RECOMP_JUMP_EMPTY 1u
+
+/**
+ * @brief One slot of the jump table: where an indirect branch to a guest
+ *        address continues.
+ *
+ * The table is direct-mapped by @ref wii_recomp_jump_slot. The dispatcher
+ * writes a block's slot when it runs the block, and must clear the table
+ * before it reuses the code the slots point at. Emitted code only reads it.
+ */
+typedef struct wii_recomp_jump
+{
+   uint32_t pc;    /**< Guest address, or ::WII_RECOMP_JUMP_EMPTY. */
+   uint32_t chain; /**< Host address of that block's chain entry. */
+} __attribute__((aligned(8))) wii_recomp_jump;
 
 /** @brief Host registers that cache guest GPRs: r20 to r29. */
 #define WII_RECOMP_CACHE_REGS 10u
@@ -177,6 +205,8 @@ typedef struct wii_recomp_emitter
    uint32_t native_fp;
    /** While emitting: ::wii_recomp_ops.optimise. */
    uint32_t optimise;
+   /** The jump table of the block being emitted, from ::wii_recomp_ops. */
+   uint32_t jump_table;
    /** While emitting: the register cache, and when each entry was used. */
    wii_recomp_cache cache;
    uint32_t cache_used[WII_RECOMP_CACHE_REGS];
@@ -229,7 +259,9 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * exit (branch, conditional branch, fall-through) then checks the budget:
  * while it is positive the exit's chain slot runs, which is a jump to the
  * next block's chain entry once linked (@ref wii_recomp_link_word) and the
- * return path until then. Blocks emitted with the same
+ * return path until then. With ::WII_RECOMP_OPT_JUMPS an indirect branch
+ * looks its target up in ::wii_recomp_ops.jump_table under the same
+ * condition, and returns when it is not there. Blocks emitted with the same
  * ::wii_recomp_ops.optimise share one stack frame layout, so a chained block
  * returns to the dispatcher with the first block's frame.
  *
@@ -271,6 +303,14 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
  */
 bool
 wii_recomp_link_word(uint32_t slot, uint32_t target, uint32_t *word);
+
+/** @brief Empty a jump table of ::WII_RECOMP_JUMP_SLOTS slots. */
+void
+wii_recomp_jump_table_clear(wii_recomp_jump *table);
+
+/** @brief The jump table slot for the guest address @p pc. */
+unsigned
+wii_recomp_jump_slot(uint32_t pc);
 
 /**
  * @brief Whether the emitter writes an instruction as native code.
