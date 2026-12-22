@@ -1,7 +1,8 @@
 # ADR 0010 — EFB copies: one offscreen EFB, texture aliases and presentation
 
 Date: 2026-12-17
-Status: accepted (2026-12-17); TV presentation implemented, GamePad direct path for now
+Status: accepted (2026-12-17); both screens are drawn directly for now (see
+"Update 2026-12-21")
 
 ## Context
 
@@ -89,6 +90,16 @@ Take **B**, in stages:
 
 The guest-side capture stays authoritative: the renderer never reads guest
 memory to discover a copy.
+
+## Update 2026-12-21
+
+`GX2CopyColorBufferToScanBuffer()` can neither crop nor keep a shape: on a 16:9
+TV it stretched all 640x528 pixels over the screen, unused lines included. A
+4:3 CRT had hidden the stretching. Until there is a shader blit, both screens
+are drawn directly, with the region of the last XFB copy placed by
+`gx_screen_place()`. The offscreen EFB stays for step 3
+(`gx2_renderer_draw_efb()`), which does not depend on how the picture is
+presented.
 
 ## Consequences
 

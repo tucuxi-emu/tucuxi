@@ -30,6 +30,11 @@ semantic versioning once there is a release to version.
 
 ### Fixed
 
+- The picture's shape. On a 16:9 TV the guest's 4:3 picture was stretched over
+  the whole screen, and on both screens the 48 lines of the EFB that programs
+  do not show took up space at the bottom. The picture is now 4:3 in the
+  middle, or the whole screen on a TV set to 4:3, and the TV is drawn at its
+  own resolution instead of being enlarged from 640x528.
 - GX commands `0x44` (metrics) and `0x48` (invalidate vertex cache) are one
   byte. The decoder skipped four more bytes, so a program lost part of the
   command behind each one; SuperTux's and Neverball's command streams went

@@ -35,10 +35,11 @@
  * (gx/cull.h); until then it stays off. Logic op blending is not translated
  * (drawn unblended).
  *
- * TV frames render into an offscreen 640x528 EFB (colour and depth), which
- * gx2_renderer_present() copies to the scan buffer. The GamePad keeps the
- * direct target path for now: a 640x528 EFB copy to its scan target is not
- * accepted yet. EFB copies use the same offscreen target.
+ * Both screens are drawn directly, at their own resolution, with the shown
+ * part of the EFB placed by gx_screen_place(). The offscreen 640x528 EFB
+ * (colour and depth) is not presented: copying it to a scan buffer stretches
+ * all of it over the whole screen. It is there for EFB copies to textures
+ * (ADR 0010).
  *
  * Use between WHBGfxInit() and WHBGfxShutdown(), on the thread that owns
  * GX2 and the shader table:
@@ -47,9 +48,8 @@
  *     gx2_renderer_set_tev(&renderer, &cache, vertex_shaders);  // when compiled
  *     gx2_renderer_upload(&renderer, frame, textures, &cache);  // per new frame
  *     WHBGfxBeginRender();
- *     WHBGfxBeginRenderTV();  ... gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer(), GX2_SCAN_TARGET_TV, clear); ...
- *     WHBGfxBeginRenderDRC(); ... gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC, clear); ...
- *     gx2_renderer_present(&renderer, GX2_SCAN_TARGET_TV);
+ *     WHBGfxBeginRenderTV();  ... gx2_renderer_draw(&renderer, WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(), &tv); ...
+ *     WHBGfxBeginRenderDRC(); ... gx2_renderer_draw(&renderer, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), &drc); ...
  *     WHBGfxFinishRender();
  */
 
@@ -68,6 +68,7 @@
 
 #include "gx/draw.h"
 #include "gx/frame_textures.h"
+#include "gx/screen.h"
 #include "gx/shader_cache.h"
 #include "gx/texture_cache.h"
 
@@ -170,21 +171,20 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
                     const gx_frame_textures *textures, gx_texture_cache *texture_cache);
 
 /**
- * Issue the uploaded draws into the current render target. Call between
+ * Issue the uploaded draws into a screen's buffers. Call between
  * WHBGfxBeginRenderTV/DRC() and the matching finish, after clearing.
  *
- * @param target The colour buffer being drawn, for the 4:3 viewport.
+ * @param target The colour buffer being drawn.
+ * @param depth  Its depth buffer.
+ * @param view   Where the picture goes, from gx_screen_place().
  */
 void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
-                  GX2ScanTarget scan_target, const float clear[3]);
+                  const GX2DepthBuffer *depth, const gx_screen_view *view);
 
-/**
- * Copy the offscreen EFB to a scan buffer. Call after the frame's render
- * blocks, when the scan buffer is no longer being redrawn.
- */
+/** Clear the offscreen EFB and issue the uploaded draws into it. */
 void
-gx2_renderer_present(gx2_renderer *renderer, GX2ScanTarget scan_target);
+gx2_renderer_draw_efb(gx2_renderer *renderer, const float clear[3]);
 
 /** Release the shader group, buffers, fetch shaders and textures. */
 void

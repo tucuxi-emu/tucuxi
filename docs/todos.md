@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 350 host C tests, 151 GX tests and 39 Python tests pass.
+- 350 host C tests, 156 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 350 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 350 C tests, 156 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -209,9 +209,9 @@ for every supported GX vertex format.
       threading demo's console shows on the TV and GamePad at 1x through
       the shader-free XFB path. On 2026-12-18 `console_demo` kept 60 Hz
       guest time but the XFB path showed only about 23 pictures a second
-      (as before). The GamePad clips the picture at its wider aspect
-      ratio; TV/GamePad parity on a 16:9 TV is not checked yet (the TV was
-      tested on a 4:3 CRT). The TV showed no picture for XFB
+      (as before). GX pictures were stretched on a 16:9 TV and showed the
+      EFB's unused lines; they are now placed at 4:3 (`gx/screen.h`), not yet
+      checked on a Wii U. The TV showed no picture for XFB
       programs from 0.2.0 until 0.2.1 (the EFB scan-out covered it); fixed
       and checked on the TV and GamePad. Next: EFB-to-XFB copies for GX programs,
       and leaving CPU time for system threads (FTP stalls while vm_test

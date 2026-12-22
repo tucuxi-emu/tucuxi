@@ -7,6 +7,7 @@
 
 #include <coreinit/memdefaultheap.h>
 #include <coreinit/thread.h>
+#include <gx2/display.h>
 #include <gx2/event.h>
 #include <gx2/mem.h>
 #include <gx2/state.h>
@@ -271,6 +272,27 @@ note_shown_efb(vm_display *display, const gx_frame *frame)
    }
 }
 
+/* Place the shown part of the EFB on a screen (gx/screen.h). */
+static bool
+place_efb(const vm_display *display, uint32_t width, uint32_t height, float aspect,
+          gx_screen_view *view)
+{
+   const gx_screen_rect shown = { display->efb_shown.x, display->efb_shown.y,
+                                  display->efb_shown.width, display->efb_shown.height };
+   return gx_screen_place(width, height, aspect, &shown, view);
+}
+
+/* Draw the guest's frame on one screen. */
+static void
+draw_efb(vm_display *display, const GX2ColorBuffer *target, const GX2DepthBuffer *depth,
+         float aspect)
+{
+   gx_screen_view view;
+   if (place_efb(display, target->surface.width, target->surface.height, aspect, &view)) {
+      gx2_renderer_draw(&display->renderer, target, depth, &view);
+   }
+}
+
 bool
 vm_display_gamepad_picture(const vm_display *display, vm_rect *picture)
 {
@@ -290,15 +312,12 @@ vm_display_gamepad_picture(const vm_display *display, vm_rect *picture)
    if (display->efb_shown.width <= 0.0f) {
       return false;
    }
-   /* The renderer draws the whole EFB at 4:3 in the middle of the screen
-    * (gx2_renderer_draw()). */
-   const float view_width = height * 4.0f / 3.0f;
-   const float scale_x = view_width / (float) GX2_RENDERER_EFB_WIDTH;
-   const float scale_y = height / (float) GX2_RENDERER_EFB_HEIGHT;
-   *picture = (vm_rect) { (width - view_width) * 0.5f + display->efb_shown.x * scale_x,
-                          display->efb_shown.y * scale_y,
-                          display->efb_shown.width * scale_x,
-                          display->efb_shown.height * scale_y };
+   gx_screen_view view;
+   if (!place_efb(display, (uint32_t) width, (uint32_t) height, width / height, &view)) {
+      return false;
+   }
+   *picture = (vm_rect) { view.picture.x, view.picture.y, view.picture.width,
+                          view.picture.height };
    return true;
 }
 
@@ -343,14 +362,12 @@ vm_display_present(vm_display *display, const float rgb[3])
    OSTime marks[5];
    marks[0] = OSGetSystemTime();
    WHBGfxBeginRender();
-   /* The GamePad first: the TV's EFB copy is the last scan-out of the
-    * refresh, so the GamePad's direct path cannot replace it. */
    WHBGfxBeginRenderDRC();
    WHBGfxClearColor(rgb[0], rgb[1], rgb[2], 1.0f);
    if (show_xfb) {
       shown |= present_xfb(display, &display->xfb_targets[1], WHBGfxGetDRCColourBuffer());
    } else if (display->have_renderer) {
-      gx2_renderer_draw(&display->renderer, WHBGfxGetDRCColourBuffer(), GX2_SCAN_TARGET_DRC, rgb);
+      draw_efb(display, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), 854.0f / 480.0f);
    }
    WHBGfxFinishRenderDRC();
    marks[1] = OSGetSystemTime();
@@ -359,14 +376,12 @@ vm_display_present(vm_display *display, const float rgb[3])
    if (show_xfb) {
       shown |= present_xfb(display, &display->xfb_targets[0], WHBGfxGetTVColourBuffer());
    } else if (display->have_renderer) {
-      gx2_renderer_draw(&display->renderer, WHBGfxGetTVColourBuffer(), GX2_SCAN_TARGET_TV, rgb);
+      /* The console's setting: a 4:3 TV gets the same wide buffer. */
+      const bool wide = GX2GetSystemTVAspectRatio() == GX2_ASPECT_RATIO_16_9;
+      draw_efb(display, WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(),
+               wide ? 16.0f / 9.0f : 4.0f / 3.0f);
    }
    WHBGfxFinishRenderTV();
-   /* Only when the TV drew from the renderer: the EFB scan-out would cover
-    * the XFB picture just copied to the TV. */
-   if (!show_xfb && display->have_renderer) {
-      gx2_renderer_present(&display->renderer, GX2_SCAN_TARGET_TV);
-   }
    marks[2] = OSGetSystemTime();
    /* How long the GPU takes to run this refresh's commands. */
    GX2Flush();
