@@ -6,7 +6,7 @@
  * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
  * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
  * Channel does, followed by the `.dol` files in sd:/wiiu/vm. The one chosen
- * with the GamePad is handed to the VM host (vm_test): the launcher writes a
+ * with the GamePad or a Wii Remote is handed to the VM host (vm_test): the launcher writes a
  * launch request (vm/launch.h) with the program's path and argv (for an
  * app, argv[0] = sd:/apps/<folder>/boot.dol and its meta.xml arguments),
  * then starts vm_test through Aroma's RPX loader. vm_test starts the
@@ -30,6 +30,8 @@
 #include <coreinit/screen.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
+#include <padscore/kpad.h>
+#include <padscore/wpad.h>
 #include <proc_ui/procui.h>
 #include <vpad/input.h>
 #include <whb/proc.h>
@@ -454,7 +456,72 @@ draw_menu(uint32_t selected)
    draw_screen(SCREEN_DRC, selected);
 }
 
-/* GamePad menu loop. Returns once ProcUI says the app must end. */
+/** What the player asked for since the last poll. */
+enum
+{
+   MENU_UP = 1u << 0,
+   MENU_DOWN = 1u << 1,
+   MENU_RUN = 1u << 2,
+   MENU_RESCAN = 1u << 3,
+};
+
+/** Wii Remotes the console can pair. */
+#define LAUNCHER_REMOTES 4u
+/** Samples one poll reads: a remote sends up to 200 a second. */
+#define LAUNCHER_REMOTE_SAMPLES 16u
+
+static uint32_t
+poll_gamepad(void)
+{
+   VPADStatus status;
+   VPADReadError error = VPAD_READ_SUCCESS;
+   uint32_t actions = 0;
+   memset(&status, 0, sizeof(status));
+   if (VPADRead(VPAD_CHAN_0, &status, 1, &error) > 0) {
+      actions |= (status.trigger & VPAD_BUTTON_UP) != 0u ? MENU_UP : 0u;
+      actions |= (status.trigger & VPAD_BUTTON_DOWN) != 0u ? MENU_DOWN : 0u;
+      actions |= (status.trigger & VPAD_BUTTON_A) != 0u ? MENU_RUN : 0u;
+      actions |= (status.trigger & VPAD_BUTTON_B) != 0u ? MENU_RESCAN : 0u;
+   }
+   return actions;
+}
+
+/* Every connected Wii Remote, held upright. */
+static uint32_t
+poll_remotes(void)
+{
+   /* Buttons down at the last sample, inverted, so that zero means all: a
+    * button held while a remote connects, or since the last program ended,
+    * does not count as pressed until it is let go. */
+   static uint32_t released[LAUNCHER_REMOTES];
+   static KPADStatus samples[LAUNCHER_REMOTE_SAMPLES];
+   uint32_t pressed = 0;
+
+   for (uint32_t channel = 0; channel < LAUNCHER_REMOTES; channel++) {
+      WPADExtensionType extension;
+      if (WPADProbe((WPADChan) channel, &extension) != WPAD_ERROR_NONE) {
+         released[channel] = 0;
+         continue;
+      }
+      uint32_t count =
+         KPADRead((KPADChan) channel, samples, LAUNCHER_REMOTE_SAMPLES);
+      while (count-- > 0) { /* the newest sample comes first */
+         if (samples[count].error == WPAD_ERROR_NONE) {
+            pressed |= samples[count].hold & released[channel];
+            released[channel] = ~samples[count].hold;
+         }
+      }
+   }
+
+   uint32_t actions = 0;
+   actions |= (pressed & WPAD_BUTTON_UP) != 0u ? MENU_UP : 0u;
+   actions |= (pressed & WPAD_BUTTON_DOWN) != 0u ? MENU_DOWN : 0u;
+   actions |= (pressed & WPAD_BUTTON_A) != 0u ? MENU_RUN : 0u;
+   actions |= (pressed & WPAD_BUTTON_B) != 0u ? MENU_RESCAN : 0u;
+   return actions;
+}
+
+/* Menu loop. Returns once ProcUI says the app must end. */
 static void
 menu_loop(void)
 {
@@ -463,27 +530,23 @@ menu_loop(void)
    bool launching = false;
 
    while (WHBProcIsRunning()) {
-      VPADStatus status;
-      VPADReadError error = VPAD_READ_SUCCESS;
-      memset(&status, 0, sizeof(status));
-      if (VPADRead(VPAD_CHAN_0, &status, 1, &error) > 0) {
-         if (s_program_count > 0u) {
-            if ((status.trigger & VPAD_BUTTON_DOWN) != 0u) {
-               selected = (selected + 1u) % s_program_count;
-            }
-            if ((status.trigger & VPAD_BUTTON_UP) != 0u) {
-               selected = (selected + s_program_count - 1u) % s_program_count;
-            }
+      const uint32_t actions = poll_gamepad() | poll_remotes();
+      if (s_program_count > 0u) {
+         if ((actions & MENU_DOWN) != 0u) {
+            selected = (selected + 1u) % s_program_count;
          }
-         if ((status.trigger & VPAD_BUTTON_B) != 0u) {
-            scan_programs();
-            if (selected >= s_program_count) {
-               selected = s_program_count > 0u ? s_program_count - 1u : 0u;
-            }
+         if ((actions & MENU_UP) != 0u) {
+            selected = (selected + s_program_count - 1u) % s_program_count;
          }
-         if ((status.trigger & VPAD_BUTTON_A) != 0u && s_program_count > 0u && !launching) {
-            launching = launch_program(&s_programs[selected]);
+      }
+      if ((actions & MENU_RESCAN) != 0u) {
+         scan_programs();
+         if (selected >= s_program_count) {
+            selected = s_program_count > 0u ? s_program_count - 1u : 0u;
          }
+      }
+      if ((actions & MENU_RUN) != 0u && s_program_count > 0u && !launching) {
+         launching = launch_program(&s_programs[selected]);
       }
 
       if (s_screen_foreground && s_screen_allocated) { /* not while the HOME Menu has MEM1 */
@@ -521,7 +584,10 @@ main(void)
       scan_programs();
    }
 
+   KPADInit();
    menu_loop();
+   KPADShutdown();
+   log_line("exit: Wii Remotes released");
    screen_teardown();
 
    if (mounted) {
