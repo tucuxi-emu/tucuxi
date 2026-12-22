@@ -27,6 +27,38 @@ display_tick(void *ctx)
    wii_gpu_service(&display->gpu);
    wii_profile_enter(&display->machine->cpu.mark, WII_PROFILE_DEVICES);
    vm_machine_tick_ios(display->machine);
+   /* With a GX worker, do not let the guest see a retrace before the work it
+    * submitted ahead of it is done (ADR 0016). */
+   wii_gpu_retrace(&display->gpu, display->machine->vi.interrupts);
+}
+
+/* The idle hook with a GX worker: a guest waiting for the GPU must not have
+ * its clock moved past the work, so let the worker finish first. */
+static uint64_t
+display_idle(void *ctx)
+{
+   vm_display *display = ctx;
+   return wii_gpu_sync(&display->gpu) ? 0 : wii_ios_next_event(&display->machine->ios);
+}
+
+bool
+vm_display_start_gx_worker(vm_display *display, unsigned core)
+{
+   if (!vm_gx_worker_start(&display->gx, &display->gpu, &display->machine->cpu.mark, core)) {
+      return false;
+   }
+   wii_cpu_set_idle(&display->machine->cpu, display_idle, display);
+   return true;
+}
+
+void
+vm_display_stop_gx_worker(vm_display *display)
+{
+   if (!display->gx.started) {
+      return;
+   }
+   vm_gx_worker_stop(&display->gx);
+   wii_cpu_set_idle(&display->machine->cpu, wii_ios_next_event, &display->machine->ios);
 }
 
 bool
@@ -64,7 +96,7 @@ wii_halt_reason
 vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
 {
    wii_cpu *cpu = &machine->cpu;
-   const uint32_t frames_before = display->gpu.frames_completed;
+   const uint32_t frames_before = wii_gpu_frames(&display->gpu);
    const uint32_t fields_before = machine->vi.interrupts;
    wii_halt_reason reason;
    uint32_t slice = 0;
@@ -74,7 +106,7 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
       reason = vm_machine_run(machine, VM_CHUNK_STEPS);
       slice += VM_CHUNK_STEPS;
    } while (reason == WII_HALT_STEP_LIMIT && slice < VM_SLICE_STEPS &&
-            display->gpu.frames_completed == frames_before &&
+            wii_gpu_frames(&display->gpu) == frames_before &&
             machine->vi.interrupts == fields_before);
    perf->guest += OSGetSystemTime() - slice_start;
    display->executed += slice;
@@ -91,8 +123,9 @@ publish_xfb(vm_display *display)
    wii_vi_picture picture;
    OSMessage message;
 
-   if (display->gpu.frames_completed != display->xfb_gx_frames) {
-      display->xfb_gx_frames = display->gpu.frames_completed;
+   const uint32_t gx_frames = wii_gpu_frames(&display->gpu);
+   if (gx_frames != display->xfb_gx_frames) {
+      display->xfb_gx_frames = gx_frames;
       display->xfb_gx_fields = fields;
    }
    if (fields == display->xfb_fields ||
@@ -121,6 +154,15 @@ publish_xfb(vm_display *display)
 bool
 vm_display_publish(vm_display *display, const uint32_t *stop)
 {
+   if (display->gpu.worker.attached) {
+      if (wii_gpu_frames(&display->gpu) == display->gx_frames_taken) {
+         return publish_xfb(display);
+      }
+      /* The frame, TMEM and the builder are the worker's until it is idle;
+       * it stays idle while this thread is here. */
+      wii_gpu_sync(&display->gpu);
+      display->gx_frames_taken = wii_gpu_frames(&display->gpu);
+   }
    const gx_frame *frame = wii_gpu_take_frame(&display->gpu);
    if (!frame) {
       return publish_xfb(display);
@@ -433,7 +475,7 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
 {
    const gx_trace *c = &display->gpu.counts;
    const wii_vi *vi = &display->machine->vi;
-   return snprintf(out, size,
+   const int used = snprintf(out, size,
                    "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
                    "unknown=%u lost=%u\n"
                    "vi interrupts=%u xfb_published=%u xfb_skipped=%u "
@@ -446,11 +488,22 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
                    __atomic_load_n(&display->xfb_presented, __ATOMIC_ACQUIRE),
                    display->xfb_targets[0].failed ? 1u : 0u,
                    display->xfb_targets[1].failed ? 1u : 0u);
+   if (!display->gx.ran || used < 0 || (size_t) used >= size) {
+      return used;
+   }
+   const int more = snprintf(
+      out + used, size - (size_t) used,
+      "gx_thread core=%u bytes=%llu room_waits=%u sync_waits=%u busy_ms=%llu\n",
+      display->gx.core, (unsigned long long) display->gpu.worker.bytes,
+      display->gpu.worker.room_waits, display->gpu.worker.sync_waits,
+      (unsigned long long) OSTicksToMilliseconds(display->gx.busy));
+   return more < 0 ? used : used + more;
 }
 
 void
 vm_display_free(vm_display *display)
 {
+   vm_display_stop_gx_worker(display);
    for (unsigned i = 0; i < 2; i++) {
       if (display->xfb_targets[i].memory) {
          MEMFreeToDefaultHeap(display->xfb_targets[i].memory);

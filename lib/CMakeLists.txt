@@ -81,6 +81,7 @@ target_compile_options(tucuxi_vm PRIVATE -Wall)
 if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	add_library(tucuxi_vm_gx STATIC
 		source/display.c
+		source/gx_worker.c
 		source/runner.c
 		${CPU_DIR}/src/gpu.c
 		${GXTOGX2_DIR}/src/capture/capture.c

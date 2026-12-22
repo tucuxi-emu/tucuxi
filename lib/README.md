@@ -18,6 +18,7 @@ first user.
 | `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread on the main core below the main thread's priority (ADR 0007), fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
 | `include/vm/shader_blob.h` | A compiled pixel shader as bytes and back (registers, program, uniform, sampler and loop tables with names), for the shader store; every shader in the table is blob-built |
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
+| `include/vm/gx_worker.h` | `vm_gx_worker` (in `tucuxi_vm_gx`): decodes the guest's GX commands on another core (ADR 0016); started with `vm_display_start_gx_worker()`, off unless a program asks |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |

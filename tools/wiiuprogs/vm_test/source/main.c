@@ -243,6 +243,11 @@ vm_status_colour(bool loaded, bool running, wii_halt_reason reason, float rgb[3]
  * (vm/runner.h). */
 #define VM_GUEST_CORE 2u
 
+/* GX commands are decoded on their own core (ADR 0016); 0 keeps them on the
+ * guest's, as before. */
+#define VM_GX_THREAD 1
+#define VM_GX_CORE 0u
+
 /* What the guest's core is doing, sampled from core 2 (vm/profiler.h). */
 static vm_profiler s_profiler;
 
@@ -288,6 +293,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
    graphics_run *run = ctx;
    static char extra[3072];
    report_profile(run->machine);
+   vm_display_stop_gx_worker(run->display);
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf,
                    &run->machine->cpu,
@@ -635,6 +641,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
    run.display = &display;
    run.runner = &runner;
    run.loaded = loaded;
+   if (VM_GX_THREAD && !vm_display_start_gx_worker(&display, VM_GX_CORE)) {
+      WHBLogPrint("vm_test: no GX thread; decoding on the guest's core");
+   }
    /* Codegen is only usable from OSGetCodegenCore(). Keep the guest there
     * when the recompiler is enabled; otherwise it runs on its own core. */
    unsigned guest_core = VM_GUEST_CORE;
