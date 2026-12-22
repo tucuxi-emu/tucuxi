@@ -684,6 +684,7 @@ main(int argc, char **argv)
    static wii_gpu gpu;
    wii_gpu_init(&gpu, &memory, &irq, gx_capture_bytes, sizeof(gx_capture_bytes), gx_frames);
    wii_ios_attach_broadway(&ios, wii_gpu_mmio, &gpu);
+   wii_gpu_attach_pipe(&gpu);
 #endif
 
    wii_image_info info;

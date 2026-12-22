@@ -4,7 +4,9 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "wii/cpu.h"
 #include "wii/gpu.h"
+#include "wii/recomp_mem.h"
 
 /* Write-gather pipe address libogc writes GX commands to. */
 #define PIPE 0xCC008000u
@@ -353,4 +355,180 @@ WII_TEST(gpu_shadows_bp_texture_and_tev_state)
    WII_CHECK(gx_bp_tev_stage(&f->gpu.builder.bp, 0, &stage));
    WII_CHECK(stage.texture_enabled);
    fixture_free(f);
+}
+
+/*
+ * The direct pipe path against the MMIO one it replaces. Two devices take the
+ * same guest writes; one has only the MMIO hook, the other only the direct
+ * path (no hook, so a write the path misses faults). Their captures must match.
+ */
+typedef struct pipe_pair
+{
+   gpu_fixture *mmio;
+   gpu_fixture *direct;
+} pipe_pair;
+
+static pipe_pair
+pipe_pair_new(uint32_t capacity)
+{
+   pipe_pair pair = { fixture_new(), fixture_new() };
+   pair.mmio->memory.mmio = wii_gpu_mmio;
+   pair.mmio->memory.mmio_ctx = &pair.mmio->gpu;
+   wii_gpu_attach_pipe(&pair.direct->gpu);
+   WII_CHECK(gx_fifo_capture_init(&pair.mmio->gpu.capture, pair.mmio->capture, capacity));
+   WII_CHECK(gx_fifo_capture_init(&pair.direct->gpu.capture, pair.direct->capture, capacity));
+   return pair;
+}
+
+static void
+pipe_pair_check(const pipe_pair *pair)
+{
+   const gx_fifo_capture *a = &pair->mmio->gpu.capture;
+   const gx_fifo_capture *b = &pair->direct->gpu.capture;
+   WII_CHECK_U32(b->length, a->length);
+   WII_CHECK_U32(b->write_count, a->write_count);
+   WII_CHECK_U32(b->lost_bytes, a->lost_bytes);
+   WII_CHECK_U32(b->pipe_slot_mask, a->pipe_slot_mask);
+   WII_CHECK(memcmp(pair->direct->capture, pair->mmio->capture,
+                    sizeof(pair->mmio->capture)) == 0);
+}
+
+static void
+pipe_pair_free(pipe_pair *pair)
+{
+   fixture_free(pair->mmio);
+   fixture_free(pair->direct);
+}
+
+static void
+pipe_cpu_init(wii_cpu *cpu, gpu_fixture *f)
+{
+   wii_cpu_init(cpu, &f->memory, 0x80003100u);
+   for (unsigned i = 1; i < 32; i++) {
+      cpu->gpr[i] = 0x01020304u * i + 0x80u;
+   }
+   cpu->gpr[10] = PIPE;
+   cpu->fpr[1] = 1.0 / 3.0;
+   cpu->ps1[1] = -2.5e7;
+}
+
+/* Every store form, as the interpreter runs it (also inside blocks, through
+ * wii_recomp_execute, which is how psq_st runs there). */
+static void
+run_pipe_stores(wii_cpu *cpu)
+{
+   static const uint32_t program[] = {
+      0x986A0000u, /* stb r3, 0(r10) */
+      0xB08A0000u, /* sth r4, 0(r10) */
+      0x90AA0000u, /* stw r5, 0(r10) */
+      0x98CA0005u, /* stb r6, 5(r10) */
+      0xB0EA003Eu, /* sth r7, 0x3E(r10) */
+      0x910A003Du, /* stw r8, 0x3D(r10) (runs past the pipe's last word) */
+      0xD02A0000u, /* stfs f1, 0(r10) */
+      0xD82A0008u, /* stfd f1, 8(r10) */
+      0xBFAA0010u, /* stmw r29, 16(r10) */
+      0xF02A0000u, /* psq_st f1, 0(r10), 0, 0 (two floats) */
+      0xF02A1000u, /* psq_st f1, 0(r10), 0, 1 (two bytes) */
+      0xF02AA000u, /* psq_st f1, 0(r10), 1, 2 (one halfword) */
+   };
+
+   cpu->spr_high[1] = 0x0004u; /* GQR1: store U8 */
+   cpu->spr_high[2] = 0x0007u; /* GQR2: store S16 */
+   for (size_t i = 0; i < WII_ARRAY_SIZE(program); i++) {
+      WII_CHECK(wii_recomp_execute(cpu, 0x80003100u + (uint32_t) i * 4u, program[i]));
+   }
+}
+
+/* The helpers a block's stores call. */
+static void
+run_pipe_helpers(wii_cpu *cpu)
+{
+   WII_CHECK(wii_recomp_store(cpu, PIPE, 1, 0x11223344u));
+   WII_CHECK(wii_recomp_store(cpu, PIPE + 2u, 2, 0x55667788u));
+   WII_CHECK(wii_recomp_store(cpu, PIPE + 0x3Cu, 4, 0x99AABBCCu));
+   WII_CHECK(wii_recomp_fp(cpu, PIPE, 4, 1));      /* stfs */
+   WII_CHECK(wii_recomp_fp(cpu, PIPE + 8u, 6, 1)); /* stfd */
+}
+
+WII_TEST(pipe_direct_path_captures_what_mmio_captures)
+{
+   pipe_pair pair = pipe_pair_new(4096);
+   wii_cpu a;
+   wii_cpu b;
+
+   pipe_cpu_init(&a, pair.mmio);
+   pipe_cpu_init(&b, pair.direct);
+   run_pipe_stores(&a);
+   run_pipe_stores(&b);
+   run_pipe_helpers(&a);
+   run_pipe_helpers(&b);
+   pipe_pair_check(&pair);
+   /* stb sth stw stb sth stw stfs stfd stmw psq_st*3, then the helpers. */
+   WII_CHECK_U32(pair.direct->gpu.capture.length,
+                 1 + 2 + 4 + 1 + 2 + 4 + 4 + 8 + 12 + 8 + 2 + 2 + 1 + 2 + 4 + 4 + 8);
+   WII_CHECK_U32(pair.direct->gpu.capture.lost_bytes, 0);
+   pipe_pair_free(&pair);
+}
+
+/* A full buffer drops a write whole, and a shorter one after it can fit. */
+WII_TEST(pipe_direct_path_counts_overflow_as_mmio_does)
+{
+   for (uint32_t capacity = 0; capacity <= 72; capacity++) {
+      pipe_pair pair = pipe_pair_new(capacity);
+      wii_cpu a;
+      wii_cpu b;
+
+      pipe_cpu_init(&a, pair.mmio);
+      pipe_cpu_init(&b, pair.direct);
+      run_pipe_stores(&a);
+      run_pipe_stores(&b);
+      run_pipe_helpers(&a);
+      run_pipe_helpers(&b);
+      pipe_pair_check(&pair);
+      WII_CHECK((pair.direct->gpu.capture.lost_bytes == 0) == (capacity >= 69));
+      pipe_pair_free(&pair);
+   }
+}
+
+/* The path follows the owner when it drains, resets or swaps the buffer. */
+WII_TEST(pipe_direct_path_reads_the_capture_on_every_write)
+{
+   pipe_pair pair = pipe_pair_new(4096);
+   uint8_t other[8] = { 0 };
+
+   WII_CHECK(wii_mem_write(&pair.direct->memory, PIPE, 4, 0x01020304u));
+   gx_fifo_capture_reset(&pair.direct->gpu.capture);
+   pair.direct->gpu.capture.bytes = other;
+   pair.direct->gpu.capture.capacity = 4;
+   WII_CHECK(wii_mem_write(&pair.direct->memory, PIPE, 4, 0xA1B2C3D4u));
+   WII_CHECK(wii_mem_write(&pair.direct->memory, PIPE, 1, 0xEEu));
+   WII_CHECK_U32(other[0], 0xA1u);
+   WII_CHECK_U32(other[3], 0xD4u);
+   WII_CHECK_U32(pair.direct->gpu.capture.length, 4);
+   WII_CHECK_U32(pair.direct->gpu.capture.lost_bytes, 1);
+   pipe_pair_free(&pair);
+}
+
+/* Only the pipe's own addresses take the path, and only once it is attached:
+ * neighbours and other windows onto the same register fault as before. */
+WII_TEST(pipe_direct_path_takes_only_the_pipe)
+{
+   static const uint32_t others[] = {
+      PIPE - 4u, PIPE + 0x40u, 0x0C008000u, 0x8C008000u, 0xCD008000u, 0xEC008000u,
+   };
+   pipe_pair pair = pipe_pair_new(4096);
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(others); i++) {
+      WII_CHECK(!wii_mem_write(&pair.direct->memory, others[i], 4, 1));
+      WII_CHECK(!wii_mem_write(&pair.mmio->memory, others[i], 4, 1));
+   }
+   uint32_t value = 0;
+   WII_CHECK(!wii_mem_read(&pair.direct->memory, PIPE, 4, &value));
+   WII_CHECK(!wii_mem_write(&pair.direct->memory, PIPE, 3, 1));
+   pipe_pair_check(&pair);
+   WII_CHECK_U32(pair.direct->gpu.capture.pipe_slot_mask, 0);
+
+   pair.direct->memory.pipe = NULL;
+   WII_CHECK(!wii_mem_write(&pair.direct->memory, PIPE, 4, 1));
+   pipe_pair_free(&pair);
 }

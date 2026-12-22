@@ -35,6 +35,7 @@
 #include "gx/draw.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
+#include "wii/pipe.h"
 
 /** PI cause bit for the pixel engine token interrupt. */
 #define WII_GPU_PI_PE_TOKEN (1u << 9)
@@ -55,6 +56,7 @@ typedef struct wii_gpu
    wii_memory *memory;   /**< Guest memory, for display lists. */
    wii_irq *irq;         /**< PI interrupt controller. */
    gx_fifo_capture capture;
+   wii_pipe pipe;        /**< ::capture as the direct pipe path sees it. */
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    gx_trace counts;      /**< Command counts since init. */
@@ -86,6 +88,16 @@ typedef struct wii_gpu
 bool
 wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
              uint8_t *capture_buffer, uint32_t capture_capacity, gx_frame frames[2]);
+
+/**
+ * Let pipe writes append to the capture directly (wii/pipe.h), skipping MMIO
+ * dispatch. Call it where wii_gpu_mmio() is attached as the Broadway hook;
+ * the result of every write is the same.
+ *
+ * @param gpu Initialized device; it must outlive its guest memory's use.
+ */
+void
+wii_gpu_attach_pipe(wii_gpu *gpu);
 
 /**
  * Broadway MMIO hook for the write-gather pipe, the command processor and the

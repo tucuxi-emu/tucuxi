@@ -3,6 +3,8 @@
 
 #include <string.h>
 
+#include "wii/pipe.h"
+
 static bool
 find_ram(wii_memory *memory,
          uint32_t address,
@@ -92,6 +94,7 @@ wii_memory_init(wii_memory *memory,
    memory->mem2_size = mem2_size;
    memory->mmio = NULL;
    memory->mmio_ctx = NULL;
+   memory->pipe = NULL;
    memory->permissive_mmio = false;
    memory->locked_cache_enabled = false;
    memset(memory->locked_cache, 0, sizeof(memory->locked_cache));
@@ -139,6 +142,9 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
    }
 
    ptr = wii_mem_ram(memory, address, size);
+   if (!ptr && wii_pipe_write(memory, address, size, value)) {
+      return true;
+   }
    if (ptr || find_ram(memory, address, size, &ptr)) {
       wii_mem_store_be(ptr, size, value);
       return true;

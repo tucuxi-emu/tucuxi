@@ -3,6 +3,7 @@
 
 #include <string.h>
 
+#include "wii/pipe.h"
 #include "wii/recomp_emit.h"
 
 static void
@@ -70,6 +71,11 @@ wii_recomp_store(wii_cpu *cpu,
    if (!cpu || !cpu->memory || (size != 1 && size != 2 && size != 4)) {
       return false;
    }
+   /* The GX pipe is the busiest address that is not RAM: append to it here,
+    * without the profiler marks, so the time counts as the block's. */
+   if (wii_pipe_write(cpu->memory, address, size, value)) {
+      return true;
+   }
    uint8_t *ram = wii_mem_ram(cpu->memory, address, size);
    if (ram) {
       wii_mem_store_be(ram, size, value);
@@ -87,6 +93,10 @@ wii_recomp_fp(wii_cpu *cpu, uint32_t address, unsigned kind, unsigned fr)
 {
    if (!cpu) {
       return false;
+   }
+   /* An FP store to the GX pipe is as short as an integer one: no marks. */
+   if ((kind & 4u) != 0 && cpu->memory && wii_pipe_claims(cpu->memory, address)) {
+      return wii_cpu_fp_memory(cpu, kind & 6u, fr, address);
    }
    const uint32_t chain = cpu->mark.detail;
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_MEMORY, address);

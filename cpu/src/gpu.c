@@ -21,6 +21,11 @@
 #define PE_TOKEN_PENDING 0x04u
 #define PE_FINISH_PENDING 0x08u
 
+/* The direct path must cover exactly the addresses gx_mmio() treats as the
+ * pipe. */
+typedef char pipe_range_matches[WII_PIPE_BASE == GX_PIPE_BASE &&
+                                WII_PIPE_SIZE == GX_PIPE_SIZE ? 1 : -1];
+
 /* Host pointer to `size` bytes of guest memory at a physical (or any
  * cached/uncached virtual) address, or NULL if the span is not all RAM. */
 static const uint8_t *
@@ -222,6 +227,24 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
    gx_frame_builder_set_memory(&gpu->builder, read_guest, gpu);
    gx_frame_builder_set_tmem(&gpu->builder, gpu->tmem);
    return true;
+}
+
+void
+wii_gpu_attach_pipe(wii_gpu *gpu)
+{
+   if (!gpu || !gpu->memory) {
+      return;
+   }
+   gx_fifo_capture *capture = &gpu->capture;
+   gpu->pipe = (wii_pipe) {
+      .bytes = &capture->bytes,
+      .capacity = &capture->capacity,
+      .length = &capture->length,
+      .write_count = &capture->write_count,
+      .lost_bytes = &capture->lost_bytes,
+      .slot_mask = &capture->pipe_slot_mask,
+   };
+   gpu->memory->pipe = &gpu->pipe;
 }
 
 bool
