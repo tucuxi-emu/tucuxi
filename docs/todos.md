@@ -210,8 +210,9 @@ for every supported GX vertex format.
       the shader-free XFB path. On 2026-12-18 `console_demo` kept 60 Hz
       guest time but the XFB path showed only about 23 pictures a second
       (as before). GX pictures were stretched on a 16:9 TV and showed the
-      EFB's unused lines; they are now placed at 4:3 (`gx/screen.h`), not yet
-      checked on a Wii U. The TV showed no picture for XFB
+      EFB's unused lines; they are now placed at 4:3 (`gx/screen.h`),
+      checked on a Wii U with a 720p TV. The bars show the blue debugging
+      background; make its colour a setting later. The TV showed no picture for XFB
       programs from 0.2.0 until 0.2.1 (the EFB scan-out covered it); fixed
       and checked on the TV and GamePad. Next: EFB-to-XFB copies for GX programs,
       and leaving CPU time for system threads (FTP stalls while vm_test
