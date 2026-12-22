@@ -250,7 +250,8 @@ compile(vm_recomp *recomp, uint32_t pc)
    }
 
    recomp->ops.native_fp =
-      recomp->fp_traps ? 0 : WII_RECOMP_NATIVE_FP | (host_fpscr() & 0xFu);
+      recomp->fp_traps ? 0 : WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS |
+                             (host_fpscr() & 0xFu);
 
    entry = &recomp->entries[recomp->count];
    memset(entry, 0, sizeof(*entry));

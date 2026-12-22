@@ -35,7 +35,8 @@
 
 static const wii_recomp_ops k_sim_ops = { SIM_LOAD, SIM_STORE, SIM_EXEC,
                                           SIM_FP, SIM_TABLE,
-                                          WII_RECOMP_NATIVE_FP };
+                                          WII_RECOMP_NATIVE_FP |
+                                          WII_RECOMP_NATIVE_PS };
 
 bool
 recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
@@ -133,6 +134,10 @@ mirror_from_guest(recomp_sim *sim)
       mirror_put_double(sim, offsetof(wii_cpu, ps1) + i * 8u, sim->guest->ps1[i]);
       mirror_put(sim, offsetof(wii_cpu, gpr) + i * 4u, sim->guest->gpr[i]);
    }
+   for (unsigned i = 0; i < 8; i++) { /* GQR0-7 */
+      mirror_put(sim, offsetof(wii_cpu, spr_high) + i * 4u,
+                 sim->guest->spr_high[i]);
+   }
    for (size_t i = 0; i < WII_ARRAY_SIZE(k_sim_scalars); i++) {
       mirror_put(sim, k_sim_scalars[i], *sim_scalar(sim->guest, k_sim_scalars[i]));
    }
@@ -145,6 +150,10 @@ guest_from_mirror(recomp_sim *sim)
       sim->guest->fpr[i] = mirror_get_double(sim, offsetof(wii_cpu, fpr) + i * 8u);
       sim->guest->ps1[i] = mirror_get_double(sim, offsetof(wii_cpu, ps1) + i * 8u);
       sim->guest->gpr[i] = mirror_get(sim, offsetof(wii_cpu, gpr) + i * 4u);
+   }
+   for (unsigned i = 0; i < 8; i++) {
+      sim->guest->spr_high[i] =
+         mirror_get(sim, offsetof(wii_cpu, spr_high) + i * 4u);
    }
    for (size_t i = 0; i < WII_ARRAY_SIZE(k_sim_scalars); i++) {
       *sim_scalar(sim->guest, k_sim_scalars[i]) =

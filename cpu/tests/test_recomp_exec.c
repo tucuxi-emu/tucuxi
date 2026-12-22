@@ -49,7 +49,12 @@ static const wii_recomp_ops k_inline_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
 /* Native arithmetic with every memory access through a helper. */
 static const wii_recomp_ops k_fp_ops = { STUB_LOAD, STUB_STORE, STUB_EXEC,
                                          STUB_FP, 0, WII_RECOMP_NATIVE_FP };
+/* Native paired singles too, with inline RAM accesses. */
+static const wii_recomp_ops k_ps_ops = {
+   STUB_LOAD, STUB_STORE, STUB_EXEC, STUB_FP, TABLE_ADDR,
+   WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS };
 static unsigned s_memory_calls;
+static unsigned s_execute_calls;
 
 typedef struct exec_side
 {
@@ -204,6 +209,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
    WII_CHECK(wii_mem_write(&side->memory, TABLE_ADDR + (0x80000000u >> 23) * 4u,
                            4, 0x40000000u));
    s_memory_calls = 0;
+   s_execute_calls = 0;
 
    for (unsigned steps = 0; steps < 100000 && host.halt == WII_HALT_NONE;
         steps++) {
@@ -213,6 +219,7 @@ run_recompiled(exec_side *side, wii_recomp_emitter *emitter,
 
          cpu_from_mirror(&side->memory, &side->cpu);
          s_memory_calls += host.pc != STUB_EXEC;
+         s_execute_calls += host.pc == STUB_EXEC;
          if (host.pc == STUB_LOAD) {
             ok = wii_recomp_load(&side->cpu, host.gpr[4], host.gpr[5],
                                  host.gpr[6] != 0, host.gpr[7]);
@@ -281,7 +288,8 @@ static void
 differential(const uint32_t *program, size_t count, setup_fn setup,
              unsigned steps, wii_recomp_emitter *emitter)
 {
-   const wii_recomp_ops *const ops[] = { &k_ops, &k_fp_ops, &k_inline_ops };
+   const wii_recomp_ops *const ops[] = { &k_ps_ops, &k_ops, &k_fp_ops,
+                                         &k_inline_ops };
    exec_side ref;
 
    side_init(&ref, program, count, setup);
@@ -1180,6 +1188,274 @@ WII_TEST(recomp_exec_native_fp_arithmetic_matches_interpreter)
    WII_CHECK_U32(emitter.helper_count, 0);
    differential(program, WII_ARRAY_SIZE(program), setup_fp_nan,
                 WII_ARRAY_SIZE(program), &emitter);
+}
+
+/* Opcode 4 from the architecture's field layout. The A form has FRD, FRA,
+ * FRB, FRC and a five-bit opcode; the X form a ten-bit one. */
+#define PS_A(d, a, b, c, xo) \
+   ((4u << 26) | ((d) << 21) | ((a) << 16) | ((b) << 11) | ((c) << 6) | ((xo) << 1))
+#define PS_X(d, a, b, xo) \
+   ((4u << 26) | ((d) << 21) | ((a) << 16) | ((b) << 11) | ((xo) << 1))
+/* psq_l, psq_lu, psq_st, psq_stu: W, I and a 12-bit displacement. */
+#define PSQ_D(op, fr, ra, w, i, d) \
+   (((op) << 26) | ((fr) << 21) | ((ra) << 16) | ((w) << 15) | ((i) << 12) | ((d) & 0xFFFu))
+/* psq_lx (6), psq_stx (7), psq_lux (38), psq_stux (39). */
+#define PSQ_X(fr, ra, rb, w, i, xo) \
+   ((4u << 26) | ((fr) << 21) | ((ra) << 16) | ((rb) << 11) | ((w) << 10) | ((i) << 7) | \
+    ((xo) << 1))
+
+/* Run @p program with native paired singles against the interpreter. */
+static void
+differential_ps(const uint32_t *program, size_t count, setup_fn setup,
+                unsigned steps, wii_recomp_emitter *emitter)
+{
+   exec_side ref;
+   exec_side rec;
+
+   side_init(&ref, program, count, setup);
+   run_reference(&ref, steps);
+   side_init(&rec, program, count, setup);
+   run_recompiled(&rec, emitter, &k_ps_ops);
+   check_same(&ref, &rec);
+   side_free(&rec);
+   side_free(&ref);
+}
+
+/* Distinct slots, so a swapped lane shows; ps0 holds some doubles that are
+ * not singles, which every paired-single operation rounds. */
+static void
+setup_ps(wii_cpu *cpu, wii_memory *memory)
+{
+   static const double ps0[8] = {
+      1.0 / 3.0, -2.5, 1.0e30, -0.0, 1.0e-40, 3.0e38f, -7.75, 0.1f,
+   };
+   static const float ps1[8] = {
+      0.5f, 3.0f, -1.0e30f, 2.0f, -1.0e-40f, 3.0e38f, 11.0f, -0.0f,
+   };
+   setup_fp_memory(cpu, memory);
+   for (unsigned i = 0; i < 8; i++) {
+      cpu->fpr[i] = ps0[i];
+      cpu->ps1[i] = ps1[i];
+   }
+   cpu->xer = 0x80000000u;
+}
+
+static void
+setup_ps_modes(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_ps(cpu, memory);
+   cpu->fpscr = 0x00000005u; /* NI, round towards zero */
+}
+
+static void
+setup_ps_special(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_ps(cpu, memory);
+   cpu->fpr[1] = (double) NAN;
+   cpu->ps1[2] = (double) INFINITY;
+   cpu->fpr[6] = (double) -INFINITY;
+   cpu->fpr[3] = 0.0;
+   cpu->ps1[7] = 0.0;
+}
+
+static const uint32_t k_ps_program[] = {
+   PS_A(8, 0, 1, 0, 21),    /* ps_add f8, f0, f1 */
+   PS_A(9, 2, 6, 0, 20),    /* ps_sub f9, f2, f6 */
+   PS_A(10, 0, 0, 1, 25),   /* ps_mul f10, f0, f1 */
+   PS_A(11, 1, 3, 0, 18),   /* ps_div f11, f1, f3 */
+   PS_A(12, 0, 0, 6, 12),   /* ps_muls0 f12, f0, f6 */
+   PS_A(13, 0, 0, 6, 13),   /* ps_muls1 f13, f0, f6 */
+   PS_A(14, 0, 1, 6, 14),   /* ps_madds0 f14, f0, f6, f1 */
+   PS_A(15, 0, 1, 6, 15),   /* ps_madds1 f15, f0, f6, f1 */
+   PS_A(16, 0, 1, 6, 10),   /* ps_sum0 f16, f0, f6, f1 */
+   PS_A(17, 0, 1, 6, 11),   /* ps_sum1 f17, f0, f6, f1 */
+   PS_A(18, 0, 1, 6, 28),   /* ps_msub */
+   PS_A(19, 0, 1, 6, 29),   /* ps_madd */
+   PS_A(20, 2, 1, 6, 30),   /* ps_nmsub */
+   PS_A(21, 2, 1, 6, 31),   /* ps_nmadd */
+   PS_A(22, 1, 2, 6, 23),   /* ps_sel f22, f1, f6, f2 */
+   PS_X(23, 0, 1, 40),      /* ps_neg */
+   PS_X(24, 0, 1, 72),      /* ps_mr */
+   PS_X(25, 0, 6, 136),     /* ps_nabs */
+   PS_X(26, 0, 1, 264),     /* ps_abs */
+   PS_X(27, 0, 1, 528),     /* ps_merge00 */
+   PS_X(28, 0, 1, 560),     /* ps_merge01 */
+   PS_X(29, 0, 1, 592),     /* ps_merge10 */
+   PS_X(30, 0, 1, 624),     /* ps_merge11 */
+   PS_A(5, 5, 5, 5, 29),    /* ps_madd f5, f5, f5, f5 (overflows) */
+   PS_A(0, 0, 0, 0, 14),    /* ps_madds0 f0, f0, f0, f0 */
+   0x4E800020u,             /* blr */
+};
+
+WII_TEST(recomp_exec_native_paired_singles_match_interpreter)
+{
+   const setup_fn setups[] = { setup_ps, setup_ps_modes, setup_ps_special };
+   wii_recomp_emitter emitter;
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(setups); i++) {
+      differential_ps(k_ps_program, WII_ARRAY_SIZE(k_ps_program), setups[i],
+                      WII_ARRAY_SIZE(k_ps_program), &emitter);
+      WII_CHECK_U32(emitter.helper_count, 0);
+      WII_CHECK_U32(s_execute_calls, 0);
+   }
+}
+
+WII_TEST(recomp_exec_paired_singles_off_use_the_interpreter)
+{
+   const wii_recomp_ops without_fp = {
+      STUB_LOAD, STUB_STORE, STUB_EXEC, STUB_FP, TABLE_ADDR,
+      WII_RECOMP_NATIVE_PS };
+   const wii_recomp_ops *const off[] = { &k_inline_ops, &without_fp };
+   const unsigned count = WII_ARRAY_SIZE(k_ps_program);
+
+   for (size_t i = 0; i < WII_ARRAY_SIZE(off); i++) {
+      exec_side rec;
+      wii_recomp_emitter emitter;
+
+      side_init(&rec, k_ps_program, count, setup_ps);
+      run_recompiled(&rec, &emitter, off[i]);
+      WII_CHECK_U32(emitter.helper_count, count - 1u);
+      side_free(&rec);
+   }
+}
+
+/* Compares, estimates, record forms and dcbz_l keep the interpreter. */
+WII_TEST(recomp_emit_leaves_some_paired_singles_to_the_interpreter)
+{
+   WII_CHECK(wii_recomp_is_native(PS_A(3, 1, 2, 0, 21)));
+   WII_CHECK(wii_recomp_is_native(PSQ_D(56u, 1, 4, 0, 0, 0)));
+   WII_CHECK(wii_recomp_is_native(PSQ_X(1, 4, 5, 1, 2, 39)));
+   WII_CHECK(!wii_recomp_is_native(PS_A(3, 1, 2, 0, 21) | 1u)); /* ps_add. */
+   WII_CHECK(!wii_recomp_is_native(PS_A(3, 0, 2, 0, 24)));      /* ps_res */
+   WII_CHECK(!wii_recomp_is_native(PS_A(3, 0, 2, 0, 26)));      /* ps_rsqrte */
+   WII_CHECK(!wii_recomp_is_native(PS_X(4, 1, 2, 0)));          /* ps_cmpu0 */
+   WII_CHECK(!wii_recomp_is_native(PS_X(0, 4, 5, 1014)));       /* dcbz_l */
+   WII_CHECK(!wii_recomp_is_native(PSQ_D(57u, 1, 0, 0, 0, 0))); /* psq_lu, RA=0 */
+}
+
+#define PSQ_DATA (DATA_ADDR + 0x100u)
+
+static void
+setup_psq(wii_cpu *cpu, wii_memory *memory)
+{
+   /* Floats: ordinary, denormal, signalling NaN, infinity and -0. */
+   static const uint32_t words[] = {
+      0x3FC00000u, 0xC0000000u, 0x00000001u, 0x7FA00000u,
+      0x7F800000u, 0x80000000u, 0x01807FFFu, 0x12345678u,
+   };
+   setup_ps(cpu, memory);
+   for (uint32_t i = 0; i < 64; i++) {
+      WII_CHECK(wii_mem_write(memory, PSQ_DATA + i * 4u, 4,
+                              words[i % WII_ARRAY_SIZE(words)]));
+   }
+   cpu->spr_high[0] = 0;           /* float */
+   cpu->spr_high[2] = 0x3F003F00u; /* float, with a scale that must not matter */
+   cpu->spr_high[3] = 0x00070007u; /* s16 both ways */
+   cpu->spr_high[4] = 0x00000006u; /* loads float, stores s8 */
+   cpu->spr_high[5] = 0x00040000u; /* loads u8, stores float */
+   cpu->gpr[4] = PSQ_DATA;
+   cpu->gpr[5] = 8;
+   cpu->gpr[6] = PSQ_DATA + 0x200u;
+   cpu->gpr[7] = PSQ_DATA + 0x40u;
+   cpu->gpr[8] = PSQ_DATA + 0x200u;
+}
+
+/* Every float form runs inline, with the interpreter's values. */
+WII_TEST(recomp_exec_float_psq_forms_run_inline)
+{
+   const uint32_t program[] = {
+      PSQ_D(56u, 8, 4, 0, 0, 0),       /* psq_l f8, 0(r4), 0, qr0 */
+      PSQ_D(56u, 9, 4, 1, 2, 4),       /* psq_l f9, 4(r4), 1, qr2 */
+      PSQ_D(56u, 10, 4, 0, 0, 8),      /* denormal and SNaN */
+      PSQ_D(56u, 11, 4, 0, 4, 16),     /* qr4 loads float */
+      PSQ_D(56u, 12, 7, 0, 0, -12),    /* negative displacement */
+      PSQ_D(57u, 13, 7, 0, 0, -8),     /* psq_lu */
+      PSQ_X(14, 4, 5, 0, 0, 6),        /* psq_lx */
+      PSQ_X(15, 4, 5, 1, 2, 6),        /* psq_lx, W=1, qr2 */
+      PSQ_X(16, 7, 5, 0, 0, 38),       /* psq_lux */
+      PSQ_D(60u, 8, 6, 0, 0, 0),       /* psq_st */
+      PSQ_D(60u, 0, 6, 0, 2, 8),       /* a double that is not a single */
+      PSQ_D(60u, 2, 6, 1, 0, 16),      /* W=1 */
+      PSQ_D(60u, 4, 6, 0, 5, 20),      /* denormal range, qr5 stores float */
+      PSQ_D(61u, 10, 6, 0, 0, 32),     /* psq_stu */
+      PSQ_X(1, 8, 5, 0, 0, 7),         /* psq_stx */
+      PSQ_X(3, 8, 5, 1, 2, 39),        /* psq_stux, W=1 */
+      PSQ_D(61u, 5, 8, 0, 0, -16),     /* psq_stu backwards */
+      0x4E800020u,                     /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential_ps(program, WII_ARRAY_SIZE(program), setup_psq,
+                   WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_execute_calls, 0);
+}
+
+/* Integer types, unaligned and unmapped addresses take the interpreter and
+ * come back. The emitter never sees the GQRs: the block tests them. */
+WII_TEST(recomp_exec_other_psq_accesses_call_the_interpreter)
+{
+   const uint32_t program[] = {
+      PS_A(20, 0, 7, 0, 21),       /* ps_add: a live FPSCR over the calls */
+      PSQ_D(56u, 8, 4, 0, 3, 24),  /* s16 */
+      PSQ_D(56u, 9, 4, 0, 5, 24),  /* u8 */
+      PSQ_D(60u, 8, 6, 0, 3, 0),   /* s16 */
+      PSQ_D(60u, 9, 6, 0, 4, 8),   /* s8 */
+      PSQ_D(56u, 10, 4, 0, 0, 2),  /* unaligned */
+      PSQ_D(60u, 1, 6, 1, 0, 33),  /* unaligned */
+      PSQ_D(57u, 11, 7, 0, 3, 4),  /* update through the interpreter */
+      0x39407000u,                 /* li r10, 0x7000 */
+      PSQ_D(56u, 14, 10, 0, 0, 0), /* physical address: not in the table */
+      PSQ_D(60u, 14, 10, 0, 0, 8),
+      PS_A(21, 20, 7, 0, 21),
+      0x4E800020u,                 /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential_ps(program, WII_ARRAY_SIZE(program), setup_psq,
+                   WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_execute_calls, 9);
+}
+
+static void
+setup_psq_page_end(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_psq(cpu, memory);
+   cpu->gpr[4] = 0x807FFFFCu; /* the last word of the table's page */
+}
+
+/* The second element of a pair would start on another page. */
+WII_TEST(recomp_exec_psq_across_a_page_takes_the_interpreter)
+{
+   const uint32_t program[] = {
+      PSQ_D(56u, 8, 4, 0, 0, 0),
+      0x4E800020u,
+   };
+   wii_recomp_emitter emitter;
+
+   differential_ps(program, WII_ARRAY_SIZE(program), setup_psq_page_end, 1,
+                   &emitter);
+   WII_CHECK_U32(s_execute_calls, 1);
+}
+
+/* The longest block of the longest paired-single code fits and branches
+ * reach. */
+WII_TEST(recomp_exec_full_block_of_paired_singles)
+{
+   uint32_t program[WII_RECOMP_MAX_BLOCK];
+   wii_recomp_emitter emitter;
+
+   for (unsigned i = 0; i < WII_RECOMP_MAX_BLOCK - 1u; i++) {
+      program[i] = (i % 3u) == 0 ? PSQ_X(8, 4, 11, 0, 0, 38)
+                 : (i % 3u) == 1 ? PS_A(9, 8, 1, 2, 29)
+                                 : PSQ_X(9, 8, 11, 0, 0, 39);
+   }
+   program[WII_RECOMP_MAX_BLOCK - 1u] = 0x4E800020u;
+   differential_ps(program, WII_ARRAY_SIZE(program), setup_psq,
+                   WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_execute_calls, 0);
 }
 
 /* The guest FPSCR must be in the context at every call out of the block and

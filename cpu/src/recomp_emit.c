@@ -741,6 +741,278 @@ emit_fp_arithmetic(wii_recomp_emitter *emitter, uint32_t word)
           (!both_slots || emit_d(emitter, 54, 0, 31, ps1_offset(rt)));
 }
 
+/**
+ * @brief Load guest FPR @p reg, both slots, into host FPR @p host.
+ *
+ * Uses host f4. The merge reads only the first slot of its two inputs, so
+ * whatever `lfd` leaves in their second slots does not matter.
+ */
+static bool
+emit_load_pair(wii_recomp_emitter *emitter, unsigned host, unsigned reg)
+{
+   return emit_load_fpr(emitter, host, reg) &&
+          emit_d(emitter, 50, 4, 31, ps1_offset(reg)) &&
+          emit_word(emitter, x_form(4, host, host, 4, 528, false)); /* ps_merge00 */
+}
+
+/** @brief Store both slots of host f0 in guest FPR @p reg, clobbering f0. */
+static bool
+emit_store_pair(wii_recomp_emitter *emitter, unsigned reg)
+{
+   return emit_d(emitter, 54, 0, 31, fpr_offset(reg)) &&
+          emit_word(emitter, x_form(4, 0, 0, 0, 624, false)) && /* ps_merge11 */
+          emit_d(emitter, 54, 0, 31, ps1_offset(reg));
+}
+
+/** @brief Whether paired singles may be emitted natively. */
+static bool
+native_paired(const wii_recomp_emitter *emitter)
+{
+   const uint32_t both = WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS;
+
+   return (emitter->native_fp & both) == both;
+}
+
+/**
+ * @brief Emit paired-single arithmetic, moves, merges and selects.
+ *
+ * As emit_fp_arithmetic(): the guest's instruction runs on host f0-f3.
+ * Compares, reciprocal estimates, record forms and dcbz_l return false.
+ */
+static bool
+emit_paired_arithmetic(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned rt = (word >> 21) & 0x1Fu;
+   const unsigned a = (word >> 16) & 0x1Fu;
+   const unsigned b = (word >> 11) & 0x1Fu;
+   const unsigned c = (word >> 6) & 0x1Fu;
+   const unsigned xo = (word >> 1) & 0x3FFu;
+   bool use_a = true;
+   bool use_b = true;
+   bool use_c = false;
+   bool arithmetic = false;
+   uint32_t host;
+
+   if (!native_paired(emitter) || (word & 1u) != 0) {
+      return false;
+   }
+
+   switch (xo) {
+   case 40:  /* ps_neg */
+   case 72:  /* ps_mr */
+   case 136: /* ps_nabs */
+   case 264: /* ps_abs */
+      if (a != 0) {
+         return false;
+      }
+      use_a = false;
+      host = word & 0xFC0007FEu;
+      break;
+   case 528: /* ps_merge00 */
+   case 560: /* ps_merge01 */
+   case 592: /* ps_merge10 */
+   case 624: /* ps_merge11 */
+      host = word & 0xFC0007FEu;
+      break;
+   default:
+      if (xo == 0 || xo == 32 || xo == 64 || xo == 96 || xo == 1014) {
+         return false; /* compares and dcbz_l */
+      }
+      /* The A forms: a five-bit opcode, with FRC in bits 21-25. */
+      host = word & 0xFC00003Eu;
+      arithmetic = true;
+      switch (xo & 0x1Fu) {
+      case 18: /* ps_div */
+      case 20: /* ps_sub */
+      case 21: /* ps_add */
+         if (c != 0) {
+            return false;
+         }
+         break;
+      case 12: /* ps_muls0 */
+      case 13: /* ps_muls1 */
+      case 25: /* ps_mul */
+         if (b != 0) {
+            return false;
+         }
+         use_b = false;
+         use_c = true;
+         break;
+      case 23: /* ps_sel */
+         arithmetic = false;
+         use_c = true;
+         break;
+      case 10: /* ps_sum0 */
+      case 11: /* ps_sum1 */
+      case 14: /* ps_madds0 */
+      case 15: /* ps_madds1 */
+      case 28: /* ps_msub */
+      case 29: /* ps_madd */
+      case 30: /* ps_nmsub */
+      case 31: /* ps_nmadd */
+         use_c = true;
+         break;
+      default:
+         return false;
+      }
+      break;
+   }
+
+   /* The guest's word with D=f0, A=f1, B=f2, C=f3; unused fields stay 0. */
+   host |= (use_a ? 1u << 16 : 0u) | (use_b ? 2u << 11 : 0u) |
+           (use_c ? 3u << 6 : 0u);
+   return (!arithmetic || emit_fp_enter(emitter)) &&
+          (!use_a || emit_load_pair(emitter, 1, a)) &&
+          (!use_b || emit_load_pair(emitter, 2, b)) &&
+          (!use_c || emit_load_pair(emitter, 3, c)) &&
+          emit_word(emitter, host) &&
+          emit_store_pair(emitter, rt);
+}
+
+/** @brief The operands of a psq_l, psq_st or one of their variants. */
+typedef struct quantized_access
+{
+   unsigned fr;
+   unsigned ra;
+   unsigned gqr;
+   bool store;
+   bool one;    /**< W: a single element. */
+   bool update;
+   bool indexed;
+} quantized_access;
+
+/** @brief Decode opcodes 56, 57, 60, 61 and the indexed forms in opcode 4. */
+static bool
+decode_quantized(uint32_t word, quantized_access *q)
+{
+   const unsigned opcode = word >> 26;
+   const unsigned xo = (word >> 1) & 0x3Fu;
+
+   q->fr = (word >> 21) & 0x1Fu;
+   q->ra = (word >> 16) & 0x1Fu;
+   q->indexed = opcode == 4;
+   if (q->indexed) {
+      if ((xo != 6 && xo != 7 && xo != 38 && xo != 39) || (word & 1u) != 0) {
+         return false;
+      }
+      q->store = (xo & 1u) != 0;
+      q->update = xo >= 38;
+      q->one = ((word >> 10) & 1u) != 0;
+      q->gqr = (word >> 7) & 7u;
+   } else {
+      q->store = opcode >= 60;
+      q->update = (opcode & 1u) != 0;
+      q->one = ((word >> 15) & 1u) != 0;
+      q->gqr = (word >> 12) & 7u;
+   }
+   return true;
+}
+
+/** @brief Compute the address of a quantized access into host r4. */
+static bool
+emit_quantized_address(wii_recomp_emitter *emitter,
+                       const quantized_access *q,
+                       uint32_t word)
+{
+   /* A 12-bit signed displacement. */
+   const int32_t d = (int32_t) ((word & 0xFFFu) ^ 0x800u) - 0x800;
+
+   if (q->indexed) {
+      return emit_address_x(emitter, word);
+   }
+   if (q->ra == 0) {
+      return emit_li(emitter, 4, d);
+   }
+   return emit_load_gpr(emitter, 4, q->ra) && emit_d(emitter, 14, 4, 4, d);
+}
+
+/** @brief Move floats between the RAM at host r6 and the guest FPR. */
+static bool
+emit_float_move(wii_recomp_emitter *emitter, const quantized_access *q)
+{
+   const int ps0 = fpr_offset(q->fr);
+   const int ps1 = ps1_offset(q->fr);
+
+   if (q->store) {
+      return emit_d(emitter, 50, 0, 31, ps0) && emit_d(emitter, 52, 0, 6, 0) &&
+             (q->one || (emit_d(emitter, 50, 0, 31, ps1) &&
+                         emit_d(emitter, 52, 0, 6, 4)));
+   }
+   if (!emit_d(emitter, 48, 0, 6, 0) || !emit_d(emitter, 54, 0, 31, ps0)) {
+      return false;
+   }
+   if (!q->one) {
+      return emit_d(emitter, 48, 0, 6, 4) && emit_d(emitter, 54, 0, 31, ps1);
+   }
+   /* The second slot of a single element becomes 1.0. */
+   return emit_load_constant(emitter, 0, 0x3FF00000u) &&
+          emit_stw(emitter, 0, ps1, 31) &&
+          emit_li(emitter, 0, 0) &&
+          emit_stw(emitter, 0, ps1 + 4, 31);
+}
+
+/**
+ * @brief Emit a quantized load or store, inline for floats in RAM.
+ *
+ * The GQR is read when the block runs. A type other than float, an unaligned
+ * or unmapped address (MMIO, the GX pipe) and a pair that crosses a RAM
+ * table page leave for the interpreter, which does the whole instruction.
+ * No GQR or paired-single instruction of the host is used.
+ */
+static bool
+emit_quantized(wii_recomp_emitter *emitter,
+               uint32_t word,
+               uint32_t pc,
+               const wii_recomp_ops *ops)
+{
+   const int gqr_base = (int) offsetof(wii_cpu, spr_high);
+   quantized_access q;
+   wii_recomp_slow_path *slow;
+
+   if (!ops || !native_paired(emitter) || ops->ram_table == 0 ||
+       ops->execute == 0 || !decode_quantized(word, &q) ||
+       (q.update && q.ra == 0) ||
+       emitter->slow_count >= WII_ARRAY_SIZE(emitter->slow)) {
+      return false;
+   }
+   slow = &emitter->slow[emitter->slow_count];
+   slow->access = (wii_recomp_access) {
+      .word = word, .pc = pc, .helper = ops->execute, .kind = 4, .size = 4,
+      .indexed = q.indexed,
+   };
+   slow->fp_live = emitter->fp_live;
+   slow->guard_count = 0;
+
+   /* The type: bits 0-2 of the GQR for a store, 16-18 for a load. */
+   if (!emit_lwz(emitter, 0, gqr_base + 4 * (int) q.gqr, 31) ||
+       !emit_word(emitter, rlwinm_form(0, 0, q.store ? 0 : 16, 29, 31, true)) ||
+       !emit_bc_placeholder(emitter, 4u, 2u,
+                            &slow->guards[slow->guard_count++]) ||
+       !emit_quantized_address(emitter, &q, word) ||
+       !emit_word(emitter, rlwinm_form(4, 5, 11, 19, 29, false)) ||
+       !emit_word(emitter, x_form(31, 5, 30, 5, 23, false)) ||
+       !emit_word(emitter, cmpi_form(11u, 5u, 0)) ||
+       !emit_bc_placeholder(emitter, 12u, 2u, &slow->branch)) {
+      return false;
+   }
+   /* The second element must not start on the next 8 MiB page. */
+   if (!q.one &&
+       (!emit_d(emitter, 14, 6, 4, 4) ||
+        !emit_word(emitter, rlwinm_form(6, 6, 0, 9, 31, true)) ||
+        !emit_bc_placeholder(emitter, 12u, 2u,
+                             &slow->guards[slow->guard_count++]))) {
+      return false;
+   }
+   if (!emit_word(emitter, x_form(31, 6, 5, 4, 266, false)) || /* add */
+       !emit_float_move(emitter, &q) ||
+       (q.update && !emit_store_gpr(emitter, q.ra, 4))) {
+      return false;
+   }
+   slow->resume = emitter->count;
+   emitter->slow_count++;
+   return true;
+}
+
 /** @brief Compute the address of @p access into host r4. */
 static bool
 emit_address(wii_recomp_emitter *emitter, const wii_recomp_access *access)
@@ -769,6 +1041,10 @@ emit_access_call(wii_recomp_emitter *emitter, const wii_recomp_access *access)
    case 3:
       ok = ok && emit_li(emitter, 5, 4) &&
            emit_lwz(emitter, 6, fpr_offset((unsigned) rt) + 4, 31);
+      break;
+   case 4: /* wii_recomp_execute(cpu, pc, word) */
+      ok = ok && emit_load_constant(emitter, 4, access->pc) &&
+           emit_load_constant(emitter, 5, access->word);
       break;
    default:
       ok = ok && emit_li(emitter, 5, access->fp_kind) &&
@@ -854,6 +1130,7 @@ emit_access(wii_recomp_emitter *emitter, const wii_recomp_access *access,
    slow = &emitter->slow[emitter->slow_count];
    slow->access = *access;
    slow->fp_live = emitter->fp_live;
+   slow->guard_count = 0;
    if (!emit_address(emitter, access) ||
        !emit_word(emitter, rlwinm_form(4, 5, 11, mask_begin, 29, false)) ||
        !emit_word(emitter, x_form(31, 5, 30, 5, 23, false)) ||
@@ -878,6 +1155,11 @@ emit_slow_paths(wii_recomp_emitter *emitter)
       uint32_t back;
 
       emitter->fp_live = !slow->fp_live;
+      for (unsigned g = 0; g < slow->guard_count; g++) {
+         if (!patch_bc(emitter, slow->guards[g], emitter->count)) {
+            return false;
+         }
+      }
       if (!patch_bc(emitter, slow->branch, emitter->count) ||
           (slow->fp_live && !emit_fp_save(emitter)) ||
           !emit_store_pc(emitter, slow->access.pc) ||
@@ -1414,6 +1696,14 @@ emit_instruction(wii_recomp_emitter *emitter,
          return emit_srawi(emitter, word);
       }
       return emit_opcode31(emitter, word);
+   case 4:
+      return emit_paired_arithmetic(emitter, word) ||
+             emit_quantized(emitter, word, pc, ops);
+   case 56: /* psq_l */
+   case 57: /* psq_lu */
+   case 60: /* psq_st */
+   case 61: /* psq_stu */
+      return emit_quantized(emitter, word, pc, ops);
    case 59:
    case 63:
       return emit_fp_arithmetic(emitter, word);
@@ -1652,9 +1942,11 @@ wii_recomp_link_word(uint32_t slot, uint32_t target, uint32_t *word)
 bool
 wii_recomp_is_native(uint32_t instruction)
 {
-   static const wii_recomp_ops ops = { 0x01000000u, 0x01000100u, 0,
-                                       0x01000200u, 0, WII_RECOMP_NATIVE_FP };
-   uint32_t code[64];
+   /* The helper and table addresses only have to be nonzero. */
+   static const wii_recomp_ops ops = {
+      0x01000000u, 0x01000100u, 0x01000300u, 0x01000200u, 0x01000400u,
+      WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS };
+   uint32_t code[128];
    wii_recomp_emitter emitter;
    wii_recomp_block block;
 

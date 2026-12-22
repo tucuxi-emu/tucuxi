@@ -86,6 +86,10 @@ typedef struct wii_recomp_ops
 
 /** @brief Flag in ::wii_recomp_ops.native_fp. */
 #define WII_RECOMP_NATIVE_FP 0x10u
+/** @brief Flag in ::wii_recomp_ops.native_fp: also emit paired singles and
+ *  float quantized loads and stores natively. Needs ::WII_RECOMP_NATIVE_FP
+ *  and a host with paired singles enabled. */
+#define WII_RECOMP_NATIVE_PS 0x20u
 /** @brief FPSCR[VE,OE,UE,ZE,XE]: with one set the guest wants traps. */
 #define WII_RECOMP_FPSCR_ENABLES 0xF8u
 
@@ -96,7 +100,8 @@ typedef struct wii_recomp_access
    uint32_t pc;      /**< Its guest address. */
    uint32_t helper;  /**< Address of the helper that can do any access. */
    uint8_t kind;     /**< 0 integer load, 1 integer store, 2 scalar FP,
-                      *   3 stfiwx. */
+                      *   3 stfiwx, 4 quantized load or store whose helper is
+                      *   @ref wii_recomp_execute. */
    uint8_t size;     /**< Bytes: 1, 2, 4, or 8 for lfd and stfd. */
    uint8_t fp_kind;  /**< For FP: 0 lfs, 2 lfd, 4 stfs, 6 stfd. */
    bool sign_extend;
@@ -110,6 +115,9 @@ typedef struct wii_recomp_slow_path
    wii_recomp_access access;
    size_t branch; /**< Word index of the branch that leaves the fast path. */
    size_t resume; /**< Word index to continue at. */
+   /** Further branches that leave the fast path the same way. */
+   size_t guards[2];
+   uint8_t guard_count; /**< Number of entries in ::guards. */
    bool fp_live;  /**< The host FPSCR holds the guest's at that point. */
 } wii_recomp_slow_path;
 
