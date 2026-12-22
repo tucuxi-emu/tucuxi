@@ -5,12 +5,12 @@
 
 static int16_t s_left[WII_AUDIO_RING_SIZE];
 static int16_t s_right[WII_AUDIO_RING_SIZE];
-static uint8_t s_block[WII_AUDIO_RING_SIZE * 4u + 4u];
+static int16_t s_block[WII_AUDIO_RING_SIZE + 1u];
 
 static uint32_t
 put(wii_audio_ring *ring, uint32_t count)
 {
-   const uint32_t stored = wii_audio_ring_write(ring, s_block, count, 48000u);
+   const uint32_t stored = wii_audio_ring_write(ring, s_block, s_block, count, 48000u);
    wii_audio_ring_commit(ring, stored);
    return stored;
 }
@@ -20,8 +20,9 @@ WII_TEST(audio_ring_splits_channels_and_wraps)
    wii_audio_ring ring;
    wii_audio_ring_init(&ring, s_left, s_right);
    ring.written = ring.played = 0xFFFFFFFFu; /* the counters wrap too */
-   const uint8_t two[8] = { 0x80, 0x00, 0x12, 0x34, 0xFF, 0xFE, 0x00, 0x01 };
-   WII_CHECK(wii_audio_ring_write(&ring, two, 2, 32000u) == 2u);
+   const int16_t left[2] = { 0x1234, 1 };
+   const int16_t right[2] = { -32768, -2 };
+   WII_CHECK(wii_audio_ring_write(&ring, left, right, 2, 32000u) == 2u);
    WII_CHECK(ring.written == 0xFFFFFFFFu); /* not published yet */
    wii_audio_ring_commit(&ring, 2);
    WII_CHECK(ring.written == 1u);

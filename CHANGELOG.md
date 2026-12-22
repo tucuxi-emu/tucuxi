@@ -22,7 +22,9 @@ semantic versioning once there is a release to version.
   Tetwiis no longer hangs on Play. `run_guest` records the sound with
   `WII_AUDIO_DUMP=<file.wav>`.
 - Sound on the Wii U. The guest's audio DMA plays on the TV and the GamePad
-  through a 64 ms buffer (`vm/audio.h`). A guest below full speed has gaps.
+  through a buffer of about 100 ms (`vm/audio.h`). The sound of a guest below
+  full speed is stretched at the same pitch, so it has no gaps down to about
+  a third of full speed.
 - The GamePad's tilt as the Wii Remote's. `wpad_test` shows the acceleration,
   roll, pitch and pointer.
 

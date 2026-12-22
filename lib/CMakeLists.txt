@@ -43,6 +43,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/ax.c
 	${CPU_DIR}/src/dsp_mixer.c
 	${CPU_DIR}/src/audio_ring.c
+	${CPU_DIR}/src/audio_stretch.c
 	${CPU_DIR}/src/si.c
 	${CPU_DIR}/src/ai.c
 	${CPU_DIR}/src/vi.c

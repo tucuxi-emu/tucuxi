@@ -6,8 +6,9 @@
  * Takes the blocks the guest's audio DMA plays (wii_dsp_set_audio_sink()) and
  * plays them through two looping AX voices, left and right, from a ring
  * buffer (wii/audio_ring.h). The guest's thread fills the ring; AX's 3 ms
- * callback starts, stops and paces the voices. A guest that is too slow for
- * real time leaves gaps.
+ * callback starts, stops and paces the voices. The sound of a guest below full
+ * speed is stretched (wii/audio_stretch.h); below a third of it there are
+ * gaps.
  */
 #pragma once
 
@@ -36,6 +37,7 @@ vm_audio_init(wii_dsp *dsp, wii_memory *guest);
 void
 vm_audio_shutdown(void);
 
-/** @brief Times the sound started (more than one: gaps) and samples dropped. */
+/** @brief Times the sound started (more than one: gaps), samples dropped, and
+ * places where it was stretched or shortened. */
 void
-vm_audio_stats(uint32_t *starts, uint32_t *dropped);
+vm_audio_stats(uint32_t *starts, uint32_t *dropped, uint32_t *jumps);

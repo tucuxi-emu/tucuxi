@@ -27,6 +27,7 @@ add_library(wii_cpu STATIC
 	src/ax.c
 	src/dsp_mixer.c
 	src/audio_ring.c
+	src/audio_stretch.c
 	src/si.c
 	src/ai.c
 	src/vi.c
@@ -83,6 +84,7 @@ add_executable(wii_cpu_tests
 	tests/test_dsp.c
 	tests/test_dsp_mixer.c
 	tests/test_audio_ring.c
+	tests/test_audio_stretch.c
 	tests/test_si.c
 	tests/test_ai.c
 	tests/test_icache.c

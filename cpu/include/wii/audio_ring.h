@@ -24,8 +24,8 @@ extern "C" {
 
 /** @brief Samples per channel in the ring; a power of two (341 ms at 48 kHz). */
 #define WII_AUDIO_RING_SIZE 16384u
-/** @brief Fill at which the voice starts, and which it then keeps (64 ms). */
-#define WII_AUDIO_RING_TARGET 3072u
+/** @brief Fill at which the voice starts, and which it then keeps (96 ms). */
+#define WII_AUDIO_RING_TARGET 4608u
 /** @brief Fill below which the voice stops: more than two callbacks of 3 ms. */
 #define WII_AUDIO_RING_LOW 384u
 
@@ -61,14 +61,16 @@ wii_audio_ring_init(wii_audio_ring *ring, int16_t *left, int16_t *right);
  * A host whose audio hardware reads memory directly can flush its cache
  * before wii_audio_ring_commit(). Call it once per commit.
  *
- * @param ring    The ring.
- * @param samples Big-endian 16-bit stereo, right first, as the audio DMA has it.
- * @param count   Stereo samples in `samples`.
- * @param rate    Their rate in Hz.
+ * @param ring  The ring.
+ * @param left  Samples in host byte order.
+ * @param right The other channel.
+ * @param count Samples in each.
+ * @param rate  Their rate in Hz.
  * @return Samples stored, fewer than `count` if the ring is full.
  */
 uint32_t
-wii_audio_ring_write(wii_audio_ring *ring, const uint8_t *samples, uint32_t count, uint32_t rate);
+wii_audio_ring_write(wii_audio_ring *ring, const int16_t *left, const int16_t *right,
+                     uint32_t count, uint32_t rate);
 
 /** @brief Let the voice play the `count` samples just written. */
 void

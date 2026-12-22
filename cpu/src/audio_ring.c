@@ -19,7 +19,8 @@ wii_audio_ring_init(wii_audio_ring *ring, int16_t *left, int16_t *right)
 }
 
 uint32_t
-wii_audio_ring_write(wii_audio_ring *ring, const uint8_t *samples, uint32_t count, uint32_t rate)
+wii_audio_ring_write(wii_audio_ring *ring, const int16_t *left, const int16_t *right,
+                     uint32_t count, uint32_t rate)
 {
    const uint32_t written = ring->written; /* only this thread changes it */
    const uint32_t used = written - __atomic_load_n(&ring->played, __ATOMIC_ACQUIRE);
@@ -29,10 +30,10 @@ wii_audio_ring_write(wii_audio_ring *ring, const uint8_t *samples, uint32_t coun
       ring->dropped += count - room;
       count = room;
    }
-   for (uint32_t i = 0; i < count; i++, samples += 4) {
+   for (uint32_t i = 0; i < count; i++) {
       const uint32_t at = (written + i) & MASK;
-      ring->right[at] = (int16_t) (samples[0] << 8 | samples[1]);
-      ring->left[at] = (int16_t) (samples[2] << 8 | samples[3]);
+      ring->left[at] = left[i];
+      ring->right[at] = right[i];
    }
    __atomic_store_n(&ring->rate, rate, __ATOMIC_RELAXED);
    return count;

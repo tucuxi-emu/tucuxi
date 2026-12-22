@@ -8,6 +8,7 @@
 #include <sndcore2/voice.h>
 
 #include "wii/audio_ring.h"
+#include "wii/audio_stretch.h"
 
 #define CHANNELS 2u
 #define VOLUME_FULL 0x8000u /* 1.0 */
@@ -27,6 +28,8 @@ static struct
 
 static int16_t s_samples[CHANNELS][WII_AUDIO_RING_SIZE] __attribute__((aligned(64)));
 
+static wii_audio_stretch s_stretch;
+
 static void
 flush(uint32_t first, uint32_t count)
 {
@@ -35,28 +38,42 @@ flush(uint32_t first, uint32_t count)
    }
 }
 
+static void
+send_to_ring(const int16_t *left, const int16_t *right, uint32_t rate)
+{
+   wii_audio_ring *ring = &s_audio.ring;
+   const uint32_t first = ring->written % WII_AUDIO_RING_SIZE;
+   const uint32_t to_end = WII_AUDIO_RING_SIZE - first;
+   const uint32_t count =
+      wii_audio_ring_write(ring, left, right, WII_AUDIO_STRETCH_BLOCK, rate);
+   if (count > to_end) {
+      flush(first, to_end);
+      flush(0, count - to_end);
+   } else if (count > 0) {
+      flush(first, count);
+   }
+   wii_audio_ring_commit(ring, count);
+}
+
 /* Guest thread, wii_dsp_audio_fn. */
 static void
 play_block(void *ctx, uint32_t address, uint32_t bytes, uint32_t rate)
 {
    (void) ctx;
-   uint8_t chunk[1024];
+   static uint8_t chunk[WII_AUDIO_STRETCH_INPUT * 4u];
+   static int16_t left[WII_AUDIO_STRETCH_BLOCK];
+   static int16_t right[WII_AUDIO_STRETCH_BLOCK];
 
    while (bytes > 0) {
       const uint32_t size = bytes < sizeof(chunk) ? bytes : (uint32_t) sizeof(chunk);
       if (!wii_mem_read_bytes(s_audio.guest, address, chunk, size)) {
          return;
       }
-      const uint32_t first = s_audio.ring.written % WII_AUDIO_RING_SIZE;
-      const uint32_t count = wii_audio_ring_write(&s_audio.ring, chunk, size / 4u, rate);
-      const uint32_t to_end = WII_AUDIO_RING_SIZE - first;
-      if (count > to_end) {
-         flush(first, to_end);
-         flush(0, count - to_end);
-      } else if (count > 0) {
-         flush(first, count);
+      wii_audio_stretch_follow(&s_stretch, &s_audio.ring, size / 4u);
+      wii_audio_stretch_put(&s_stretch, chunk, size / 4u);
+      while (wii_audio_stretch_get(&s_stretch, left, right)) {
+         send_to_ring(left, right, rate);
       }
-      wii_audio_ring_commit(&s_audio.ring, count);
       address += size;
       bytes -= size;
    }
@@ -143,6 +160,7 @@ vm_audio_init(wii_dsp *dsp, wii_memory *guest)
    memset(s_samples, 0, sizeof(s_samples));
    DCStoreRange(s_samples, sizeof(s_samples));
    wii_audio_ring_init(&s_audio.ring, s_samples[0], s_samples[1]);
+   wii_audio_stretch_init(&s_stretch);
    s_audio.dsp = dsp;
    s_audio.guest = guest;
 
@@ -178,8 +196,9 @@ vm_audio_shutdown(void)
 }
 
 void
-vm_audio_stats(uint32_t *starts, uint32_t *dropped)
+vm_audio_stats(uint32_t *starts, uint32_t *dropped, uint32_t *jumps)
 {
+   *jumps = s_stretch.jumps;
    *starts = s_audio.ring.starts;
    *dropped = s_audio.ring.dropped;
 }
