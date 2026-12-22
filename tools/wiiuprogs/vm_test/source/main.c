@@ -199,6 +199,9 @@ write_result(bool mapped,
       fprintf(file, "mem80001008=%08X\n", words[2]);
       fprintf(file, "mem8000100C=%08X\n", words[3]);
       fputs(s_config_text, file);
+      char remotes[640];
+      vm_wpad_report(remotes, sizeof(remotes));
+      fputs(remotes, file);
       if (extra) {
          fputs(extra, file);
       }

@@ -11,6 +11,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include <vpad/input.h>
@@ -82,6 +83,16 @@ vm_wpad_set_gamepad_map(const wii_pad_map *map);
  */
 void
 vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture);
+
+/**
+ * @brief Describe the real Wii Remotes seen since vm_wpad_init(), one line
+ *        each, for a report. Empty when the GamePad was the only controller.
+ *
+ * @param text Receives the zero-terminated lines.
+ * @param size Size of @p text in bytes.
+ */
+void
+vm_wpad_report(char *text, size_t size);
 
 /** @brief Stop the WPAD service. Safe to call more than once. */
 void

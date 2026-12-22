@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "vm/wpad.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include <coreinit/mutex.h>
@@ -164,6 +165,11 @@ static struct
    bool connected;
    bool nunchuk;
    unsigned retry;
+   /* For the report: the polls that found a remote, a Nunchuk's data and an
+    * infrared dot, and the last extension, format and dot. */
+   uint32_t polls, nunchuk_polls, dot_polls;
+   int extension, format;
+   WPADIRDot dot;
 } s_remote[4];
 
 void
@@ -195,13 +201,14 @@ static void
 prepare_remote(unsigned channel, bool nunchuk)
 {
    const WPADChan chan = (WPADChan) channel;
-   const bool changed = s_remote[channel].nunchuk != nunchuk;
-   if (!s_remote[channel].connected || changed) {
+   const WPADDataFormat format = nunchuk ? WPAD_FMT_NUNCHUK_ACC_DPD : WPAD_FMT_CORE_ACC_DPD;
+   if (!s_remote[channel].connected || s_remote[channel].nunchuk != nunchuk) {
       s_remote[channel].connected = true;
       s_remote[channel].nunchuk = nunchuk;
       s_remote[channel].retry = 0;
    }
-   if (WPADIsDpdEnabled(chan) && !changed) {
+   /* Both requests are refused while the remote is busy. */
+   if (WPADIsDpdEnabled(chan) && WPADGetDataFormat(chan) == format) {
       return;
    }
    if (s_remote[channel].retry > 0) {
@@ -209,7 +216,7 @@ prepare_remote(unsigned channel, bool nunchuk)
       return;
    }
    s_remote[channel].retry = CAMERA_RETRY_POLLS;
-   WPADSetDataFormat(chan, nunchuk ? WPAD_FMT_NUNCHUK_ACC_DPD : WPAD_FMT_CORE_ACC_DPD);
+   WPADSetDataFormat(chan, format);
    WPADControlDpd(chan, nunchuk ? WPAD_DPD_FMT_BASIC : WPAD_DPD_FMT_EXTENDED, NULL);
 }
 
@@ -227,6 +234,19 @@ is_nunchuk(WPADExtensionType extension)
    return extension == WPAD_EXT_NUNCHUK || extension == WPAD_EXT_MPLUS_NUNCHUK;
 }
 
+/* Whether the camera sees a dot. Its basic format, the one that fits beside a
+ * Nunchuk's data, has no sizes, so there the position has to tell. */
+static bool
+dot_visible(const WPADIRDot *dot, bool sized)
+{
+   if (dot->pos.x < 0 || dot->pos.y < 0) {
+      return false;
+   }
+   return dot->pixels != 0 ||
+          (!sized && (dot->pos.x != 0 || dot->pos.y != 0) &&
+           dot->pos.x < WII_WPAD_IR_WIDTH - 1 && dot->pos.y < WII_WPAD_IR_HEIGHT);
+}
+
 static void
 update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
             WPADExtensionType extension)
@@ -242,11 +262,13 @@ update_slot(wii_wpad *wpad, unsigned channel, const WPADStatus *status,
    wii_wpad_ir_dot dots[WII_WPAD_IR_DOTS] = { { 0 } };
    for (unsigned i = 0; i < WII_WPAD_IR_DOTS; i++) {
       const WPADIRDot *dot = &status->ir[i];
-      if (dot->pixels != 0 && dot->pos.x >= 0 && dot->pos.y >= 0) {
+      if (dot_visible(dot, !is_nunchuk(extension))) {
          dots[i].visible = true;
          dots[i].x = (uint16_t) dot->pos.x;
          dots[i].y = (uint16_t) dot->pos.y;
-         dots[i].size = (uint8_t) (dot->pixels > 15u ? 15u : dot->pixels);
+         dots[i].size = (uint8_t) (dot->pixels > 15u  ? 15u
+                                   : dot->pixels == 0 ? 3u
+                                                      : dot->pixels);
       }
    }
    wii_wpad_set_ir_dots(wpad, channel, dots);
@@ -323,9 +345,42 @@ vm_wpad_poll(wii_wpad *wpad)
       memset(&status, 0, sizeof(status));
       WPADRead((WPADChan) channel, &status.core);
       update_slot(wpad, channel, &status.core, extension);
-      if (nunchuk && WPADGetDataFormat((WPADChan) channel) == WPAD_FMT_NUNCHUK_ACC_DPD) {
+      s_remote[channel].polls++;
+      s_remote[channel].extension = (int) extension;
+      s_remote[channel].format = (int) WPADGetDataFormat((WPADChan) channel);
+      s_remote[channel].dot = status.core.ir[0];
+      s_remote[channel].dot_polls += wpad->slots[channel].ir_valid ? 1u : 0u;
+      if (nunchuk && s_remote[channel].format == WPAD_FMT_NUNCHUK_ACC_DPD) {
+         s_remote[channel].nunchuk_polls++;
          update_nunchuk(wpad, channel, &status.nunchuk);
       }
+   }
+}
+
+void
+vm_wpad_report(char *text, size_t size)
+{
+   size_t used = 0;
+   if (size > 0) {
+      text[0] = '\0';
+   }
+   for (unsigned channel = 0; channel < 4 && used < size; channel++) {
+      if (s_remote[channel].polls == 0) {
+         continue;
+      }
+      const int written = snprintf(
+         text + used, size - used,
+         "wpad remote=%u polls=%u nunchuk=%u pointer=%u extension=%d format=%d "
+         "dot=%d,%d size=%u\n",
+         channel, (unsigned) s_remote[channel].polls,
+         (unsigned) s_remote[channel].nunchuk_polls,
+         (unsigned) s_remote[channel].dot_polls, s_remote[channel].extension,
+         s_remote[channel].format, s_remote[channel].dot.pos.x, s_remote[channel].dot.pos.y,
+         (unsigned) s_remote[channel].dot.pixels);
+      if (written < 0) {
+         return;
+      }
+      used += (size_t) written;
    }
 }
 
