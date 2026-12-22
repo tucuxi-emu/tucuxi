@@ -78,7 +78,75 @@ gx_frame_clear(gx_frame *frame)
       frame->flags = 0;
       frame->dropped_draws = 0;
       frame->texcoord_count = 0;
+      frame->shown_first = 0;
    }
+}
+
+bool
+gx_frame_copies_to_texture(const gx_frame *frame)
+{
+   for (uint32_t i = 0; i < frame->copy_count; i++) {
+      if (!frame->copies[i].to_xfb) {
+         return true;
+      }
+   }
+   return false;
+}
+
+bool
+gx_frame_copies_previous(const gx_frame *frame)
+{
+   for (uint32_t i = 0; i < frame->copy_count && frame->copies[i].draw_index == 0; i++) {
+      if (!frame->copies[i].to_xfb) {
+         return true;
+      }
+      if (frame->copies[i].clear) {
+         return false;
+      }
+   }
+   return false;
+}
+
+bool
+gx_frame_append(gx_frame *frame, const gx_frame *later)
+{
+   if (later->draw_count > GX_FRAME_MAX_DRAWS - frame->draw_count ||
+       later->state_count > GX_FRAME_MAX_STATES - frame->state_count ||
+       later->copy_count > GX_FRAME_MAX_COPIES - frame->copy_count ||
+       later->vertex_count > GX_FRAME_MAX_VERTICES - frame->vertex_count ||
+       later->texcoord_count > GX_FRAME_MAX_TEXCOORD_SETS - frame->texcoord_count) {
+      return false;
+   }
+   for (uint32_t i = 0; i < later->draw_count; i++) {
+      gx_frame_draw *draw = &frame->draws[frame->draw_count + i];
+      *draw = later->draws[i];
+      draw->first += frame->vertex_count;
+      draw->state += frame->state_count;
+      draw->texcoord_first += frame->texcoord_count;
+   }
+   for (uint32_t i = 0; i < later->copy_count; i++) {
+      gx_efb_copy *copy = &frame->copies[frame->copy_count + i];
+      *copy = later->copies[i];
+      copy->draw_index += frame->draw_count;
+   }
+   memcpy(&frame->states[frame->state_count], later->states,
+          later->state_count * sizeof(later->states[0]));
+   memcpy(&frame->state_records[frame->state_count], later->state_records,
+          later->state_count * sizeof(later->state_records[0]));
+   memcpy(&frame->vertices[frame->vertex_count], later->vertices,
+          later->vertex_count * sizeof(later->vertices[0]));
+   memcpy(&frame->texcoords[frame->texcoord_count], later->texcoords,
+          later->texcoord_count * sizeof(later->texcoords[0]));
+   frame->shown_first = frame->draw_count + later->shown_first;
+   frame->draw_count += later->draw_count;
+   frame->state_count += later->state_count;
+   frame->copy_count += later->copy_count;
+   frame->vertex_count += later->vertex_count;
+   frame->texcoord_count += later->texcoord_count;
+   frame->dropped_copies += later->dropped_copies;
+   frame->dropped_draws += later->dropped_draws;
+   frame->flags |= later->flags;
+   return true;
 }
 
 bool
@@ -92,6 +160,7 @@ gx_frame_copy(gx_frame *destination, const gx_frame *source)
       return false;
    }
    destination->texcoord_count = source->texcoord_count;
+   destination->shown_first = source->shown_first;
    destination->draw_count = source->draw_count;
    destination->vertex_count = source->vertex_count;
    destination->state_count = source->state_count;
@@ -218,11 +287,24 @@ record_efb_copy(gx_frame_builder *builder)
    if (!gx_bp_efb_copy(&builder->bp, &copy)) {
       return;
    }
+   copy.draw_index = frame->draw_count;
+   /* A program that shows an empty screen copies it to the XFB over and over
+    * without a frame of its own: only the last of those counts, and they must
+    * not use up the room for others. */
+   if (copy.to_xfb && frame->copy_count > 0) {
+      gx_efb_copy *last = &frame->copies[frame->copy_count - 1u];
+      if (last->to_xfb && last->draw_index == copy.draw_index) {
+         const bool cleared = last->clear && !copy.clear;
+         if (!cleared) {
+            *last = copy;
+         }
+         return;
+      }
+   }
    if (frame->copy_count == GX_FRAME_MAX_COPIES) {
       frame->dropped_copies++;
       return;
    }
-   copy.draw_index = frame->draw_count;
    frame->copies[frame->copy_count++] = copy;
 }
 
@@ -855,6 +937,7 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
    /* EFB copies are runtime frame data, not part of packet version 3. */
    frame->copy_count = 0;
    frame->dropped_copies = 0;
+   frame->shown_first = 0;
    frame->flags = read_be32(buffer + 16);
    frame->dropped_draws = 0;
    return true;

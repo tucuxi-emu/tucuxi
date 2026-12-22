@@ -140,6 +140,9 @@ typedef struct gx_frame
    uint32_t flags;          /**< GX_FRAME_FLAG_* bits. */
    uint32_t dropped_draws;  /**< Draws skipped: unsupported or no room. */
    uint32_t texcoord_count; /**< Sets in use in `texcoords`. */
+   /** First draw of the picture to show; not 0 when earlier frames were kept
+    *  for their copies (gx_frame_append()). */
+   uint32_t shown_first;
    gx_frame_draw draws[GX_FRAME_MAX_DRAWS];
    gx_draw_state states[GX_FRAME_MAX_STATES];
    /** Each state in its serialized form: how the builder tells states apart
@@ -188,6 +191,27 @@ gx_frame_clear(gx_frame *frame);
  */
 bool
 gx_frame_copy(gx_frame *destination, const gx_frame *source);
+
+/** Whether a frame copies the EFB to a texture. */
+bool
+gx_frame_copies_to_texture(const gx_frame *frame);
+
+/**
+ * Whether a frame begins by copying the EFB to a texture, before it draws or
+ * clears anything: what it copies is then the picture of the frame before.
+ */
+bool
+gx_frame_copies_previous(const gx_frame *frame);
+
+/**
+ * Add a later frame to one that nobody has taken yet, so that the copies to
+ * textures in either are not lost. All draws and copies are kept in order;
+ * only the later frame's picture is shown (`shown_first`).
+ *
+ * @return false, with @p frame unchanged, if both do not fit in one frame.
+ */
+bool
+gx_frame_append(gx_frame *frame, const gx_frame *later);
 
 /**
  * The texture coordinates of one vertex, from the pool of the draw that holds

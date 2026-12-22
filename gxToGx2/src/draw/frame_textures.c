@@ -8,6 +8,7 @@
 
 #include <string.h>
 
+#include "gx/efb_textures.h"
 #include "gx/texture_image.h"
 
 /* Same image: address, size, format and palette (not the sampler). */
@@ -63,6 +64,15 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
    }
    gx_texture_image_key key;
    uint32_t slot = 0;
+   if (cache && gx_efb_textures_find(cache, map, builder, &slot)) {
+      gx_frame_texture *texture = entry_for(out, map);
+      if (!texture) {
+         return GX_FRAME_NO_TEXTURE;
+      }
+      texture->cache_slot = (uint16_t) slot;
+      texture->state = GX_FRAME_TEXTURE_EFB;
+      return (uint8_t) (out->count - 1u);
+   }
    if (cache && gx_texture_image_of(map, &key) &&
        gx_texture_cache_lookup(cache, &key, &slot)) {
       gx_frame_texture *texture = entry_for(out, map);
@@ -114,6 +124,11 @@ build(gx_frame_textures *out, const gx_frame *frame, const gx_frame_builder *bui
    out->dropped = 0;
    out->cached = 0;
    memset(out->index, GX_FRAME_NO_TEXTURE, sizeof(out->index));
+   memset(out->copy_slot, GX_FRAME_NO_TEXTURE, sizeof(out->copy_slot));
+   if (cache) {
+      /* Before the lookups: a draw may sample a copy made in its own frame. */
+      gx_efb_textures_take(cache, frame, builder, out->copy_slot);
+   }
    const uint32_t states =
       frame->state_count > GX_FRAME_MAX_STATES ? GX_FRAME_MAX_STATES : frame->state_count;
    for (uint32_t s = 0; s < states; s++) {

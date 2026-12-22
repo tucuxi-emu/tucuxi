@@ -70,13 +70,24 @@ building_frame(wii_gpu *gpu)
 static void
 complete_frame(wii_gpu *gpu)
 {
-   const gx_frame *frame = building_frame(gpu);
+   gx_frame *frame = building_frame(gpu);
    if (frame->draw_count == 0 && frame->dropped_draws == 0) {
       return;
    }
-   gpu->building ^= 1u;
-   gx_frame_clear(building_frame(gpu));
-   gpu->builder.frame = building_frame(gpu);
+   gx_frame *untaken = gpu->frame_ready ? &gpu->frames[gpu->building ^ 1u] : NULL;
+   const bool keep = untaken && gx_frame_copies_to_texture(untaken);
+   if ((keep || (untaken && gx_frame_copies_previous(frame))) &&
+       (gx_frame_append(untaken, frame) ||
+        (keep && !gx_frame_copies_to_texture(frame)))) {
+      /* A picture nobody took is no loss, but a texture made from it is drawn
+       * with later. The two are one frame now; or, if they do not fit in
+       * one, the picture gives way. */
+      gx_frame_clear(frame);
+   } else {
+      gpu->building ^= 1u;
+      gx_frame_clear(building_frame(gpu));
+      gpu->builder.frame = building_frame(gpu);
+   }
    gpu->frame_ready = true;
    count(&gpu->frames_completed);
    __atomic_store_n(&gpu->frames_published, gpu->frames_completed, __ATOMIC_RELEASE);

@@ -8,7 +8,7 @@ fixed-shader GX2 renderer builds for the Wii U and is used by the parent's
 `vm_test`. Indexed vertex attributes resolve through a caller-supplied memory
 callback, GX textures decode to RGBA8 and the BP texture/TEV/blend state is
 shadowed, all host-tested; none of that reaches GX2 yet. TEV lowering and
-EFB/XFB copies are still to come.
+EFB copies other than to colour textures at full size are still to come.
 
 The design and phased plan are in [`docs/phase4-gx2.md`](../docs/phase4-gx2.md).
 
@@ -149,4 +149,4 @@ XF loads from guest memory into this decoder.
   `tools/wiiprogs/gx_cull`);
 - scissor and the remaining BP raster registers;
 - normal scaling (direct and indexed normals are left unscaled);
-- EFB copies and the real XFB size.
+- Half-size, intensity and depth EFB copies, and the real XFB size.

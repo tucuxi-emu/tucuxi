@@ -101,6 +101,24 @@ are drawn directly, with the region of the last XFB copy placed by
 (`gx2_renderer_draw_efb()`), which does not depend on how the picture is
 presented.
 
+## Update 2026-12-22
+
+Step 3 is implemented for colour copies at full size to RGB565, RGB5A3 and
+RGBA8:
+
+- Aliases outlive their frame: Wii-Tac-Toe copies once and samples from then
+  on. The guest's side keeps the list (`gx/efb_textures.h`) and drops an alias
+  when a digest of guest memory at the address changes, so no write tracking
+  is needed. Guest memory itself is still not written.
+- A copy is made once, so its frame waits until its shaders are compiled, and
+  a frame with a copy is joined to the next instead of being dropped
+  (`gx_frame_append()`).
+- The off-screen EFB is only drawn for frames with a texture copy. When a copy
+  comes after draw done, the picture is in the frame before, which is then
+  drawn there first.
+
+Half-size, intensity and depth copies still sample guest memory.
+
 ## Consequences
 
 - The renderer gains a fixed-size render target, a depth buffer and a blit

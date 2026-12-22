@@ -213,6 +213,42 @@ WII_TEST(gpu_copy_to_xfb_ends_frame_before_draw_done)
    fixture_free(f);
 }
 
+/* Programs copy a drawn picture to a texture once and use it from then on, so
+ * the frame that made it must reach the renderer even if nobody took it in
+ * time. */
+WII_TEST(gpu_keeps_an_untaken_frame_that_copies_to_a_texture)
+{
+   gpu_fixture *f = fixture_new();
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52000060u); /* to an RGBA8 texture */
+   pipe_bp(f, 0x52004800u); /* to the XFB, clear */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK_U32(f->gpu.frames_completed, 3u);
+   const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
+   WII_CHECK(frame != NULL);
+   WII_CHECK_U32(frame->draw_count, 3u);
+   WII_CHECK_U32(frame->shown_first, 2u);
+   WII_CHECK_U32(frame->copy_count, 4u);
+   WII_CHECK(!frame->copies[0].to_xfb);
+   WII_CHECK_U32(frame->copies[0].draw_index, 1u);
+   /* Once taken, frames are separate again, and untaken ones are dropped. */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   frame = wii_gpu_take_frame(&f->gpu);
+   WII_CHECK(frame != NULL);
+   WII_CHECK_U32(frame->draw_count, 1u);
+   WII_CHECK_U32(frame->shown_first, 0u);
+   fixture_free(f);
+}
+
 WII_TEST(gpu_follows_display_lists_and_indexed_matrices_in_guest_memory)
 {
    gpu_fixture *f = fixture_new();

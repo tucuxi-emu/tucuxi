@@ -368,12 +368,37 @@ vm_display_gamepad_picture(const vm_display *display, vm_rect *picture)
    return true;
 }
 
+/* Make the textures the frame copies from the EFB, once its shaders are ready:
+ * one that is still being compiled would leave its fallback in them for good.
+ * This thread is the one that takes in finished shaders, so it cannot block
+ * here; false means to keep the frame and ask again at the next refresh. */
+static bool
+make_copies(vm_display *display)
+{
+   gx2_renderer *renderer = &display->renderer;
+   if (!display->have_renderer || !gx2_renderer_copies_due(renderer)) {
+      return true;
+   }
+   const OSTime waited = OSGetSystemTime() - display->copy_start;
+   if (!gx2_renderer_copies_ready(renderer) &&
+       waited < OSMillisecondsToTicks(VM_DISPLAY_COPY_WAIT_MS)) {
+      return false;
+   }
+   display->copy_wait_ms += (uint32_t) OSTicksToMilliseconds(waited);
+   display->drawing = 1;
+   gx2_renderer_make_copies(renderer);
+   display->drawing = 0;
+   return true;
+}
+
 void
 vm_display_present(vm_display *display, const float rgb[3])
 {
    OSMessage message;
    bool changed = memcmp(display->shown_rgb, rgb, sizeof(display->shown_rgb)) != 0;
-   if (OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
+   /* The next frame waits while this one's copies are still to be made. */
+   if (make_copies(display) &&
+       OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (display->have_renderer) {
          const gx_frame *slot = message.message;
          const uint32_t index = (uint32_t) (slot - display->slots);
@@ -392,6 +417,8 @@ vm_display_present(vm_display *display, const float rgb[3])
       }
       /* The renderer copied what it needs: the slot can be refilled. */
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
+      display->copy_start = OSGetSystemTime();
+      make_copies(display);
       display->xfb_mode = false;
       changed = true;
    }

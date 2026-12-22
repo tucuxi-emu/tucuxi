@@ -81,6 +81,9 @@
 #define VM_CAPTURE_SIZE (256u * 1024u)
 /** @brief Completed frames in flight between the guest and presenting threads. */
 #define VM_DISPLAY_SLOTS 2u
+/** @brief Most milliseconds to wait for the shaders of a picture that is copied
+ *  to a texture: it is drawn once and used from then on. */
+#define VM_DISPLAY_COPY_WAIT_MS 5000u
 /** @brief With nothing new to show, redraw once in this many refreshes. */
 #define VM_DISPLAY_REDRAW_INTERVAL 8u
 /** @brief Bytes of decoded RGBA8 texels each handoff slot can carry. */
@@ -159,6 +162,8 @@ typedef struct vm_display
    uint32_t phase_max_us[4];
    OSTime draw_time;                 /**< Time drawing, waits excluded (presenting thread). */
    uint32_t phase_max_at[4];
+   OSTime copy_start;                /**< When the frame that copies the EFB arrived. */
+   uint32_t copy_wait_ms;            /**< Waiting for shaders before copying the EFB. */
    uint32_t first_tev_refresh;       /**< Refresh of the first TEV draw, or 0. */
    /* The XFB path. Guest thread: */
    vm_xfb_image xfb_images[VM_XFB_SLOTS]; /**< Converted pictures being handed over. */

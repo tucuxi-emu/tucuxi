@@ -39,6 +39,7 @@ enum {
    GX_BP_TEV_ORDER0 = 0x28,   /**< 0x28-0x2F: two stages each. */
    GX_BP_Z_MODE = 0x40,
    GX_BP_BLEND_MODE = 0x41,
+   GX_BP_PE_CONTROL = 0x43,   /**< EFB pixel format (bits 0-2), early depth. */
    GX_BP_EFB_TOP_LEFT = 0x49, /**< Copy source x/y, 10 bits each. */
    GX_BP_EFB_SIZE = 0x4A,     /**< Copy source width-1/height-1, 10 bits each. */
    GX_BP_EFB_DEST = 0x4B,     /**< Copy destination address >> 5. */
@@ -159,6 +160,7 @@ typedef struct gx_efb_copy
    uint32_t clear_z;      /**< Clear depth. */
    uint32_t draw_index;   /**< Draws emitted before the copy (frame builder). */
    uint8_t pixel_format;  /**< EFB copy target format (GX_CTF_*). */
+   uint8_t efb_format;    /**< EFB pixel format (GX_PF_*): 1 is RGBA6, the one with alpha. */
    uint8_t gamma;         /**< Gamma correction mode. */
    uint8_t frame_to_field;/**< 0 progressive, 2 even, 3 odd. */
    bool clamp_top;        /**< Clamp the top edge while copying. */
@@ -265,6 +267,13 @@ gx_bp_tlut_load(const gx_bp_state *state, gx_tlut_load *out);
  */
 bool
 gx_bp_efb_copy(const gx_bp_state *state, gx_efb_copy *out);
+
+/**
+ * The texture format (GX_TF_*) a copy to a texture writes. The register holds
+ * it with its top bit moved to the bottom, so this is not `pixel_format`.
+ */
+uint8_t
+gx_efb_copy_texture_format(const gx_efb_copy *copy);
 
 /** Decode the blend mode. @return false for NULL arguments. */
 bool
