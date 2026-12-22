@@ -24,7 +24,9 @@ display_tick(void *ctx)
    vm_display *display = ctx;
    vm_machine_tick_input(display->machine);
    wii_profile_enter(&display->machine->cpu.mark, WII_PROFILE_GX);
-   wii_gpu_service(&display->gpu);
+   if (display->gpu.capture.length != 0) {
+      wii_gpu_service(&display->gpu);
+   }
    wii_profile_enter(&display->machine->cpu.mark, WII_PROFILE_DEVICES);
    vm_machine_tick_ios(display->machine);
 }

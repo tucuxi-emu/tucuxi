@@ -86,6 +86,50 @@ parse_number(const char *text, uint64_t maximum, uint64_t *result)
    return true;
 }
 
+/* WII_TICK_CHECK=1: at every call the gate would skip, run the tick anyway
+ * and report any device state it changed. A clean run proves the skips. */
+typedef struct tick_check
+{
+   wii_ios ios;
+   wii_vi vi;
+   wii_dsp dsp;
+   wii_irq irq;
+   wii_bt bt;
+   wii_bt_remote remote;
+   uint64_t skips;
+   uint64_t failures;
+} tick_check;
+
+static void
+tick_check_run(tick_check *check, wii_ios *ios, bool irq_active)
+{
+   ios->tick_checks++;
+   if (wii_ios_tick_due(ios, irq_active)) {
+      wii_ios_tick_scheduled(ios, irq_active);
+      return;
+   }
+   check->skips++;
+   check->ios = *ios;
+   check->vi = *ios->vi;
+   check->dsp = *ios->dsp;
+   check->irq = *ios->irq;
+   check->bt = *ios->bt;
+   check->remote = *ios->bt->remote;
+   wii_ios_set_irq_active(ios, irq_active);
+   wii_ios_tick(ios);
+   const char *changed =
+      memcmp(&check->ios, ios, sizeof(*ios)) ? "ios" :
+      memcmp(&check->vi, ios->vi, sizeof(check->vi)) ? "vi" :
+      memcmp(&check->dsp, ios->dsp, sizeof(check->dsp)) ? "dsp" :
+      memcmp(&check->irq, ios->irq, sizeof(check->irq)) ? "irq" :
+      memcmp(&check->bt, ios->bt, sizeof(check->bt)) ? "bt" :
+      memcmp(&check->remote, ios->bt->remote, sizeof(check->remote)) ? "remote" : NULL;
+   if (changed && check->failures++ < 5u) {
+      printf("tick check: a skipped tick changed %s at tb %llu\n", changed,
+             (unsigned long long) *ios->tb);
+   }
+}
+
 typedef struct ios_tick_ctx
 {
    wii_ios *ios;
@@ -93,6 +137,10 @@ typedef struct ios_tick_ctx
 #ifdef WII_HAVE_GXTOGX2
    wii_gpu *gpu;
 #endif
+   /* The recompiler's dispatcher ticks through the gate, as on the Wii U. */
+   bool gated;
+   /* WII_TICK_CHECK=1: prove the gate's skips on this run. */
+   tick_check *check;
 } ios_tick_ctx;
 
 
@@ -149,8 +197,15 @@ ios_tick(void *ctx)
 #endif
    /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
     * clear throughout the dispatcher; the external-entry latch does not. */
-   wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
-   wii_ios_tick(state->ios);
+   const bool irq_active = (state->cpu->msr & WII_MSR_RI) == 0;
+   if (!state->gated) {
+      wii_ios_set_irq_active(state->ios, irq_active);
+      wii_ios_tick(state->ios);
+   } else if (state->check == NULL) {
+      wii_ios_tick_if_due(state->ios, irq_active);
+   } else {
+      tick_check_run(state->check, state->ios, irq_active);
+   }
 }
 
 /* The title the guest runs as, for ES: WII_TITLE_ID (16 hex digits, a dash
@@ -744,6 +799,11 @@ main(int argc, char **argv)
    ios_tick_ctx tick_ctx = { 0 };
    tick_ctx.ios = &ios;
    tick_ctx.cpu = &cpu;
+   tick_ctx.gated = getenv("WII_RECOMP_SIM") != NULL;
+   static tick_check check;
+   if (tick_ctx.gated && getenv("WII_TICK_CHECK") != NULL) {
+      tick_ctx.check = &check;
+   }
 #ifdef WII_HAVE_GXTOGX2
    tick_ctx.gpu = &gpu;
 #endif
@@ -805,6 +865,7 @@ main(int argc, char **argv)
       if (press_schedule.next < press_schedule.count) {
          const uint64_t now = use_sim ? cpu.instructions : step;
          if (wii_wpad_schedule_apply(&press_schedule, &wpad, press_slot, now)) {
+            wii_ios_tick_touch(&ios);
             printf("wpad: slot %u buttons now %04X at %llu\n", press_slot,
                    (unsigned) wpad.slots[press_slot].buttons, (unsigned long long) now);
          }
@@ -903,6 +964,12 @@ main(int argc, char **argv)
    }
    if (use_sim) {
       recomp_sim_print(&sim);
+      printf("recomp tick: checks=%llu runs=%llu\n", (unsigned long long) ios.tick_checks,
+             (unsigned long long) ios.tick_runs);
+      if (tick_ctx.check) {
+         printf("tick check: skips=%llu failures=%llu\n",
+                (unsigned long long) check.skips, (unsigned long long) check.failures);
+      }
       recomp_sim_free(&sim);
    }
    {
