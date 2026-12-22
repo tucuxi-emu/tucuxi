@@ -76,9 +76,10 @@ Doxygen.
       became 12 in 57 s.
 - [ ] Listen to Tetwiis on a Wii U, and to the sound after the HOME Menu.
 - [x] Emit the remaining common integer forms natively: `mulhw` alone was 48%
-      of OpenHCL's helper calls on a Wii U.
-- [ ] Measure that on a Wii U; then `fadds`, `fsub`, `frsp` and the SPR and
-      MSR moves, which are next in the same reports.
+      of OpenHCL's helper calls. On a Wii U OpenHCL went from 9.3-9.8 to 12.2
+      MIPS and from about half to 73% of full speed.
+- [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
+      the same reports.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;
