@@ -680,7 +680,7 @@ WII_TEST(cpu_fpu_estimate_special_cases)
    /* Zero inputs raise ZX; the negative square root raises VXSQRT. No
     * signalling NaN was consumed, so VXSNAN stays clear. */
    WII_CHECK((fixture.cpu.fpscr & 0x04000000u) != 0); /* ZX */
-   WII_CHECK((fixture.cpu.fpscr & 0x00020000u) != 0); /* VXSQRT */
+   WII_CHECK((fixture.cpu.fpscr & 0x00000200u) != 0); /* VXSQRT */
    WII_CHECK((fixture.cpu.fpscr & 0x01000000u) == 0); /* VXSNAN */
 
    fixture_free(&fixture);
@@ -848,7 +848,7 @@ WII_TEST(cpu_fpu_enabled_exception_traps)
       WII_CHECK((fixture.cpu.fpscr & 0x40000000u) == 0); /* FEX */
       /* The FPRF for +infinity lands in its field, not over the enable
        * bits. */
-      WII_CHECK_U32(fixture.cpu.fpscr & 0x0001F000u, 0x00010000u);
+      WII_CHECK_U32(fixture.cpu.fpscr & 0x0001F000u, 0x00005000u);
       WII_CHECK((fixture.cpu.fpscr & 0x00000010u) == 0); /* ZE untouched */
       fixture_free(&fixture);
    }
@@ -2280,4 +2280,74 @@ WII_TEST(cpu_advance_matches_single_steps)
    WII_CHECK_U32(cpu.dec, 5u);
    WII_CHECK(cpu.tb == 20u);
    WII_CHECK_U32(wii_cpu_instructions_to_decrementer(&cpu), UINT32_MAX);
+}
+
+/* The architecture lists no FPSCR change for the register moves and fsel. */
+WII_TEST(cpu_fp_moves_leave_the_fpscr_alone)
+{
+   const uint32_t program[] = {
+      0xFC600890u, /* fmr f3, f1 */
+      0xFC800850u, /* fneg f4, f1 */
+      0xFCA00A10u, /* fabs f5, f1 */
+      0xFCC00910u, /* fnabs f6, f1 */
+      0xFCE110AEu, /* fsel f7, f1, f2, f2 */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, program, WII_ARRAY_SIZE(program));
+   fixture.cpu.fpr[1] = -1.5;
+   fixture.cpu.fpr[2] = 2.5;
+   fixture.cpu.fpscr = 0x00011004u;
+   for (unsigned i = 0; i < WII_ARRAY_SIZE(program); i++) {
+      wii_cpu_step(&fixture.cpu);
+      WII_CHECK_U32(fixture.cpu.fpscr, 0x00011004u);
+   }
+   WII_CHECK(fixture.cpu.fpr[3] == -1.5 && fixture.cpu.fpr[4] == 1.5);
+   WII_CHECK(fixture.cpu.fpr[5] == 1.5 && fixture.cpu.fpr[6] == -1.5);
+   WII_CHECK(fixture.cpu.fpr[7] == 2.5);
+   fixture_free(&fixture);
+}
+
+/* A compare writes FL, FG, FE, FU to the CR field and to FPSCR[FPCC]; the
+ * integer compares' summary overflow has no part in it. */
+WII_TEST(cpu_fp_compare_sets_fpcc_and_ignores_so)
+{
+   const uint32_t program[] = {
+      0xFC811000u, /* fcmpu cr1, f1, f2 */
+      0xFD020840u, /* fcmpo cr2, f2, f1 */
+      0xFC011800u, /* fcmpu cr0, f1, f3 (QNaN) */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, program, WII_ARRAY_SIZE(program));
+   fixture.cpu.fpr[1] = -1.5;
+   fixture.cpu.fpr[2] = 2.5;
+   fixture.cpu.fpr[3] = NAN;
+   fixture.cpu.xer = 0x80000000u;
+   fixture.cpu.fpscr = 0x00010000u; /* C must survive */
+   wii_cpu_step(&fixture.cpu);
+   WII_CHECK_U32(fixture.cpu.cr, 0x08000000u);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x00018000u);
+   wii_cpu_step(&fixture.cpu);
+   WII_CHECK_U32(fixture.cpu.cr, 0x08400000u);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x00014000u);
+   wii_cpu_step(&fixture.cpu);
+   WII_CHECK_U32(fixture.cpu.cr, 0x18400000u);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x00011000u);
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_mtfsfi_writes_one_field)
+{
+   const uint32_t program[] = {
+      0xFF80510Cu, /* mtfsfi 7, 5 */
+      0xFC00010Cu, /* mtfsfi 0, 0 */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, program, WII_ARRAY_SIZE(program));
+   fixture.cpu.fpscr = 0x9000A003u;
+   wii_cpu_step(&fixture.cpu);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x9000A005u);
+   wii_cpu_step(&fixture.cpu);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x0000A005u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.halt, (uint32_t) WII_HALT_NONE);
+   fixture_free(&fixture);
 }
