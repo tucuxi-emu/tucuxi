@@ -93,9 +93,15 @@ Doxygen.
       and the speed with `VM_GX_THREAD` 0 and 1.
 - [ ] Measure the emitter's `optimise` flags on a Wii U; then consider caching
       FPRs and shorter slow paths.
-- [ ] Profile again with device ticks only when due and the direct GX pipe
-      path (`wii/pipe.h`); append inside
-      the block only if pipe stores still cost much.
+- [x] Tetwiis on a Wii U with all five speed changes (2026-12-22): play runs at
+      72% of a Wii on average (54-93%), against 45% (35-55%) before; 65 MIPS
+      against 40; no sound samples dropped. The GX worker cost the guest 0.2%
+      in waits.
+- [ ] Next in that profile: dispatch 12.4%, devices 8.8% and GX 5.4% are now
+      mostly the cost of leaving a chain (216M dispatches, 6.5 blocks each).
+      Link or cache indirect branches (`bclr`, `bcctr`, `bcctrl`).
+- [ ] `psq_st` still takes 3% in the helper: find which form it is (integer
+      type, or the GX pipe).
 - [x] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`): the menu runs
       at 15% of a Wii (48% recompiled code, 22% GX decoding, 12% device
       ticks), play at 55% falling to 35% (33% recompiled code, 22% helpers,
