@@ -536,7 +536,8 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(!wii_recomp_is_native(0xFC22182Au)); /* fadd */
    WII_CHECK(wii_recomp_is_native(0x7C632215u));  /* add. */
    WII_CHECK(wii_recomp_is_native(0x7C0803A6u));  /* mtlr r0 */
-   WII_CHECK(!wii_recomp_is_native(0x7CE32014u)); /* addc */
+   WII_CHECK(wii_recomp_is_native(0x7CE32014u));  /* addc */
+   WII_CHECK(!wii_recomp_is_native(0x7D032114u)); /* adde */
    WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
    WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
    WII_CHECK(!wii_recomp_is_native(0x4E800420u)); /* bctr */
@@ -901,4 +902,113 @@ WII_TEST(recomp_link_word_encodes_branch_and_checks_range)
    WII_CHECK_U32(word, 0x48100000u);
    WII_CHECK(!wii_recomp_link_word(0x01800000u, 0x03800000u, &word));
    WII_CHECK(!wii_recomp_link_word(0x01800000u, 0x01800002u, &word));
+}
+
+/* Pairs of operands at the edges of sign, carry and shift counts. */
+static unsigned s_edge;
+
+static void
+setup_edges(wii_cpu *cpu, wii_memory *memory)
+{
+   static const uint32_t edges[][4] = {
+      { 0x7FFFFFFFu, 0x80000000u, 1u, 32u },
+      { 0xFFFF8080u, 0x00007F7Fu, 31u, 0u },
+      { 0x00000000u, 0xFFFFFFFFu, 0u, 63u },
+      { 0x80000001u, 0x80000001u, 4u, 31u },
+      { 0x12345678u, 0x9ABCDEF0u, 0xFFu, 40u },
+      { 0xFFFFFFFFu, 0x00000001u, 33u, 5u },
+   };
+   (void) memory;
+   for (unsigned i = 0; i < 4u; i++) {
+      cpu->gpr[3u + i] = edges[s_edge][i];
+   }
+   cpu->gpr[0] = 0;
+   cpu->gpr[19] = 0x5A5AA5A5u;
+   /* SO set, and CA the opposite of the last case. */
+   cpu->xer = 0x80000000u | ((s_edge & 1u) << 29);
+}
+
+#define EDGES 6u
+
+WII_TEST(recomp_exec_native_integer_forms_match_interpreter)
+{
+   const uint32_t plain[] = {
+      0x7D032096u, /* mulhw r8, r3, r4 */
+      0x7D232097u, /* mulhw. r9, r3, r4 */
+      0x7D432016u, /* mulhwu r10, r3, r4 */
+      0x7D632017u, /* mulhwu. r11, r3, r4 */
+      0x7C6C2079u, /* andc. r12, r3, r4 */
+      0x7C6D2338u, /* orc r13, r3, r4 */
+      0x7C6E23B8u, /* nand r14, r3, r4 */
+      0x7C6F2238u, /* eqv r15, r3, r4 */
+      0x7C700735u, /* extsh. r16, r3 */
+      0x7C710774u, /* extsb r17, r3 */
+      0x7CB20034u, /* cntlzw r18, r5 */
+      0x50644126u, /* rlwimi r4, r3, 8, 4, 19 */
+      0x5093E787u, /* rlwimi. r19, r4, 28, 30, 3 */
+      0x5C7428F9u, /* rlwnm. r20, r3, r5, 3, 28 */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t carries[] = {
+      0x7C682E30u, /* sraw r8, r3, r5 */
+      0x7D200114u, /* adde r9, r0, r0 (reads CA) */
+      0x7C6A3631u, /* sraw. r10, r3, r6 */
+      0x7D600114u, /* adde r11, r0, r0 */
+      0x31830001u, /* addic r12, r3, 1 */
+      0x7DA00114u, /* adde r13, r0, r0 */
+      0x35C3FFFFu, /* addic. r14, r3, -1 */
+      0x7DE00114u, /* adde r15, r0, r0 */
+      0x7E032015u, /* addc. r16, r3, r4 */
+      0x7E200114u, /* adde r17, r0, r0 */
+      0x7E432010u, /* subfc r18, r3, r4 */
+      0x7E600114u, /* adde r19, r0, r0 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   for (s_edge = 0; s_edge < EDGES; s_edge++) {
+      differential(plain, WII_ARRAY_SIZE(plain), setup_edges, WII_ARRAY_SIZE(plain), &emitter);
+      WII_CHECK_U32(emitter.helper_count, 0);
+      differential(carries, WII_ARRAY_SIZE(carries), setup_edges, WII_ARRAY_SIZE(carries),
+                   &emitter);
+      WII_CHECK_U32(emitter.helper_count, 6); /* only the adde that read CA */
+   }
+}
+
+static void
+setup_update(wii_cpu *cpu, wii_memory *memory)
+{
+   for (uint32_t i = 0; i < 64u; i += 4u) {
+      wii_mem_write(memory, DATA_ADDR + i, 4, 0x81F2E3D4u + i * 0x01010101u);
+   }
+   cpu->gpr[3] = 0xCAFEBABEu;
+   cpu->gpr[6] = DATA_ADDR;
+   cpu->gpr[7] = 4u;
+}
+
+/* The indexed update forms used to end the block and run interpreted. */
+WII_TEST(recomp_exec_indexed_update_forms_match_interpreter)
+{
+   const uint32_t program[] = {
+      0x7D06386Eu, /* lwzux r8, r6, r7 */
+      0x7D2638EEu, /* lbzux r9, r6, r7 */
+      0x7D463A6Eu, /* lhzux r10, r6, r7 */
+      0x7D663AEEu, /* lhaux r11, r6, r7 */
+      0x7C6639EEu, /* stbux r3, r6, r7 */
+      0x7C663B6Eu, /* sthux r3, r6, r7 */
+      0x7D80302Eu, /* lwzx r12, 0, r6 */
+      0x4E800020u, /* blr */
+   };
+   const uint32_t own_index[] = {
+      0x7CE6386Eu, /* lwzux r7, r6, r7 (loads its own index) */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_update, WII_ARRAY_SIZE(program),
+                &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   /* The new base must come from the index before the load replaced it. */
+   differential(own_index, WII_ARRAY_SIZE(own_index), setup_update, WII_ARRAY_SIZE(own_index),
+                &emitter);
 }

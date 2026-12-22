@@ -259,7 +259,7 @@ emit_record_cr0(wii_recomp_emitter *emitter)
 /**
  * @brief Copy host XER[CA] into the guest XER.
  *
- * Host carry-setting instructions (`srawi`, `subfic`) write the host XER, which belongs
+ * Host carry-setting instructions (`srawi`, `addic`, ...) write the host XER, which belongs
  * to the C runtime between instructions; the guest's CA lives in the context.
  */
 static bool
@@ -596,6 +596,11 @@ emit_memory_load(wii_recomp_emitter *emitter,
    if (!ops || ops->load == 0) {
       return false;
    }
+   if (update && indexed && rt == ((word >> 11) & 0x1Fu)) {
+      /* The load replaces the index that the new base is computed from
+       * below; the interpreter keeps the address. */
+      return false;
+   }
    if (!emit_store_pc(emitter, pc) ||
        !(indexed ? emit_address_x(emitter, word)
                  : emit_address_d(emitter, word)) ||
@@ -739,20 +744,32 @@ emit_memory(wii_recomp_emitter *emitter,
       switch (xo) {
       case 23:  /* lwzx */
          return emit_memory_load(emitter, word, pc, 4, false, true, false, ops);
+      case 55:  /* lwzux */
+         return emit_memory_load(emitter, word, pc, 4, false, true, true, ops);
       case 87:  /* lbzx */
          return emit_memory_load(emitter, word, pc, 1, false, true, false, ops);
+      case 119: /* lbzux */
+         return emit_memory_load(emitter, word, pc, 1, false, true, true, ops);
       case 151: /* stwx */
          return emit_memory_store(emitter, word, pc, 4, true, false, ops);
       case 183: /* stwux */
          return emit_memory_store(emitter, word, pc, 4, true, true, ops);
       case 215: /* stbx */
          return emit_memory_store(emitter, word, pc, 1, true, false, ops);
+      case 247: /* stbux */
+         return emit_memory_store(emitter, word, pc, 1, true, true, ops);
       case 279: /* lhzx */
          return emit_memory_load(emitter, word, pc, 2, false, true, false, ops);
+      case 311: /* lhzux */
+         return emit_memory_load(emitter, word, pc, 2, false, true, true, ops);
       case 343: /* lhax */
          return emit_memory_load(emitter, word, pc, 2, true, true, false, ops);
+      case 375: /* lhaux */
+         return emit_memory_load(emitter, word, pc, 2, true, true, true, ops);
       case 407: /* sthx */
          return emit_memory_store(emitter, word, pc, 2, true, false, ops);
+      case 439: /* sthux */
+         return emit_memory_store(emitter, word, pc, 2, true, true, ops);
       case 535: /* lfsx */
       case 567: /* lfsux */
       case 599: /* lfdx */
@@ -852,19 +869,52 @@ emit_mulli(wii_recomp_emitter *emitter, uint32_t word)
 }
 
 /**
- * @brief Emit `subfic`: the host instruction computes the same CA, which is
- *        copied into the guest XER.
+ * @brief Store host r0 in a guest register, with the CA the host instruction
+ *        before it produced and, for a record form, CR0.
  */
 static bool
-emit_subfic(wii_recomp_emitter *emitter, uint32_t word)
+emit_result_with_carry(wii_recomp_emitter *emitter, unsigned guest, bool record)
+{
+   if (!emit_store_gpr(emitter, guest, 0) ||
+       !emit_guest_carry_from_host(emitter)) {
+      return false;
+   }
+   /* The record compare clobbers r0, r3 and r4, so it reloads the result. */
+   return !record || (emit_load_gpr(emitter, 0, guest) && emit_record_cr0(emitter));
+}
+
+/**
+ * @brief Emit `subfic`, `addic` or `addic.`: the host's `subfic` or `addic`
+ *        computes the same CA, which is copied into the guest XER.
+ */
+static bool
+emit_carry_immediate(wii_recomp_emitter *emitter, uint32_t word, unsigned opcode, bool record)
 {
    const unsigned rt = (word >> 21) & 0x1Fu;
    const unsigned ra = (word >> 16) & 0x1Fu;
 
    return emit_load_gpr(emitter, 3, ra) &&
-          emit_d(emitter, 8, 0, 3, (int16_t) (word & 0xFFFFu)) &&
-          emit_store_gpr(emitter, rt, 0) &&
-          emit_guest_carry_from_host(emitter);
+          emit_d(emitter, opcode, 0, 3, (int16_t) (word & 0xFFFFu)) &&
+          emit_result_with_carry(emitter, rt, record);
+}
+
+/** @brief Emit `rlwimi` and `rlwnm`, which `rlwinm` does not cover. */
+static bool
+emit_rotate(wii_recomp_emitter *emitter, uint32_t word)
+{
+   const unsigned rs = (word >> 21) & 0x1Fu;
+   const unsigned ra = (word >> 16) & 0x1Fu;
+   const unsigned sh = (word >> 11) & 0x1Fu; /* a register for rlwnm */
+   const bool insert = (word >> 26) == 20;
+   /* The same instruction on host registers: r3 to r0, by r4 for rlwnm. */
+   const uint32_t fields = word & ((0x3Fu << 26) | (0x3FFu << 1));
+   const uint32_t host = fields | (3u << 21) | ((insert ? sh : 4u) << 11);
+
+   return emit_load_gpr(emitter, 3, rs) &&
+          (insert ? emit_load_gpr(emitter, 0, ra) : emit_load_gpr(emitter, 4, sh)) &&
+          emit_word(emitter, host) &&
+          emit_store_gpr(emitter, ra, 0) &&
+          ((word & 1u) == 0 || emit_record_cr0(emitter));
 }
 
 /** @brief Emit `rlwinm`. */
@@ -893,17 +943,9 @@ emit_srawi(wii_recomp_emitter *emitter, uint32_t word)
    const unsigned ra = (word >> 16) & 0x1Fu;
    const unsigned sh = (word >> 11) & 0x1Fu;
 
-   /* The record compare clobbers r0, r3 and r4, so it reloads the result. */
-   if (!emit_load_gpr(emitter, 3, rs) ||
-       !emit_word(emitter, srawi_form(3, 0, sh, false)) ||
-       !emit_store_gpr(emitter, ra, 0) ||
-       !emit_guest_carry_from_host(emitter)) {
-      return false;
-   }
-   if ((word & 1u) == 0) {
-      return true;
-   }
-   return emit_load_gpr(emitter, 0, ra) && emit_record_cr0(emitter);
+   return emit_load_gpr(emitter, 3, rs) &&
+          emit_word(emitter, srawi_form(3, 0, sh, false)) &&
+          emit_result_with_carry(emitter, ra, (word & 1u) != 0);
 }
 
 /** @brief Emit `mfspr`/`mtspr` for XER, LR and CTR; other SPRs return false. */
@@ -971,7 +1013,15 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
       return emit_compare(emitter, word, false, true);
    case 144:   /* mtcrf */
       return emit_mtcrf(emitter, word);
+   case 8:     /* subfc */
+   case 10:    /* addc */
+      return emit_load_gpr(emitter, 3, ra) &&
+             emit_load_gpr(emitter, 4, rb) &&
+             emit_word(emitter, x_form(31, 0, 3, 4, xo, false)) &&
+             emit_result_with_carry(emitter, rt, record);
+   case 11:    /* mulhwu */
    case 40:    /* subf */
+   case 75:    /* mulhw */
    case 235:   /* mullw */
    case 266:   /* add */
       return emit_load_gpr(emitter, 3, ra) &&
@@ -981,13 +1031,29 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
              (!record || emit_record_cr0(emitter));
    case 24:    /* slw */
    case 28:    /* and */
+   case 60:    /* andc */
    case 124:   /* nor */
+   case 284:   /* eqv */
    case 316:   /* xor */
+   case 412:   /* orc */
    case 444:   /* or: rA,rS,rB, so the result register is RA and the source is RS */
+   case 476:   /* nand */
    case 536:   /* srw */
       return emit_load_gpr(emitter, 3, rt) &&
              emit_load_gpr(emitter, 4, rb) &&
              emit_word(emitter, x_form(31, 3, 0, 4, xo, false)) &&
+             emit_store_gpr(emitter, ra, 0) &&
+             (!record || emit_record_cr0(emitter));
+   case 792:   /* sraw */
+      return emit_load_gpr(emitter, 3, rt) &&
+             emit_load_gpr(emitter, 4, rb) &&
+             emit_word(emitter, x_form(31, 3, 0, 4, xo, false)) &&
+             emit_result_with_carry(emitter, ra, record);
+   case 26:    /* cntlzw */
+   case 922:   /* extsh */
+   case 954:   /* extsb */
+      return emit_load_gpr(emitter, 3, rt) &&
+             emit_word(emitter, x_form(31, 3, 0, 0, xo, false)) &&
              emit_store_gpr(emitter, ra, 0) &&
              (!record || emit_record_cr0(emitter));
    case 104:   /* neg */
@@ -1017,7 +1083,10 @@ emit_instruction(wii_recomp_emitter *emitter,
    case 7:     /* mulli */
       return emit_mulli(emitter, word);
    case 8:     /* subfic */
-      return emit_subfic(emitter, word);
+   case 12:    /* addic */
+      return emit_carry_immediate(emitter, word, opcode, false);
+   case 13:    /* addic. */
+      return emit_carry_immediate(emitter, word, 12, true);
    case 10:    /* cmpli */
    case 11:    /* cmpi */
       return emit_compare(emitter, word, true, opcode == 10u);
@@ -1025,6 +1094,9 @@ emit_instruction(wii_recomp_emitter *emitter,
       return emit_add_immediate(emitter, word, 14);
    case 15:    /* addis */
       return emit_add_immediate(emitter, word, 15);
+   case 20:    /* rlwimi */
+   case 23:    /* rlwnm */
+      return emit_rotate(emitter, word);
    case 21:    /* rlwinm */
       return emit_rlwinm(emitter, word);
    case 24:    /* ori */
@@ -1037,13 +1109,19 @@ emit_instruction(wii_recomp_emitter *emitter,
    case 31:
       switch ((word >> 1) & 0x3FFu) {
       case 23:  /* lwzx */
+      case 55:  /* lwzux */
       case 87:  /* lbzx */
+      case 119: /* lbzux */
       case 151: /* stwx */
       case 183: /* stwux */
       case 215: /* stbx */
+      case 247: /* stbux */
       case 279: /* lhzx */
+      case 311: /* lhzux */
       case 343: /* lhax */
+      case 375: /* lhaux */
       case 407: /* sthx */
+      case 439: /* sthux */
       case 535: /* lfsx */
       case 567: /* lfsux */
       case 599: /* lfdx */

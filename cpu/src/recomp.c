@@ -111,14 +111,20 @@ classify_opcode31(uint32_t instruction)
    /* Integer memory access, string moves and cache-block operations. */
    case 20:    /* lwarx */
    case 23:    /* lwzx */
+   case 55:    /* lwzux */
    case 87:    /* lbzx */
+   case 119:   /* lbzux */
    case 150:   /* stwcx. */
    case 151:   /* stwx */
    case 183:   /* stwux */
    case 215:   /* stbx */
+   case 247:   /* stbux */
    case 279:   /* lhzx */
+   case 311:   /* lhzux */
    case 343:   /* lhax */
+   case 375:   /* lhaux */
    case 407:   /* sthx */
+   case 439:   /* sthux */
    case 533:   /* lswx */
    case 534:   /* lwbrx */
    case 597:   /* lswi */

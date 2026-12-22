@@ -141,12 +141,14 @@ into Espresso machine code at run time:
   longer end at an instruction without a native form. The interpreter's
   decode and execute half is now `wii_cpu_execute`, and the emitter calls it
   through `wii_recomp_execute` for every such instruction: floating point,
-  paired singles, `addc` and similar, CR logic, indirect branches
+  paired singles, `adde` and similar, CR logic, indirect branches
   and block-ending system instructions. Those instructions keep the
   interpreter's exact semantics (including its FPSCR model) while running
   inside a block, without the per-instruction tick, fetch and dispatch.
   Record forms, `andi.`/`andis.` and `mfspr`/`mtspr` for XER, LR and CTR are
-  now native. So are `subfic` and the scalar FP loads and stores (`lfs`,
+  now native, and since 2026-12-21 the other integer forms too, except those
+  that read the guest's carry (`adde`, `addze`, ...) and divisions. So are
+  `subfic` and the scalar FP loads and stores (`lfs`,
   `lfd`, `stfs`, `stfd` with their update and indexed forms): the block
   computes the address and applies the update, and `wii_recomp_fp` does the
   access through `wii_cpu_fp_memory`, the interpreter's own conversion code,
