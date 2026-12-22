@@ -190,6 +190,23 @@ checksum in 176,504 dispatches instead of 43.6 million block calls, about
 `0xB5FEFF78`), 5.6 times the interpreter alone, and `recomp_probe`'s
 integer loop at 169.2 MIPS against 7.4 MIPS interpreted.
 
+Since 2026-12-21 a block caches guest GPRs in host r20-r29 and keeps the chain
+budget in r19. The context is complete at every helper call, fault and block
+exit, and each slow path records which registers are cached where it leaves and
+where it returns. `wii_recomp_ops.optimise` turns each shortcut off, and
+`WII_RECOMP_OPT` does so in `run_guest`. The contract for new emitter code is at
+the top of `recomp_emit.c`.
+
+The dispatcher still calls the tick before each chain, but vIOS runs only when
+`wii_ios_tick_due()`: a deadline, pending work, a register access (not the
+gather pipe), host input, a change of MSR[RI], or a cap of 100 us of guest
+time. A device that gains a new kind of work must add it to
+`wii_ios_tick_deadline()` or call `wii_ios_tick_touch()`.
+
+Stores to the GX pipe (0xCC008000) are recognised by the C store helpers
+(`wii/pipe.h`) and appended to the capture; blocks do not append inline. The
+profiler counts them with the block that made them.
+
 ### Floating point
 
 Scalar FP arithmetic, `fsel`, the moves, `frsp`, `fctiw`/`fctiwz`, the
@@ -210,10 +227,14 @@ sets the first one ends its block, and the dispatcher drops all blocks and
 compiles without native FP for the rest of the run (`fp_traps=1` in
 `vm_test.txt`).
 
-`fres`, `frsqrte` and the record forms stay on the helper, and so do paired
-singles. Two questions remain for those: whether user-mode code may load host
-GQRs (needed for `psq_l`/`psq_st` copy-through), and how to move a guest ps1
-into a host register without changing ps0.
+Paired singles run the same way since 2026-12-21. A pair is moved with two
+`lfd` and `ps_merge00`, and back with `stfd`, `ps_merge11` and `stfd`, so no
+host GQR is touched. `psq_l` and `psq_st` read the guest's GQR when they run:
+floats in aligned RAM become `lfs`/`stfs`, and everything else (integer types,
+MMIO, the GX pipe) goes to the interpreter. `WII_RECOMP_NATIVE_PS` turns this
+on; it needs a host with HID2[PSE] set, as Wii U apps have (`fp_probe`,
+2026-12-22). `fres`, `frsqrte`, `ps_res`, `ps_rsqrte`, `ps_cmp*` and the record
+forms stay on the helper.
 
 `tools/wiiuprogs/fp_probe` compares every native operation with the
 interpreter on hardware over a corpus of operands, all rounding modes and both

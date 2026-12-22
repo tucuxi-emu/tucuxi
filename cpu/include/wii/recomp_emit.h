@@ -8,10 +8,11 @@
  *
  * This is stage (c) of ADR 0009: translate a discovered block of integer
  * instructions into a host function with the signature
- * `void (*)(wii_cpu *cpu)`. Guest GPRs stay in `cpu->gpr[]` for this stage, so
- * every guest operation is a short load/operate/store sequence against a
- * context pointer in host `r31`. That is slower than pinning guest registers,
- * but it is easy to verify and it removes fetch, decode and dispatch.
+ * `void (*)(wii_cpu *cpu)`. Guest GPRs live in `cpu->gpr[]`, reached through a
+ * context pointer in host `r31`. By default every guest operation is a
+ * load/operate/store sequence; with ::WII_RECOMP_OPT_REGS a block keeps the
+ * GPRs it uses in host r20-r29 (see the contract at the top of
+ * recomp_emit.c).
  *
  * Native forms exist for the integer ALU set listed in ADR 0009 (with
  * record forms, `subfic` and `srawi`), compares, `mfcr`/`mtcrf`, LR/CTR/XER
@@ -45,7 +46,7 @@ extern "C" {
 #endif
 
 /** @brief Recommended code-buffer size for one emitted block. */
-#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 40u + 64u)
+#define WII_RECOMP_MAX_CODE_WORDS (WII_RECOMP_MAX_BLOCK * 64u + 64u)
 
 /** @brief Direct exits a block can have (a conditional branch has two). */
 #define WII_RECOMP_MAX_EXITS 2u
@@ -82,10 +83,39 @@ typedef struct wii_recomp_ops
     *  plus the low four FPSCR bits (NI, RN) that C code runs with. The guest
     *  must have no FPSCR exception enabled. */
    uint32_t native_fp;
+   /** ::WII_RECOMP_OPT_REGS and friends; zero emits the plain code. Blocks
+    *  linked to each other must be emitted with the same value. */
+   uint32_t optimise;
 } wii_recomp_ops;
+
+/** @brief Keep guest GPRs in host r20-r29 within a block. */
+#define WII_RECOMP_OPT_REGS 0x1u
+/** @brief Shorter CR updates, and branch on the host's CR0 after a compare. */
+#define WII_RECOMP_OPT_CR 0x2u
+/** @brief Cheaper block entry and exit. With ::WII_RECOMP_OPT_REGS the chain
+ *  budget stays in host r19 from the dispatcher's entry to its return. */
+#define WII_RECOMP_OPT_EXITS 0x4u
+/** @brief Every optimisation in ::wii_recomp_ops.optimise. */
+#define WII_RECOMP_OPT_ALL 0x7u
+
+/** @brief Host registers that cache guest GPRs: r20 to r29. */
+#define WII_RECOMP_CACHE_REGS 10u
+/** @brief The first of them. */
+#define WII_RECOMP_CACHE_FIRST 20u
+
+/** @brief Which guest GPR each cache register holds, at one point in a block. */
+typedef struct wii_recomp_cache
+{
+   int8_t guest[WII_RECOMP_CACHE_REGS]; /**< Guest GPR, or -1 when free. */
+   uint16_t dirty; /**< Bit i: register i is newer than the context. */
+} wii_recomp_cache;
 
 /** @brief Flag in ::wii_recomp_ops.native_fp. */
 #define WII_RECOMP_NATIVE_FP 0x10u
+/** @brief Flag in ::wii_recomp_ops.native_fp: also emit paired singles and
+ *  float quantized loads and stores natively. Needs ::WII_RECOMP_NATIVE_FP
+ *  and a host with paired singles enabled. */
+#define WII_RECOMP_NATIVE_PS 0x20u
 /** @brief FPSCR[VE,OE,UE,ZE,XE]: with one set the guest wants traps. */
 #define WII_RECOMP_FPSCR_ENABLES 0xF8u
 
@@ -96,7 +126,8 @@ typedef struct wii_recomp_access
    uint32_t pc;      /**< Its guest address. */
    uint32_t helper;  /**< Address of the helper that can do any access. */
    uint8_t kind;     /**< 0 integer load, 1 integer store, 2 scalar FP,
-                      *   3 stfiwx. */
+                      *   3 stfiwx, 4 quantized load or store whose helper is
+                      *   @ref wii_recomp_execute. */
    uint8_t size;     /**< Bytes: 1, 2, 4, or 8 for lfd and stfd. */
    uint8_t fp_kind;  /**< For FP: 0 lfs, 2 lfd, 4 stfs, 6 stfd. */
    bool sign_extend;
@@ -110,7 +141,12 @@ typedef struct wii_recomp_slow_path
    wii_recomp_access access;
    size_t branch; /**< Word index of the branch that leaves the fast path. */
    size_t resume; /**< Word index to continue at. */
+   /** Further branches that leave the fast path the same way. */
+   size_t guards[2];
+   uint8_t guard_count; /**< Number of entries in ::guards. */
    bool fp_live;  /**< The host FPSCR holds the guest's at that point. */
+   wii_recomp_cache at_branch; /**< Register cache when leaving. */
+   wii_recomp_cache at_resume; /**< Register cache ::resume expects. */
 } wii_recomp_slow_path;
 
 /** @brief Destination for emitted instruction words. */
@@ -139,6 +175,17 @@ typedef struct wii_recomp_emitter
    bool fp_live;
    /** While emitting: ::wii_recomp_ops.native_fp. */
    uint32_t native_fp;
+   /** While emitting: ::wii_recomp_ops.optimise. */
+   uint32_t optimise;
+   /** While emitting: the register cache, and when each entry was used. */
+   wii_recomp_cache cache;
+   uint32_t cache_used[WII_RECOMP_CACHE_REGS];
+   uint32_t cache_clock;
+   /** While emitting: no new registers may be cached (code around calls). */
+   bool cache_frozen;
+   /** While emitting: the guest CR field whose LT, GT and EQ bits host CR0
+    *  holds, or -1. */
+   int cr0_field;
    /** After a failed emission: index of the instruction that failed. */
    unsigned failed_index;
    /** After a successful emission: instructions written as native code. */
@@ -172,8 +219,9 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * The emitted function saves the host ABI state it uses, keeps the
  * `wii_cpu *` argument in `r31`, executes the guest instructions against
  * `cpu->gpr[]`, writes the guest PC for the block exit, and returns to its
- * caller. Guest state lives only in the context between instructions, so it
- * is complete at every helper call and at every return.
+ * caller. Guest state is complete in the context at every helper call, at a
+ * fault and at every return; with ::WII_RECOMP_OPT_REGS it may lag behind in
+ * host registers between instructions.
  *
  * Block chaining: after the prologue (at ::wii_recomp_emitter.chain_entry)
  * the block increments ::wii_recomp_emitter.run_counter if set and
@@ -181,8 +229,9 @@ wii_recomp_emitter_init(wii_recomp_emitter *emitter,
  * exit (branch, conditional branch, fall-through) then checks the budget:
  * while it is positive the exit's chain slot runs, which is a jump to the
  * next block's chain entry once linked (@ref wii_recomp_link_word) and the
- * return path until then. All blocks share one stack frame layout, so a
- * chained block returns to the dispatcher with the first block's frame.
+ * return path until then. Blocks emitted with the same
+ * ::wii_recomp_ops.optimise share one stack frame layout, so a chained block
+ * returns to the dispatcher with the first block's frame.
  *
  * On failure the emitter restores ::wii_recomp_emitter.count, leaving the
  * buffer as it was, and sets ::wii_recomp_emitter.failed_index to the

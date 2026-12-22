@@ -19,4 +19,22 @@ so the console's answer is the reference and the line lists what the
 interpreter gets wrong. `host fpscr` at the end must say `kept`: generated code
 has to give C code its own rounding mode back.
 
+## Paired singles
+
+After the scalar lines the program saves `paired singles next; ...` and only
+then executes its first paired-single instruction: a report that ends there
+means apps cannot use them, and `WII_RECOMP_NATIVE_PS` must stay off.
+
+It then checks, in this order:
+
+- that the `lfd`/`ps_merge` sequences the recompiler uses to move a register
+  pair give back both slots bit for bit, also right after an unrelated `lfd`;
+- every native `ps_` operation over 14 single-precision values, with
+  different values in the two slots; `result` counts a difference in either;
+- the float forms of `psq_l` and `psq_st` (GQR0 = 0). `helper` must be 0:
+  otherwise the inline path was not the one measured.
+
+`info:` lines show what the hardware does with values that are not singles,
+where the interpreter rounds. They are not failures.
+
 Press HOME to leave.

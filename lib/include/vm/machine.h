@@ -233,17 +233,27 @@ vm_machine_tick_input(vm_machine *machine)
 {
    if ((machine->poll_counter++ & 0xFFu) == 0) {
       vm_wpad_poll(&machine->wpad);
+      wii_ios_tick_touch(&machine->ios);
    }
 }
 
 /**
  * @brief Tick, second half: update the IRQ line and tick vIOS.
  *
+ * With the recompiler, which ticks between chains of blocks, the tick runs
+ * only when it can matter (wii_ios_tick_if_due()).
+ *
  * @param machine Started machine.
  */
 static inline void
 vm_machine_tick_ios(vm_machine *machine)
 {
-   wii_ios_set_irq_active(&machine->ios, (machine->cpu.msr & WII_MSR_RI) == 0);
+   const bool irq_active = (machine->cpu.msr & WII_MSR_RI) == 0;
+
+   if (machine->recompiler) {
+      wii_ios_tick_if_due(&machine->ios, irq_active);
+      return;
+   }
+   wii_ios_set_irq_active(&machine->ios, irq_active);
    wii_ios_tick(&machine->ios);
 }

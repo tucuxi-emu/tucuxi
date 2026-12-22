@@ -28,6 +28,7 @@
 #include "wii/gpu.h"
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
+#include "gx_thread.h"
 #include "recomp_sim.h"
 #endif
 
@@ -86,14 +87,74 @@ parse_number(const char *text, uint64_t maximum, uint64_t *result)
    return true;
 }
 
+/* WII_TICK_CHECK=1: at every call the gate would skip, run the tick anyway
+ * and report any device state it changed. A clean run proves the skips. */
+typedef struct tick_check
+{
+   wii_ios ios;
+   wii_vi vi;
+   wii_dsp dsp;
+   wii_irq irq;
+   wii_bt bt;
+   wii_bt_remote remote;
+   uint64_t skips;
+   uint64_t failures;
+} tick_check;
+
+static void
+tick_check_run(tick_check *check, wii_ios *ios, bool irq_active)
+{
+   ios->tick_checks++;
+   if (wii_ios_tick_due(ios, irq_active)) {
+      wii_ios_tick_scheduled(ios, irq_active);
+      return;
+   }
+   check->skips++;
+   check->ios = *ios;
+   check->vi = *ios->vi;
+   check->dsp = *ios->dsp;
+   check->irq = *ios->irq;
+   check->bt = *ios->bt;
+   check->remote = *ios->bt->remote;
+   wii_ios_set_irq_active(ios, irq_active);
+   wii_ios_tick(ios);
+   const char *changed =
+      memcmp(&check->ios, ios, sizeof(*ios)) ? "ios" :
+      memcmp(&check->vi, ios->vi, sizeof(check->vi)) ? "vi" :
+      memcmp(&check->dsp, ios->dsp, sizeof(check->dsp)) ? "dsp" :
+      memcmp(&check->irq, ios->irq, sizeof(check->irq)) ? "irq" :
+      memcmp(&check->bt, ios->bt, sizeof(check->bt)) ? "bt" :
+      memcmp(&check->remote, ios->bt->remote, sizeof(check->remote)) ? "remote" : NULL;
+   if (changed && check->failures++ < 5u) {
+      printf("tick check: a skipped tick changed %s at tb %llu\n", changed,
+             (unsigned long long) *ios->tb);
+   }
+}
+
 typedef struct ios_tick_ctx
 {
    wii_ios *ios;
    wii_cpu *cpu;
 #ifdef WII_HAVE_GXTOGX2
    wii_gpu *gpu;
+   bool gx_lockstep; /**< WII_GX_THREAD=lockstep: sync at every tick. */
 #endif
+   /* The recompiler's dispatcher ticks through the gate, as on the Wii U. */
+   bool gated;
+   /* WII_TICK_CHECK=1: prove the gate's skips on this run. */
+   tick_check *check;
 } ios_tick_ctx;
+
+#ifdef WII_HAVE_GXTOGX2
+/* The idle hook with a GX worker: a guest waiting for the GPU must not have
+ * its clock moved past the work, so let the worker finish first. */
+static uint64_t
+gx_idle(void *ctx)
+{
+   ios_tick_ctx *state = ctx;
+   return wii_gpu_sync(state->gpu) ? 0 : wii_ios_next_event(state->ios);
+}
+#endif
 
 
 static void
@@ -144,13 +205,29 @@ ios_tick(void *ctx)
    /* Keep up with the guest's GX stream; this also delivers the pixel engine
     * interrupts GX_DrawDone and GX_SetDrawSync wait for. */
    if (state->gpu != NULL) {
-      wii_gpu_service(state->gpu);
+      if (state->gx_lockstep) {
+         wii_gpu_sync(state->gpu);
+      } else if (!state->gated || wii_gpu_service_due(state->gpu)) {
+         wii_gpu_service(state->gpu);
+      }
    }
 #endif
    /* libogc uses rfi to enter its dispatcher as well as to leave it. RI remains
     * clear throughout the dispatcher; the external-entry latch does not. */
-   wii_ios_set_irq_active(state->ios, (state->cpu->msr & WII_MSR_RI) == 0);
-   wii_ios_tick(state->ios);
+   const bool irq_active = (state->cpu->msr & WII_MSR_RI) == 0;
+   if (!state->gated) {
+      wii_ios_set_irq_active(state->ios, irq_active);
+      wii_ios_tick(state->ios);
+   } else if (state->check == NULL) {
+      wii_ios_tick_if_due(state->ios, irq_active);
+   } else {
+      tick_check_run(state->check, state->ios, irq_active);
+   }
+#ifdef WII_HAVE_GXTOGX2
+   if (state->gpu != NULL && state->ios->vi != NULL) {
+      wii_gpu_retrace(state->gpu, state->ios->vi->interrupts);
+   }
+#endif
 }
 
 /* The title the guest runs as, for ES: WII_TITLE_ID (16 hex digits, a dash
@@ -684,6 +761,7 @@ main(int argc, char **argv)
    static wii_gpu gpu;
    wii_gpu_init(&gpu, &memory, &irq, gx_capture_bytes, sizeof(gx_capture_bytes), gx_frames);
    wii_ios_attach_broadway(&ios, wii_gpu_mmio, &gpu);
+   wii_gpu_attach_pipe(&gpu);
 #endif
 
    wii_image_info info;
@@ -743,6 +821,11 @@ main(int argc, char **argv)
    ios_tick_ctx tick_ctx = { 0 };
    tick_ctx.ios = &ios;
    tick_ctx.cpu = &cpu;
+   tick_ctx.gated = getenv("WII_RECOMP_SIM") != NULL;
+   static tick_check check;
+   if (tick_ctx.gated && getenv("WII_TICK_CHECK") != NULL) {
+      tick_ctx.check = &check;
+   }
 #ifdef WII_HAVE_GXTOGX2
    tick_ctx.gpu = &gpu;
 #endif
@@ -769,6 +852,24 @@ main(int argc, char **argv)
    if (idle_skip) {
       wii_cpu_set_idle(&cpu, wii_ios_next_event, &ios);
    }
+#ifdef WII_HAVE_GXTOGX2
+   /* WII_GX_THREAD=1 decodes GX on a second thread (ADR 0016); =lockstep
+    * also waits for it at every tick, which must match a run without it. */
+   static gx_thread gx_worker;
+   const char *gx_thread_env = getenv("WII_GX_THREAD");
+   bool use_gx_thread = false;
+   if (gx_thread_env && strcmp(gx_thread_env, "0") != 0) {
+      use_gx_thread = gx_thread_start(&gx_worker, &gpu, sizeof(gx_worker.ring));
+      if (!use_gx_thread) {
+         fprintf(stderr, "WII_GX_THREAD: cannot start the thread\n");
+         return 2;
+      }
+      tick_ctx.gx_lockstep = strcmp(gx_thread_env, "lockstep") == 0;
+      if (idle_skip) {
+         wii_cpu_set_idle(&cpu, gx_idle, &tick_ctx);
+      }
+   }
+#endif
 
    /* WII_TRACE=<n> keeps the last n program counters before the halt. */
    uint32_t trace_size = 0;
@@ -804,6 +905,7 @@ main(int argc, char **argv)
       if (press_schedule.next < press_schedule.count) {
          const uint64_t now = use_sim ? cpu.instructions : step;
          if (wii_wpad_schedule_apply(&press_schedule, &wpad, press_slot, now)) {
+            wii_ios_tick_touch(&ios);
             printf("wpad: slot %u buttons now %04X at %llu\n", press_slot,
                    (unsigned) wpad.slots[press_slot].buttons, (unsigned long long) now);
          }
@@ -897,11 +999,25 @@ main(int argc, char **argv)
       reason = cpu.halt;
    }
 
+#ifdef WII_HAVE_GXTOGX2
+   if (use_gx_thread) {
+      gx_thread_stop(&gx_worker);
+      printf("gx thread bytes=%llu room_waits=%u sync_waits=%u\n",
+             (unsigned long long) gpu.worker.bytes, gpu.worker.room_waits,
+             gpu.worker.sync_waits);
+   }
+#endif
    if (recomp_stats) {
       recomp_estimate_print(&recomp_est);
    }
    if (use_sim) {
       recomp_sim_print(&sim);
+      printf("recomp tick: checks=%llu runs=%llu\n", (unsigned long long) ios.tick_checks,
+             (unsigned long long) ios.tick_runs);
+      if (tick_ctx.check) {
+         printf("tick check: skips=%llu failures=%llu\n",
+                (unsigned long long) check.skips, (unsigned long long) check.failures);
+      }
       recomp_sim_free(&sim);
    }
    {

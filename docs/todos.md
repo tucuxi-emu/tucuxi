@@ -88,13 +88,35 @@ Doxygen.
 - [x] Measure OpenHCL the same way: 27.8 MIPS, 57.9 fps, 97% of full speed over
       323 s, at 95% or more in 138 of 161 intervals; it leaves the guest's
       core about 45% idle.
-- [ ] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`) and choose
-      between paired singles, keeping guest registers in host registers, and
-      linking indirect branches.
+- [x] Guest GPRs stay in host registers within a block (ADR 0009).
+- [ ] Measure the GX worker on a Wii U: the `gx_thread` line in `vm_test.txt`,
+      and the speed with `VM_GX_THREAD` 0 and 1.
+- [ ] Measure the emitter's `optimise` flags on a Wii U; then consider caching
+      FPRs and shorter slow paths.
+- [x] Tetwiis on a Wii U with all five speed changes (2026-12-22): play runs at
+      72% of a Wii on average (54-93%), against 45% (35-55%) before; 65 MIPS
+      against 40; no sound samples dropped. The GX worker cost the guest 0.2%
+      in waits.
+- [ ] Next in that profile: dispatch 12.4%, devices 8.8% and GX 5.4% are now
+      mostly the cost of leaving a chain (216M dispatches, 6.5 blocks each).
+      Link or cache indirect branches (`bclr`, `bcctr`, `bcctrl`).
+- [ ] `psq_st` still takes 3% in the helper: find which form it is (integer
+      type, or the GX pipe).
+- [x] Profile Tetwiis with `sd:/vm_profile.txt` (`vm/profiler.h`): the menu runs
+      at 15% of a Wii (48% recompiled code, 22% GX decoding, 12% device
+      ticks), play at 55% falling to 35% (33% recompiled code, 22% helpers,
+      nearly all paired singles, 15% device ticks, 11% GX decoding).
+- [ ] Link indirect branches (`bclr`, `bcctr`): dispatching takes 6%.
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009).
-- [ ] Then the SPR and MSR moves, and paired singles (`psq_l`, `psq_st`,
-      `ps_muls0`, ...), which are next in the reports.
+- [x] Paired singles run natively (ADR 0009).
+- [x] `fp_probe` on a Wii U (2026-12-22): apps can run paired singles, and
+      float `psq_l` matches in every case. Moves, merges and `psq_st` differ
+      only for denormals and signalling NaNs, which the interpreter built for
+      the Wii U changes and the hardware keeps.
+- [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
+      alone, unlike the architecture.
+- [ ] Then the SPR and MSR moves, which are next in the reports.
 - [x] Direct RAM path (`wii_mem_ram()`): on a Wii U OpenHCL went from 12.2 to
       13.2 MIPS and Tetwiis from 13.2 to 16.8, in different scenes.
 - [x] RAM accesses emitted inside the block, and flushing only new code: on a

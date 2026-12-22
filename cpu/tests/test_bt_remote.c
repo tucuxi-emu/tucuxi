@@ -1080,6 +1080,47 @@ WII_TEST(bt_remote_reports_continuously_when_asked)
    WII_CHECK_U32(bt.acl_in.count, 0u);
 }
 
+/* The time wii_bt_remote_update() next has something to do, which the tick
+ * gate sleeps until: it must cover every reason the update acts. */
+WII_TEST(bt_remote_names_its_next_update)
+{
+   wii_bt bt;
+   wii_bt_remote remote;
+   wii_wpad wpad;
+   uint64_t tb = 1000u;
+
+   connect_test_remote(&bt, &remote);
+   wii_bt_set_timebase(&bt, &tb);
+   open_hid_channel(&bt, 0x0011u, 0x41u);
+   const uint16_t intr = open_hid_channel(&bt, 0x0013u, 0x42u);
+   remote.opening_channels = false;
+   const uint8_t set_mode[] = {0xA2, 0x12, 0x04, 0x30}; /* continuous, 0x30 */
+   WII_CHECK(send_hid(&bt, intr, set_mode, sizeof(set_mode)));
+   wii_wpad_init(&wpad);
+   WII_CHECK(wii_wpad_set_connected(&wpad, 0, true));
+
+   /* The initial burst is due at once. */
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == 0);
+   for (unsigned i = 0; i < 8u; i++) {
+      wii_bt_remote_update(&bt, &remote, &wpad);
+   }
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) ==
+             tb + WII_BT_REMOTE_REPORT_INTERVAL);
+   WII_CHECK(wii_wpad_set_buttons(&wpad, 0, 0x0800u));
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == 0);
+   wii_bt_remote_update(&bt, &remote, &wpad);
+   remote.continuous = false;
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == UINT64_MAX);
+
+   /* Disconnected, it pages only a host that scans for pages. */
+   remote.connected = false;
+   remote.paging = false;
+   bt.scan_enable = 0;
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == UINT64_MAX);
+   bt.scan_enable = 2u;
+   WII_CHECK(wii_bt_remote_next_update(&bt, &remote, &wpad) == 0);
+}
+
 /* The host can read EEPROM at 0x0000-0x16FF; a read reaching 0x1700 or
  * above returns report 0x21 with error 8, nonexistent memory. Reading the
  * extension's registers (0xA4xxxx, register space: bit 2 of the first byte)

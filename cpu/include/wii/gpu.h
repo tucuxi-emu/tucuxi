@@ -23,6 +23,13 @@
  * copy-to-XFB bit) or at draw done, whichever comes first; boundaries with no
  * draws do not produce empty frames.
  *
+ * Decoding can run on a second thread (ADR 0016): wii_gpu_worker_attach()
+ * turns that on, the caller's thread then loops on wii_gpu_worker_step().
+ * Every function is for the guest's thread (the one that runs the MMIO hook)
+ * unless it says otherwise. The worker owns the decoder, the builder, the
+ * frames, TMEM and the counts; read them only after wii_gpu_sync(), and only
+ * until the guest runs again.
+ *
  * Only built together with gxToGx2 (WII_HAVE_GXTOGX2).
  */
 
@@ -33,8 +40,10 @@
 
 #include "gx/capture.h"
 #include "gx/draw.h"
+#include "gx/ring.h"
 #include "wii/irq.h"
 #include "wii/memory.h"
+#include "wii/pipe.h"
 
 /** PI cause bit for the pixel engine token interrupt. */
 #define WII_GPU_PI_PE_TOKEN (1u << 9)
@@ -50,11 +59,53 @@
 /** PE draw sync token (16 bits). */
 #define WII_PE_TOKEN 0xCC00100Eu
 
+/** Captured bytes handed to the worker at once, at the latest. */
+#define WII_GPU_HANDOFF_BYTES 4096u
+/** Services a smaller capture may wait for more before it is handed over. */
+#define WII_GPU_HANDOFF_TICKS 32u
+/** Most bytes one wii_gpu_worker_step() takes. */
+#define WII_GPU_WORKER_CHUNK 16384u
+
+/** How the guest's thread reaches the worker's. Both are called on the
+ *  guest's thread only. */
+typedef struct wii_gpu_worker_hooks
+{
+   /** Bytes were handed over: the worker must not sleep on them. */
+   void (*wake)(void *user);
+   /** Return once the worker may have made progress since the caller last
+    *  looked; returning early is allowed. */
+   void (*wait)(void *user);
+   void *user; /**< Passed to both. */
+} wii_gpu_worker_hooks;
+
+/** The hand-over between the two threads. */
+typedef struct wii_gpu_worker
+{
+   bool attached;             /**< Decoding is on another thread. */
+   wii_gpu_worker_hooks hooks;
+   gx_ring ring;              /**< Bytes on their way to the worker. */
+   gx_fifo_capture staging;   /**< Worker: bytes being decoded. */
+   /* Written by the worker, read by the guest's thread (atomics). */
+   uint32_t finish_events;    /**< Draw-done writes decoded. */
+   uint32_t token_events;     /**< Token interrupt writes decoded. */
+   uint32_t token;            /**< Last draw sync token decoded. */
+   uint32_t status;           /**< ::gx_fifo_status of the last drain. */
+   /* The guest's thread's own. */
+   uint32_t finish_seen;      /**< finish_events already raised. */
+   uint32_t token_seen;       /**< token_events already raised. */
+   uint32_t retraces;         /**< Count last given to wii_gpu_retrace(). */
+   uint32_t held_services;    /**< Services since bytes were held back. */
+   uint64_t bytes;            /**< Bytes handed over. */
+   uint32_t room_waits;       /**< Waits for room in the ring. */
+   uint32_t sync_waits;       /**< Syncs that found the worker busy. */
+} wii_gpu_worker;
+
 typedef struct wii_gpu
 {
    wii_memory *memory;   /**< Guest memory, for display lists. */
    wii_irq *irq;         /**< PI interrupt controller. */
    gx_fifo_capture capture;
+   wii_pipe pipe;        /**< ::capture as the direct pipe path sees it. */
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    gx_trace counts;      /**< Command counts since init. */
@@ -62,6 +113,7 @@ typedef struct wii_gpu
    unsigned building;    /**< Index of the frame being built. */
    bool frame_ready;     /**< The completed frame has not been taken yet. */
    uint32_t frames_completed;
+   uint32_t frames_published; /**< frames_completed, for wii_gpu_frames(). */
    uint32_t lists_missing; /**< Display lists outside guest memory. */
    uint16_t pe_control;  /**< PE interrupt enables (bits 0-1). */
    uint16_t pe_pending;  /**< PE pending interrupts (bits 2-3). */
@@ -69,6 +121,7 @@ typedef struct wii_gpu
    /** The palette half of TMEM: TLUT loads copy guest palettes here, and
     *  colour-indexed textures read them (gx_frame_builder_decode_texture()). */
    uint8_t tmem[GX_TMEM_TLUT_SIZE];
+   wii_gpu_worker worker; /**< Unused while decoding is synchronous. */
 } wii_gpu;
 
 /**
@@ -88,6 +141,16 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
              uint8_t *capture_buffer, uint32_t capture_capacity, gx_frame frames[2]);
 
 /**
+ * Let pipe writes append to the capture directly (wii/pipe.h), skipping MMIO
+ * dispatch. Call it where wii_gpu_mmio() is attached as the Broadway hook;
+ * the result of every write is the same.
+ *
+ * @param gpu Initialized device; it must outlive its guest memory's use.
+ */
+void
+wii_gpu_attach_pipe(wii_gpu *gpu);
+
+/**
  * Broadway MMIO hook for the write-gather pipe, the command processor and the
  * pixel engine. Matches ::wii_mmio_fn; returns false for other addresses.
  */
@@ -98,10 +161,91 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
  * Decode everything captured so far and deliver the resulting interrupts.
  * Call it regularly from the VM tick.
  *
- * @return The decode status of this drain.
+ * With a worker attached, this instead hands over the captured bytes once
+ * there are enough of them or they have waited, and raises the interrupts
+ * the worker has reported so far.
+ *
+ * @return The decode status of this drain (the worker's latest).
  */
 gx_fifo_status
 wii_gpu_service(wii_gpu *gpu);
+
+/**
+ * Whether wii_gpu_service() has anything to do: captured bytes, or an
+ * interrupt the worker has reported since. For a tick that runs very often.
+ */
+static inline bool
+wii_gpu_service_due(const wii_gpu *gpu)
+{
+   const wii_gpu_worker *worker = &gpu->worker;
+
+   return gpu->capture.length != 0 ||
+          (worker->attached &&
+           (__atomic_load_n(&worker->finish_events, __ATOMIC_RELAXED) !=
+               worker->finish_seen ||
+            __atomic_load_n(&worker->token_events, __ATOMIC_RELAXED) !=
+               worker->token_seen));
+}
+
+/**
+ * Move decoding to another thread. Call before that thread starts.
+ *
+ * @param gpu          Initialized device with no worker.
+ * @param ring         Storage for bytes on their way to the worker.
+ * @param ring_size    Its size, a power of two.
+ * @param staging      Storage for bytes being decoded; make it at least the
+ *                     capture's size, which bounds the longest command.
+ * @param staging_size Its size.
+ * @param hooks        How to wake and wait for the worker; both set.
+ *
+ * @return false for invalid arguments; decoding then stays synchronous.
+ */
+bool
+wii_gpu_worker_attach(wii_gpu *gpu, uint8_t *ring, uint32_t ring_size, uint8_t *staging,
+                      uint32_t staging_size, const wii_gpu_worker_hooks *hooks);
+
+/**
+ * Worker thread: decode what has arrived, at most ::WII_GPU_WORKER_CHUNK
+ * bytes of it.
+ *
+ * @return false when there was nothing to do: the thread may sleep until
+ *         woken. After true it must signal whatever wakes the wait hook.
+ */
+bool
+wii_gpu_worker_step(wii_gpu *gpu);
+
+/**
+ * Go back to synchronous decoding. Call after the worker thread has finished
+ * (been joined). Decodes what it left and keeps a partial command for
+ * wii_gpu_service().
+ */
+void
+wii_gpu_worker_detach(wii_gpu *gpu);
+
+/**
+ * Hand over everything captured, wait until the worker has decoded it and
+ * raise its interrupts. Afterwards the worker is idle until the guest writes
+ * again. Without a worker it is wii_gpu_service().
+ *
+ * @return true if a worker reported a pixel engine event this call raised.
+ */
+bool
+wii_gpu_sync(wii_gpu *gpu);
+
+/**
+ * Note the VI's retrace interrupt count, and sync when it has moved: a guest
+ * may reuse vertex memory after waiting for the retrace.
+ */
+void
+wii_gpu_retrace(wii_gpu *gpu, uint32_t retraces);
+
+/** frames_completed, safe to read while the worker runs. */
+uint32_t
+wii_gpu_frames(const wii_gpu *gpu);
+
+/** Pipe bytes refused or dropped. Sync first with a worker attached. */
+uint32_t
+wii_gpu_lost_bytes(const wii_gpu *gpu);
 
 /**
  * Take the most recently completed frame, if there is one not taken yet.

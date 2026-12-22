@@ -82,6 +82,8 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
       .execute = (uint32_t) (uintptr_t) &wii_recomp_execute,
       .fp = (uint32_t) (uintptr_t) &wii_recomp_fp,
       .ram_table = (uint32_t) (uintptr_t) recomp->ram_table,
+      /* Zero restores the plain code, to rule the emitter's shortcuts out. */
+      .optimise = WII_RECOMP_OPT_ALL,
    };
    wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
                              (uint32_t) (uintptr_t) cpu->memory->mem1,
@@ -250,7 +252,8 @@ compile(vm_recomp *recomp, uint32_t pc)
    }
 
    recomp->ops.native_fp =
-      recomp->fp_traps ? 0 : WII_RECOMP_NATIVE_FP | (host_fpscr() & 0xFu);
+      recomp->fp_traps ? 0 : WII_RECOMP_NATIVE_FP | WII_RECOMP_NATIVE_PS |
+                             (host_fpscr() & 0xFu);
 
    entry = &recomp->entries[recomp->count];
    memset(entry, 0, sizeof(*entry));

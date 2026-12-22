@@ -105,6 +105,9 @@ struct wii_memory
    wii_mmio_fn mmio;
    /** Opaque context passed to @ref mmio. */
    void *mmio_ctx;
+   /** Optional direct path for GX pipe writes (wii/pipe.h), or NULL to send
+    *  them to ::mmio; not owned. */
+   const struct wii_pipe *pipe;
    /** If true, unhandled MMIO reads return 0 and writes are ignored. */
    bool permissive_mmio;
    /** True while the CPU has the locked cache enabled (HID2[LCE]): then

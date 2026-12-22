@@ -263,3 +263,36 @@ GX_TEST(capture_appends_partial_pipe_writes)
    GX_CHECK(!gx_mmio(&capture, GX_PIPE_BASE, 8, true, &half));
    GX_CHECK(!gx_mmio(NULL, GX_PIPE_BASE, 1, true, &half));
 }
+
+/* A draw that arrives in pieces is not sized again until all of it is here:
+ * the second drain would fail if it looked, because the vertex format has
+ * been taken away behind the decoder's back. */
+GX_TEST(capture_drain_waits_for_the_whole_primitive)
+{
+   gx_fifo_capture capture;
+   gx_fifo_decoder decoder;
+   sink s;
+   uint8_t storage[64];
+
+   make_pair(&capture, &decoder, &s, storage, sizeof(storage));
+   gx_cp_load(&decoder.cp, 0x50, 1u << 9);          /* position: direct */
+   gx_cp_load(&decoder.cp, 0x70, 1u | (4u << 1));   /* XYZ, f32 */
+   GX_CHECK(gx_fifo_capture_write_partial(&capture, 0x90u, 1)); /* triangles */
+   GX_CHECK(gx_fifo_capture_write_partial(&capture, 3u, 2));
+   GX_CHECK(gx_fifo_capture_write(&capture, 0));
+   GX_CHECK(gx_fifo_capture_drain(&capture, &decoder) == GX_FIFO_TRUNCATED);
+   GX_CHECK(capture.length == 7);
+   GX_CHECK(capture.wanted == 3u + 3u * 12u);
+
+   gx_cp_load(&decoder.cp, 0x50, 0);
+   GX_CHECK(gx_fifo_capture_drain(&capture, &decoder) == GX_FIFO_TRUNCATED);
+   GX_CHECK(capture.length == 7);
+
+   gx_cp_load(&decoder.cp, 0x50, 1u << 9);
+   for (unsigned i = 0; i < 8; i++) {
+      GX_CHECK(gx_fifo_capture_write(&capture, 0));
+   }
+   GX_CHECK(gx_fifo_capture_drain(&capture, &decoder) == GX_FIFO_OK);
+   GX_CHECK(capture.length == 0);
+   GX_CHECK(capture.wanted == 0);
+}

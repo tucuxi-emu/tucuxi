@@ -50,6 +50,21 @@ semantic versioning once there is a release to version.
 - The Wii U redraws its screens when there is a new picture, or every eighth
   refresh, not every refresh: drawing takes time from the guest.
   `vm_test.txt` counts the refreshes saved (`redraws_skipped`).
+- Guest writes to the GX write-gather pipe are appended to the capture buffer
+  directly instead of going through MMIO dispatch.
+- With the recompiler, devices are ticked only when one has work (a deadline,
+  a register access, input), not before every chain of blocks: 91-98% fewer
+  ticks in five programs. `WII_TICK_CHECK=1` with `WII_RECOMP_SIM=1` runs the
+  skipped ticks and reports any that would have changed something.
+- Recompiled blocks run paired-single arithmetic, moves, merges and selects on
+  the console's FPU, and `psq_l`/`psq_st` of floats in RAM as plain loads and
+  stores. Compares, estimates and integer types stay with the interpreter.
+- Recompiled blocks keep guest GPRs and the chain budget in host registers and
+  branch on the host's CR0 after a compare: 15-31% fewer host instructions per
+  guest instruction in five programs, counted by `WII_RECOMP_SIM`.
+- `vm_test` decodes the guest's GX commands on core 0 (ADR 0016), and
+  `run_guest` can do the same with `WII_GX_THREAD`. A large primitive that has
+  only partly arrived is no longer examined again on every tick.
 - Compiling a block flushes and invalidates the new code only, not all code
   compiled so far.
 - `vm_test.txt` reports the guest's speed against a real Wii (`speed`), time
@@ -80,6 +95,10 @@ semantic versioning once there is a release to version.
   codes, the places of VXSOFT, VXSQRT and VXCVI, `fcmpu`/`fcmpo` (they set
   FPCC and no longer copy XER[SO] into the CR field), and `fmr`, `fneg`,
   `fabs`, `fnabs` and `fsel`, which leave the FPSCR alone. `mtfsfi` works.
+- Paired-single moves, merges and `ps_sel` leave the FPSCR alone too, and the
+  indexed `psq_lx`/`psq_stx` forms work with W=1 and with GQRs other than 0.
+- Interpreted `rlwimi.` sets CR0, and a recompiled `blr` ignores the low two
+  bits of LR.
 
 ## [0.3.0] - 2026-12-21 (preview)
 

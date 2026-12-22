@@ -71,6 +71,7 @@ gx_fifo_decoder_init(gx_fifo_decoder *decoder, const gx_fifo_callbacks *callback
    decoder->list_depth = 0;
    decoder->command_count = 0;
    decoder->max_commands = 0;
+   decoder->wanted = 0;
    return true;
 }
 
@@ -99,6 +100,9 @@ decode_primitive(gx_fifo_decoder *decoder,
    const uint32_t vertex_bytes = (uint32_t)command.count * command.vertex_size;
    const uint32_t total = PRIMITIVE_HEADER_BYTES + vertex_bytes;
    if (available < total) {
+      if (decoder->list_depth == 0) {
+         decoder->wanted = total;
+      }
       return 0;
    }
 
@@ -268,6 +272,7 @@ gx_fifo_decode_run(gx_fifo_decoder *decoder,
       return GX_FIFO_INVALID_ARGUMENT;
    }
    *consumed = 0;
+   decoder->wanted = 0;
    return run(decoder, bytes, length, consumed);
 }
 

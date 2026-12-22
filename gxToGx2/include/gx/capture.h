@@ -37,6 +37,8 @@ typedef struct gx_fifo_capture
    uint32_t write_count; /**< Pipe writes accepted since init or reset. */
    uint32_t lost_bytes;  /**< Bytes refused because the buffer was full. */
    uint32_t pipe_slot_mask; /**< Bit n set once pipe slot n has been written. */
+   uint32_t wanted;      /**< Bytes the held command needs; a drain with fewer
+                          *   does nothing. 0 when unknown. */
 } gx_fifo_capture;
 
 /**
@@ -96,7 +98,8 @@ gx_fifo_capture_write(gx_fifo_capture *capture, uint32_t value);
  *
  * Complete commands are reported through the decoder's callbacks and then
  * removed from the buffer. An incomplete command at the end is moved to the
- * front and kept for the next drain. A run that stops on an error (an
+ * front and kept for the next drain; a primitive is not looked at again until
+ * all of its vertices have arrived. A run that stops on an error (an
  * undefined VAT or a callback) stops at that command; the bytes decoded so
  * are consumed so the consumer can report the fault and reset.
  *

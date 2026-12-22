@@ -696,6 +696,15 @@ cpu_ps_store(wii_cpu *cpu, unsigned reg, float ps0, float ps1)
    fpu_update_summary(cpu);
 }
 
+/* A paired-single move, merge or select: unlike arithmetic it leaves the
+ * FPSCR, FPRF included, as it was. */
+static void
+cpu_ps_move(wii_cpu *cpu, unsigned reg, float ps0, float ps1)
+{
+   cpu->fpr[reg] = ps0;
+   cpu->ps1[reg] = ps1;
+}
+
 /* Store two lanes computed from double intermediates: round each lane to
  * single precision, record the rounding status, and update FPRF from ps0. */
 static void
@@ -1412,28 +1421,28 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       if (xo_full == 40 || xo_full == 136 ||
           xo_full == 264 || xo_full == 72) {
          if (xo_full == 40) {
-            cpu_ps_store(cpu, fd, -cpu_ps0(cpu, fb), -cpu_ps1(cpu, fb));
+            cpu_ps_move(cpu, fd, -cpu_ps0(cpu, fb), -cpu_ps1(cpu, fb));
          } else if (xo_full == 136) {
-            cpu_ps_store(cpu, fd, -fabsf(cpu_ps0(cpu, fb)),
+            cpu_ps_move(cpu, fd, -fabsf(cpu_ps0(cpu, fb)),
                          -fabsf(cpu_ps1(cpu, fb)));
          } else if (xo_full == 264) {
-            cpu_ps_store(cpu, fd, fabsf(cpu_ps0(cpu, fb)),
+            cpu_ps_move(cpu, fd, fabsf(cpu_ps0(cpu, fb)),
                          fabsf(cpu_ps1(cpu, fb)));
          } else {
-            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fb), cpu_ps1(cpu, fb));
+            cpu_ps_move(cpu, fd, cpu_ps0(cpu, fb), cpu_ps1(cpu, fb));
          }
          break;
       }
       if (xo_full == 528 || xo_full == 560 ||
           xo_full == 592 || xo_full == 624) {
          if (xo_full == 528) {
-            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps0(cpu, fb));
+            cpu_ps_move(cpu, fd, cpu_ps0(cpu, fa), cpu_ps0(cpu, fb));
          } else if (xo_full == 560) {
-            cpu_ps_store(cpu, fd, cpu_ps0(cpu, fa), cpu_ps1(cpu, fb));
+            cpu_ps_move(cpu, fd, cpu_ps0(cpu, fa), cpu_ps1(cpu, fb));
          } else if (xo_full == 592) {
-            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps0(cpu, fb));
+            cpu_ps_move(cpu, fd, cpu_ps1(cpu, fa), cpu_ps0(cpu, fb));
          } else {
-            cpu_ps_store(cpu, fd, cpu_ps1(cpu, fa), cpu_ps1(cpu, fb));
+            cpu_ps_move(cpu, fd, cpu_ps1(cpu, fa), cpu_ps1(cpu, fb));
          }
          break;
       }
@@ -1448,14 +1457,16 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
                         ordered);
          break;
       }
-      if (xo_full == 6 || xo_full == 7 ||
-          xo_full == 38 || xo_full == 39) {
+      /* The indexed quantized forms keep W and I in bits 21-24, so only
+       * the low six bits are their opcode. */
+      const unsigned xo_psq = xo_full & 0x3Fu;
+      if (xo_psq == 6 || xo_psq == 7 || xo_psq == 38 || xo_psq == 39) {
          const bool one = ((instruction >> 10) & 1u) != 0;
          const unsigned gqr = (instruction >> 7) & 7u;
-         const bool update = (xo_full == 38 || xo_full == 39);
+         const bool update = (xo_psq == 38 || xo_psq == 39);
          const uint32_t address = (update || fa ? cpu->gpr[fa] : 0u) +
                                   cpu->gpr[fb];
-         const bool ok = (xo_full == 6 || xo_full == 38)
+         const bool ok = (xo_psq == 6 || xo_psq == 38)
             ? cpu_psq_load(cpu, address, fd, gqr, one)
             : cpu_psq_store(cpu, address, fd, gqr, one);
          if (!ok) {
@@ -1545,7 +1556,7 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       case 23: { /* ps_sel */
          const float a0 = cpu_ps0(cpu, fa);
          const float a1 = cpu_ps1(cpu, fa);
-         cpu_ps_store(cpu, fd,
+         cpu_ps_move(cpu, fd,
                       a0 >= 0.0f ? cpu_ps0(cpu, fc) : cpu_ps0(cpu, fb),
                       a1 >= 0.0f ? cpu_ps1(cpu, fc) : cpu_ps1(cpu, fb));
          break;
@@ -2225,6 +2236,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       const uint32_t mask = mask_mb_me(mb, me);
       const uint32_t rotated = rotate_left(cpu->gpr[rd], sh);
       cpu->gpr[ra] = (cpu->gpr[ra] & ~mask) | (rotated & mask);
+      if (instruction & 1u) {
+         cr_set0(cpu, cpu->gpr[ra]);
+      }
       break;
    }
 

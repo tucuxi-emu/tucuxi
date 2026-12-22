@@ -113,6 +113,10 @@ struct gx_fifo_decoder {
    unsigned list_depth;   /**< Current display-list nesting depth. */
    uint32_t command_count; /**< Commands decoded since the last reset. */
    uint32_t max_commands;  /**< Per-run budget; 0 means unlimited. */
+   /** Length of the primitive the last run stopped short of, counted from its
+    *  opcode; 0 when it stopped for anything else. A streaming consumer need
+    *  not try again before it holds that many bytes. */
+   uint32_t wanted;
 };
 
 /** @see gx_fifo_decoder (declared above as an incomplete type). */

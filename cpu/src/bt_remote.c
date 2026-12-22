@@ -1066,6 +1066,60 @@ open_hid_channels(wii_bt *bt, wii_bt_remote *remote)
    }
 }
 
+/* Whether the model's slot differs from what the remote last reported. */
+static bool
+input_changed(const wii_bt_remote *remote, const wii_wpad_slot *slot)
+{
+   return remote->last_sequence != slot->sequence ||
+          remote->last_buttons != slot->buttons ||
+          remote->last_accel[0] != slot->accel[0] ||
+          remote->last_accel[1] != slot->accel[1] ||
+          remote->last_accel[2] != slot->accel[2] ||
+          remote->last_ir_valid != slot->ir_valid ||
+          remote->last_ir[0] != slot->ir[0] ||
+          remote->last_ir[1] != slot->ir[1];
+}
+
+uint64_t
+wii_bt_remote_next_update(const wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
+{
+   if (!bt || !remote) {
+      return UINT64_MAX;
+   }
+   /* Each test mirrors one in page_host, open_hid_channels and
+    * wii_bt_remote_update below; keep them together. */
+   if (!remote->connected) {
+      return remote->enabled && !remote->paging && !remote->refused &&
+                   (bt->scan_enable & 0x02u) != 0
+                ? 0
+                : UINT64_MAX;
+   }
+   if (remote->opening_channels && bt->events.count == 0) {
+      const wii_bt_remote_channel *control = find_channel_psm(remote, L2CAP_PSM_HID_CNTL);
+      if (!control) {
+         return 0;
+      }
+      if (control->state == 2) {
+         const wii_bt_remote_channel *intr = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+         if (!intr || intr->state == 2) {
+            return 0;
+         }
+      }
+   }
+   if (!wpad || remote->report_mode == 0 || remote->slot >= WII_WPAD_MAX_SLOTS) {
+      return UINT64_MAX;
+   }
+   const wii_bt_remote_channel *intr = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
+   const wii_wpad_slot *slot = &wpad->slots[remote->slot];
+   if (!intr || intr->state != 2 || !slot->connected) {
+      return UINT64_MAX;
+   }
+   if (remote->reports_sent < 8u || input_changed(remote, slot)) {
+      return 0;
+   }
+   return remote->continuous && bt->tb ? remote->next_report_tb : UINT64_MAX;
+}
+
 void
 wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
 {
@@ -1101,14 +1155,7 @@ wii_bt_remote_update(wii_bt *bt, wii_bt_remote *remote, const wii_wpad *wpad)
       return;
    }
 
-   const bool changed = remote->last_sequence != slot->sequence ||
-                        remote->last_buttons != slot->buttons ||
-                        remote->last_accel[0] != slot->accel[0] ||
-                        remote->last_accel[1] != slot->accel[1] ||
-                        remote->last_accel[2] != slot->accel[2] ||
-                        remote->last_ir_valid != slot->ir_valid ||
-                        remote->last_ir[0] != slot->ir[0] ||
-                        remote->last_ir[1] != slot->ir[1];
+   const bool changed = input_changed(remote, slot);
    /* In continuous mode a remote reports at its own pace. */
    const bool due = remote->continuous && bt->tb && *bt->tb >= remote->next_report_tb;
    /* After a mode is set, send a few reports even without a change: the host

@@ -1336,6 +1336,59 @@ WII_TEST(cpu_psq_float_pair_round_trips_without_touching_gprs)
    fixture_free(&fixture);
 }
 
+WII_TEST(cpu_ps_moves_merges_and_select_leave_the_fpscr_alone)
+{
+   const uint32_t code[] = {
+      0x10601090u, /* ps_mr f3, f2 */
+      0x10801050u, /* ps_neg f4, f2 */
+      0x10A01210u, /* ps_abs f5, f2 */
+      0x10C01110u, /* ps_nabs f6, f2 */
+      0x10E11420u, /* ps_merge00 f7, f1, f2 */
+      0x11011460u, /* ps_merge01 f8, f1, f2 */
+      0x112114A0u, /* ps_merge10 f9, f1, f2 */
+      0x114114E0u, /* ps_merge11 f10, f1, f2 */
+      0x116110AEu, /* ps_sel f11, f1, f2, f2 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.fpr[1] = 1.0;
+   fixture.cpu.ps1[1] = -1.0;
+   fixture.cpu.fpr[2] = -2.0;
+   fixture.cpu.ps1[2] = 3.0;
+   fixture.cpu.fpscr = 0x00005000u; /* FPRF: +infinity, which no result is */
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK(fixture.cpu.fpr[10] == -1.0);
+   WII_CHECK_U32(fixture.cpu.fpscr, 0x00005000u);
+   fixture_free(&fixture);
+}
+
+WII_TEST(cpu_psq_indexed_forms_take_w_and_i_from_the_word)
+{
+   /* X form: W is bit 21 and I bits 22-24, above the six-bit opcode. */
+   const uint32_t code[] = {
+      0x10242C8Cu, /* psq_lx f1, r4, r5, 1, qr1 */
+      0x1024308Eu, /* psq_stx f1, r4, r6, 0, qr1 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   uint32_t word = 0;
+
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   fixture.cpu.spr_high[1] = 0x00070007u; /* load and store s16 */
+   fixture.cpu.gpr[4] = 0x80000200u;
+   fixture.cpu.gpr[5] = 0;
+   fixture.cpu.gpr[6] = 8;
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80000200u, 4, 0xFFFE0005u));
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_SC);
+   WII_CHECK(fixture.cpu.fpr[1] == -2.0);
+   WII_CHECK(fixture.cpu.ps1[1] == 1.0);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x80000208u, 4, &word));
+   WII_CHECK_U32(word, 0xFFFE0001u);
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_single_results_fill_both_paired_slots)
 {
    /* libogc's rotation matrices make 0.0 with fsubs and store it with a
@@ -2349,5 +2402,24 @@ WII_TEST(cpu_mtfsfi_writes_one_field)
    wii_cpu_step(&fixture.cpu);
    WII_CHECK_U32(fixture.cpu.fpscr, 0x0000A005u);
    WII_CHECK_U32((uint32_t) fixture.cpu.halt, (uint32_t) WII_HALT_NONE);
+   fixture_free(&fixture);
+}
+
+/* rlwimi. records CR0 from the merged result, like rlwinm. does. */
+WII_TEST(cpu_rlwimi_record_sets_cr0)
+{
+   const uint32_t code[] = {
+      0x3860FFFFu, /* li r3, -1 */
+      0x38800000u, /* li r4, 0 */
+      0x50640001u, /* rlwimi. r4, r3, 0, 0, 0 (r4 = 0x80000000) */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 100) == WII_HALT_SC);
+   WII_CHECK_U32(fixture.cpu.gpr[4], 0x80000000u);
+   WII_CHECK_U32(fixture.cpu.cr >> 28, 0x8u); /* LT */
+
    fixture_free(&fixture);
 }
