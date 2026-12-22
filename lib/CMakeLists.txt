@@ -84,6 +84,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		source/runner.c
 		${CPU_DIR}/src/gpu.c
 		${GXTOGX2_DIR}/src/capture/capture.c
+		${GXTOGX2_DIR}/src/capture/ring.c
 		${GXTOGX2_DIR}/src/decode/bp_state.c
 		${GXTOGX2_DIR}/src/decode/cp_state.c
 		${GXTOGX2_DIR}/src/decode/fifo.c
