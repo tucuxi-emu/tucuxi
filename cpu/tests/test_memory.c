@@ -233,3 +233,59 @@ WII_TEST(memory_mapping_status_requires_mmio_handler)
 
    test_memory_teardown(&setup);
 }
+
+WII_TEST(memory_direct_ram_covers_the_program_windows_only)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   wii_memory *memory = &setup.memory;
+   const uint32_t mem1_end = (uint32_t) memory->mem1_size;
+   const uint32_t mem2_end = (uint32_t) memory->mem2_size;
+
+   for (uint32_t uncached = 0; uncached <= 0x40000000u; uncached += 0x40000000u) {
+      const uint32_t mem1 = WII_MEM1_BASE + uncached;
+      const uint32_t mem2 = WII_MEM2_BASE + uncached;
+      for (uint32_t size = 1; size <= 4; size *= 2) {
+         WII_CHECK(wii_mem_ram(memory, mem1, size) == memory->mem1);
+         WII_CHECK(wii_mem_ram(memory, mem2, size) == memory->mem2);
+         WII_CHECK(wii_mem_ram(memory, mem1 + mem1_end - size, size) ==
+                   memory->mem1 + mem1_end - size);
+         WII_CHECK(wii_mem_ram(memory, mem2 + mem2_end - size, size) ==
+                   memory->mem2 + mem2_end - size);
+         /* One byte past the end, and the byte before the start. */
+         WII_CHECK(wii_mem_ram(memory, mem1 + mem1_end - size + 1u, size) == NULL);
+         WII_CHECK(wii_mem_ram(memory, mem2 + mem2_end - size + 1u, size) == NULL);
+         WII_CHECK(wii_mem_ram(memory, mem1 - 1u, size) == NULL);
+         WII_CHECK(wii_mem_ram(memory, mem2 - 1u, size) == NULL);
+      }
+   }
+
+   /* Left to wii_mem_read(): physical addresses, MMIO, the locked cache. */
+   WII_CHECK(wii_mem_ram(memory, 0, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, 0x10000000u, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, 0x40000000u, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, WII_MMIO_BROADWAY, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, WII_MMIO_HOLLYWOOD, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, WII_LOCKED_CACHE_BASE, 4) == NULL);
+   WII_CHECK(wii_mem_ram(memory, 0xFFFFFFFFu, 4) == NULL);
+
+   test_memory_teardown(&setup);
+}
+
+WII_TEST(memory_unaligned_values_are_big_endian)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   uint32_t value = 0;
+
+   WII_CHECK(wii_mem_write(&setup.memory, WII_MEM1_BASE + 1u, 4, 0x11223344u));
+   WII_CHECK(setup.memory.mem1[1] == 0x11u && setup.memory.mem1[4] == 0x44u);
+   WII_CHECK(wii_mem_read(&setup.memory, WII_MEM1_BASE + 1u, 4, &value));
+   WII_CHECK_U32(value, 0x11223344u);
+   WII_CHECK(wii_mem_write(&setup.memory, WII_MEM1_BASE + 7u, 2, 0xAABBCCDDu));
+   WII_CHECK(setup.memory.mem1[7] == 0xCCu && setup.memory.mem1[8] == 0xDDu);
+   WII_CHECK(wii_mem_read(&setup.memory, WII_MEM1_BASE + 7u, 2, &value));
+   WII_CHECK_U32(value, 0xCCDDu);
+
+   test_memory_teardown(&setup);
+}

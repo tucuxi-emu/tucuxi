@@ -102,22 +102,19 @@ bool
 wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *value)
 {
    uint8_t *ptr;
-   uint32_t result = 0;
 
    if (!memory || !value || (size != 1 && size != 2 && size != 4)) {
       return false;
    }
 
-   if (find_ram(memory, address, size, &ptr)) {
-      for (unsigned i = 0; i < size; i++) {
-         result = (result << 8) | ptr[i];
-      }
-      *value = result;
+   ptr = wii_mem_ram(memory, address, size);
+   if (ptr || find_ram(memory, address, size, &ptr)) {
+      *value = wii_mem_load_be(ptr, size);
       return true;
    }
 
    if (find_mmio(address, size) && memory->mmio) {
-      result = 0;
+      uint32_t result = 0;
       if (!memory->mmio(memory->mmio_ctx, address, size, false, &result)) {
          if (memory->permissive_mmio) {
             *value = 0;
@@ -141,10 +138,9 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
       return false;
    }
 
-   if (find_ram(memory, address, size, &ptr)) {
-      for (unsigned i = 0; i < size; i++) {
-         ptr[size - 1 - i] = (uint8_t) (value >> (i * 8));
-      }
+   ptr = wii_mem_ram(memory, address, size);
+   if (ptr || find_ram(memory, address, size, &ptr)) {
+      wii_mem_store_be(ptr, size, value);
       return true;
    }
 

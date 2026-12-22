@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <string.h>
+
 #include "wii/types.h"
 
 #ifdef __cplusplus
@@ -112,6 +114,65 @@ struct wii_memory
     *  (interpreted or recompiled) reaches memory through this map. */
    uint8_t locked_cache[WII_LOCKED_CACHE_SIZE];
 };
+
+/**
+ * @brief Host address of guest RAM, for the addresses programs use.
+ *
+ * Covers MEM1 and MEM2 through their cached and uncached windows, which is
+ * nearly every access a program makes. NULL says nothing about the others:
+ * wii_mem_read() and wii_mem_write() also know the physical addresses, the
+ * locked cache and MMIO.
+ *
+ * @param memory  Guest address space.
+ * @param address Guest address.
+ * @param size    Bytes that must lie in the same bank.
+ */
+static inline uint8_t *
+wii_mem_ram(const wii_memory *memory, uint32_t address, uint32_t size)
+{
+   /* 0xC0000000 and 0xD0000000 are the uncached 0x80000000 and 0x90000000. */
+   uint32_t offset = (address & ~0x40000000u) - WII_MEM1_BASE;
+   if (offset < memory->mem1_size && memory->mem1_size - offset >= size) {
+      return memory->mem1 + offset;
+   }
+   offset -= WII_MEM2_BASE - WII_MEM1_BASE;
+   if (offset < memory->mem2_size && memory->mem2_size - offset >= size) {
+      return memory->mem2 + offset;
+   }
+   return NULL;
+}
+
+/** @brief Load a big-endian value of 1, 2 or 4 bytes; any alignment. */
+static inline uint32_t
+wii_mem_load_be(const uint8_t *host, unsigned size)
+{
+   if (size == 4) {
+      uint32_t word;
+      memcpy(&word, host, sizeof(word));
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+      word = __builtin_bswap32(word);
+#endif
+      return word;
+   }
+   return size == 1 ? host[0] : (uint32_t) host[0] << 8 | host[1];
+}
+
+/** @brief Store the low 1, 2 or 4 bytes of a value in big-endian order. */
+static inline void
+wii_mem_store_be(uint8_t *host, unsigned size, uint32_t value)
+{
+   if (size == 4) {
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+      value = __builtin_bswap32(value);
+#endif
+      memcpy(host, &value, sizeof(value));
+   } else if (size == 1) {
+      host[0] = (uint8_t) value;
+   } else {
+      host[0] = (uint8_t) (value >> 8);
+      host[1] = (uint8_t) value;
+   }
+}
 
 /**
  * @brief Initialise a guest address space around caller-owned buffers.

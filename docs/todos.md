@@ -25,7 +25,7 @@ usable, what is in the working tree, and what must happen next.
   and `ES_GetTitleID`.
 - DSP bootstrap registers, pinned devkitPro builds, GX2 triangle smoke test,
   Wii U VM host and hardware probe fixtures.
-- 352 host C tests, 151 GX tests and 39 Python tests pass.
+- 354 host C tests, 151 GX tests and 39 Python tests pass.
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 
@@ -55,7 +55,7 @@ usable, what is in the working tree, and what must happen next.
 
 ### Current checks
 
-`tools/check.sh` passes: 352 C tests, 151 GX tests, 39 Python tests and
+`tools/check.sh` passes: 354 C tests, 151 GX tests, 39 Python tests and
 Doxygen.
 
 ### Open after 0.3.0
@@ -80,6 +80,8 @@ Doxygen.
       MIPS and from about half to 73% of full speed.
 - [ ] Then `fadds`, `fsub`, `frsp` and the SPR and MSR moves, which are next in
       the same reports.
+- [ ] Measure the direct RAM path (`wii_mem_ram()`) on a Wii U; then emit RAM
+      loads and stores inside the block, without the call.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] LibreShop 0.3 stops at "Network configuration failed" on the host VM;

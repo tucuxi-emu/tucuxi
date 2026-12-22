@@ -33,6 +33,10 @@ semantic versioning once there is a release to version.
 - The recompiler runs the rest of the common integer instructions natively
   (`mulhw`, `rlwimi`, `sraw`, `extsh`, `addic`, `addc`, ...), and the indexed
   update forms (`lwzux`, `lbzux`, `stbux`, ...) no longer end a block.
+- Guest loads and stores to MEM1 and MEM2 find their host address with two
+  compares and move whole words, instead of a search through every window and
+  a loop over the bytes. The interpreter takes about 31% less time on a Mac;
+  not measured on a Wii U yet.
 
 ### Fixed
 

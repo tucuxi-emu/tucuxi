@@ -10,10 +10,13 @@ wii_recomp_load(wii_cpu *cpu,
 {
    uint32_t value = 0;
 
-   if (!cpu || reg >= 32 || (size != 1 && size != 2 && size != 4)) {
+   if (!cpu || !cpu->memory || reg >= 32 || (size != 1 && size != 2 && size != 4)) {
       return false;
    }
-   if (!wii_cpu_read_memory(cpu, address, size, &value)) {
+   const uint8_t *ram = wii_mem_ram(cpu->memory, address, size);
+   if (ram) {
+      value = wii_mem_load_be(ram, size);
+   } else if (!wii_cpu_read_memory(cpu, address, size, &value)) {
       return false;
    }
 
@@ -32,8 +35,13 @@ wii_recomp_store(wii_cpu *cpu,
                  unsigned size,
                  uint32_t value)
 {
-   if (!cpu || (size != 1 && size != 2 && size != 4)) {
+   if (!cpu || !cpu->memory || (size != 1 && size != 2 && size != 4)) {
       return false;
+   }
+   uint8_t *ram = wii_mem_ram(cpu->memory, address, size);
+   if (ram) {
+      wii_mem_store_be(ram, size, value);
+      return true;
    }
    return wii_cpu_write_memory(cpu, address, size, value);
 }
