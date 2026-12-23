@@ -1,0 +1,555 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/**
+ * @file menu_draw.c
+ * @brief What the menu looks like: river water with rising bubbles, a list
+ *        of rows, the details of one program.
+ *
+ * The colours are those of the project's icon. Everything is drawn from
+ * shapes and the font; the only pictures are the apps' icons and the logo.
+ */
+#include "menu.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "menu_layout.h"
+
+#define PI 3.14159265f
+
+/* The icon's colours. */
+#define WATER_LIGHT 0x1F8AA0u
+#define WATER_MIDDLE 0x0E5268u
+#define WATER_DEEP 0x062B3Bu
+#define FOAM 0xE4F5F7u
+#define DOLPHIN 0xF2B9B2u
+#define INK 0x07303Fu
+#define PANEL_TOP 0x0F4A5Eu
+#define PANEL_BOTTOM 0x083546u
+#define SOFT_TEXT 0xB9DDE4u /* less important text on dark water */
+#define INK_SOFT 0x2F6273u  /* and on foam */
+
+/* Vertical pieces of the waves across the picture. */
+#define WAVE_PIECES 48u
+#define BUBBLES 22u
+
+static const vm_text_style s_title = { 38.0f, true };
+static const vm_text_style s_heading = { 40.0f, true };
+static const vm_text_style s_name = { 30.0f, true };
+static const vm_text_style s_body = { 24.0f, false };
+static const vm_text_style s_small = { 22.0f, false };
+static const vm_text_style s_button = { 28.0f, true };
+
+/* The baseline that centres capitals of a size on y. */
+static float
+centred(float y, vm_text_style style)
+{
+   return y + style.size * 0.36f;
+}
+
+/* A fixed value from 0 to 1 for each bubble and property. */
+static float
+scatter(uint32_t index, uint32_t property)
+{
+   uint32_t value = (index * 8u + property + 1u) * 2654435761u;
+   value ^= value >> 15;
+   value *= 2246822519u;
+   value ^= value >> 13;
+   return (float) (value & 0xFFFFu) / 65536.0f;
+}
+
+/* sin(2 pi t / period), exact however long the menu has been open. */
+static float
+swing(double time, float period, float phase)
+{
+   return sinf(((float) fmod(time / (double) period, 1.0) + phase) * 2.0f * PI);
+}
+
+static void
+draw_bubble(vm_canvas *canvas, float x, float y, float radius, float alpha)
+{
+   vm_canvas_disc(canvas, x, y, radius, vm_color_hex(FOAM, 0.02f * alpha),
+                  vm_color_hex(FOAM, 0.16f * alpha));
+   vm_canvas_ring(canvas, x, y, radius, 2.0f, vm_color_hex(FOAM, 0.62f * alpha));
+   vm_canvas_disc(canvas, x - radius * 0.38f, y - radius * 0.40f, radius * 0.17f,
+                  vm_color_hex(0xFFFFFFu, 0.75f * alpha), vm_color_hex(0xFFFFFFu, 0.6f * alpha));
+}
+
+static void
+draw_water(vm_canvas *canvas, double time)
+{
+   const vm_color light = vm_color_hex(WATER_LIGHT, 1.0f);
+   const vm_color middle = vm_color_hex(WATER_MIDDLE, 1.0f);
+   const vm_color deep = vm_color_hex(WATER_DEEP, 1.0f);
+   const vm_area upper = { 0.0f, 0.0f, MENU_WIDTH, 330.0f };
+   const vm_area lower = { 0.0f, 330.0f, MENU_WIDTH, MENU_HEIGHT - 330.0f };
+   vm_canvas_rect(canvas, &upper, light, light, middle, middle);
+   vm_canvas_rect(canvas, &lower, middle, middle, deep, deep);
+
+   /* Sunlight from the surface, swaying slowly. */
+   for (uint32_t i = 0; i < 5u; i++) {
+      const float sway = swing(time, 17.0f + 4.0f * (float) i, 0.23f * (float) i);
+      const float x = 60.0f + 270.0f * (float) i + 26.0f * sway;
+      const float width = 70.0f + 34.0f * scatter(i, 6u);
+      const float lean = -150.0f - 30.0f * sway;
+      const float bottom = 560.0f + 120.0f * scatter(i, 7u);
+      const float half = width * 0.5f;
+      const vm_color bright = vm_color_hex(FOAM, 0.13f + 0.03f * sway);
+      const vm_color edge = vm_color_hex(FOAM, 0.0f);
+      const vm_color bright_side[4] = { edge, bright, edge, edge };
+      const vm_color other_side[4] = { bright, edge, edge, edge };
+      const float left_half[8] = { x, 90.0f, x + half, 90.0f, x + half + lean, bottom,
+                                   x + lean - half, bottom };
+      const float right_half[8] = { x + half, 90.0f, x + width, 90.0f,
+                                    x + width + lean + half, bottom, x + half + lean, bottom };
+      vm_canvas_quad(canvas, left_half, bright_side);
+      vm_canvas_quad(canvas, right_half, other_side);
+   }
+
+   for (uint32_t i = 0; i < BUBBLES; i++) {
+      const float size = scatter(i, 0u);
+      const float radius = 4.0f + 20.0f * size * size;
+      const double seconds = 16.0 + 14.0 * (double) (1.0f - size) + 6.0 * (double) scatter(i, 1u);
+      const float risen = (float) fmod(time / seconds + (double) scatter(i, 2u), 1.0);
+      const float y = MENU_HEIGHT + 40.0f - risen * (MENU_HEIGHT - 30.0f);
+      if (y < 98.0f - radius) {
+         continue; /* above the surface, behind the title */
+      }
+      const float x = scatter(i, 3u) * MENU_WIDTH +
+                      (6.0f + 10.0f * size) *
+                         swing(time, 5.0f + 4.0f * scatter(i, 4u), scatter(i, 5u));
+      draw_bubble(canvas, x, y, radius, 0.85f);
+   }
+}
+
+/* Height of the surface at x. */
+static float
+surface(float x, double time, float phase)
+{
+   const float slow = swing(time, 9.0f, x / 640.0f + phase);
+   const float quick = swing(time, 6.0f, phase - x / 390.0f);
+   return 98.0f + 5.0f * slow + 2.5f * quick;
+}
+
+/* A strip across the picture between two edges. */
+static void
+draw_strip(vm_canvas *canvas, const float *top, const float *bottom, vm_color top_color,
+           vm_color bottom_color)
+{
+   const vm_color colors[4] = { top_color, top_color, bottom_color, bottom_color };
+   const float width = MENU_WIDTH / (float) WAVE_PIECES;
+   for (uint32_t i = 0; i < WAVE_PIECES; i++) {
+      const float x = width * (float) i;
+      const float points[8] = { x, top[i], x + width, top[i + 1u], x + width, bottom[i + 1u],
+                                x, bottom[i] };
+      vm_canvas_quad(canvas, points, colors);
+   }
+}
+
+static void
+draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
+{
+   float zero[WAVE_PIECES + 1u];
+   float edges[4][WAVE_PIECES + 1u];
+   for (uint32_t i = 0; i <= WAVE_PIECES; i++) {
+      const float x = MENU_WIDTH / (float) WAVE_PIECES * (float) i;
+      const float back = surface(x, menu->time, 0.37f) + 8.0f;
+      const float front = surface(x, menu->time, 0.0f);
+      zero[i] = 0.0f;
+      edges[0][i] = back;
+      edges[1][i] = back + 1.5f; /* smooths the edge */
+      edges[2][i] = front;
+      edges[3][i] = front + 4.5f;
+   }
+   const vm_color far_water = vm_color_hex(0x8FD0DAu, 0.40f);
+   draw_strip(canvas, zero, edges[0], far_water, far_water);
+   draw_strip(canvas, edges[0], edges[1], far_water, vm_color_hex(0x8FD0DAu, 0.0f));
+   draw_strip(canvas, zero, edges[2], vm_color_hex(0x0C4B60u, 1.0f),
+              vm_color_hex(0x17748Au, 1.0f));
+   /* The foam line, both edges smoothed. */
+   for (uint32_t i = 0; i <= WAVE_PIECES; i++) {
+      zero[i] = edges[2][i] - 1.5f;
+   }
+   draw_strip(canvas, zero, edges[2], vm_color_hex(FOAM, 0.0f), vm_color_hex(FOAM, 1.0f));
+   draw_strip(canvas, edges[2], edges[3], vm_color_hex(FOAM, 1.0f), vm_color_hex(FOAM, 0.9f));
+   for (uint32_t i = 0; i <= WAVE_PIECES; i++) {
+      edges[2][i] = edges[3][i] + 1.5f;
+   }
+   draw_strip(canvas, edges[3], edges[2], vm_color_hex(FOAM, 0.9f), vm_color_hex(FOAM, 0.0f));
+
+   const float middle = 52.0f;
+   float x = MENU_ROW_LEFT;
+   if (images->has_logo) {
+      const vm_area logo = { x, middle - 30.0f, 60.0f, 60.0f };
+      vm_canvas_image(canvas, &logo, images->logo_uv, vm_color_hex(0xFFFFFFu, 1.0f));
+      x += 78.0f;
+   }
+   vm_canvas_text(canvas, x, centred(middle, s_title), s_title, VM_TEXT_LEFT,
+                  vm_color_hex(0xFFFFFFu, 1.0f), "Tucuxi", SIZE_MAX);
+   /* The last result takes the place of what the scan found. */
+   const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH;
+   if (menu->message[0] == '\0') {
+      vm_canvas_text_fit(canvas, right, centred(middle, s_small), s_small, VM_TEXT_RIGHT,
+                         vm_color_hex(FOAM, 0.95f), menu->status, 800.0f);
+      return;
+   }
+   const float most = 780.0f;
+   const float text = vm_text_width(canvas->font, s_small, menu->message, SIZE_MAX);
+   const float width = (text < most ? text : most) + 48.0f;
+   const vm_area pill = { right - width, middle - 24.0f, width, 48.0f };
+   vm_canvas_round_rect(canvas, &pill, 24.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
+                        vm_color_hex(0xE9A9A1u, 1.0f));
+   vm_canvas_text_fit(canvas, right - width * 0.5f, centred(middle, s_small), s_small,
+                      VM_TEXT_CENTER, vm_color_hex(0x40191Bu, 1.0f), menu->message, most);
+}
+
+/* The icon, or a tile that stands in for it. */
+static void
+draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scale)
+{
+   const float width = (float) MENU_ICON_WIDTH * scale;
+   const float height = (float) MENU_ICON_HEIGHT * scale;
+   const float border = 4.0f;
+   const vm_area tile = { x - border, y - border, width + 2.0f * border,
+                          height + 2.0f * border };
+   if (item->has_icon) {
+      const vm_area area = { x, y, width, height };
+      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(INK, 0.85f),
+                           vm_color_hex(INK, 0.85f));
+      vm_canvas_image(canvas, &area, item->icon_uv, vm_color_hex(0xFFFFFFu, 1.0f));
+      return;
+   }
+   const float cx = x + width * 0.5f;
+   const float cy = y + height * 0.5f;
+   const vm_color text = vm_color_hex(0xFFFFFFu, 0.96f);
+   if (!item->app) {
+      const vm_text_style style = { height * 0.44f, true };
+      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x35606Fu, 1.0f),
+                           vm_color_hex(0x204856u, 1.0f));
+      vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text, ".dol",
+                     SIZE_MAX);
+      return;
+   }
+   const vm_text_style style = { height * 0.62f, true };
+   vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x2FA3B7u, 1.0f),
+                        vm_color_hex(0x146A80u, 1.0f));
+   draw_bubble(canvas, x + width * 0.17f, y + height * 0.62f, height * 0.20f, 1.0f);
+   draw_bubble(canvas, x + width * 0.30f, y + height * 0.24f, height * 0.11f, 1.0f);
+   draw_bubble(canvas, x + width * 0.84f, y + height * 0.36f, height * 0.16f, 1.0f);
+   /* Its first letter, in capitals if it is a plain one. */
+   size_t length = 0;
+   const uint32_t code = vm_utf8_next(item->name, SIZE_MAX, &length);
+   const char capital = (char) (code >= 'a' && code <= 'z' ? code - 'a' + 'A' : code);
+   vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text,
+                  code < 0x80u ? &capital : item->name, code < 0x80u ? 1u : length);
+}
+
+static void
+draw_row(vm_canvas *canvas, const menu_item *item, float y, bool selected)
+{
+   const float middle = y + MENU_ROW_HEIGHT * 0.5f;
+   const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH - 28.0f;
+   const float text_x = MENU_ROW_LEFT + 200.0f;
+   const vm_color strong = selected ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f);
+   const vm_color soft = selected ? vm_color_hex(INK_SOFT, 1.0f) : vm_color_hex(SOFT_TEXT, 1.0f);
+   draw_icon(canvas, item, MENU_ROW_LEFT + 18.0f, middle - 30.0f, 1.25f);
+
+   /* Alone on the row, the name goes in the middle. */
+   const bool alone = item->summary[0] == '\0' && item->author[0] == '\0';
+   const float name_y = alone ? centred(middle, s_name) : y + 38.0f;
+   const float second_y = y + 68.0f;
+   float name_right = right;
+   if (item->version[0] != '\0') {
+      name_right -= 28.0f + vm_canvas_text_fit(canvas, right, name_y, s_small, VM_TEXT_RIGHT,
+                                               soft, item->version, 200.0f);
+   }
+   vm_canvas_text_fit(canvas, text_x, name_y, s_name, VM_TEXT_LEFT, strong, item->name,
+                      name_right - text_x);
+   float second_right = right;
+   if (item->author[0] != '\0') {
+      second_right -= 28.0f + vm_canvas_text_fit(canvas, right, second_y, s_small,
+                                                 VM_TEXT_RIGHT, soft, item->author, 250.0f);
+   }
+   vm_canvas_text_fit(canvas, text_x, second_y, s_small, VM_TEXT_LEFT, soft, item->summary,
+                      second_right - text_x);
+}
+
+static void
+draw_list(vm_canvas *canvas, const menu *menu)
+{
+   uint32_t first;
+   uint32_t end;
+   menu_visible_rows(menu, &first, &end);
+   vm_canvas_clip(canvas, &menu_list_area);
+
+   const float origin = menu_list_area.y + MENU_LIST_MARGIN - menu->scroll;
+   for (uint32_t i = first; i < end; i++) {
+      const vm_area row = { MENU_ROW_LEFT, origin + (float) i * MENU_ROW_STEP, MENU_ROW_WIDTH,
+                            MENU_ROW_HEIGHT };
+      vm_canvas_round_rect(canvas, &row, 16.0f, 0.0f, vm_color_hex(0x0A4155u, 0.62f),
+                           vm_color_hex(0x062F40u, 0.62f));
+      vm_canvas_round_frame(canvas, &row, 16.0f, 1.5f, vm_color_hex(0x7CC4D2u, 0.22f));
+   }
+
+   /* The selection slides from row to row. */
+   const vm_area bar = { MENU_ROW_LEFT, origin + menu->highlight, MENU_ROW_WIDTH,
+                         MENU_ROW_HEIGHT };
+   const vm_area glow = { bar.x - 2.0f, bar.y - 2.0f, bar.width + 4.0f, bar.height + 4.0f };
+   const float pulse = 0.38f + 0.10f * swing(menu->time, 3.2f, 0.0f);
+   vm_canvas_round_rect(canvas, &glow, 20.0f, 16.0f, vm_color_hex(0x9BE6F0u, pulse),
+                        vm_color_hex(0x9BE6F0u, pulse));
+   vm_canvas_round_rect(canvas, &bar, 16.0f, 0.0f, vm_color_hex(0xF6FCFDu, 1.0f),
+                        vm_color_hex(0xCDEAEFu, 1.0f));
+   vm_canvas_round_frame(canvas, &bar, 16.0f, 3.0f, vm_color_hex(DOLPHIN, 1.0f));
+
+   for (uint32_t i = first; i < end; i++) {
+      const float y = origin + (float) i * MENU_ROW_STEP;
+      /* Dark text as soon as most of the bar is under the row. */
+      const bool under = fabsf((float) i * MENU_ROW_STEP - menu->highlight) <
+                         MENU_ROW_STEP * 0.5f;
+      draw_row(canvas, &menu->items[i], y, under);
+   }
+   vm_canvas_clip(canvas, NULL);
+
+   const float whole =
+      (float) menu->count * MENU_ROW_STEP + 2.0f * MENU_LIST_MARGIN - 11.0f;
+   if (whole > menu_list_area.height) {
+      const vm_area track = { 1212.0f, menu_list_area.y + 12.0f, 8.0f,
+                              menu_list_area.height - 24.0f };
+      float length = track.height * menu_list_area.height / whole;
+      length = length < 48.0f ? 48.0f : length;
+      const float share = menu->scroll / (whole - menu_list_area.height);
+      const vm_area thumb = { track.x, track.y + (track.height - length) * share, track.width,
+                              length };
+      vm_canvas_round_rect(canvas, &track, 4.0f, 0.0f, vm_color_hex(INK, 0.45f),
+                           vm_color_hex(INK, 0.45f));
+      vm_canvas_round_rect(canvas, &thumb, 4.0f, 0.0f, vm_color_hex(FOAM, 0.9f),
+                           vm_color_hex(FOAM, 0.9f));
+   }
+}
+
+static void
+draw_empty(vm_canvas *canvas)
+{
+   const vm_area panel = { 190.0f, 176.0f, 900.0f, 380.0f };
+   vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(0x0A4155u, 0.78f),
+                        vm_color_hex(0x062F40u, 0.78f));
+   const float cx = MENU_WIDTH * 0.5f;
+   draw_bubble(canvas, cx, 246.0f, 38.0f, 1.3f);
+   draw_bubble(canvas, cx + 56.0f, 270.0f, 17.0f, 1.3f);
+   draw_bubble(canvas, cx - 50.0f, 222.0f, 12.0f, 1.3f);
+   const vm_color white = vm_color_hex(0xFFFFFFu, 1.0f);
+   const vm_color soft = vm_color_hex(SOFT_TEXT, 1.0f);
+   vm_canvas_text(canvas, cx, 346.0f, s_heading, VM_TEXT_CENTER, white, "Nothing to run yet",
+                  SIZE_MAX);
+   vm_canvas_text(canvas, cx, 400.0f, s_body, VM_TEXT_CENTER, soft, "Copy apps to", SIZE_MAX);
+   vm_canvas_text(canvas, cx, 434.0f, s_body, VM_TEXT_CENTER, white,
+                  "sd:/wiiu/vm/sd/apps/<name>/boot.dol", SIZE_MAX);
+   vm_canvas_text(canvas, cx, 474.0f, s_body, VM_TEXT_CENTER, soft,
+                  "or single .dol programs to sd:/wiiu/vm,", SIZE_MAX);
+   vm_canvas_text(canvas, cx, 508.0f, s_body, VM_TEXT_CENTER, soft,
+                  "then press B to look again.", SIZE_MAX);
+}
+
+/* A button's picture and what it does; returns where the next one goes. */
+static float
+draw_hint(vm_canvas *canvas, float x, const char *button, const char *text)
+{
+   const vm_text_style style = { 21.0f, true };
+   const float label = vm_text_width(canvas->font, style, button, SIZE_MAX);
+   const float height = 34.0f;
+   const float width = label + 20.0f > height ? label + 20.0f : height;
+   const vm_area shape = { x, MENU_HINTS_Y - height * 0.5f, width, height };
+   vm_canvas_round_rect(canvas, &shape, height * 0.5f, 0.0f, vm_color_hex(FOAM, 0.95f),
+                        vm_color_hex(0xBFE2E8u, 0.95f));
+   vm_canvas_text(canvas, x + width * 0.5f, centred(MENU_HINTS_Y, style), style, VM_TEXT_CENTER,
+                  vm_color_hex(INK, 1.0f), button, SIZE_MAX);
+   x += width + 10.0f;
+   vm_canvas_text(canvas, x, centred(MENU_HINTS_Y, s_small), s_small, VM_TEXT_LEFT,
+                  vm_color_hex(0xFFFFFFu, 0.95f), text, SIZE_MAX);
+   return x + vm_text_width(canvas->font, s_small, text, SIZE_MAX) + 36.0f;
+}
+
+static void
+draw_hints(vm_canvas *canvas, const menu *menu)
+{
+   const vm_color clear = vm_color_hex(0x04202Du, 0.0f);
+   const vm_color dark = vm_color_hex(0x04202Du, 0.75f);
+   const vm_area shade = { 0.0f, 612.0f, MENU_WIDTH, MENU_HEIGHT - 612.0f };
+   vm_canvas_rect(canvas, &shade, clear, clear, dark, dark);
+
+   float x = MENU_ROW_LEFT;
+   if (menu->view == MENU_DETAILS) {
+      x = draw_hint(canvas, x, "A", "Select");
+      x = draw_hint(canvas, x, "+", "Start");
+      x = draw_hint(canvas, x, "B", "Back");
+      if ((float) menu->line_count * MENU_LINE_STEP > menu_description.height) {
+         draw_hint(canvas, x, "Up / Down", "Scroll");
+      }
+   } else if (menu->view == MENU_LIST) {
+      if (menu->count > 0) {
+         x = draw_hint(canvas, x, "A", "Details");
+         draw_hint(canvas, x, "+", "Start");
+      }
+      draw_hint(canvas, menu_rescan_hint.x + 14.0f, "B", "Rescan");
+      if (menu->count > 0) {
+         char place[32];
+         snprintf(place, sizeof(place), "%u / %u", (unsigned) menu->selected + 1u,
+                  (unsigned) menu->count);
+         vm_canvas_text(canvas, 900.0f, centred(MENU_HINTS_Y, s_small), s_small, VM_TEXT_CENTER,
+                        vm_color_hex(SOFT_TEXT, 1.0f), place, SIZE_MAX);
+      }
+   }
+   if (menu->view != MENU_STARTING) {
+      draw_hint(canvas, 1050.0f, "HOME", "Exit");
+   }
+}
+
+static void
+draw_panel_button(vm_canvas *canvas, const vm_area *area, const char *text, bool focused)
+{
+   const float radius = area->height * 0.5f;
+   if (focused) {
+      const vm_area glow = { area->x - 2.0f, area->y - 2.0f, area->width + 4.0f,
+                             area->height + 4.0f };
+      vm_canvas_round_rect(canvas, &glow, radius + 2.0f, 16.0f, vm_color_hex(0x9BE6F0u, 0.4f),
+                           vm_color_hex(0x9BE6F0u, 0.4f));
+      vm_canvas_round_rect(canvas, area, radius, 0.0f, vm_color_hex(0xF6FCFDu, 1.0f),
+                           vm_color_hex(0xCDEAEFu, 1.0f));
+      vm_canvas_round_frame(canvas, area, radius, 3.0f, vm_color_hex(DOLPHIN, 1.0f));
+   } else {
+      vm_canvas_round_rect(canvas, area, radius, 0.0f, vm_color_hex(0x17647Au, 1.0f),
+                           vm_color_hex(0x105064u, 1.0f));
+   }
+   vm_canvas_text(canvas, area->x + area->width * 0.5f,
+                  centred(area->y + area->height * 0.5f, s_button), s_button, VM_TEXT_CENTER,
+                  focused ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f), text,
+                  SIZE_MAX);
+}
+
+/* Wrap the description once, when the details of another program open. */
+static const char *
+description_of(menu *menu, vm_canvas *canvas, const menu_item *item)
+{
+   const char *text = item->description[0] != '\0' ? item->description
+                      : item->summary[0] != '\0'   ? item->summary
+                                                   : "This program has no description.";
+   if (menu->lines_of != text) {
+      menu->line_count = vm_text_wrap(canvas->font, s_body, text, menu_description.width,
+                                      menu->lines, MENU_DESCRIPTION_LINES);
+      menu->lines_of = text;
+   }
+   return text;
+}
+
+static void
+draw_shade(vm_canvas *canvas, float alpha)
+{
+   const vm_color dark = vm_color_hex(0x021A25u, alpha);
+   const vm_area all = { 0.0f, 0.0f, MENU_WIDTH, MENU_HEIGHT };
+   vm_canvas_rect(canvas, &all, dark, dark, dark, dark);
+}
+
+static void
+draw_details(vm_canvas *canvas, menu *menu)
+{
+   const menu_item *item = &menu->items[menu->selected];
+   const vm_color white = vm_color_hex(0xFFFFFFu, 1.0f);
+   const vm_color soft = vm_color_hex(SOFT_TEXT, 1.0f);
+   canvas->alpha = menu->details_shown;
+   draw_shade(canvas, 0.55f);
+   const vm_area shadow = { menu_panel.x, menu_panel.y + 8.0f, menu_panel.width,
+                            menu_panel.height };
+   vm_canvas_round_rect(canvas, &shadow, 28.0f, 40.0f, vm_color_hex(0x000000u, 0.5f),
+                        vm_color_hex(0x000000u, 0.5f));
+   vm_canvas_round_rect(canvas, &menu_panel, 28.0f, 0.0f, vm_color_hex(PANEL_TOP, 1.0f),
+                        vm_color_hex(PANEL_BOTTOM, 1.0f));
+   vm_canvas_round_frame(canvas, &menu_panel, 28.0f, 2.0f, vm_color_hex(0x5FB4C4u, 0.7f));
+
+   const float left = menu_description.x;
+   const float right = left + menu_description.width;
+   draw_icon(canvas, item, left + 4.0f, 124.0f, 1.5f);
+   const float text_x = left + 226.0f;
+   vm_canvas_text_fit(canvas, text_x, 154.0f, s_heading, VM_TEXT_LEFT, white, item->name,
+                      right - text_x);
+   float x = text_x;
+   char line[160];
+   if (item->version[0] != '\0') {
+      snprintf(line, sizeof(line), "Version %s", item->version);
+      x += vm_canvas_text_fit(canvas, x, 194.0f, s_body, VM_TEXT_LEFT, soft, line, 300.0f) +
+           32.0f;
+   }
+   if (item->author[0] != '\0') {
+      snprintf(line, sizeof(line), "by %s", item->author);
+      vm_canvas_text_fit(canvas, x, 194.0f, s_body, VM_TEXT_LEFT, soft, line, right - x);
+   }
+   vm_canvas_text_fit(canvas, left, 248.0f, s_small, VM_TEXT_LEFT, vm_color_hex(0x8CC3CFu, 1.0f),
+                      item->location, menu_description.width);
+   const vm_area divider = { left, 264.0f, menu_description.width, 2.0f };
+   vm_canvas_rect(canvas, &divider, vm_color_hex(0x5FB4C4u, 0.6f), vm_color_hex(0x5FB4C4u, 0.1f),
+                  vm_color_hex(0x5FB4C4u, 0.6f), vm_color_hex(0x5FB4C4u, 0.1f));
+
+   const char *text = description_of(menu, canvas, item);
+   vm_canvas_clip(canvas, &menu_description);
+   for (uint32_t i = 0; i < menu->line_count; i++) {
+      const float top = menu_description.y + (float) i * MENU_LINE_STEP - menu->details_scroll;
+      if (top + MENU_LINE_STEP <= menu_description.y ||
+          top >= menu_description.y + menu_description.height) {
+         continue;
+      }
+      vm_canvas_text(canvas, left, centred(top + MENU_LINE_STEP * 0.5f, s_body), s_body,
+                     VM_TEXT_LEFT, white, text + menu->lines[i].start, menu->lines[i].length);
+   }
+   vm_canvas_clip(canvas, NULL);
+   const float whole = (float) menu->line_count * MENU_LINE_STEP;
+   if (whole > menu_description.height) {
+      const float length = menu_description.height * menu_description.height / whole;
+      const float share = menu->details_scroll / (whole - menu_description.height);
+      const vm_area thumb = { right + 16.0f,
+                              menu_description.y + (menu_description.height - length) * share,
+                              6.0f, length };
+      vm_canvas_round_rect(canvas, &thumb, 3.0f, 0.0f, vm_color_hex(FOAM, 0.85f),
+                           vm_color_hex(FOAM, 0.85f));
+   }
+   draw_panel_button(canvas, &menu_start_button, "Start", !menu->back_focused);
+   draw_panel_button(canvas, &menu_back_button, "Back", menu->back_focused);
+   canvas->alpha = 1.0f;
+}
+
+static void
+draw_starting(vm_canvas *canvas, const menu *menu)
+{
+   draw_shade(canvas, 0.72f);
+   const vm_area panel = { 290.0f, 250.0f, 700.0f, 220.0f };
+   vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(PANEL_TOP, 1.0f),
+                        vm_color_hex(PANEL_BOTTOM, 1.0f));
+   vm_canvas_round_frame(canvas, &panel, 28.0f, 2.0f, vm_color_hex(0x5FB4C4u, 0.7f));
+   const float cx = MENU_WIDTH * 0.5f;
+   for (uint32_t i = 0; i < 3u; i++) {
+      const float lift = swing(menu->time, 1.4f, -0.16f * (float) i);
+      draw_bubble(canvas, cx + 46.0f * ((float) i - 1.0f), 312.0f - 9.0f * lift, 15.0f, 1.5f);
+   }
+   vm_canvas_text(canvas, cx, 384.0f, s_body, VM_TEXT_CENTER, vm_color_hex(SOFT_TEXT, 1.0f),
+                  "Starting", SIZE_MAX);
+   vm_canvas_text_fit(canvas, cx, 428.0f, s_name, VM_TEXT_CENTER, vm_color_hex(0xFFFFFFu, 1.0f),
+                      menu->items[menu->selected].name, panel.width - 64.0f);
+}
+
+void
+menu_draw(menu *menu, vm_canvas *canvas, const menu_images *images)
+{
+   draw_water(canvas, menu->time);
+   draw_header(canvas, menu, images);
+   if (menu->count == 0) {
+      draw_empty(canvas);
+   } else {
+      draw_list(canvas, menu);
+   }
+   if (menu->count > 0 && menu->details_shown > 0.0f && menu->view != MENU_STARTING) {
+      draw_details(canvas, menu);
+   }
+   draw_hints(canvas, menu);
+   if (menu->count > 0 && menu->view == MENU_STARTING) {
+      draw_starting(canvas, menu);
+   }
+}

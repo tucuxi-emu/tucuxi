@@ -26,6 +26,8 @@ extern "C" {
 
 /** @brief Longest folder name, display name or argument kept. */
 #define WII_HOMEBREW_TEXT 128u
+/** @brief Longest `<long_description>` kept. */
+#define WII_HOMEBREW_LONG_TEXT 2048u
 /** @brief Most `meta.xml` arguments kept. */
 #define WII_HOMEBREW_MAX_ARGS 8u
 
@@ -36,6 +38,8 @@ typedef struct wii_homebrew_meta
    char coder[WII_HOMEBREW_TEXT];
    char version[WII_HOMEBREW_TEXT];
    char short_description[WII_HOMEBREW_TEXT];
+   /** Several lines; line breaks are kept as written. */
+   char long_description[WII_HOMEBREW_LONG_TEXT];
    /** `<arguments><arg>...</arg></arguments>`, in order. */
    char args[WII_HOMEBREW_MAX_ARGS][WII_HOMEBREW_TEXT];
    unsigned arg_count;
@@ -56,8 +60,8 @@ typedef struct wii_homebrew_app
  * @brief Read the fields the Homebrew Channel uses from a `meta.xml`.
  *
  * A tolerant reader, not an XML parser: it finds the first `<name>`,
- * `<coder>` (or `<author>`), `<version>`, `<short_description>` and the
- * `<arg>` entries inside `<arguments>`, trims surrounding white space and
+ * `<coder>` (or `<author>`), `<version>`, `<short_description>`,
+ * `<long_description>` and the `<arg>` entries inside `<arguments>`, trims surrounding white space and
  * decodes the five predefined entities. Text too long for a field is cut.
  *
  * @return false if the text has no `<app` element.

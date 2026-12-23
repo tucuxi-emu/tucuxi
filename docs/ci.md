@@ -19,6 +19,8 @@ Runs on `ubuntu-latest`, installs CMake, Doxygen and Python, then executes
 
 - configures and builds `cpu/` with `-Wall -Wextra -Werror`;
 - runs the C test suite via CTest;
+- builds and tests the launcher's menu (its icon tests only where libpng is
+  installed, which this job does not do);
 - runs the Python tests for `tools/progress.py`;
 - validates `docs/progress.json`;
 - regenerates the Doxygen HTML.

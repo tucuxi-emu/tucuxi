@@ -37,6 +37,25 @@ lwBT Bluetooth stack, whose notice follows below.
 `vm_test.wuhb` and `launcher.wuhb` are built with wut and do not contain
 libogc.
 
+## Libraries in `launcher.wuhb` and `vm_test.wuhb`
+
+Both contain **CafeGLSL** (<https://github.com/Exzap/CafeGLSL>), a shader
+compiler based on Mesa, under the MIT licence.
+
+`launcher.wuhb` also contains, from devkitPro's packages:
+
+- **FreeType** (<https://freetype.org>), used under the GNU General Public
+  License, version 2 or later, one of the two licences it is offered under.
+- **libpng** (<http://www.libpng.org>), under the PNG Reference Library
+  License.
+- **zlib** (<https://zlib.net>), under the zlib licence.
+- **bzip2** (<https://sourceware.org/bzip2/>), copyright 1996-2019 Julian R
+  Seward, under its BSD-style licence.
+- **Brotli** (<https://github.com/google/brotli>), copyright 2009, 2010,
+  2013-2016 by the Brotli Authors, under the MIT licence below.
+
+The menu's text uses the console's own font, which is not distributed.
+
 ## LibreShop (`wiiu/vm/sd/apps/libreshop`)
 
 The release package includes LibreShop 0.2, a Wii homebrew downloader by
@@ -55,6 +74,28 @@ screen. It is a separate program that Tucuxi runs; it is not part of
 Tucuxi.
 
 ## Licence texts
+
+### MIT licence (CafeGLSL, Brotli)
+
+```text
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
 
 ### libogc
 

@@ -10,6 +10,10 @@
 # tucuxi_wii is the portable VM (cpu/src) compiled for the Wii U; tucuxi_vm
 # links it, so programs do not list cpu/ sources themselves.
 #
+# tucuxi_ui draws menus (vm/canvas.h, vm/ttf.h, vm/png.h) when CafeGLSL,
+# FreeType and libpng are found, as they are in the build image; check
+# if(TARGET tucuxi_ui). It needs neither the VM nor gxToGx2.
+#
 # tucuxi_vm_gx adds the GX path (vm/display.h, the wii_gpu device and
 # gxToGx2) when gxToGx2 is found; check if(TARGET tucuxi_vm_gx).
 cmake_minimum_required(VERSION 3.13)
@@ -80,6 +84,28 @@ target_include_directories(tucuxi_vm PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
 target_link_libraries(tucuxi_vm PUBLIC tucuxi_wii)
 
 target_compile_options(tucuxi_vm PRIVATE -Wall)
+
+# 2D drawing. CafeGLSL is C++ inside, so programs linking it enable CXX.
+find_package(cafeglsl QUIET)
+find_package(PkgConfig QUIET)
+if(PKG_CONFIG_FOUND)
+	pkg_check_modules(VM_UI QUIET freetype2 libpng)
+endif()
+if(cafeglsl_FOUND AND VM_UI_FOUND)
+	add_library(tucuxi_ui STATIC EXCLUDE_FROM_ALL
+		source/canvas.c
+		source/canvas_gx2.c
+		source/font.c
+		source/png.c
+		source/ttf.c
+	)
+	target_include_directories(tucuxi_ui PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
+	target_include_directories(tucuxi_ui PRIVATE ${VM_UI_STATIC_INCLUDE_DIRS})
+	# Static: the libraries' own dependencies (zlib, bzip2, brotli) too.
+	target_link_directories(tucuxi_ui PUBLIC ${VM_UI_STATIC_LIBRARY_DIRS})
+	target_link_libraries(tucuxi_ui PUBLIC cafeglsl::cafeglsl ${VM_UI_STATIC_LIBRARIES})
+	target_compile_options(tucuxi_ui PRIVATE -Wall)
+endif()
 
 if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	add_library(tucuxi_vm_gx STATIC

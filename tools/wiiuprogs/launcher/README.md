@@ -1,34 +1,45 @@
 # launcher — pick a Wii program on the SD card and run it
 
-`vm_test` always runs `sd:/wiiu/vm/test.dol`. The launcher lists the `.dol`
-files in `sd:/wiiu/vm` and runs the one chosen with the GamePad or a Wii Remote.
+The Tucuxi menu. It lists the homebrew apps on the guest's SD card
+(`sd:/wiiu/vm/sd/apps`), with their icons and the names from their `meta.xml`,
+then the `.dol` files in `sd:/wiiu/vm`, on the TV and the GamePad.
 
-It is a thin harness over the same `tucuxi_vm` (`vm/machine.h`) and
-`tucuxi_vm_gx` (`vm/display.h`, `vm/runner.h`) libraries as `vm_test`: each run
-builds a fresh machine, loads the DOL, starts the guest on core 2 and presents
-its GX output on the TV and GamePad. It starts the TEV compile thread on core 1
-and shares the shader store with `vm_test`, so programs draw with their TEV
-shaders once they compile; until then the fixed position/colour shader is used
-(see [ADR 0008](../../../docs/decisions/0008-launcher.md)).
+It is only a menu: it writes the chosen program to `sd:/wiiu/vm/launch.txt` and
+starts `vm_test`, which runs it and comes back here when it stops
+([ADR 0013](../../../docs/decisions/0013-launcher-hands-off-to-vm-test.md)).
 
 ## Controls
 
 The same buttons work on the GamePad and on any paired Wii Remote, held
-upright.
+upright. Directions repeat while held.
 
-| Button | Action |
+| Button | In the list | In the details |
+|---|---|---|
+| Up / down (also the GamePad's left stick) | Move the selection | Scroll the description |
+| Left / right (also the left stick) | Move five rows | Choose Start or Back |
+| A | Show the details | Start or go back |
+| + (also X on the GamePad) | Start at once | Start |
+| B | Rescan the SD card | Back to the list |
+| HOME | Leave | Leave |
+
+On the touchscreen: tap a row to select it and again for its details, tap
+Start or Back, tap beside the details to close them, tap Rescan, or drag to
+scroll.
+
+`sd:/launcher.log` records what the last run of the menu did.
+
+## Source
+
+| File | What |
 |---|---|
-| D-pad up / down | Move the selection |
-| A | Run the selected DOL |
-| B | Rescan `sd:/wiiu/vm` |
-| HOME | Leave the app (the guest stops at its next frame boundary) |
+| `source/main.c` | The console side: SD card, controllers, GX2 setup, foreground and hand-off |
+| `source/icon_loader.c` | A thread that reads and decodes icons |
+| `source/menu.c`, `menu_layout.h` | What input does, and where things are; portable |
+| `source/menu_draw.c` | What it looks like; portable |
+| `tests/` | Host tests, and a preview that draws the menu to PNG files |
 
-The menu returns after a program stops, and `sd:/launcher.txt` gets one line
-per run:
-
-```
-game.dol: halt=sc pc=8000311C r3=0000002A frames=27 tev=on
-```
+The drawing itself is `lib/`'s canvas (`vm/canvas.h`); see
+[ADR 0018](../../../docs/decisions/0018-menu-drawn-with-gx2.md).
 
 ## Build
 
@@ -38,27 +49,25 @@ game.dol: halt=sc pc=8000311C r3=0000002A frames=27 tev=on
 
 Outputs `build/launcher.rpx` and `build/launcher.wuhb`. The script mounts the
 repository root because the program links `lib/`, which builds the shared
-`cpu/` and `gxToGx2/` sources (override the paths with `CPU_DIR`, `LIB_DIR` and
-`GXTOGX2_DIR`).
+`cpu/` sources (override the paths with `CPU_DIR` and `LIB_DIR`).
+
+## Test and preview on the host
+
+`tools/check.sh` runs the tests. The icon tests need libpng, and the preview
+needs libpng and FreeType, found through pkg-config; without them they are left
+out. To see the menu with made-up programs, at the size of each screen:
+
+```sh
+cmake -S tests -B tests/build && cmake --build tests/build
+tests/build/menu_preview <font.ttf> ../meta/icon.png <output folder>
+```
 
 ## Run
 
-Copy `build/launcher.wuhb` to `sd:/wiiu/apps/launcher/` and launch it from the
-Homebrew Launcher. Copy the programs to run into `sd:/wiiu/vm/`:
+Copy `build/launcher.wuhb` and `vm_test`'s `vm_test.wuhb` to `sd:/wiiu/apps/`
+and open Tucuxi from the Wii U Menu.
 
-```sh
-cp tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol /path/to/sd/wiiu/vm/
-```
+## Not yet
 
-The guest NAND stays at `sd:/wiiu/vm/nand` (shared with `vm_test`), so programs
-see the same saved data from either host.
-
-## First-version scope
-
-In: one folder, `.dol` only, name-sorted list, GamePad and Wii Remote navigation, one fresh
-machine per run, the result line.
-
-Not yet: subfolders and ELF/REL files, recent programs, per-program settings,
-disc images, and a graphical menu.
-[ADR 0008](../../../docs/decisions/0008-launcher.md) records the reasons and
-what should come next.
+Subfolders, ELF and REL files outside app folders, recent programs,
+per-program settings, disc images, and pointing with a Wii Remote.

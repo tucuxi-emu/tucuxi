@@ -60,6 +60,31 @@ WII_TEST(homebrew_meta_reads_the_channel_fields)
    WII_CHECK(!wii_homebrew_parse_meta("<html/>", 7, &meta));
 }
 
+WII_TEST(homebrew_meta_keeps_the_long_description)
+{
+   static const char xml[] =
+      "<app><long_description>\n Line one &amp; a <name>quoted</name>\r\n\n"
+      "Line two\n</long_description><name>Real</name></app>";
+   wii_homebrew_meta meta;
+   WII_CHECK(wii_homebrew_parse_meta(xml, sizeof(xml) - 1u, &meta));
+   WII_CHECK(strcmp(meta.name, "Real") == 0);
+   WII_CHECK(strcmp(meta.long_description,
+                    "Line one & a <name>quoted</name>\r\n\nLine two") == 0);
+
+   /* Never closed: no description, and nothing read past the text. */
+   static const char open[] = "<app><name>x</name><long_description>text";
+   WII_CHECK(wii_homebrew_parse_meta(open, sizeof(open) - 1u, &meta));
+   WII_CHECK(meta.long_description[0] == '\0');
+
+   /* Too long: cut, and terminated. */
+   static char large[WII_HOMEBREW_LONG_TEXT * 2u];
+   memset(large, 'y', sizeof(large));
+   memcpy(large, "<app><long_description>", 23);
+   memcpy(large + sizeof(large) - 19u, "</long_description>", 19);
+   WII_CHECK(wii_homebrew_parse_meta(large, sizeof(large), &meta));
+   WII_CHECK_U32((uint32_t) strlen(meta.long_description), WII_HOMEBREW_LONG_TEXT - 1u);
+}
+
 WII_TEST(homebrew_scan_lists_apps_with_a_program)
 {
    nand_test_root root;

@@ -10,6 +10,16 @@ semantic versioning once there is a release to version.
 
 - [Graphics list](docs/graphics.md): the 20 graphics features still missing,
   which programs use them and the goal for 0.5.0.
+- `tucuxi_ui` in `lib/`: 2D shapes, images and text for menus, drawn with GX2
+  (ADR 0018).
+
+### Changed
+
+- Launcher: a graphical menu, laid out like the Homebrew Channel's list, on
+  the TV and the GamePad. Rows show each app's icon, name, version, author and
+  short description; A opens the details with the long description, where A
+  starts the app, and + starts it from the list. The left stick, held buttons
+  and the GamePad's touchscreen work too. Runs on a Wii U.
 
 ## [0.4.0] - 2026-12-22 (preview)
 

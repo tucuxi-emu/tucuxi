@@ -1,0 +1,348 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "test.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "../source/menu.h"
+#include "../source/menu_layout.h"
+#include "test_font.h"
+
+#define FRAME (1.0f / 60.0f)
+#define ITEMS 20u
+
+static menu s_menu;
+static menu_item s_items[ITEMS];
+static char s_locations[ITEMS][32];
+
+static void
+open_menu(uint32_t count)
+{
+   for (uint32_t i = 0; i < ITEMS; i++) {
+      snprintf(s_locations[i], sizeof(s_locations[i]), "sd:/apps/%u", (unsigned) i);
+      s_items[i] = (menu_item) { .name = "Name", .version = "1", .author = "Someone",
+                                 .summary = "Summary", .description = "",
+                                 .location = s_locations[i], .app = i < 15u };
+   }
+   menu_init(&s_menu);
+   menu_set_items(&s_menu, s_items, count, NULL);
+}
+
+static menu_event
+press(uint32_t buttons)
+{
+   const menu_input down = { .pressed = buttons, .held = buttons };
+   const menu_input up = { .held = 0 };
+   const menu_event event = menu_update(&s_menu, &down, FRAME);
+   (void) menu_update(&s_menu, &up, FRAME);
+   return event;
+}
+
+static void
+wait(float seconds, uint32_t held)
+{
+   const menu_input input = { .held = held };
+   for (float t = 0.0f; t < seconds; t += FRAME) {
+      (void) menu_update(&s_menu, &input, FRAME);
+   }
+}
+
+static menu_event
+touch(float x, float y, float to_y)
+{
+   menu_input input = { .touching = true, .touch_x = x, .touch_y = y };
+   (void) menu_update(&s_menu, &input, FRAME);
+   for (int i = 1; i <= 10; i++) {
+      input.touch_y = y + (to_y - y) * (float) i / 10.0f;
+      (void) menu_update(&s_menu, &input, FRAME);
+   }
+   input.touching = false;
+   return menu_update(&s_menu, &input, FRAME);
+}
+
+static float
+row_y(uint32_t row)
+{
+   return menu_list_area.y + MENU_LIST_MARGIN + (float) row * MENU_ROW_STEP - s_menu.scroll +
+          MENU_ROW_HEIGHT * 0.5f;
+}
+
+WII_TEST(menu_up_and_down_go_round)
+{
+   open_menu(3);
+   press(MENU_UP);
+   WII_CHECK_U32(s_menu.selected, 2);
+   press(MENU_DOWN);
+   WII_CHECK_U32(s_menu.selected, 0);
+   press(MENU_DOWN);
+   WII_CHECK_U32(s_menu.selected, 1);
+}
+
+WII_TEST(menu_left_and_right_move_a_page)
+{
+   open_menu(12);
+   press(MENU_RIGHT);
+   WII_CHECK_U32(s_menu.selected, 5);
+   press(MENU_RIGHT);
+   press(MENU_RIGHT);
+   WII_CHECK_U32(s_menu.selected, 11);
+   press(MENU_LEFT);
+   WII_CHECK_U32(s_menu.selected, 6);
+   press(MENU_LEFT);
+   press(MENU_LEFT);
+   WII_CHECK_U32(s_menu.selected, 0);
+}
+
+WII_TEST(menu_held_direction_repeats_and_stops_at_the_end)
+{
+   open_menu(ITEMS);
+   const menu_input down = { .pressed = MENU_DOWN, .held = MENU_DOWN };
+   (void) menu_update(&s_menu, &down, FRAME);
+   wait(0.3f, MENU_DOWN);
+   WII_CHECK_U32(s_menu.selected, 1); /* not yet */
+   wait(0.4f, MENU_DOWN);
+   WII_CHECK(s_menu.selected >= 3u && s_menu.selected <= 5u);
+   wait(5.0f, MENU_DOWN);
+   WII_CHECK_U32(s_menu.selected, ITEMS - 1u);
+   wait(1.0f, 0);
+   WII_CHECK_U32(s_menu.selected, ITEMS - 1u);
+}
+
+WII_TEST(menu_ignores_a_button_held_since_before_it_opened)
+{
+   open_menu(ITEMS);
+   wait(2.0f, MENU_DOWN | MENU_ACCEPT);
+   WII_CHECK_U32(s_menu.selected, 0);
+   WII_CHECK(s_menu.view == MENU_LIST);
+}
+
+WII_TEST(menu_keeps_the_selected_row_on_the_screen)
+{
+   open_menu(ITEMS);
+   for (uint32_t i = 0; i < 2u * ITEMS; i++) {
+      press(i < ITEMS + 3u ? MENU_DOWN : MENU_UP);
+      wait(1.0f, 0);
+      const float top = row_y(s_menu.selected) - MENU_ROW_HEIGHT * 0.5f;
+      WII_CHECK(top >= menu_list_area.y);
+      WII_CHECK(top + MENU_ROW_HEIGHT <= menu_list_area.y + menu_list_area.height);
+      uint32_t first;
+      uint32_t end;
+      menu_visible_rows(&s_menu, &first, &end);
+      WII_CHECK(first <= s_menu.selected && s_menu.selected < end && end <= ITEMS);
+   }
+}
+
+WII_TEST(menu_shows_the_details_before_starting)
+{
+   open_menu(3);
+   press(MENU_DOWN);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_START);
+   WII_CHECK_U32(s_menu.selected, 1);
+
+   /* Back, by B or by its button. */
+   WII_CHECK(press(MENU_CANCEL) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   press(MENU_ACCEPT);
+   press(MENU_RIGHT);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   /* The details open on Start again. */
+   press(MENU_ACCEPT);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_START);
+}
+
+WII_TEST(menu_starts_at_once_with_plus)
+{
+   open_menu(3);
+   WII_CHECK(press(MENU_QUICK) == MENU_START);
+   press(MENU_ACCEPT);
+   WII_CHECK(press(MENU_QUICK) == MENU_START);
+}
+
+WII_TEST(menu_takes_no_input_while_starting)
+{
+   open_menu(3);
+   menu_starting(&s_menu);
+   WII_CHECK(press(MENU_QUICK) == MENU_NONE);
+   WII_CHECK(press(MENU_CANCEL) == MENU_NONE);
+   WII_CHECK(touch(300.0f, row_y(1), row_y(1)) == MENU_NONE);
+   WII_CHECK_U32(s_menu.selected, 0);
+   menu_failed(&s_menu, "no loader");
+   WII_CHECK(strcmp(s_menu.message, "no loader") == 0);
+   press(MENU_DOWN);
+   WII_CHECK_U32(s_menu.selected, 1);
+   WII_CHECK(s_menu.message[0] == '\0');
+}
+
+WII_TEST(menu_with_nothing_to_run_only_rescans)
+{
+   open_menu(0);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_NONE);
+   WII_CHECK(press(MENU_QUICK) == MENU_NONE);
+   press(MENU_DOWN);
+   press(MENU_RIGHT);
+   WII_CHECK_U32(s_menu.selected, 0);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   WII_CHECK(press(MENU_CANCEL) == MENU_RESCAN);
+   WII_CHECK(menu_hit(&s_menu, 300.0f, 200.0f).kind == MENU_TARGET_NONE);
+}
+
+WII_TEST(menu_rescan_keeps_the_same_program_selected)
+{
+   open_menu(6);
+   press(MENU_DOWN);
+   press(MENU_DOWN);
+   static menu_item fewer[3];
+   fewer[0] = s_items[2];
+   fewer[1] = s_items[4];
+   fewer[2] = s_items[5];
+   menu_set_items(&s_menu, fewer, 3, s_items[2].location);
+   WII_CHECK_U32(s_menu.selected, 0);
+   /* Gone: the last one there is. */
+   s_menu.selected = 2;
+   menu_set_items(&s_menu, fewer, 1, "sd:/apps/gone");
+   WII_CHECK_U32(s_menu.selected, 0);
+   menu_set_items(&s_menu, fewer, 0, "sd:/apps/gone");
+   WII_CHECK_U32(s_menu.selected, 0);
+}
+
+WII_TEST(menu_tap_selects_then_opens_then_starts)
+{
+   open_menu(ITEMS);
+   WII_CHECK(touch(300.0f, row_y(2), row_y(2)) == MENU_NONE);
+   WII_CHECK_U32(s_menu.selected, 2);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   wait(1.0f, 0);
+   WII_CHECK(touch(300.0f, row_y(2), row_y(2)) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+   /* Beside the panel closes it, inside it does nothing. */
+   WII_CHECK(touch(640.0f, 300.0f, 300.0f) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+   WII_CHECK(touch(20.0f, 300.0f, 300.0f) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   press(MENU_ACCEPT);
+   WII_CHECK(touch(menu_start_button.x + 20.0f, menu_start_button.y + 20.0f,
+                   menu_start_button.y + 20.0f) == MENU_START);
+   WII_CHECK(touch(menu_back_button.x + 20.0f, menu_back_button.y + 20.0f,
+                   menu_back_button.y + 20.0f) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   WII_CHECK(touch(menu_rescan_hint.x + 20.0f, MENU_HINTS_Y, MENU_HINTS_Y) == MENU_RESCAN);
+}
+
+WII_TEST(menu_drag_scrolls_without_selecting)
+{
+   open_menu(ITEMS);
+   touch(300.0f, 550.0f, 250.0f);
+   WII_CHECK_U32(s_menu.selected, 0);
+   WII_CHECK(s_menu.scroll > 250.0f && s_menu.scroll < 350.0f);
+   touch(300.0f, 200.0f, 5000.0f);
+   WII_CHECK(s_menu.scroll == 0.0f);
+   for (int i = 0; i < 20; i++) {
+      touch(300.0f, 550.0f, 130.0f);
+   }
+   uint32_t first;
+   uint32_t end;
+   menu_visible_rows(&s_menu, &first, &end);
+   WII_CHECK_U32(end, ITEMS);
+   WII_CHECK(row_y(ITEMS - 1u) < menu_list_area.y + menu_list_area.height);
+}
+
+WII_TEST(menu_tap_does_nothing_when_a_button_changed_the_view)
+{
+   open_menu(3);
+   menu_input input = { .touching = true, .touch_x = 300.0f, .touch_y = row_y(0) };
+   (void) menu_update(&s_menu, &input, FRAME);
+   input.pressed = MENU_ACCEPT;
+   (void) menu_update(&s_menu, &input, FRAME);
+   input.pressed = 0;
+   input.touching = false;
+   WII_CHECK(menu_update(&s_menu, &input, FRAME) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+}
+
+WII_TEST(menu_stick_has_a_dead_zone_and_keeps_its_direction)
+{
+   WII_CHECK_U32(menu_stick(0.3f, -0.5f, 0), 0);
+   WII_CHECK_U32(menu_stick(0.1f, -0.7f, 0), MENU_DOWN);
+   WII_CHECK_U32(menu_stick(0.1f, -0.5f, MENU_DOWN), MENU_DOWN);
+   WII_CHECK_U32(menu_stick(0.1f, -0.3f, MENU_DOWN), 0);
+   WII_CHECK_U32(menu_stick(0.0f, 1.0f, 0), MENU_UP);
+   WII_CHECK_U32(menu_stick(0.9f, 0.4f, 0), MENU_RIGHT);
+   WII_CHECK_U32(menu_stick(-0.9f, 0.4f, MENU_UP), MENU_LEFT);
+}
+
+WII_TEST(menu_loads_the_icons_on_the_screen_first)
+{
+   open_menu(ITEMS); /* the last five are not apps */
+   bool tried[ITEMS] = { false };
+   press(MENU_RIGHT);
+   press(MENU_RIGHT);
+   wait(1.0f, 0);
+   uint32_t first;
+   uint32_t end;
+   menu_visible_rows(&s_menu, &first, &end);
+   WII_CHECK(first > 0);
+   uint32_t asked = 0;
+   uint32_t next;
+   while ((next = menu_next_icon(&s_menu, tried)) < ITEMS) {
+      WII_CHECK(s_items[next].app && !tried[next]);
+      WII_CHECK(asked >= end - first || (next >= first && next < end));
+      tried[next] = true;
+      asked++;
+   }
+   WII_CHECK_U32(asked, 15);
+   open_menu(0);
+   WII_CHECK_U32(menu_next_icon(&s_menu, tried), 0);
+}
+
+/* The longest texts there can be, on every screen: all of it fits in the
+ * console's vertex memory, and no text leaves the picture. */
+WII_TEST(menu_draws_the_longest_texts_within_the_picture)
+{
+   static vm_canvas_vertex vertices[40000];
+   static char wide[128];
+   static char description[2048];
+   memset(wide, 'W', sizeof(wide) - 1u);
+   memset(description, 'W', sizeof(description) - 1u);
+   open_menu(ITEMS);
+   for (uint32_t i = 0; i < ITEMS; i++) {
+      s_items[i].name = s_items[i].version = s_items[i].author = s_items[i].summary = wide;
+      s_items[i].description = description;
+   }
+   memset(s_menu.status, 'W', sizeof(s_menu.status) - 1u);
+   const menu_images images = { .has_logo = true };
+   static const uint32_t sizes[3][2] = { { 854, 480 }, { 1280, 720 }, { 1920, 1080 } };
+   vm_canvas canvas;
+   vm_canvas_init(&canvas, vertices, 40000);
+   for (unsigned step = 0; step < 4u; step++) {
+      if (step == 1u) {
+         press(MENU_ACCEPT);
+         wait(1.0f, 0);
+      } else if (step == 2u) {
+         static char message[MENU_MESSAGE_SIZE];
+         memset(message, 'W', sizeof(message) - 1u);
+         menu_failed(&s_menu, message);
+         wait(1.0f, 0);
+      } else if (step == 3u) {
+         menu_starting(&s_menu);
+      }
+      for (unsigned size = 0; size < 3u; size++) {
+         const float width = (float) sizes[size][0];
+         const float height = (float) sizes[size][1];
+         vm_canvas_begin(&canvas, &s_font, sizes[size][0], sizes[size][1], MENU_WIDTH,
+                         MENU_HEIGHT);
+         menu_draw(&s_menu, &canvas, &images);
+         WII_CHECK_U32(canvas.dropped, 0);
+         for (uint32_t i = 0; i < canvas.used; i++) {
+            const vm_canvas_vertex *v = &canvas.vertices[i];
+            if (v->u >= 0.5f) { /* text; plain shapes sample 0, 0 */
+               WII_CHECK(v->x >= width * 0.03f && v->x <= width * 0.97f);
+               WII_CHECK(v->y >= 0.0f && v->y <= height);
+            }
+         }
+      }
+   }
+   WII_CHECK_U32(s_menu.line_count, 28); /* 2047 characters, 75 on a line */
+}

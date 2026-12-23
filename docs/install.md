@@ -22,7 +22,7 @@ wiiu/
     launcher.wuhb          "Tucuxi": the menu, start here
     vm_test.wuhb           "Tucuxi VM": runs the program you choose
   vm/
-    console_demo.dol       sample programs (listed as [test] in the menu)
+    console_demo.dol       sample programs (listed after the apps)
     wpad_test.dol
     sd/                    the Wii's own SD card, as Wii programs see it
       apps/
@@ -43,12 +43,17 @@ Open **Tucuxi** from the Wii U Menu. It lists:
 
 - the homebrew apps on the Wii's SD card (`sd:/wiiu/vm/sd/apps`), by the
   name in their `meta.xml`, as the Homebrew Channel shows them;
-- then the `.dol` files in `sd:/wiiu/vm`, marked `[test]`.
+- then the `.dol` files in `sd:/wiiu/vm`.
 
-Choose one with the D-pad of the GamePad or of a paired Wii Remote, and press
-**A**. Tucuxi hands it to **Tucuxi VM**,
-which starts it (this takes a couple of seconds) and comes back to the menu
-when the program exits. **B** rescans the card; **HOME** leaves.
+Choose one with the D-pad of the GamePad or of a paired Wii Remote, or with
+the GamePad's left stick; left and right move five at a time. **A** shows what
+the program says about itself, and **A** again starts it. **+** starts it
+without the details. On the GamePad's touchscreen, tap a program to select it,
+tap it again for its details and tap **Start**; drag to scroll the list.
+**B** goes back, or rescans the card when the list is showing; **HOME** leaves.
+
+Tucuxi hands the program to **Tucuxi VM**, which starts it (this takes a couple
+of seconds) and comes back to the menu when the program exits.
 
 While a program runs, the GamePad is its Wii Remote: D-pad, A, B, X as 1,
 Y as 2, + and −. The left stick is a Nunchuk's, with C on L and Z on ZL, and

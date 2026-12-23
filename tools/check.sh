@@ -15,6 +15,12 @@ cmake -S gxToGx2 -B gxToGx2/build -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build gxToGx2/build
 ctest --test-dir gxToGx2/build --output-on-failure
 
+# The launcher's menu, and the 2D drawing in lib/ it uses.
+cmake -S tools/wiiuprogs/launcher/tests -B tools/wiiuprogs/launcher/tests/build \
+	-DCMAKE_BUILD_TYPE=Debug >/dev/null
+cmake --build tools/wiiuprogs/launcher/tests/build
+ctest --test-dir tools/wiiuprogs/launcher/tests/build --output-on-failure
+
 python3 tools/progress.py --check
 python3 -m unittest discover -s tools/tests
 
