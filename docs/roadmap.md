@@ -21,8 +21,16 @@ written twice.
 | Release | Focus | Ready when |
 |---|---|---|
 | 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | 15 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U |
-| 0.5.0 | To be decided | to be decided |
+| 0.5.0 | Graphics (M1): the GX features still missing | 15 of the 20 features on the [graphics list](graphics.md) are done, and Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
 | Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
+
+### Work for 0.5.0
+
+The [graphics list](graphics.md) has the features, their state and the order of
+work. It comes before retail software because commercial games use nearly all
+of these features, and because the missing ones are in the same code as the
+largest [slow spots for 3D](performance.md#3d-shapes): each is fixed when the
+feature beside it is written.
 
 ### Work for 0.4.0
 
@@ -58,10 +66,10 @@ Two rules keep the releases apart without blocking either:
 | Milestone | Goal | State |
 |---|---|---|
 | [M0 Foundations](#m0-foundations) | Unmodified libogc homebrew runs and draws on a Wii U | done |
-| [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started |
+| [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started; the focus of 0.5.0 |
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | started |
-| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | started; the focus of 0.4.0 |
+| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | started; was the focus of 0.4.0 |
 | [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | planned |
 | [M6 First release](#m6-first-release) | Something people can install and use | started |
 
@@ -79,8 +87,8 @@ the interpreter at 3.98 MIPS on hardware.
 **Goal:** the GX state that almost every real program uses is drawn, not only
 decoded. Texture decoding (all formats), indexed vertices and the TEV/BP
 state shadow exist, and textured TEV drawing works on a Wii U. Culling is
-written but off until checked on a console; logic operations and EFB copies
-used as textures are missing.
+written but off until checked on a console, and full-size colour copies of the
+EFB work as textures. What is missing is on the [graphics list](graphics.md).
 
 **Exit criterion:** `gx_libogc_textured` (indexed geometry, an RGB5A3 and a
 palette texture, `GX_MODULATE`, blending, depth test) renders on a Wii U and

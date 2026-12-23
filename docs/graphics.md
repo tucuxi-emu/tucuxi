@@ -1,0 +1,99 @@
+# Graphics list for 0.5.0
+
+The parts of the Wii's graphics chip (GX) that Tucuxi does not draw yet, and
+what 0.5.0 is measured against (see the [roadmap](roadmap.md#release-plan)).
+
+**0.5.0 is ready when at least 15 of these 20 are Done, and
+Neverball, SuperTux Wii and ClassiCube show a correct picture on a retail
+Wii U.** The three programs are judged on the picture, not on speed.
+
+## States
+
+| State | Meaning |
+|---|---|
+| Done | A test program shows the expected picture on a Wii U, and the part has host tests |
+| Written | The code exists but is off, or has not been checked on a Wii U |
+| Missing | Ignored, or drawn as something simpler |
+
+## The list
+
+"Seen in" comes from the [count below](#which-programs-use-them).
+
+| # | Feature | State | What happens now | Seen in |
+|---|---|---|---|---|
+| | **Shapes and colour** | | | |
+| 1 | Culling (hiding the backs of shapes) | Written | Off until the `gx_cull` fixture has run on a Wii U: both sides are drawn | Neverball |
+| 2 | Colour from a register instead of the vertex | Missing | Vertex colour, or white without one | Neverball |
+| 3 | Lighting: 8 lights, ambient, falloff, spotlights | Missing | As above | Neverball |
+| 4 | Second colour channel | Missing | Reads as zero | Neverball |
+| 5 | Line and point sizes | Missing | Always one pixel | Neverball |
+| | **Textures** | | | |
+| 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Made from the largest version | Neverball |
+| 7 | LOD bias and anisotropic filtering | Missing | Ignored | - |
+| 8 | Texture coordinates from lights and colours (emboss, toon shading) | Missing | A constant | - |
+| 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |
+| | **Pixels** | | | |
+| 10 | Scissor box and offset | Missing | Nothing is cut off, except at the edge of the picture | 240p Test Suite, Wii-Tac-Toe |
+| 11 | Logic operations | Missing | Drawn without blending | - |
+| 12 | Fog | Missing | Ignored | - |
+| 13 | Depth from a texture (Z textures) | Missing | Ignored | Neverball |
+| 14 | Fixed destination alpha | Missing | Ignored | - |
+| 15 | Framebuffer formats without alpha, or with less colour | Missing | Always 8 bits each of red, green, blue and alpha | - |
+| | **Copies of the picture** | | | |
+| 16 | Half-size copies | Missing | The copy is skipped | ASCII Odyssey |
+| 17 | Greyscale (intensity) copies | Missing | The copy is skipped | - |
+| 18 | Depth copies (shadows) | Missing | The copy is skipped | - |
+| 19 | Copies written to guest memory | Missing | Usable as textures only; the program cannot read them | - |
+| 20 | Reading and writing single pixels (EFB peek and poke) | Missing | Not modelled | - |
+
+## Order of work
+
+1. **Culling** (1). Run `gx_cull` on a Wii U; turning culling on is then a
+   small change.
+2. **Colour and lighting** (2, 3, 4), then **sizes** (5). These change the
+   code that handles every vertex, which is also the largest
+   [slow spot for 3D](performance.md#3d-shapes): do the direct vertex loops
+   and the once-per-draw matrices in the same work. ClassiCube needs that
+   most.
+3. **Scissor** (10) and **mipmaps** (6).
+4. **Copies** (16, 17, 18), with the
+   [texture slow spots](performance.md#textures).
+5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was
+   seen to use most of them, but retail games do.
+
+Before the first of these, count `dropped_draws` in `vm_test.txt`, so that a
+shape lost because a frame is full is not mistaken for a missing feature.
+
+SuperTux Wii has to run first: it stops after a few frames on the host VM, for
+an unknown reason.
+
+## How each part is tested
+
+- Host tests for the decoded state and the values or shader made from it.
+- A small program in `tools/wiiprogs/` that draws the feature beside a plain
+  shape, so that a wrong result is easy to see. Related features can share a
+  program. The expected picture is recorded in
+  [hardware testing](hardware-testing.md).
+- A run on a Wii U. Only that makes a part Done.
+
+## Which programs use them
+
+Counted on 2026-12-22 by running 14 programs on the host VM with the network
+off, for up to 75 seconds each and with A pressed four times. For each draw a
+temporary build looked at the GX registers. A run this short does not reach
+every screen, so "-" means "not seen", not "not used".
+
+- **Neverball** uses most: 98% of its draws are culled, 94% use mipmaps, and
+  20% are lit, which hold 85% of its vertices.
+- **ASCII Odyssey** makes a half-size copy in every frame.
+- **240p Test Suite** and **Wii-Tac-Toe** set a scissor box smaller than the
+  picture. Both looked right on a Wii U without it.
+- **CavEX**, no longer on the homebrew list, uses culling and scissor.
+- **BounceWii, Terri-Fried, OpenHCL, Flapwii Bird, Wii Static, Tetwiis and
+  GRRLIB Examples** used none of the 20 as far as they ran.
+- **SuperTux Wii** stopped after five draws, and **ClassiCube** drew nothing
+  with GX because the test copy lacks its downloaded resources. Neither is
+  measured.
+
+No draw was dropped in any of these runs. The most draws in one frame were
+about 250 of the 512 a frame can hold, in Neverball.

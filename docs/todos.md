@@ -467,6 +467,8 @@ IOS services, REL loading, disc boot and recompiler speed are still open.
 
 ## Recommended next action
 
-0.4.0 is released. Choose what 0.5.0 is about ([roadmap](roadmap.md#release-plan)).
+0.4.0 is released. 0.5.0 is about graphics: work through the
+[graphics list](graphics.md), starting with a run of the `gx_cull` fixture on a
+Wii U so that culling can be turned on.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.
