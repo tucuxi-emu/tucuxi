@@ -12,6 +12,10 @@ semantic versioning.
   switched off, which programs use them and the goal for 0.5.0.
 - `tucuxi_ui` in `lib/`: 2D shapes, images and text for menus, drawn with GX2
   (ADR 0018).
+- Launcher: each app shows how well it runs (Runs, Boots, Broken or Untested)
+  and its speed, from <https://compat.tucuxi-emu.app>. The details add the
+  tested Tucuxi version and notes. The list is downloaded when the menu opens
+  and kept on the SD card for use without a network.
 
 ### Changed
 

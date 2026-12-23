@@ -297,25 +297,50 @@ WII_TEST(menu_loads_the_icons_on_the_screen_first)
    WII_CHECK_U32(menu_next_icon(&s_menu, tried), 0);
 }
 
+/* The ratings can arrive while the details are open. */
+WII_TEST(menu_wraps_a_changed_description_again)
+{
+   static vm_canvas_vertex vertices[48000];
+   static char description[64] = "short";
+   vm_canvas canvas;
+   const menu_images images = { .has_logo = false };
+   open_menu(ITEMS);
+   s_items[0].description = description;
+   press(MENU_ACCEPT);
+   vm_canvas_init(&canvas, vertices, 48000);
+   vm_canvas_begin(&canvas, &s_font, 1280, 720, MENU_WIDTH, MENU_HEIGHT);
+   menu_draw(&s_menu, &canvas, &images);
+   WII_CHECK_U32(s_menu.line_count, 1);
+   strcpy(description, "now\nin\nthree"); /* the same pointer */
+   menu_items_changed(&s_menu);
+   vm_canvas_begin(&canvas, &s_font, 1280, 720, MENU_WIDTH, MENU_HEIGHT);
+   menu_draw(&s_menu, &canvas, &images);
+   WII_CHECK_U32(s_menu.line_count, 3);
+}
+
 /* The longest texts there can be, on every screen: all of it fits in the
  * console's vertex memory, and no text leaves the picture. */
 WII_TEST(menu_draws_the_longest_texts_within_the_picture)
 {
-   static vm_canvas_vertex vertices[40000];
+   static vm_canvas_vertex vertices[48000];
    static char wide[128];
    static char description[2048];
    memset(wide, 'W', sizeof(wide) - 1u);
    memset(description, 'W', sizeof(description) - 1u);
+   static compat_entry rating = { .status = COMPAT_UNTESTED };
+   memset(rating.speed, 'W', sizeof(rating.speed) - 1u);
+   memset(rating.build, 'W', sizeof(rating.build) - 1u);
    open_menu(ITEMS);
    for (uint32_t i = 0; i < ITEMS; i++) {
       s_items[i].name = s_items[i].version = s_items[i].author = s_items[i].summary = wide;
       s_items[i].description = description;
+      s_items[i].rating = &rating;
    }
    memset(s_menu.status, 'W', sizeof(s_menu.status) - 1u);
    const menu_images images = { .has_logo = true };
    static const uint32_t sizes[3][2] = { { 854, 480 }, { 1280, 720 }, { 1920, 1080 } };
    vm_canvas canvas;
-   vm_canvas_init(&canvas, vertices, 40000);
+   vm_canvas_init(&canvas, vertices, 48000);
    for (unsigned step = 0; step < 4u; step++) {
       if (step == 1u) {
          press(MENU_ACCEPT);

@@ -38,6 +38,7 @@
 #include <whb/proc.h>
 #include <whb/sdcard.h>
 
+#include "compat_loader.h"
 #include "icon_loader.h"
 #include "menu.h"
 #include "vm/canvas_gx2.h"
@@ -71,8 +72,8 @@ _Static_assert(LAUNCHER_ICONS_TOP + (LAUNCHER_MAX_PROGRAMS + LAUNCHER_ICON_COLUM
                                        LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y <=
                   LAUNCHER_IMAGE_HEIGHT,
                "every app's icon has a place in the image texture");
-/** Vertices for one screen; the busiest preview uses about 26000. */
-#define LAUNCHER_VERTICES 40000u
+/** Vertices for one screen; the busiest preview uses about 31000. */
+#define LAUNCHER_VERTICES 48000u
 /** The Tucuxi icon, in the bundle's content folder. */
 #define LAUNCHER_LOGO "/vol/content/icon.png"
 
@@ -115,6 +116,13 @@ static bool s_icon_tried[2u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
+/** How well the apps run: the list in use, and what each app's details say
+ * with it (the result's notes, then the app's own description). */
+static compat_loader s_compat;
+static const compat_list *s_ratings;
+static char s_descriptions[LAUNCHER_MAX_PROGRAMS]
+                          [sizeof(((compat_entry *) 0)->notes) + 64u +
+                           sizeof(((wii_homebrew_app *) 0)->meta.long_description)];
 static menu s_menu;
 /** DOL file names found in LAUNCHER_DIR, before they join s_programs. */
 static char s_files[LAUNCHER_MAX_PROGRAMS][LAUNCHER_NAME_SIZE];
@@ -357,6 +365,61 @@ scan_programs(void)
    log_line("scan: apps=%u files=%u truncated=%d", s_app_count, file_count, truncated ? 1 : 0);
 }
 
+/* Give each app its rating, once there is a list. Loose DOLs get none: only
+ * the file's name is known. */
+static void
+rate_programs(void)
+{
+   static const compat_entry untested = { .status = COMPAT_UNTESTED };
+   if (!s_ratings) {
+      return;
+   }
+   for (uint32_t i = 0; i < s_program_count; i++) {
+      const int app = s_programs[i].app;
+      if (app < 0) {
+         continue;
+      }
+      const wii_homebrew_app *found = &s_apps[app];
+      const compat_entry *entry = compat_find(s_ratings, found->folder, found->meta.name);
+      const char *text = found->meta.long_description[0] != '\0'
+                            ? found->meta.long_description
+                            : found->meta.short_description;
+      s_items[i].rating = entry ? entry : &untested;
+      s_items[i].description = found->meta.long_description;
+      if (entry && entry->notes[0] != '\0') {
+         snprintf(s_descriptions[app], sizeof(s_descriptions[app]), "In Tucuxi: %s%s%s",
+                  entry->notes, text[0] != '\0' ? "\n\n" : "", text);
+         s_items[i].description = s_descriptions[app];
+      }
+   }
+   menu_items_changed(&s_menu);
+}
+
+/* Take the compatibility list when the loader has it: first the copy from
+ * the SD card, then the current one from the site. */
+static void
+load_ratings(void)
+{
+   static bool cached_seen;
+   static bool downloaded_seen;
+   if (!cached_seen && compat_result_ready(&s_compat.cached)) {
+      cached_seen = true;
+      log_line("ratings: SD card copy: %s", s_compat.cached.message);
+      if (s_compat.cached.loaded) {
+         s_ratings = &s_compat.cached.list;
+         rate_programs();
+      }
+   }
+   if (!downloaded_seen && compat_result_ready(&s_compat.downloaded)) {
+      downloaded_seen = true;
+      log_line("ratings: download: %s", s_compat.downloaded.message);
+      if (s_compat.downloaded.loaded) {
+         s_ratings = &s_compat.downloaded.list;
+         rate_programs();
+      }
+   }
+}
+
 /* Scan, and show the result with the same program selected as before. */
 static void
 rescan(void)
@@ -367,6 +430,7 @@ rescan(void)
       snprintf(selected, sizeof(selected), "%s", s_menu.items[s_menu.selected].location);
    }
    scan_programs();
+   rate_programs();
    menu_set_items(&s_menu, s_items, s_program_count, selected);
 }
 
@@ -634,6 +698,7 @@ menu_loop(void)
          break;
       }
       load_icons();
+      load_ratings();
       draw_menu();
    }
 }
@@ -668,13 +733,20 @@ main(void)
       if (!icon_loader_start(&s_loader)) {
          log_line("boot: no icon thread"); /* the menu shows its own tiles */
       }
+      char path[LAUNCHER_PATH_SIZE];
+      snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), COMPAT_CACHE_FILE);
+      if (!compat_loader_start(&s_compat, path)) {
+         log_line("boot: no ratings thread");
+      }
    }
 
    KPADInit();
    menu_loop();
    KPADShutdown();
    log_line("exit: Wii Remotes released");
-   icon_loader_stop(&s_loader); /* before the card it reads goes away */
+   compat_loader_stop(&s_compat); /* both before the card goes away */
+   log_line("exit: ratings thread ended");
+   icon_loader_stop(&s_loader);
    log_line("exit: icon thread ended");
    screen_teardown();
 

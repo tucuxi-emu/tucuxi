@@ -16,6 +16,8 @@ endif()
 set(GXTOGX2_DIR "${CMAKE_CURRENT_BINARY_DIR}/no-gxtogx2")
 
 add_executable(${PROJECT_NAME}
+	source/compat.c
+	source/compat_loader.c
 	source/icon_loader.c
 	source/main.c
 	source/menu.c
@@ -27,11 +29,27 @@ add_executable(${PROJECT_NAME}
 add_subdirectory(${LIB_DIR} ${CMAKE_CURRENT_BINARY_DIR}/lib)
 target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm tucuxi_ui)
 
+# The compatibility list comes over HTTPS.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(CURL REQUIRED libcurl)
+target_include_directories(${PROJECT_NAME} PRIVATE ${CURL_INCLUDE_DIRS})
+target_link_directories(${PROJECT_NAME} PRIVATE ${CURL_LIBRARY_DIRS})
+target_link_libraries(${PROJECT_NAME} PRIVATE ${CURL_LIBRARIES})
+
 wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 
-# The menu shows the Tucuxi icon too: /vol/content/icon.png.
-dkp_add_asset_target(${PROJECT_NAME}_content ${CMAKE_CURRENT_SOURCE_DIR}/../meta)
+# /vol/content: the Tucuxi icon, which the menu shows too, and the
+# certificate authorities a web site is checked against. Those come from the
+# build image's ca-certificates (Mozilla's list), so they are as new as it is.
+set(CERTIFICATES /etc/ssl/certs/ca-certificates.crt)
+if(NOT EXISTS ${CERTIFICATES})
+	message(FATAL_ERROR "${CERTIFICATES} not found: build in the project's container")
+endif()
+set(CONTENT_DIR ${CMAKE_CURRENT_BINARY_DIR}/content)
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png ${CONTENT_DIR}/icon.png COPYONLY)
+configure_file(${CERTIFICATES} ${CONTENT_DIR}/cacert.pem COPYONLY)
+dkp_add_asset_target(${PROJECT_NAME}_content ${CONTENT_DIR})
 wut_create_wuhb(${PROJECT_NAME}
 	NAME       "Tucuxi"
 	ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png

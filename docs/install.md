@@ -53,7 +53,24 @@ tap it again for its details and tap **Start**; drag to scroll the list.
 **B** goes back, or rescans the card when the list is showing; **HOME** leaves.
 
 This is the graphical menu, which is newer than 0.4.0. The 0.4.0 menu is a text
-list: choose with the D-pad, **A** starts the program at once, **B** rescans.
+list: choose with the D-pad, **A** starts the program at once, **B** rescans,
+and has none of the labels below.
+
+Each app has a label that says how well it runs in Tucuxi, with its speed when
+that was measured:
+
+| Label | Meaning |
+|---|---|
+| Runs | Starts and can be used |
+| Boots | Shows or plays something, but cannot be used |
+| Broken | Crashes, hangs or shows nothing useful |
+| Untested | Nobody has reported a result |
+
+The results come from <https://compat.tucuxi-emu.app>. The menu downloads the
+list each time it opens, if the Wii U is online, and keeps a copy in
+`sd:/wiiu/vm/compat.json` for when it is not. It sends nothing about you or
+your apps, but the site sees the request, as with any web page. Without a list
+there are no labels, and everything else works.
 
 Tucuxi hands the program to **Tucuxi VM**, which starts it (this takes a couple
 of seconds) and comes back to the menu when the program exits.

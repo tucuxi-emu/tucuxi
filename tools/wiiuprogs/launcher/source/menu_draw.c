@@ -244,15 +244,42 @@ draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scal
                   code < 0x80u ? &capital : item->name, code < 0x80u ? 1u : length);
 }
 
+/* How well an app runs: a coloured label with its middle at (x, y). The word
+ * says it too, so the colours need not be told apart. */
+static void
+draw_rating(vm_canvas *canvas, const compat_entry *rating, float x, float y)
+{
+   static const uint32_t colors[] = { 0x4B6F7Du, 0xB23A3Au, 0x9A5B00u, 0x1C7F4Eu };
+   const vm_text_style style = { 20.0f, true };
+   const uint32_t color = colors[rating->status];
+   const vm_area shape = { x - MENU_RATING_WIDTH * 0.5f, y - 15.0f, MENU_RATING_WIDTH, 30.0f };
+   vm_canvas_round_rect(canvas, &shape, 15.0f, 0.0f, vm_color_hex(color, 1.0f),
+                        vm_color_hex(color, 1.0f));
+   vm_canvas_round_frame(canvas, &shape, 15.0f, 1.5f, vm_color_hex(0xFFFFFFu, 0.35f));
+   vm_canvas_text(canvas, x, centred(y, style), style, VM_TEXT_CENTER,
+                  vm_color_hex(0xFFFFFFu, 1.0f), compat_status_name(rating->status), SIZE_MAX);
+}
+
 static void
 draw_row(vm_canvas *canvas, const menu_item *item, float y, bool selected)
 {
    const float middle = y + MENU_ROW_HEIGHT * 0.5f;
-   const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH - 28.0f;
+   float right = MENU_ROW_LEFT + MENU_ROW_WIDTH - 28.0f;
    const float text_x = MENU_ROW_LEFT + 200.0f;
    const vm_color strong = selected ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f);
    const vm_color soft = selected ? vm_color_hex(INK_SOFT, 1.0f) : vm_color_hex(SOFT_TEXT, 1.0f);
    draw_icon(canvas, item, MENU_ROW_LEFT + 18.0f, middle - 30.0f, 1.25f);
+
+   if (item->rating) {
+      const float x = MENU_ROW_LEFT + MENU_ROW_WIDTH - 20.0f - MENU_RATING_WIDTH * 0.5f;
+      const bool speed = item->rating->speed[0] != '\0';
+      draw_rating(canvas, item->rating, x, speed ? y + 29.0f : middle);
+      if (speed) {
+         vm_canvas_text_fit(canvas, x, y + 68.0f, s_small, VM_TEXT_CENTER, soft,
+                            item->rating->speed, MENU_RATING_WIDTH);
+      }
+      right -= MENU_RATING_WIDTH + 20.0f;
+   }
 
    /* Alone on the row, the name goes in the middle. */
    const bool alone = item->summary[0] == '\0' && item->author[0] == '\0';
@@ -483,8 +510,27 @@ draw_details(vm_canvas *canvas, menu *menu)
       snprintf(line, sizeof(line), "by %s", item->author);
       vm_canvas_text_fit(canvas, x, 194.0f, s_body, VM_TEXT_LEFT, soft, line, right - x);
    }
-   vm_canvas_text_fit(canvas, left, 248.0f, s_small, VM_TEXT_LEFT, vm_color_hex(0x8CC3CFu, 1.0f),
-                      item->location, menu_description.width);
+   float location_right = right;
+   if (item->rating) {
+      const compat_entry *rating = item->rating;
+      line[0] = '\0';
+      if (rating->speed[0] != '\0') {
+         snprintf(line, sizeof(line), "%s speed", rating->speed);
+      }
+      if (rating->build[0] != '\0') {
+         const size_t used = strlen(line);
+         snprintf(line + used, sizeof(line) - used, "%sTucuxi %s", used > 0 ? ", " : "",
+                  rating->build);
+      }
+      if (line[0] != '\0') {
+         location_right -= 14.0f + vm_canvas_text_fit(canvas, right, 246.0f, s_small,
+                                                      VM_TEXT_RIGHT, soft, line, 360.0f);
+      }
+      draw_rating(canvas, rating, location_right - MENU_RATING_WIDTH * 0.5f, 238.0f);
+      location_right -= MENU_RATING_WIDTH + 24.0f;
+   }
+   vm_canvas_text_fit(canvas, left, 246.0f, s_small, VM_TEXT_LEFT, vm_color_hex(0x8CC3CFu, 1.0f),
+                      item->location, location_right - left);
    const vm_area divider = { left, 264.0f, menu_description.width, 2.0f };
    vm_canvas_rect(canvas, &divider, vm_color_hex(0x5FB4C4u, 0.6f), vm_color_hex(0x5FB4C4u, 0.1f),
                   vm_color_hex(0x5FB4C4u, 0.6f), vm_color_hex(0x5FB4C4u, 0.1f));

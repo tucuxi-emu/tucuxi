@@ -13,6 +13,7 @@ set(CMAKE_C_EXTENSIONS OFF)
 set(LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../lib")
 
 add_library(menu_host STATIC
+	../source/compat.c
 	../source/menu.c
 	../source/menu_draw.c
 	${LIB_DIR}/source/canvas.c
@@ -26,7 +27,7 @@ enable_testing()
 
 # The test runner is cpu/'s.
 set(RUNNER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../cpu/tests")
-add_executable(launcher_tests ${RUNNER_DIR}/test_main.c test_menu.c test_canvas.c)
+add_executable(launcher_tests ${RUNNER_DIR}/test_main.c test_compat.c test_menu.c test_canvas.c)
 target_include_directories(launcher_tests PRIVATE ${RUNNER_DIR})
 target_link_libraries(launcher_tests PRIVATE menu_host)
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Werror)
