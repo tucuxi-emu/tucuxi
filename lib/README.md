@@ -29,8 +29,12 @@ first user.
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |
 | `include/vm/recomp.h` | `vm_recomp`: the block cache and dispatcher; compiles a guest block on first use and calls it from the codegen area |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes, or the GamePad through a `wii/pad_map.h` mapping, into the guest's `wii_wpad` model |
+| `include/vm/canvas.h` | `vm_canvas` (in `tucuxi_ui`): a list of 2D shapes, images and text for menus, laid out in the program's own units; portable |
+| `include/vm/canvas_gx2.h` | `vm_canvas_gx2` (in `tucuxi_ui`): draws canvases with GX2, with one shader compiled by CafeGLSL at start |
+| `include/vm/font.h`, `include/vm/ttf.h` | `vm_font` and `vm_ttf` (in `tucuxi_ui`): UTF-8, measuring, cutting and wrapping text; glyphs of a TrueType font drawn by FreeType as they are needed; portable |
+| `include/vm/png.h` | `vm_png_fit` (in `tucuxi_ui`): an untrusted PNG, within limits, fitted into a small RGBA picture; portable |
 | `source/*.c` | The implementations, one per header |
-| `CMakeLists.txt` | The static libraries: `tucuxi_wii` (the portable VM from `cpu/src`, compiled for the Wii U), `tucuxi_vm` (this directory, linking `tucuxi_wii`) and `tucuxi_vm_gx` (the GX path, when gxToGx2 is present) |
+| `CMakeLists.txt` | The static libraries: `tucuxi_wii` (the portable VM from `cpu/src`, compiled for the Wii U), `tucuxi_vm` (this directory, linking `tucuxi_wii`), `tucuxi_vm_gx` (the GX path, when gxToGx2 is present) and `tucuxi_ui` (2D drawing for menus, when CafeGLSL, FreeType and libpng are present; without the VM or gxToGx2) |
 
 ## Using it
 
@@ -137,6 +141,14 @@ another version replaces the file and recompiles its shader IDs, and a
 cut-short tail is cut off. Measured on a Wii U: 58 shaders load in 55-59 ms
 when the card is warm and about 550 ms on a cold start, against about
 3.5 s to compile them.
+
+### 2D drawing
+
+`tucuxi_ui` is for menus. Describe a picture with `vm_canvas_*` once for each
+screen, in units of your choice, then draw it with `vm_canvas_gx2_draw()`
+between WHBGfx's begin and finish calls. Its portable parts (`canvas.c`,
+`font.c`, `ttf.c`, `png.c`) also build on the host:
+`tools/wiiuprogs/launcher/tests` tests them and draws previews. See ADR 0018.
 
 ## Conventions
 
