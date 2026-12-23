@@ -17,7 +17,7 @@ semantic versioning once there is a release to version.
   the TV and the GamePad. Rows show each app's icon, name, version, author and
   short description; A opens the details with the long description, where A
   starts the app, and + starts it from the list. The left stick, held buttons
-  and the GamePad's touchscreen work too. Not yet tried on a Wii U.
+  and the GamePad's touchscreen work too. Runs on a Wii U.
 
 ## [0.4.0] - 2026-12-22 (preview)
 

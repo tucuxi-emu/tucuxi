@@ -1,6 +1,6 @@
 # 0018: The menu is drawn with GX2, from code that also runs on the host
 
-Status: proposed. Not yet tried on a Wii U. Supersedes the parts of ADR 0008
+Status: accepted; runs on a Wii U (2026-12-23). Supersedes the parts of ADR 0008
 and ADR 0013 that have the launcher draw text with OSScreen and never touch
 GX2.
 

@@ -22,7 +22,7 @@ proposed, accepted, superseded, rejected.
 | [0015](0015-homebrew-dsp-mixers.md) | Homebrew sound programs are carried out, not run | accepted |
 | [0016](0016-gx-decoding-on-another-core.md) | Decoding the guest's GX commands on another core | proposed |
 | [0017](0017-settings-file.md) | Settings are an INI file that people edit | accepted |
-| [0018](0018-menu-drawn-with-gx2.md) | The menu is drawn with GX2, from code that also runs on the host | proposed |
+| [0018](0018-menu-drawn-with-gx2.md) | The menu is drawn with GX2, from code that also runs on the host | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the
