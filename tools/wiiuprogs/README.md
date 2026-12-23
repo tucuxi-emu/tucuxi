@@ -21,8 +21,8 @@ or Cemu.
   and rounding modes and compares results and FPSCR with the interpreter.
 - `vm_test` — Phase 2 VM host: maps guest RAM, loads a DOL from SD and runs the
   interpreter on hardware.
-- `launcher` — picks a DOL from `sd:/wiiu/vm` with the GamePad and runs it on the
-  shared VM library (issue #26, ADR 0009).
+- `launcher` — the Tucuxi menu: lists apps and DOLs on the SD card and hands the
+  chosen one to `vm_test` (issue #26, ADR 0013 and 0018).
 
 Each program has its own `build.sh` and README. Keep these programs small: they
 exist to prove a layer works before the `gxToGx2` translation layer depends on it.

@@ -438,7 +438,9 @@ metadata and receive input without falling back to stubs.
       (`sd:/wiiu/vm/launch.txt`), which comes back to the menu when the
       program stops. The GamePad or a Wii Remote works the menu (checked on
       a Wii U, 2026-12-22). Not yet: subfolders, ELF/REL, recent
-      programs, per-program settings, disc images and a graphical menu.
+      programs, per-program settings and disc images. The menu is drawn with
+      GX2 (ADR 0018: icons, details, touch); its look and input are tested on
+      the host, but it has not yet run on a Wii U.
 - [ ] Hardware test-kit batching so one trip covers several milestones.
 - [x] CI coverage for GX: gxToGx2 is part of the repository, so CI builds and
       tests it and builds the graphics `vm_test`.
