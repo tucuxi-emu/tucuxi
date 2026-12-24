@@ -1,7 +1,8 @@
 # Releases
 
 Release notes, one file per version: [0.1.0](0.1.0.md), [0.2.0](0.2.0.md),
-[0.2.1](0.2.1.md), [0.3.0](0.3.0.md), [0.4.0](0.4.0.md).
+[0.2.1](0.2.1.md), [0.3.0](0.3.0.md), [0.4.0](0.4.0.md). 0.1.1 only repaired
+0.1.0's source code and has no file of its own.
 
 ## The release package
 
@@ -21,7 +22,7 @@ straight onto the SD card's root and merge with what is there:
 ```
 wiiu/apps/launcher.wuhb                  "Tucuxi", the menu (ADR 0013)
 wiiu/apps/vm_test.wuhb                   "Tucuxi VM", the VM host
-wiiu/vm/console_demo.dol                 sample programs ([test] entries)
+wiiu/vm/console_demo.dol                 sample programs
 wiiu/vm/wpad_test.dol
 wiiu/vm/sd/apps/libreshop/               LibreShop (official release)
 wiiu/vm/docs/README.md                   docs/install.md
@@ -45,12 +46,12 @@ The two `.wuhb` files must keep their names: the launcher starts
 ## Building it
 
 ```sh
-tools/release/package.sh 0.3.0
+tools/release/package.sh 0.4.0
 ```
 
-The script builds `vm_test` (with the recompiler, as releases have been
-since 0.2.0; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
-sample programs in the pinned devkitPro image, downloads LibreShop's
+The script builds `vm_test` (with the recompiler, as in every
+release; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
+sample programs in the pinned build image, downloads LibreShop's
 official release and its source and checks both against the SHA-256
 hashes in the script, assembles the tree under `build-release/` and packs
 it. Packing runs on the host and needs `tar`, `zip`, `unzip`, `curl` and

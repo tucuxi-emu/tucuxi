@@ -2,15 +2,13 @@
 
 GX-to-GX2 translation layer for Tucuxi.
 
-Status: a libogc GX triangle goes all the way from the guest to GX2. Capture,
-decoding, the XF position transform and frame building are host-tested; the
-fixed-shader GX2 renderer builds for the Wii U and is used by the parent's
-`vm_test`. Indexed vertex attributes resolve through a caller-supplied memory
-callback, GX textures decode to RGBA8 and the BP texture/TEV/blend state is
-shadowed, all host-tested; none of that reaches GX2 yet. TEV lowering and
-EFB copies other than to colour textures at full size are still to come.
+Status: homebrew's textured 2D and 3D graphics draw through it on a Wii U.
+Capture, decoding, transform, texture decoding, TEV shader generation and frame
+building are host-tested; the GX2 renderer builds only for the Wii U.
 
-The design and phased plan are in [`docs/phase4-gx2.md`](../docs/phase4-gx2.md).
+What is missing is on the [graphics list](../docs/graphics.md). The state of the
+whole path and the original plan are in
+[`docs/phase4-gx2.md`](../docs/phase4-gx2.md).
 
 ## Responsibility
 
@@ -19,20 +17,15 @@ This module owns:
 - GX FIFO and display-list capture;
 - GX CP/XF/BP state decoding;
 - vertex descriptor and attribute conversion;
-- TEV-to-Latte pixel shader lowering;
+- TEV-to-GLSL pixel shader generation;
 - GX texture/palette conversion and caching;
 - GX2 draw and render-state emission;
 - EFB-to-scan-buffer presentation.
 
 It does not own the guest CPU, IOS, or the virtual memory implementation. It
-consumes immutable snapshots from the VM and runs its GX2 context on the
-renderer core described in `docs/decisions/0002-core-allocation.md`.
-
-## First milestone
-
-Capture a libogc GX triangle, normalize the command stream, and replay it
-through GX2 with a fixed vertex/pixel shader. No retail content or generic TEV
-support is required for that milestone.
+consumes immutable snapshots from the VM. Its renderer runs on the thread that owns
+GX2 ([ADR 0007](../docs/decisions/0007-guest-on-core-2.md)), and its decoder may run
+on another ([ADR 0016](../docs/decisions/0016-gx-decoding-on-another-core.md)).
 
 ## What builds today
 
@@ -50,15 +43,18 @@ C99 toolchain:
 
 - `include/gx/capture.h` — capture of commands written through the write-gather
   pipe at `0xCC008000`. The pipe is a byte stream: 8-, 16- and 32-bit writes
-  append their bytes in order, which is how libogc emits commands. `gx_mmio` is the Broadway MMIO hook that feeds a
-  caller-owned buffer and answers command processor reads; `gx_fifo_capture_drain`
+  append their bytes in order, which is how libogc emits commands. `gx_mmio` is
+  the Broadway MMIO hook that feeds a caller-owned buffer and answers command processor reads; `gx_fifo_capture_drain`
   decodes complete commands and keeps a partial one until it finishes. `gx_trace`
   is a decoder that only counts commands by class, for command dumps.
 
+- `include/gx/ring.h` — the byte ring that carries captured commands to a decoder
+  on another thread.
+
 - `include/gx/vertex.h` — converts one raw vertex's directly supplied attributes
   (matrix indices, position, normal/tangent/binormal, colors, texture
-  coordinates) into normalized floats, applying fixed-point shifts and color
-  encodings. `gx_vertex_decode_indexed` also resolves indexed attributes
+  coordinates) into normalized floats, applying fixed-point shifts (6 and 14 bits
+  for s8 and s16 normals) and color encodings. `gx_vertex_decode_indexed` also resolves indexed attributes
   (8/16-bit indices, index-3 normals) through a `gx_memory_read` callback, so
   the library itself never touches guest memory.
 
@@ -86,7 +82,8 @@ C99 toolchain:
 - `include/gx/draw.h` — frames: a builder on the decoder that decodes every
   primitive with `gx_vertex_decode`, transforms it, generates its texture
   coordinates, and appends it to a shared clip-space vertex pool, one draw per
-  GX primitive. Each draw names a `gx_draw_state` decoded from the BP shadow
+  GX primitive, except that consecutive lists (quads, triangles, lines or points)
+  with the same state are joined. Each draw names a `gx_draw_state` decoded from the BP shadow
   (TEV stages, the texture maps they sample, TEV registers, swap tables,
   blend, depth, alpha test, cull); consecutive draws with equal state share
   one. With `gx_frame_builder_set_memory` it resolves indexed attributes.
@@ -104,19 +101,31 @@ C99 toolchain:
   shader ID layout, generator and compiler, with each entry's source and a
   CRC-32; its reader stops cleanly at a cut-short or corrupt tail.
 
+- `include/gx/tev_glsl.h` — writes the pixel shader for a shader ID as GLSL with
+  integer arithmetic, and the pass-through vertex shaders.
+
 - `include/gx/texture_image.h`, `texture_cache.h` — the identity of a GX
   image (address, size, format, palette; not the sampler), the mip chain it
   can have and how many levels its LOD range asks for, and the cache of
   images the renderer holds across frames, with LRU replacement.
   `gx_frame_textures_build_cached()` skips decoding images already held.
 
+- `include/gx/frame_textures.h`, `efb_textures.h` — the textures a frame's draws
+  sample, decoded for the renderer, and the ones the guest makes by copying the
+  EFB (ADR 0010).
+
+- `include/gx/arena.h`, `screen.h` — where textures go in the renderer's memory,
+  and where the guest's 4:3 picture goes on a screen.
+
 - `include/gx/cull.h` — GX's GEN_MODE cull mode to GX2's rasterizer state.
   The front face is a compile-time constant fixed by a hardware test; until
   then culling is off.
 
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
-  frame with a fixed position/colour shader, the EFB shown 4:3 in each render
-  target; keeps its textures across frames and generates mips on upload.
+  frame with its TEV shaders, or a fixed position/colour shader until they are
+  compiled, with textures, depth test, blending and alpha test, 4:3 on each screen;
+  keeps its textures across frames. It uploads only the largest level of a texture;
+  smaller ones need the GX2 surface's mip memory and offsets, which it does not set.
 
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
@@ -144,9 +153,7 @@ XF loads from guest memory into this decoder.
 
 ## Not implemented yet
 
-- lighting and TEV lowering beyond GLSL generation (see the parent's ADR
-  0004), and culling until its front face is fixed on hardware (`gx/cull.h`,
-  `tools/wiiprogs/gx_cull`);
-- scissor and the remaining BP raster registers;
-- normal scaling (direct and indexed normals are left unscaled);
-- Half-size, intensity and depth EFB copies, and the real XFB size.
+See the [graphics list](../docs/graphics.md). The largest parts are lighting,
+scissor, the program's own mipmaps, and half-size, intensity and depth EFB copies.
+Culling is written but off until its front face is fixed on hardware (`gx/cull.h`,
+`tools/wiiprogs/gx_cull`).

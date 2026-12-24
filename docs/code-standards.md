@@ -19,8 +19,10 @@ it.
 
 ## Language and portability
 
-- `cpu/` is C99, no compiler-specific extensions except the endian builtins in
-  `wii/types.h`, which are wrapped and documented.
+- `cpu/` and `gxToGx2/` are C99. The compiler extensions in use are
+  GCC's and Clang's byte-swap, `memcpy` and `__atomic` builtins and the `aligned`
+  attribute; avoid adding others. The renderer,
+  `gxToGx2/src/render/gx2_renderer.c`, also needs wut.
 - Wii U programs use C99/C++ where wut requires it; keep C++ to the minimum.
 - Do not depend on host `char` signedness, struct padding or unaligned access.
   Use the accessors in `wii/types.h`.
@@ -49,6 +51,9 @@ it.
 | File-local function | `static`, lowercase | `find_ram` |
 | File-local variable | `s_` prefix | `s_test_count` |
 | Struct field | lowercase, no prefix | `mem1_size` |
+
+The table shows `cpu/`. `gxToGx2/` uses `gx_` and `GX_` instead, and `lib/` uses
+`vm_` and `VM_`.
 
 Names describe meaning, not type: `entry_point` is better than `addr2`.
 
@@ -118,8 +123,7 @@ items, not noise.
 
 - Memory objects do not own their backing buffers; the caller does.
 - Loaders copy into guest memory; they never retain pointers into the input.
-- No allocation inside the CPU step loop. Phase 1 is allocation-free after
-  setup, and later phases should keep the hot path allocation-free.
+- No allocation inside the CPU step loop; keep the hot path allocation-free.
 
 ## Tests
 

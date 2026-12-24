@@ -1,8 +1,8 @@
 # ADR 0003 — Wii Remote input through an emulated Bluetooth controller
 
 Date: 2026-12-13
-Status: proposed (the controller and IOS device exist; connecting a remote is
-still to come)
+Status: proposed; implemented. A paired virtual remote connects and drives
+programs on a Wii U (`wpad_test`, 2026-12-17)
 
 ## Context
 

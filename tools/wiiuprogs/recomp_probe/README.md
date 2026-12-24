@@ -2,7 +2,7 @@
 
 The first executable check of the M2 recompiler emitter (ADR 0009 stage c).
 
-The program runs three blocks:
+The program runs five small programs:
 
 1. Block A: `addi`, `lis`, `ori`, `mulli`, `rlwinm`, `add`, `blr`.
 2. Block B: `cmpwi` followed by `bne`, run with the branch taken and not
@@ -16,7 +16,7 @@ The program runs three blocks:
 
 Each is discovered with `wii_recomp_discover` and emitted with
 `wii_recomp_emit_block`; the words go into the Wii U codegen area
-(`vm_codegen`), which is switched to executable once for both blocks. The same
+(`vm_codegen`), which is switched to executable once for blocks A to C. The same
 programs run through the interpreter from the same initial state, and all 32
 GPRs plus the CR and the expected guest PC are compared.
 
@@ -27,7 +27,7 @@ after it, so a crash still says how far it got.
 
 | Status | Meaning |
 |---|---|
-| 0 | all three blocks matched the interpreter and all expected values |
+| 0 | all blocks matched the interpreter and all expected values |
 | 1 | guest memory setup failed |
 | 2 | block A discovery/emission failed |
 | 3 | the interpreter did not halt with `sc` for block A |
@@ -44,6 +44,8 @@ after it, so a crash still says how far it got.
 | 14 | `vm_recomp_init` failed |
 | 15 | the interpreter failed on block E |
 | 16 | `vm_recomp_init` failed for block E |
+| 17 | loading block D into guest memory failed |
+| 18 | loading block E into guest memory failed |
 
 ## Build and run
 
@@ -54,11 +56,9 @@ tools/wiiuprogs/recomp_probe/build.sh
 Copy `build/recomp_probe.wuhb` to `sd:/wiiu/apps/` and launch it with Aroma.
 Read `sd:/recomp_probe.txt`.
 
-This probe and the emitter are deliberately small: the non-record integer ALU
-set, compares, `mfcr`/`mtcrf`, common integer loads and stores, `b`, `bl`,
-`bc`, `bdnz`, `bdz` and `blr` are supported. Other memory forms, other
-conditional branches and floating point still go to the interpreter (ADR 0009
-stages d–f).
+The probe is deliberately small and checks only what the emitter had first. The
+emitter now covers far more, including floating point and paired singles, which
+[`fp_probe`](../fp_probe/README.md) checks (ADR 0009).
 
 ## Previous hardware result (2026-12-14, block A only)
 

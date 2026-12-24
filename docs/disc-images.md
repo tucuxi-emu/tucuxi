@@ -1,7 +1,7 @@
 # Disc images: ISO, WBFS and the boot path
 
-Status: research, 2026-12-18. The VM does not read WBFS containers or decrypt
-disc partitions yet. This document records how a Wii disc image is packaged,
+Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-23.
+The VM does not read WBFS containers or decrypt disc partitions yet. This document records how a Wii disc image is packaged,
 what a retail image contains, what Tucuxi must add, and the procedure for
 analysing and booting a WBFS image in the future. The case study is a European
 `The Legend of Zelda: Skyward Sword` (Rev 2) WBFS image.
@@ -364,8 +364,8 @@ include the SDK's "This firmware is an improper version for this SDK" and
 
 Loading `main.dol` directly on the host VM (`WII_GAME_ID=SOUP`) reaches the
 SDK's `OSInit` and stops at the first `sc`, a `dcbf` cache flush at
-`0x803A4F3C`, after 2,003,341 instructions. With `WII_SC_HALT=0` it does not
-get further: the guest's exception vector is not installed because the
+`0x803A4F3C`, after 2,003,341 instructions. Delivering the `sc` to the guest
+(`WII_SC_HALT=0`) does not get further: the guest's exception vector is not installed because the
 apploader did not run.
 
 There is an earlier failure in the boot information. `wii_init_boot_info`
@@ -391,8 +391,10 @@ exception vectors), or the real apploader. The fixed values in
   WPAD extension path must expose MotionPlus registers before the game leaves
   its controller check.
 - **GX.** Textures, TEV stages, lighting, EFB copies and XFB output are all
-  used; the current triangle/texture work is not enough for a playable frame.
-- **Audio.** The DSP/AI path is still being built.
+  used. Lighting and several kinds of EFB copy are still missing (see the
+  [graphics list](graphics.md)).
+- **Audio.** The SDK's AX lists are emulated and homebrew plays with sound; this
+  title has not been tried.
 - **Save file.** The game expects a NAND save directory for
   `00010000/534F5550`; the host NAND backend can provide it.
 - **Performance.** The interpreter is far below 729 MHz; the recompiler is
@@ -505,10 +507,9 @@ decision (zeros with a warning is the current Dolphin-like behaviour when
 hashes are off).
 
 The first `sc` a retail title executes is usually a cache flush (`dcbf`, as in
-this title at `0x803A4F3C`), not an IOS request. With `WII_SC_HALT=0` the VM
-delivers it to the guest's exception vector, which the apploader or loader
-must have installed; otherwise the guest loops in the vector. Halting at the
-first `sc` is useful while the vector setup is missing.
+this title at `0x803A4F3C`), not an IOS request. The VM delivers it to the guest's
+exception vector when there is a handler at `0xC00`, and ends the run when there
+is none, which is what happens while the vector setup is missing.
 
 Add guest tests for: open/close, a read from the system area, a read from the
 game partition that returns known plaintext, a seek, and a read past the end.
@@ -538,8 +539,8 @@ Either way:
   and will otherwise zero the DOL's own text (observed at `0x803A2CA0`);
 - install the low-memory exception vectors and write the real DOL/FST
   pointers into the boot information; a direct DOL load that only sets the
-  fixed `wii_init_boot_info` values reaches the first `sc` and then loops in
-  an uninitialised vector;
+  fixed `wii_init_boot_info` values ends at the first `sc`, because there is no
+  handler at `0xC00` (with `WII_SC_HALT=0` it runs on into the empty vector);
 - keep `WII_GAME_ID`/`WII_DISC_IMAGE` as explicit test overrides.
 
 ### Step 6 — ES, NAND and identity

@@ -2,16 +2,17 @@
 
 A Wii executable that calls `GX_Init` and draws one unlit, vertex-coloured
 triangle through the normal libogc GX API, then exits with `sc`. It does no
-VIDEO setup, so it isolates the GX device path from VI and framebuffer
-allocation. It is the libogc counterpart of `gx_raw_triangle`.
+VIDEO setup and copies to a static buffer, so it isolates the GX device path from
+VI. It is the libogc counterpart of `gx_raw_triangle`.
 
 Note: the fixture never sets up TEV, so it draws with `GX_Init`'s defaults:
 one stage in `GX_REPLACE` mode sampling texture map 0, which is unset, with
 no texgens and no colour channels (`run_guest` prints this state). On a real
-Wii the triangle would take that texture's colour, not its vertex colours;
-the current renderers ignore TEV and draw vertex colours. Before TEV
-lowering is checked against this fixture, it needs `GX_SetNumChans(1)` and
-`GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR)`.
+Wii the triangle would take that texture's colour, not its vertex colours.
+`gx2_replay` ignores TEV and draws the vertex colours. `vm_test` does so only with
+its fallback shader, for a moment; its TEV shader reads the unset texture as black,
+so the triangle then turns black. Use `gx_libogc_textured` to check TEV; for this fixture that would need
+`GX_SetNumChans(1)` and `GX_SetTevOp(GX_TEVSTAGE0, GX_PASSCLR)`.
 
 ## Build
 

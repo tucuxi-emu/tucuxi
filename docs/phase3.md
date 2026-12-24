@@ -1,6 +1,7 @@
 # Phase 3 — IOS IPC and the boot path
 
-Status: 3A and IRQ/async hardware-verified (2026-12-11), 3B partial
+Status: 3A, interrupts and libogc run on hardware; 3B is enough for homebrew and
+for a WiiWare title on the host VM. No disc boots yet.
 Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
 
 ## Goal
@@ -59,14 +60,13 @@ and the `0xCD800000` alias:
 
 On an X1 write the model reads the 32-bit request header from guest memory,
 translates the physical pointer to a guest address, handles open/close and
-writes `result`/`fd` back before setting the reply bits. `/dev/es`, `/dev/fs`
-and `/dev/di` open successfully; unknown paths return `-6`; other commands
-return `-4` for now.
+writes `result`/`fd` back before setting the reply bits. Unknown paths return
+`-6` and unknown commands `-4`.
 
 The mailbox is now asynchronous: the X1 write acknowledges the request and
 marks a completion pending; `wii_ios_tick` publishes ARMMSG/reply bits and
-raises `WII_IRQ_PI_ACR` at the next CPU safe point. A polling guest still works
-because the tick runs every instruction. libogc uses a two-phase handshake:
+raises `WII_IRQ_PI_ACR` at a CPU safe point once `WII_IOS_REPLY_LATENCY` has
+passed. A polling guest still works, because the tick keeps running. libogc uses a two-phase handshake:
 the reply handler writes the reply acknowledge, then the ACR register at
 `0xCD000030` schedules a second mailbox interrupt. The tick publishes that
 acknowledge state so libogc can release the request and send the next one.
@@ -74,21 +74,28 @@ acknowledge state so libogc can release the request and send the next one.
 Tests (`cpu/tests/test_ios.c`) cover ES open, reply bits, close and an unknown
 path.
 
-## 3B — ES/FS/DI basics (in progress)
+## 3B — IOS services
 
-Order of work, driven by what a boot needs:
+Implemented:
 
-Implemented: `IOS_Ioctlv` parsing plus ES `GetTitleId` (0x20) and
-`GetDeviceId` (0x07), `/dev/fs` with NAND files (below), and `/dev/di` over a
-raw disc image (below).
+- ES: `GetTitleId` (0x20), `GetDeviceId` (0x07), the data directory (0x1D), and
+  opening, reading, seeking and closing the contents of an installed title
+  (0x09, 0x0A, 0x0B, 0x23). `tools/wad.py` installs a WAD into the NAND folder.
+- `/dev/fs` with NAND files, and `/dev/di` over a raw disc image (both below).
+- `/dev/sdio/slot0`: an SD card made from a host folder
+  ([ADR 0012](decisions/0012-folder-synced-sd-card.md)).
+- `/dev/net`: TCP and UDP sockets, link status and NWC24 startup
+  ([ADR 0011](decisions/0011-host-backed-ios-network.md)).
+- `/dev/stm`: power and reset events.
+- `/dev/usb/oh1/57e/305`: the Bluetooth dongle (below).
 
 Next:
 
-1. More ES ioctlvs: TMD, ticket and content reads; signature checks are
+1. More ES ioctlvs: title lists, TMD and ticket views. Signature checks are
    intentionally absent.
 2. More `/dev/di`: partition opening, AES/ticket decryption and WBFS
-   containers (raw ISO/GCM reads are done).
-3. `/dev/sdio` and `/dev/usb` storage.
+   containers ([disc images](disc-images.md)).
+3. USB storage.
 
 ### `/dev/di`
 
@@ -124,6 +131,7 @@ other paths -6, as before.
 | ioctl 5/6 SetAttr/GetAttr | attribute block / path → block | 0, -106 |
 | ioctl 7 Delete | path (64) | 0, -106; directories recursively |
 | ioctl 8 Rename | old + new path (128) | 0; replaces a target of the same kind |
+| ioctl 10 SetFileVerCtrl, 13 Shutdown | ignored | 0 |
 | ioctl 11 GetFileStats (file fd) | out: size, position | 0 |
 | ioctlv 12 GetUsage | 1 in, 2 out: clusters, inodes | 0 |
 | ioctl 1 Format | — | -102 (refused) |
@@ -140,7 +148,7 @@ Missing system files are generated into the root (`cpu/src/sysconf.c`):
 - `/shared2/sys/SYSCONF`, 0x4000 bytes: `SCv0`, item count, offset table plus
   an end offset, items (type in bits 5–7 and name length − 1 in bits 0–4 of
   the first byte, then name and data), `SCed` at 0x3FFC. Items: `BT.DINF`
-  (0x461, no registered remote), `BT.CDIF` (0x205), `BT.SENS`, `BT.BAR`,
+  (0x461; the hosts register the virtual remote in it), `BT.CDIF` (0x205), `BT.SENS`, `BT.BAR`,
   `BT.SPKV`, `BT.MOT`, `IPL.CB`, `IPL.AR` (4:3), `IPL.SSV`, `IPL.LNG`
   (English), `IPL.SADR` (0x1007, USA), `IPL.CD`, `IPL.CD2`, `IPL.EULA`,
   `IPL.PGS` (interlaced), `IPL.E60`, `IPL.DH`, `IPL.SND`, `IPL.IDL`,
@@ -164,7 +172,7 @@ capacity limits. libogc's setting.txt getters work: `CONF_GetRegion`,
 `CONF_GetArea` and `CONF_GetVideo` return US, USA and NTSC (they needed
 `eqv`, which newlib's `strchr` uses).
 
-## IRQ and scheduling (3C start)
+## IRQ and scheduling
 
 - `wii_irq` models PI cause/mask at `0xCC003000`/`0xCC003004`, with
   write-one-to-clear flags and the IPC/ACR bit at 14.
@@ -172,36 +180,37 @@ capacity limits. libogc's setting.txt getters work: `CONF_GetRegion`,
   `0x80000500`, latches until `rfi`, and calls an optional tick callback before
   each instruction.
 - `wii_pqueue` is a fixed-capacity binary heap ordered by `(priority, sequence)`
-  for internal IOS work; it does not allocate and has no IRQ side effects yet.
+  meant for internal IOS work. It is tested, but nothing uses it yet.
 
-The mailbox stays FIFO; the heap is for internal service work and completions.
+The mailbox stays FIFO.
 
-## 3C — libogc and interrupts
+## 3C — libogc and interrupts (done)
 
-Running unmodified libogc needs more than IPC:
+Running unmodified libogc needed more than IPC, and all of it exists now:
 
 - external interrupt delivery at vector `0x80000500`;
 - Hollywood IRQ cause registers in the MMIO map;
 - guest threads/scheduler (libogc waits on LWP queues inside the IRQ handler);
 - FPU instructions used by the C runtime.
 
-Those belong in 3C/Phase 4. A hand-written polling guest can exercise 3A/3B
-without them, which is the short-term test path.
+What is left is testing guest threads on purpose (issue #18): homebrew uses
+them, but no fixture does.
 
 ## Threading and core allocation
 
 IOS is single-threaded by decision; see
-[ADR 0002](decisions/0002-core-allocation.md). The guest core advances the IOS
-state machine, while the GX2 renderer/shader worker owns the second usable
-core. This is why the IPC model has no locks and no host callbacks.
+[ADR 0002](decisions/0002-core-allocation.md). The guest's thread advances the
+IOS state machine, and GX2 belongs to the main thread
+([ADR 0007](decisions/0007-guest-on-core-2.md)). This is why the IPC model has no
+locks and no host callbacks.
 
-## libogc probe status
+## libogc probe
 
 `cpu/tests/guest/libogc_probe` is a minimal unmodified-libogc app that opens
-`/dev/es` and reads the title id. The host VM now reaches `main`, completes
+`/dev/es` and reads the title id. The host VM reaches `main`, completes
 `IOS_Open` and `ES_GetTitleID`, writes the result words and exits through the
-fixture's intentional `sc`. This is host verification; the updated probe still
-needs a fresh Wii U hardware run.
+fixture's intentional `sc`. CI runs it. Many larger libogc programs have since run
+on a Wii U ([homebrew list](homebrew.md)).
 
 The final blockers were RI not clearing on exception entry, IOS using the
 external-entry latch instead of RI for dispatcher lifetime, missing high
@@ -218,20 +227,17 @@ HID/GQR/L2CR SPR storage, FPU load/store basics, indexed loads/stores, `mfcr`,
 
 `cpu/src/wpad.c` owns a platform-neutral four-slot Wii Remote model: connected
 state, held/down/up buttons, accelerometer samples, IR pointer, extension
-buttons and battery level. Backends can feed it from a host controller or,
-later, the Wii U `VPAD`/`WPAD` APIs.
+buttons and battery level. On the Wii U, `lib/source/wpad.c` feeds it from the
+GamePad or a real Wii Remote; `run_guest` feeds it from environment variables.
 
-The model is currently exposed through an internal `/dev/wpad` vIOS probe
-(`WII_WPAD_IOCTL_READ`) and exercised by
-`cpu/tests/guest/wpad_input`. The path is deliberately separate from the
-retail WPAD ABI: libogc's WPAD stack is the `libbte` Bluetooth HCI stack over
-USB, so a real game-facing bridge still needs either a virtual HCI/USB device
-or an equivalent high-level translation. Do not treat the probe as proof that
-unmodified games can read a Wii Remote yet.
+Guests read it through the emulated Bluetooth controller below. An internal
+`/dev/wpad` vIOS probe (`WII_WPAD_IOCTL_READ`, exercised by
+`cpu/tests/guest/wpad_input`) also exposes it. The probe is a test aid, not the
+retail WPAD ABI.
 
 ### Emulated Bluetooth controller
 
-The retail path is under way (ADR 0003): vIOS exposes
+The retail path (ADR 0003): vIOS exposes
 `/dev/usb/oh1/57e/305`, the Bluetooth dongle, and `cpu/src/bt.c` answers the
 HCI commands libbte sends through it. libogc's own stack therefore runs
 unmodified, as a retail game's WPAD library would.
@@ -239,7 +245,7 @@ unmodified, as a retail game's WPAD library would.
 What works today, verified by `cpu/tests/guest/bte_init`:
 
 - USB V0 control messages (HCI commands), interrupt reads on endpoint `0x81`
-  (HCI events) and bulk transfers on `0x82`/`0x02` (ACL; no traffic yet).
+  (HCI events) and bulk transfers on `0x82`/`0x02` (ACL).
 - Every command is answered with Command Complete. Controller info (version,
   BD_ADDR, features, buffer sizes) is plausible for the Wii's Broadcom part.
   The vendor patch upload is accepted, and stored link keys can be read,
@@ -263,15 +269,16 @@ enabled the camera (0x13 and 0x1A), the infrared dots.
 The `wpad_pair` fixture drives the whole path with libogc's own stack:
 `WPAD_Init` reaches `WPAD_STATE_ENABLED`, `WPAD_StartPairing` finds the
 remote, `WPAD_Probe(0)` returns `WPAD_ERR_NONE`, and the first data report
-carries the buttons injected with `WII_WPAD_BUTTONS`. This is host-verified;
-the same path has not been run on a retail Wii U.
+carries the buttons injected with `WII_WPAD_BUTTONS`. The virtual remote is
+already paired in SYSCONF and also carries a Nunchuk. The path works on a retail
+Wii U with `wpad_test` and with homebrew.
 
-`tools/wiiuprogs/vm_test` now has a `padscore` backend: it calls `WPADInit`,
-`WPADProbe` and `WPADRead`, then maps buttons, accelerometer, IR and extension
-state into the same `wii_wpad` model. The target cross-build passes; this
-backend has not been exercised with a physical Wii Remote or on a retail Wii U
-yet. It gives the VM a native OS input source, but does not remove the BTE/HCI
-gap above.
+On the Wii U a `padscore` backend (`lib/source/wpad.c`) reads the real Wii Remotes
+on all four channels and maps buttons, accelerometer, IR and Nunchuk into the same
+`wii_wpad` model. The guest sees only the first: one virtual remote, for slot 0, is
+attached to the emulated controller. Without a real remote on channel 0, the
+GamePad stands in, through the mapping in the [settings file](configuration.md). A real remote with a Nunchuk plays WiiDoom;
+its acceleration and infrared dots have not been checked on a console.
 
 ## Tests
 
@@ -281,15 +288,13 @@ gap above.
 - Hardware: `vm_test` runs an IRQ fixture that opens `/dev/es`, waits for the
   async completion IRQ, clears the PPC flag and reports fd/open result/success.
 - CI: the host job runs the IOS tests; the devkitPro job builds `vm_test` and
-  runs the complete libogc probe against a native host build.
+  runs the libogc fixtures against a native host build.
 
 ## Risks
 
-- IPC bit semantics are easy to get wrong; the single outstanding completion is
-  deliberately simpler than IOS and must be revisited for concurrent requests.
+- IPC bit semantics are easy to get wrong. Replies wait in a queue of 32 and leave
+  one at a time; one that does not fit is dropped and counted.
 - Physical-pointer translation assumes the Wii MEM1/MEM2 layout; keep it in one
   helper.
-- Without interrupts, libogc will block in `IOS_*`; do not treat that as an IPC
-  bug.
 - ES signature bypass is a compatibility decision, not an accident: document it
   per service.

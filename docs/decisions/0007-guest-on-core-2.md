@@ -2,7 +2,9 @@
 
 Date: 2026-12-14
 Status: accepted. Supersedes the core assignment in ADR 0002; ADR 0002's
-other rules stand.
+other rules stand. Two later changes: with the recompiler the guest runs on core 1
+and shaders compile on core 2 ([ADR 0009](0009-same-isa-block-recompiler.md)), and
+core 0 decodes GX commands ([ADR 0016](0016-gx-decoding-on-another-core.md)).
 
 ## Context
 

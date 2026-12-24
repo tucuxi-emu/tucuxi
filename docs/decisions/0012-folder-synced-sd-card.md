@@ -69,4 +69,4 @@ Option 2, chosen by the user (`cpu/src/sd.c`, `wii/sd.h`).
   timestamps are not written back.
 - Starting a homebrew app as the Homebrew Channel would (`argv[0]` of
   `sd:/apps/<name>/boot.dol`) and listing `sd:/apps` in the launcher are
-  separate steps.
+  separate steps. (Both done since: `wii_launch_format()` and ADR 0013.)

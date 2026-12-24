@@ -1,8 +1,8 @@
 # ADR 0009 — A same-ISA block recompiler for guest code
 
 Date: 2026-12-14
-Status: proposed. Depends on the Wii U codegen probe (`tools/wiiuprogs/codegen_probe`)
-and maintainer review. The codegen question was answered on hardware on
+Status: proposed; implemented, and used by the release packages. The Wii U codegen
+probe (`tools/wiiuprogs/codegen_probe`) answered its hardware question on
 2026-12-14 (see below).
 
 ## Context
@@ -32,7 +32,10 @@ recompiler lands.
 ## Decision
 
 Implement a dynamic binary translator (DBT) that compiles guest basic blocks
-into Espresso machine code at run time:
+into Espresso machine code at run time. The points below are the plan of
+2026-12-14, with notes on some later changes; the sections after them describe what
+was built. In particular, blocks have no generations (point 2): the whole cache is
+dropped when it is full.
 
 1. **Front end (portable).** Discover guest blocks and classify each
    instruction (`cpu/include/wii/recomp.h`, `cpu/src/recomp.c`). A block is a
@@ -93,13 +96,16 @@ into Espresso machine code at run time:
    raises an exception sets `halt`, `srr0`, `dar`/`dsisr` and returns a status
    word; the block returns immediately and the dispatcher resumes at the
    guest vector. No guest fault may escape as a host fault.
-9. **Self-modifying code.** A translated block records its guest range. Every
+9. **Self-modifying code.** *(Not implemented: blocks are dropped only when the
+   cache is full or the guest enables FP exceptions.)* A translated block records its guest range. Every
    translated store checks whether the target range overlaps a cached block;
    if it does, the overlapping blocks are invalidated before the store
    retires. `dcbi` and `icbi` invalidate conservatively, and the code cache is
    flushed after code is written. The store check is a helper call in the
    first slice and can be inlined once profiling shows it matters.
-10. **Testing.** The front end, encoders and cache policy are host-tested.
+10. **Testing.** *(Built differently: whole runs are compared on the host with
+    `WII_RECOMP_SIM=1`, and single blocks and operations on the console with
+    `recomp_probe` and `fp_probe`; `vm_test` has no differential mode.)* The front end, encoders and cache policy are host-tested.
     On Wii U, `vm_test` gains a differential mode that starts two CPUs from
     the same state, runs one with the interpreter and one with the
     recompiler, and compares GPRs, FPRs, CR, PC, LR, CTR, XER and touched
@@ -114,6 +120,9 @@ into Espresso machine code at run time:
     switch until (e) passes on hardware.
 
 ### Stage status (2026-12-14)
+
+Written while the work was under way, with some later additions. All stages now
+run on a Wii U; what remains is in the [to-do list](../todos.md).
 
 - (a) Front end: done and host-tested (`cpu/src/recomp.c`).
 - (b) Codegen: answered on one retail console; the RW/RX path works and
@@ -152,8 +161,9 @@ into Espresso machine code at run time:
   interpreter's exact semantics (including its FPSCR model) while running
   inside a block, without the per-instruction tick, fetch and dispatch.
   Record forms, `andi.`/`andis.` and `mfspr`/`mtspr` for XER, LR and CTR are
-  now native, and since 2026-12-21 the other integer forms too, except those
-  that read the guest's carry (`adde`, `addze`, ...) and divisions. So are
+  now native, and since 2026-12-21 the other integer forms too, except divisions.
+  (The forms that read the guest's carry, `adde`, `addze` and the like, followed
+  in 0.4.0.) So are
   `subfic` and the scalar FP loads and stores (`lfs`,
   `lfd`, `stfs`, `stfd` with their update and indexed forms): the block
   computes the address and applies the update, and `wii_recomp_fp` does the

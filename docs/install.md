@@ -1,8 +1,8 @@
 # Installing and using Tucuxi
 
 Tucuxi runs Wii homebrew on a Wii U, in Wii U mode, as an app. It is an
-early preview: libogc homebrew starts and many programs work, slowly. It
-does not run games yet.
+early preview: many homebrew programs and games work, most of them slower than
+on a Wii. It does not run commercial Wii games.
 
 ## What you need
 
@@ -52,6 +52,9 @@ without the details. On the GamePad's touchscreen, tap a program to select it,
 tap it again for its details and tap **Start**; drag to scroll the list.
 **B** goes back, or rescans the card when the list is showing; **HOME** leaves.
 
+This is the graphical menu, which is newer than 0.4.0. The 0.4.0 menu is a text
+list: choose with the D-pad, **A** starts the program at once, **B** rescans.
+
 Tucuxi hands the program to **Tucuxi VM**, which starts it (this takes a couple
 of seconds) and comes back to the menu when the program exits.
 
@@ -59,7 +62,8 @@ While a program runs, the GamePad is its Wii Remote: D-pad, A, B, X as 1,
 Y as 2, + and −. The left stick is a Nunchuk's, with C on L and Z on ZL, and
 the right stick is a second D-pad. You can change this, or hold the remote
 sideways, in `sd:/wiiu/vm/config.ini`: see [Settings](configuration.md).
-A real Wii Remote paired with the Wii U takes over.
+A real Wii Remote paired with the Wii U takes over. Programs see only one remote,
+so games for several players cannot be played together yet.
 For leaving a program:
 
 - **TV** is the Wii Remote's HOME. Most homebrew exits on it, which brings
@@ -97,8 +101,8 @@ so files it changed appear on the real card afterwards.
 ## When something goes wrong
 
 - **A program shows a blue screen and nothing else.** It is running but
-  has drawn nothing yet, or it is too slow to see: Tucuxi runs Wii code
-  far slower than a Wii does (about 25 million instructions a second).
+  has drawn nothing yet, or it is too slow to see: Tucuxi runs most
+  programs slower than a Wii does, a few of them more than ten times.
   Press HOME and close the software to stop it.
 - **The menu says Aroma's RPX loader is missing.** Tucuxi starts
   `Tucuxi VM` through Aroma; check Aroma is installed and up to date, and

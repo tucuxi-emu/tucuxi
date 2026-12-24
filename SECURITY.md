@@ -13,4 +13,5 @@ Please report these privately, not in a public issue, through GitHub's
 Include what you ran and how to reproduce it. You will get a reply, and the
 fix will credit you unless you ask otherwise.
 
-There are no released versions yet; fixes land on `main`.
+The released versions are previews. Fixes land on `main` and ship in the next
+release; older releases are not patched.

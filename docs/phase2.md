@@ -1,6 +1,7 @@
 # Phase 2 — virtual supervisor and Wii U VM host
 
-Status: 2A implemented (host), 2B verified on hardware (2026-12-11)
+Status: complete; 2B verified on hardware (2026-12-11). The text below describes
+the phase as it was; notes say where later work changed it.
 Parent: `docs/cpu-side.md`, follows `docs/phase1.md`
 
 ## Goal
@@ -50,7 +51,7 @@ exception must never crash the host.
 |---|---|---|
 | DSI | +0x300 | DAR, DSISR, SRR0, SRR1 |
 | ISI | +0x400 | SRR0, SRR1 |
-| External | +0x500 | SRR0, SRR1 (queued later) |
+| External | +0x500 | SRR0, SRR1 (delivered since phase 3) |
 | Alignment | +0x600 | DAR, DSISR |
 | Program | +0x700 | SRR0, SRR1 |
 | FP unavailable | +0x800 | SRR0, SRR1 |
@@ -76,10 +77,10 @@ table. Wii software installs its handlers there.
 
 ### Decrementer
 
-Guest `DEC` decrements once per interpreted instruction regardless of `MSR[EE]`.
+Guest `DEC` decrements regardless of `MSR[EE]`: once per instruction in this
+phase, and since 0.2.0 once per 8 (`WII_CPU_INSTRUCTIONS_PER_TICK`).
 When it reaches zero, an exception is pending until `MSR[EE]` allows delivery to
-the decrementer vector. This is a testable model, not cycle-accurate time; real
-timing arrives with the scheduler.
+the decrementer vector. This is a testable model, not cycle-accurate time.
 
 ## API changes
 
@@ -116,8 +117,9 @@ bool guest_mode;   // deliver exceptions instead of halting
 The host memory implementation stays flat; the Wii U backend is a separate
 `wii_memory` constructor so the CPU core does not grow platform `#ifdef`s.
 
-Not in Phase 2B: IOS services, GX, threads, FPU. The test DOL only exercises the
-supervisor and memory path.
+Not in Phase 2B: IOS services, GX, threads, FPU. The test DOL only exercised the
+supervisor and memory path. `vm_test` has since become the host that runs every
+program ([its README](../tools/wiiuprogs/vm_test/README.md)).
 
 ## Tests
 
@@ -135,8 +137,9 @@ faults, resumes, and writes a known word.
 ## Risks
 
 - Vector base and SRR semantics are easy to get subtly wrong; tests pin them.
-- Decrementer-per-instruction is not real time; do not build game timing on it.
+- A decrementer driven by instruction counts is not real time; do not build game
+  timing on it.
 - BATs are stored but not applied; any guest code that relies on BAT translation
   will still see the flat guest map.
-- The Wii U mapping assumes `OSMapMemory` accepts our page layout; the hardware
-  probe already confirmed the mechanism, but not this exact size/placement.
+- The Wii U mapping assumes `OSMapMemory` accepts our page layout. The hardware
+  run above confirmed it.

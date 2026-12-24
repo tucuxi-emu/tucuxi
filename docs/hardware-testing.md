@@ -10,7 +10,7 @@ contributions you can make.
 - A Wii U running the [Aroma](https://aroma.foryour.cafe/) homebrew
   environment, with an SD card.
 - A PC that can build the programs: Podman, Docker or Apple's `container`
-  (the build scripts fetch the pinned devkitPro image). Prebuilt test kits
+  (the build scripts fetch the pinned build image). Prebuilt test kits
   may be attached to issues that ask for hardware testing.
 - Optional: a PC on the same network listening for UDP broadcasts on port
   4405 (for example `nc -ulk 4405`) to see `vm_test`'s log live.
@@ -23,7 +23,9 @@ project.
 `vm_test` is the hardware harness. It maps the Wii's memory, loads a Wii
 program from the SD card, runs it in the VM and draws its graphics with GX2.
 
-1. Build it: `tools/wiiuprogs/vm_test/build.sh`. Copy
+1. Build it: `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh`, as
+   releases are built. Without the variable it uses the much slower
+   interpreter. Copy
    `tools/wiiuprogs/vm_test/build/vm_test.wuhb` to `sd:/wiiu/apps/`.
 2. Build a test program and copy its `.dol` to `sd:/wiiu/vm/test.dol`, for
    example:
@@ -33,7 +35,7 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
    cp tools/wiiprogs/gx_libogc_spin/gx_libogc_spin.dol <sd>/wiiu/vm/test.dol
    ```
 
-3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U menu. The background
+3. Launch **Tucuxi VM** (`vm_test.wuhb`) from the Wii U menu. The background
    colour shows the state:
 
    | Colour | Meaning |
@@ -57,31 +59,42 @@ value on your console is worth reporting.
 
 | Program | Expected `vm_test.txt` values | What you see |
 |---|---|---|
-| `gx_libogc_triangle` | `halt=sc`, `frames=1` | a red, green and blue triangle on green |
+| `gx_libogc_triangle` | `halt=sc`, `frames=1` | a red, green and blue triangle on green at first, then a black one: the program selects a texture it never sets, which the TEV shader reads as black (expected from the code, not yet noted on a console) |
 | `gx_libogc_spin` | `halt=sc`, `mem80001000=00000E10`, `frames=3600` | a triangle turning for a minute at 60 fps |
-| `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 4 MIPS with the interpreter | a spinning triangle above a filling progress bar, about 7.5 fps |
+| `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 22 MIPS with the recompiler (0.1.0 to 0.2.1; not measured since) or 4 with the interpreter | a spinning triangle above a filling progress bar, about 42 fps with the recompiler or 7.5 with the interpreter |
+
+The `perf` line reports the guest's speed (`mips`), its frame rate
+(`guest_fps`) and how much of the time its CPU was busy.
 
 ### `gx_cull`: which winding is GX's front face
 
 The GX2 renderer leaves culling off until this test has run on a console,
 because GX's front face through this project's clip space is not verified.
 `gx_cull` draws four quads left to right, one per cull mode (`GX_CULL_NONE`,
-`GX_CULL_BACK`, `GX_CULL_FRONT`, `GX_CULL_ALL`), each wound clockwise as seen
-by the viewer and textured magenta (top-left) over cyan (top-right):
+`GX_CULL_FRONT`, `GX_CULL_BACK`, `GX_CULL_ALL`), each wound counter-clockwise as
+seen by the viewer and textured magenta (top-left) and cyan (top-right).
+
+A normal build shows all four quads, because culling is off. Set
+`GX_CULL_VERIFIED` to 1 in `gxToGx2/include/gx/cull.h` and build `vm_test` first:
 
 ```sh
 tools/wiiprogs/gx_cull/build.sh
+tools/wiiuprogs/vm_test/build.sh
+cp tools/wiiuprogs/vm_test/build/vm_test.wuhb <sd>/wiiu/apps/
 cp tools/wiiprogs/gx_cull/gx_cull.dol <sd>/wiiu/vm/test.dol
 ```
 
-**Expected** (and the value the renderer assumes): column 1 shows the quad,
-column 2 hides it, column 3 shows it, column 4 shows nothing, and cyan is on
-the right of each quad. Report the four columns, and whether cyan is on the
-right or the left, in a hardware report. Then set `GX_CULL_VERIFIED` (and
-`GX_CULL_FRONT_FACE` if cyan was mirrored) in `gxToGx2/include/gx/cull.h`.
+Open Tucuxi VM itself, not the launcher, so that it runs `test.dol`.
 
-The `perf` line reports the interpreter's speed (`mips`), the guest frame
-rate (`guest_fps`) and how much of the time the interpreter was busy.
+**Expected:** column 1 shows the quad, column 2 shows it, column 3 hides it,
+column 4 shows nothing, and cyan is on the right of each quad. If columns 2 and 3
+are the other way round, change `GX_CULL_FRONT_FACE` in the same file and run it
+again. Report the four columns, which side cyan is on, and the two values, in a
+hardware report. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
+reasoning.
+
+With the constant at 1, the host test in `gxToGx2/tests/test_cull.c` fails, because
+it expects culling to be off. It has to change when culling is turned on.
 
 ## Reporting
 

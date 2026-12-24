@@ -1,7 +1,8 @@
 # ADR 0016 — Decoding the guest's GX commands on another core
 
 Date: 2026-12-21
-Status: proposed. Host-tested; not yet run on a console.
+Status: proposed; implemented and in use on a Wii U since 2026-12-22 (0.4.0).
+Its gain has not been measured on its own.
 
 ## Context
 

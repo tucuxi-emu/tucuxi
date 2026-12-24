@@ -1,16 +1,17 @@
 # Phase 1 — host-side VM and interpreter
 
-Status: implemented (host), 2026-12-11
+Status: complete, 2026-12-11. The sections below describe the phase as it was
+planned; the VM has grown well past them.
 Parent: `docs/cpu-side.md`
 
 ## Goal
 
-Implementation status: memory model, DOL/ELF loaders, boot info and the
+Implementation status: the memory model, DOL/ELF loaders, boot info and the
 integer interpreter are in `cpu/`; the test suite passes and a devkitPPC guest
-program runs from both DOL and ELF. Basic floating-point arithmetic and FPSCR
-status have since been added, along with paired-single ALU and quantized
-load/store support; complete FPU exception behavior remains later work, along
-with the virtual supervisor.
+program runs from both DOL and ELF. Floating point, paired singles, the virtual
+supervisor ([phase 2](phase2.md)), IOS ([phase 3](phase3.md)) and a recompiler
+([ADR 0009](decisions/0009-same-isa-block-recompiler.md)) came later.
+[`cpu/README.md`](../cpu/README.md) describes what is there now.
 
 Prove the guest-memory model and a working interpreter on macOS before any of it
 touches a Wii U. Phase 1 is deliberately host-only: fast edit/run loops, ordinary
@@ -56,7 +57,7 @@ cpu/
 ## Guest memory model
 
 The host implementation uses two flat buffers, one per RAM bank. The Wii U
-implementation will replace the buffers with mapped pages and keep the same
+implementation maps pages instead (`lib/source/memory.c`) and keeps the same
 interface.
 
 | Guest range | Size | Backing |
@@ -80,7 +81,7 @@ typedef bool (*wii_mmio_fn)(void *ctx, uint32_t addr, int size,
 ```
 
 Reads return a value, writes consume one. A `false` return means the access
-faults (later: DSI). Phase 1 only records accesses; device models come later.
+faults (since phase 2, as a DSI).
 
 ## CPU state and interpreter
 
@@ -109,7 +110,8 @@ bring-up:
 Unimplemented opcodes halt with `WII_HALT_UNIMPLEMENTED` and report the PC, so
 the test harness fails loudly instead of executing nonsense.
 
-`sc` is the Phase 1 exit hook. Later it becomes the syscall entry point.
+`sc` was the Phase 1 exit hook. Now only an `sc` with `WII_SC_EXIT_MARKER` in
+r0, or one the guest has no handler for, ends a run; others are system calls.
 
 ## Loaders
 
@@ -125,15 +127,14 @@ to handle hardware-register sections, but test binaries should not have them.
 
 ## Low-memory boot info
 
-Provide `wii_vm_init_boot_info` filling the fields games read early:
+Provide `wii_init_boot_info` filling the fields games read early:
 
 - 0x80000000 game ID, 0x80000018 Wii magic `0x5D1C9EA3`
 - 0x80000020 boot magic `0x0D15EA5E`, 0x80000028 physical MEM1 size
 - 0x800000F8 bus clock, 0x800000FC core clock (729 MHz values)
 - 0x80003100+ memory bounds and arena values matching our layout
 
-The loader may override the game ID from a caller-supplied value. Phase 2 will
-replace these with values from the real title.
+The loader may override the game ID from a caller-supplied value.
 
 ## Host test harness
 
@@ -168,7 +169,7 @@ cmake --build cpu/build
 ctest --test-dir cpu/build --output-on-failure
 ```
 
-Guest programs: `cpu/tests/guest/build.sh` (pinned devkitPro container).
+Guest programs: `cpu/tests/guest/build.sh` (pinned build container).
 
 ## Risks
 

@@ -1,7 +1,8 @@
 # ADR 0005 — The guest NAND is a host directory
 
 Date: 2026-12-13
-Status: proposed (implemented on the host; not yet run on a Wii U)
+Status: proposed; implemented. In use on a Wii U through `vm_test`, whose guests
+read the generated SYSCONF; `isfs_probe` has not been run there
 
 ## Context
 

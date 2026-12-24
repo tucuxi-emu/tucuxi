@@ -2,8 +2,8 @@
 
 A minimal Wii executable that writes a hand-built CP/VAT/triangle command
 stream to the GX write-gather pipe. It intentionally does not call `GX_Init`;
-the host VM can validate capture and the FIFO/CP decoder without needing the
-full GX device model yet.
+the host VM can validate capture and the FIFO/CP decoder without the
+full GX device model.
 
 ## Build
 

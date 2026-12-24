@@ -2,14 +2,14 @@
 
 All notable changes to Tucuxi are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-semantic versioning once there is a release to version.
+semantic versioning.
 
 ## [Unreleased]
 
 ### Added
 
-- [Graphics list](docs/graphics.md): the 20 graphics features still missing,
-  which programs use them and the goal for 0.5.0.
+- [Graphics list](docs/graphics.md): the 20 graphics features still missing or
+  switched off, which programs use them and the goal for 0.5.0.
 - `tucuxi_ui` in `lib/`: 2D shapes, images and text for menus, drawn with GX2
   (ADR 0018).
 
@@ -20,6 +20,10 @@ semantic versioning once there is a release to version.
   short description; A opens the details with the long description, where A
   starts the app, and + starts it from the list. The left stick, held buttons
   and the GamePad's touchscreen work too. Runs on a Wii U.
+- Documentation: brought up to date with 0.4.0 and the graphical menu. The
+  to-do list is grouped by milestone, the phase plans say what was decided
+  differently since, and the READMEs of `cpu/`, `gxToGx2/`, `lib/` and the test
+  programs describe what they do now.
 
 ## [0.4.0] - 2026-12-22 (preview)
 

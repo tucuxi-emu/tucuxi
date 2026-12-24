@@ -94,13 +94,13 @@ Hot blocks take 6 to 7 host instructions for one guest instruction.
       8-23%.
 - [ ] **Compares** take 7 instructions; storing CR fields apart makes it 3.
       Flapwii Bird 6-9%.
-- [ ] **`mtmsr`, `mfmsr` and the SPR moves** call C, and `mtmsr` ends the chain.
+- [ ] **`mtmsr`, `mfmsr` and the SPR moves other than XER, LR and CTR** call C, and `mtmsr` ends the chain.
       240p Test Suite about 10%, SnakeWii 5%. Mind interrupt timing.
 - [ ] **`lmw` and `stmw`** look up memory for each register.
 
 ## Devices, sound and network
 
-Files: `cpu/src/ios.c`, `cpu/src/net.c`, `cpu/include/wii/machine.h`,
+Files: `cpu/src/ios.c`, `cpu/src/net.c`, `lib/include/vm/machine.h`,
 `lib/source/audio.c`.
 
 - [ ] `net_retry_waits` calls `recv` on every open stream each guest

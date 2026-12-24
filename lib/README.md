@@ -15,7 +15,7 @@ first user.
 |---|---|
 | `include/vm/machine.h` | `vm_machine`: a whole guest machine (RAM, vIOS with IRQ, DSP, Bluetooth and WPAD, host-backed network, the SD-card NAND, DOL loading, the CPU and its device tick); start here for a new host |
 | `include/vm/display.h` | `vm_display` (in `tucuxi_vm_gx`): the guest's GX output on the TV and GamePad: the `wii_gpu` device on the machine, a gxToGx2 renderer (TEV shaders once `vm_display_set_shaders()` is called), the handoff of completed frames and their decoded textures from the guest thread to the presenting thread (at most one per refresh), and the `gx ...` summary line |
-| `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread on the main core below the main thread's priority (ADR 0007), fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
+| `include/vm/shader_compiler.h` | `vm_shader_compiler` (in `tucuxi_vm_gx`, when CafeGLSL is found): the shader compile thread, on the main core below the main thread's priority (ADR 0007) or on core 2 when the guest has the main core, fed from the `gx_shader_cache` table once per refresh, compiling GLSL a callback writes from each shader ID |
 | `include/vm/shader_blob.h` | A compiled pixel shader as bytes and back (registers, program, uniform, sampler and loop tables with names), for the shader store; every shader in the table is blob-built |
 | `include/vm/runner.h` | `vm_runner` (in `tucuxi_vm_gx`): the guest on its own thread and core, running frame by frame, publishing each completed frame, and reporting through callbacks on that thread |
 | `include/vm/gx_worker.h` | `vm_gx_worker` (in `tucuxi_vm_gx`): decodes the guest's GX commands on another core (ADR 0016); started with `vm_display_start_gx_worker()`, off unless a program asks |
@@ -24,7 +24,7 @@ first user.
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
-| `include/vm/perf.h` | `vm_perf`: interpreter MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
+| `include/vm/perf.h` | `vm_perf`: guest MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
 | `include/vm/profiler.h` | `vm_profiler`: a thread on another core that samples what the guest's core is doing (`wii/profile.h` counts the samples) |
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |
 | `include/vm/recomp.h` | `vm_recomp`: the block cache and dispatcher; compiles a guest block on first use and calls it from the codegen area |
@@ -39,7 +39,8 @@ first user.
 ## Using it
 
 The library calls coreinit, so it builds only with the wut toolchain (the
-devkitPro container); it is not part of the host build or `tools/check.sh`.
+build container). Only the portable parts of `tucuxi_ui` are built and tested on
+the host, by the launcher's tests ([2D drawing](#2d-drawing)).
 From a program's `CMakeLists.txt`:
 
 ```cmake
@@ -99,8 +100,16 @@ reporting (`vm_test`'s fallback program, result file and status colours).
 
 ### Threads
 
-The guest runs on core 2 and the main thread keeps ProcUI and GX2 on core 1
-(ADR 0007, which revises ADR 0002's core assignment). Keeping GX2 on the main
+| Core | Interpreter | Recompiler |
+|---|---|---|
+| 0 | GX decoding, when a program starts `vm_gx_worker` | the same |
+| 1 | Main thread (ProcUI and GX2); shader compiling below it | Main thread; the guest below it |
+| 2 | Guest | Shader compiling, the profiler |
+
+With the interpreter the guest runs on core 2 (ADR 0007, which revises ADR 0002's
+core assignment). Recompiled code can run only on the codegen core, core 1, so
+there the guest shares it with the main thread (ADR 0009), and the compile thread
+moves to core 2. GX decoding on core 0 is ADR 0016. Keeping GX2 on the main
 core avoids coordinating ProcUI's foreground release (HOME) across cores, and
 hardware runs showed core 2's smaller L2 cache does not slow the interpreter.
 

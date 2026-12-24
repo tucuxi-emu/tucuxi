@@ -3,7 +3,8 @@
 Date: 2026-12-14
 Status: proposed. The launcher hosting the VM itself is superseded by
 [ADR 0013](0013-launcher-hands-off-to-vm-test.md): it now hands the program
-to `vm_test`.
+to `vm_test`. The OSScreen menu is superseded by
+[ADR 0018](0018-menu-drawn-with-gx2.md).
 
 ## Context
 

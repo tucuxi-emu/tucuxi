@@ -34,8 +34,8 @@ Disassembled, they are two: libogc's **AESND** (one version) and **ASND**
   writes it to a WAV file (`WII_AUDIO_DUMP`); the Wii U plays it from a ring
   buffer (`wii/audio_ring.h`, `vm/audio.h`).
 - **A slow guest's sound is stretched, at the same pitch**
-  (`wii/audio_stretch.h`). On a Wii U OpenHCL runs at 55% of full speed and
-  so makes 55% of the sound needed. A longer buffer only moves those gaps;
+  (`wii/audio_stretch.h`). When this was decided, OpenHCL ran at 55% of
+  full speed on a Wii U and so made 55% of the sound needed. A longer buffer only moves those gaps;
   playing slower would lower the pitch by most of an octave.
 
 ## Alternatives

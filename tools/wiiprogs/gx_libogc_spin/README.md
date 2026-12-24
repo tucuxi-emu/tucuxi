@@ -7,9 +7,9 @@ number of frames drawn to `0x80001000` and exits with `sc`.
 
 This is the hardware test for the Wii to Wii U graphics path: copied to
 `sd:/wiiu/vm/test.dol`, `vm_test` (built with gxToGx2) shows
-the triangle spinning on the TV and the GamePad. The spin speed is the
-interpreter's speed: the guest is not paced, and `vm_test` shows the latest
-completed frame once per display refresh.
+the triangle spinning on the TV and the GamePad. `vm_test` shows at most
+one guest frame per display refresh and makes the guest wait for it, so the spin
+takes a minute at 60 Hz if the guest keeps up.
 
 ## Build
 
