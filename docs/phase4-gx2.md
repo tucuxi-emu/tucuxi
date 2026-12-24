@@ -84,7 +84,7 @@ instead of frC, hung `GX_SetFog`. The paired-single ALU now covers the
 `GX_DrawDone` then slept forever, because `run_guest` raised the PE finish
 interrupt on PI cause bit 30 instead of bit 10 and never modelled its
 acknowledgement. With both fixed, the fixture exits cleanly, and its frame is
-now the replay target's content (see the end-to-end path above).
+now the replay target's content (see the path of a picture above).
 
 ## 1. Why this phase exists
 

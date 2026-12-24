@@ -94,8 +94,8 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       Tetwiis it cost the guest 0.2% in waits.
 - [ ] Measure the emitter's `optimise` flags on a Wii U; then consider shorter
       slow paths.
-- [ ] Measure the jump table for indirect branches on a Wii U with Flappy Wii
-      (35% of a Wii without it).
+- [ ] Measure the jump table for indirect branches on a Wii U with Flappy Wii,
+      which is not on the homebrew list (35% of a Wii without it).
 - [ ] Measure `draw_ms` again on a Wii U, now that unchanged pictures are not
       redrawn.
 - [ ] `psq_st` still takes 3% in the helper: find which form it is (integer

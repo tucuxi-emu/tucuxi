@@ -35,8 +35,8 @@ the status colours and the result file.
   (following display lists into guest memory) and frame building in clip space on
   core 0 ([ADR 0016](../../../docs/decisions/0016-gx-decoding-on-another-core.md));
 - each completed guest frame is drawn with GX2 on the TV and the GamePad, the
-  640x528 EFB shown 4:3. Once the compile thread is ready, draws use their
-  generated TEV shaders, textures (decoded on the guest thread at the
+  part the guest copied to its XFB (usually 640x480) filling a 4:3 picture. Once the
+  compile thread is ready, draws use their generated TEV shaders, textures (decoded on the guest thread at the
   handoff, and only when the renderer does not already hold the image),
   depth test and blending; until a draw's shader is compiled it uses the
   fixed position/colour shader. Culling waits for `tools/wiiprogs/gx_cull`
@@ -52,9 +52,9 @@ exit, with the marker in r0; other `sc` calls go to the guest, as libogc's
 hardware sync needs), red if it stopped any other way, grey when no DOL was found and the fallback program ran. In this
 mode the result file gains a `gx` line with primitive, vertex, display-list,
 draw-done and frame counts. Its `perf` line's `refreshes` counts the
-refreshes the main thread drew while the guest ran (previously one per guest
-frame or slice), and leaving through the HOME Menu still writes the
-file, with `halt=step-limit`. The guest has no instruction budget: it runs
+display refreshes that passed while the guest ran; `redraws_skipped` on the
+`threads` line says how many of them kept the last picture. Leaving
+through the HOME Menu still writes the file, with `halt=step-limit`. The guest has no instruction budget: it runs
 until it exits or is closed from the Wii U HOME Menu. The GamePad's TV button
 is the guest's Wii Remote HOME. A `threads` line says where the guest
 thread's time went: `frame_ms` running the guest, then waiting for
