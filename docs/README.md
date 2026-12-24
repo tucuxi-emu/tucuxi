@@ -12,7 +12,7 @@ from it.
   comes next.
 - [Known slow spots](performance.md) — what slows guests down on a Wii U, by
   area; read before changing that area
-- [Graphics list](graphics.md) — the 20 missing graphics features 0.5.0 is
+- [Graphics list](graphics.md) — the 20 graphics features, missing or switched off, 0.5.0 is
   measured against, and the order of work.
 - [Homebrew compatibility list](homebrew.md) — the 20 programs 0.4.0 was
   measured against, and how they are rated.

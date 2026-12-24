@@ -1,7 +1,7 @@
 # Disc images: ISO, WBFS and the boot path
 
-Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-23. The VM does not read WBFS containers or decrypt
-disc partitions yet. This document records how a Wii disc image is packaged,
+Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-23.
+The VM does not read WBFS containers or decrypt disc partitions yet. This document records how a Wii disc image is packaged,
 what a retail image contains, what Tucuxi must add, and the procedure for
 analysing and booting a WBFS image in the future. The case study is a European
 `The Legend of Zelda: Skyward Sword` (Rev 2) WBFS image.

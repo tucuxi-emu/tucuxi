@@ -62,7 +62,8 @@ While a program runs, the GamePad is its Wii Remote: D-pad, A, B, X as 1,
 Y as 2, + and −. The left stick is a Nunchuk's, with C on L and Z on ZL, and
 the right stick is a second D-pad. You can change this, or hold the remote
 sideways, in `sd:/wiiu/vm/config.ini`: see [Settings](configuration.md).
-A real Wii Remote paired with the Wii U takes over.
+A real Wii Remote paired with the Wii U takes over. Programs see only one remote,
+so games for several players cannot be played together yet.
 For leaving a program:
 
 - **TV** is the Wii Remote's HOME. Most homebrew exits on it, which brings

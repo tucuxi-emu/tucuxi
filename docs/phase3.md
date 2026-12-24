@@ -131,6 +131,7 @@ other paths -6, as before.
 | ioctl 5/6 SetAttr/GetAttr | attribute block / path → block | 0, -106 |
 | ioctl 7 Delete | path (64) | 0, -106; directories recursively |
 | ioctl 8 Rename | old + new path (128) | 0; replaces a target of the same kind |
+| ioctl 10 SetFileVerCtrl, 13 Shutdown | ignored | 0 |
 | ioctl 11 GetFileStats (file fd) | out: size, position | 0 |
 | ioctlv 12 GetUsage | 1 in, 2 out: clusters, inodes | 0 |
 | ioctl 1 Format | — | -102 (refused) |
@@ -272,10 +273,11 @@ carries the buttons injected with `WII_WPAD_BUTTONS`. The virtual remote is
 already paired in SYSCONF and also carries a Nunchuk. The path works on a retail
 Wii U with `wpad_test` and with homebrew.
 
-On the Wii U a `padscore` backend (`lib/source/wpad.c`) reads a real Wii Remote on
-channel 0 and maps buttons, accelerometer, IR and Nunchuk into the same
-`wii_wpad` model. Without one, the GamePad stands in, through the mapping in the
-[settings file](configuration.md). A real remote with a Nunchuk plays WiiDoom;
+On the Wii U a `padscore` backend (`lib/source/wpad.c`) reads the real Wii Remotes
+on all four channels and maps buttons, accelerometer, IR and Nunchuk into the same
+`wii_wpad` model. The guest sees only the first: one virtual remote, for slot 0, is
+attached to the emulated controller. Without a real remote on channel 0, the
+GamePad stands in, through the mapping in the [settings file](configuration.md). A real remote with a Nunchuk plays WiiDoom;
 its acceleration and infrared dots have not been checked on a console.
 
 ## Tests
@@ -290,8 +292,8 @@ its acceleration and infrared dots have not been checked on a console.
 
 ## Risks
 
-- IPC bit semantics are easy to get wrong; the single outstanding completion is
-  deliberately simpler than IOS and must be revisited for concurrent requests.
+- IPC bit semantics are easy to get wrong. Replies wait in a queue of 32 and leave
+  one at a time; one that does not fit is dropped and counted.
 - Physical-pointer translation assumes the Wii MEM1/MEM2 layout; keep it in one
   helper.
 - ES signature bypass is a compatibility decision, not an accident: document it

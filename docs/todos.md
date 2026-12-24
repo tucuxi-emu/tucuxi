@@ -47,7 +47,7 @@ recompiler.
 
 ## Open: graphics (0.5.0, M1)
 
-The [graphics list](graphics.md) has the 20 missing features and the order of
+The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Run `gx_cull` on a Wii U with a build that culls, and turn culling on
@@ -123,6 +123,8 @@ natively, except what ADR 0009 lists.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
       and of real remotes.
 - [ ] Classic Controller.
+- [ ] More than one Wii Remote: all four channels are read, but only slot 0 has a
+      virtual remote the guest can see.
 - [ ] Mixing the GamePad with a real Wii Remote, or switching between them.
 
 ## Open: IOS, storage and disc boot (M4, M5)

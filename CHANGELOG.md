@@ -8,8 +8,8 @@ semantic versioning.
 
 ### Added
 
-- [Graphics list](docs/graphics.md): the 20 graphics features still missing,
-  which programs use them and the goal for 0.5.0.
+- [Graphics list](docs/graphics.md): the 20 graphics features still missing or
+  switched off, which programs use them and the goal for 0.5.0.
 - `tucuxi_ui` in `lib/`: 2D shapes, images and text for menus, drawn with GX2
   (ADR 0018).
 

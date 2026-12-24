@@ -32,7 +32,10 @@ recompiler lands.
 ## Decision
 
 Implement a dynamic binary translator (DBT) that compiles guest basic blocks
-into Espresso machine code at run time:
+into Espresso machine code at run time. The points below are the plan of
+2026-12-14, with notes on some later changes; the sections after them describe what
+was built. In particular, blocks have no generations (point 2): the whole cache is
+dropped when it is full.
 
 1. **Front end (portable).** Discover guest blocks and classify each
    instruction (`cpu/include/wii/recomp.h`, `cpu/src/recomp.c`). A block is a

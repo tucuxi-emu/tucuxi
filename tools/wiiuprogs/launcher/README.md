@@ -26,7 +26,8 @@ On the touchscreen: tap a row to select it and again for its details, tap
 Start or Back, tap beside the details to close them, tap Rescan, or drag to
 scroll.
 
-`sd:/launcher.log` records what the last run of the menu did.
+`sd:/launcher.log` records what the last run of the menu did. If the
+screen cannot be set up, `sd:/launcher.txt` says so.
 
 ## Source
 
