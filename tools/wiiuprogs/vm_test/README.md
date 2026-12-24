@@ -9,7 +9,7 @@ by itself it runs `test.dol`. It:
   the mapping is refused (`vm_memory` from the shared library in `lib/`);
 - loads the program named in `sd:/wiiu/vm/launch.txt`, which the launcher writes
   ([ADR 0013](../../../docs/decisions/0013-launcher-hands-off-to-vm-test.md)), or
-  `sd:/wiiu/vm/test.dol`; with neither it runs a built-in three-instruction
+  `sd:/wiiu/vm/test.dol`; with neither it runs a built-in four-instruction
   program that writes 42 to `0x80001000`;
 - plays the guest's sound on the TV and GamePad, and passes it Wii Remote or
   GamePad input;

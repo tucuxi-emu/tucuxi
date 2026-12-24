@@ -36,7 +36,8 @@ tools/check.sh
 ```
 
 `tools/check.sh` builds the host VM (`cpu/`), the GX library (`gxToGx2/`) and
-the launcher's menu, and runs all C and Python tests. It must pass before every pull request.
+the launcher's menu, and runs all C and Python tests. It must pass before every
+pull request.
 
 To build the Wii and Wii U test programs you also need Podman, Docker or
 Apple's `container`; the build scripts pull the pinned devkitPro image. To

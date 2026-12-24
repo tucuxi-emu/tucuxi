@@ -2,7 +2,7 @@
 
 All notable changes to Tucuxi are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
-semantic versioning once there is a release to version.
+semantic versioning.
 
 ## [Unreleased]
 

@@ -123,7 +123,8 @@ the **Tucuxi VM** app that runs programs, two sample programs and
 [LibreShop](https://github.com/OpenShopChannel/libreshop-client) for
 downloading more homebrew. With [Aroma](https://aroma.foryour.cafe/)
 installed, open **Tucuxi**, pick an app from the Wii's SD card
-(`sd:/wiiu/vm/sd/apps`) and press A. The GamePad's buttons act as the
+(`sd:/wiiu/vm/sd/apps`) and press A (in builds newer than 0.4.0, A shows its
+details first and A again starts it). The GamePad's buttons act as the
 program's Wii Remote (D-pad, A, B, X as 1, Y as 2, + and −, TV as HOME);
 a real Wii Remote on channel 0 takes over. Programs return to the menu when
 they exit; HOME opens the Wii U HOME Menu. [Installing and using

@@ -55,5 +55,5 @@ status: 0
 
 The area is 32 MiB at `0x01800000` and belongs to core 1, the core the app
 runs on. `OSCodegenCopy` returned false, but the explicit RW write and RX
-switch worked, and the generated function returned 42. The recompiler should
-use that path; the `OSCodegenCopy` failure is a separate question.
+switch worked, and the generated function returned 42. The recompiler
+uses that path; the `OSCodegenCopy` failure is a separate question.

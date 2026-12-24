@@ -98,7 +98,7 @@ TV it stretched all 640x528 pixels over the screen, unused lines included. A
 4:3 CRT had hidden the stretching. Until there is a shader blit, both screens
 are drawn directly, with the region of the last XFB copy placed by
 `gx_screen_place()`. The offscreen EFB stays for step 3
-(`gx2_renderer_draw_efb()`), which does not depend on how the picture is
+(`gx2_renderer_draw_efb()`, since replaced), which does not depend on how the picture is
 presented.
 
 ## Update 2026-12-22

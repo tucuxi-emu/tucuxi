@@ -17,7 +17,9 @@ Wii U.** The three programs are judged on the picture, not on speed.
 
 ## The list
 
-"Seen in" comes from the [count below](#which-programs-use-them).
+"Seen in" comes from the [count below](#which-programs-use-them). Dithering is not
+done either. It is not counted: it only smooths colours in the 6-bit framebuffer
+formats, which are drawn with 8 bits (feature 15).
 
 | # | Feature | State | What happens now | Seen in |
 |---|---|---|---|---|

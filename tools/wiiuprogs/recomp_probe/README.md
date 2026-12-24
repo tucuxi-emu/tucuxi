@@ -44,6 +44,8 @@ after it, so a crash still says how far it got.
 | 14 | `vm_recomp_init` failed |
 | 15 | the interpreter failed on block E |
 | 16 | `vm_recomp_init` failed for block E |
+| 17 | loading block D into guest memory failed |
+| 18 | loading block E into guest memory failed |
 
 ## Build and run
 
