@@ -17,7 +17,8 @@ decided differently.
    them as they arrive, follows display lists and indexed XF loads into guest
    memory, and models the pixel engine: draw done raises PE finish (PI bit 10),
    `GX_SetDrawSync` raises PE token (bit 9), and writes to the PE interrupt
-   status register acknowledge them. On the Wii U this runs on core 0
+   status register acknowledge them. On the Wii U, decoding and frame building run
+   on core 0; capture, the PE registers and interrupts stay on the guest's thread
    ([ADR 0016](decisions/0016-gx-decoding-on-another-core.md)).
 3. **Translation.** gxToGx2 shadows CP, XF and BP state and builds frames
    (`draw.h`). Each primitive is decoded with its direct or indexed attributes,

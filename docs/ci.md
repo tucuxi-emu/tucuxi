@@ -60,9 +60,9 @@ The job also builds the host VM inside the container, runs its tests, and runs
 the libogc fixtures, `rel_probe` and `gx_libogc_textured` in it, checking the
 result words, the files on the SD card and the decoded GX state.
 
-`tools/ci-devkitpro.sh` asserts that every expected artifact exists and is
-non-empty. It builds into `build-ci/` so CI never touches a developer's
-`build/` directory.
+`tools/ci-devkitpro.sh` asserts that the artifacts exist and are non-empty. Its
+CMake builds go into `build-ci/`, apart from a developer's `build/`. The Wii
+programs and libogc fixtures are built in place, after a `make clean`.
 
 ## Runner requirements
 
@@ -98,7 +98,7 @@ container run --rm -v "$PWD":/work -w /work \
   ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd6d2709b94bdfa7118092600a2b9f9 \
   tools/ci-devkitpro.sh
 
-tools/wiiprogs/wiimote/build.sh        # individual programs, via Apple container
+tools/wiiprogs/wiimote/build.sh        # individual programs
 tools/wiiuprogs/gx2_triangle/build.sh
 cpu/tests/guest/build.sh
 ```

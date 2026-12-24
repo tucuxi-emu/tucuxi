@@ -179,9 +179,9 @@ capacity limits. libogc's setting.txt getters work: `CONF_GetRegion`,
   `0x80000500`, latches until `rfi`, and calls an optional tick callback before
   each instruction.
 - `wii_pqueue` is a fixed-capacity binary heap ordered by `(priority, sequence)`
-  for internal IOS work; it does not allocate and has no IRQ side effects yet.
+  meant for internal IOS work. It is tested, but nothing uses it yet.
 
-The mailbox stays FIFO; the heap is for internal service work and completions.
+The mailbox stays FIFO.
 
 ## 3C — libogc and interrupts (done)
 

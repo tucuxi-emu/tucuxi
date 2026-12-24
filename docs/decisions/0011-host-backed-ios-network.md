@@ -1,7 +1,8 @@
 # ADR 0011 — Host-backed sockets behind the IOS network devices
 
 Date: 2026-12-20
-Status: accepted
+Status: accepted. The Wii U backend and blocking sockets came later; see the notes
+under Consequences.
 
 ## Context
 
@@ -29,8 +30,8 @@ Terminate `/dev/net/ip/top` in host sockets.
 
 - `cpu/include/wii/net.h` owns the interface address, netmask, gateway,
   broadcast, MAC and a table of host sockets. `cpu/src/net.c` implements it
-  with the host's BSD sockets. The Wii U build has no backend yet and reports
-  the model unavailable, so `tucuxi_wii` still links.
+  with the host's BSD sockets. At first the Wii U build had no backend;
+  it now compiles the same one (see Consequences).
 - `cpu/src/ios.c` exposes the model as `/dev/net/ip/top`,
   `/dev/net/ncd/manage` and `/dev/net/kd/request`. The first covers TCP and UDP
   `socket`, `bind`, `connect`, `listen`, `accept`, `sendto`, `recvfrom`,
@@ -42,7 +43,8 @@ Terminate `/dev/net/ip/top` in host sockets.
 - Every host socket is nonblocking. A call that would block returns `-EAGAIN`
   (or `-EINPROGRESS` from `connect`), so a guest cannot stall the interpreter.
   IOS's asynchronous reply path, where a blocking IOS call completes later, is
-  not modelled yet; guests must poll for now.
+  not modelled yet; guests must poll for now. *(Modelled since 2026-12-20; see
+  Consequences.)*
 - `/dev/net/wd` is not offered. A title that drives the radio directly still
   fails at open, which is honest about what is emulated.
 

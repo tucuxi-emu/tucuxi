@@ -1,7 +1,8 @@
 # 0013: The launcher is a menu that hands the program to vm_test
 
 Status: accepted. Supersedes the part of ADR 0008 that has the launcher
-host the VM itself.
+host the VM itself. The launcher drawing with OSScreen, and never touching GX2,
+is superseded by [ADR 0018](0018-menu-drawn-with-gx2.md).
 
 ## Context
 
@@ -30,7 +31,7 @@ that contains the VM.
 
 The launcher only lists programs and starts `vm_test`:
 
-1. It scans `sd:/apps` (`wii_homebrew_scan()`) and the DOLs in `sd:/wiiu/vm`
+1. It scans the guest's `sd:/apps` (`wii_homebrew_scan()`) and the DOLs in `sd:/wiiu/vm`
    as before.
 2. For the chosen program it writes a launch request (`wii/homebrew.h`,
    `wii_launch_format()`) to `sd:/wiiu/vm/launch.txt`: the host path of the

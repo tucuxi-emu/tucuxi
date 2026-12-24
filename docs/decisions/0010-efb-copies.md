@@ -123,7 +123,8 @@ Half-size, intensity and depth copies still sample guest memory.
 
 - The renderer gains a fixed-size render target, a depth buffer and a blit
   path; its current direct-to-scan draw becomes a presentation step.
-- Texture aliases are per frame and keyed by destination address; a later
+- (As planned; the update of 2026-12-22 has what was built.) Texture aliases are
+  per frame and keyed by destination address; a later
   guest write to the same address must invalidate the alias (the existing
   texture cache invalidation can be reused).
 - The frame packet keeps copies out of its wire format for now; `gx2_replay`

@@ -16,11 +16,12 @@ Status and open work: [`docs/todos.md`](../docs/todos.md). Design:
 | Guest memory map, MMIO hooks, boot information, DOL and ELF loaders | `memory.c`, `boot.c`, `dol.c` |
 | Interpreter: integer, floating point, paired singles, supervisor model, instruction cache, locked cache | `cpu.c`, `fpu_estimate.c` |
 | Block recompiler: block discovery, PowerPC emitter, memory helpers | `recomp.c`, `recomp_emit.c`, `recomp_mem.c`, `recomp_names.c` |
-| IOS: the IPC mailbox, ES, FS, DI, SDIO, STM, sockets, the Bluetooth dongle's USB device | `ios.c`, `pqueue.c` |
+| IOS: the IPC mailbox, ES, FS, DI, SDIO, STM, sockets, the Bluetooth dongle's USB device | `ios.c` |
 | Storage behind it: NAND folder, SYSCONF, SD card folder, disc image | `nand.c`, `nand_host.c`, `sysconf.c`, `sd.c`, `di.c` |
 | Sockets on the host | `net.c` |
 | Wii Remote: input model, Bluetooth controller, virtual remote with Nunchuk, GamePad mapping | `wpad.c`, `bt.c`, `bt_remote.c`, `pad_map.c` |
 | Devices: interrupts, video interface, serial interface, audio interface, DSP with its AX, ASND and AESND programs, GX (with `gxToGx2/`) | `irq.c`, `vi.c`, `si.c`, `ai.c`, `dsp.c`, `ax.c`, `dsp_mixer.c`, `gpu.c` |
+| A priority queue, tested but not used yet | `pqueue.c` |
 | For the hosts: sound buffering and stretching, homebrew `meta.xml` and launch requests, settings, profile counts | `audio_ring.c`, `audio_stretch.c`, `homebrew.c`, `config.c`, `profile.c` |
 
 `tools/run_guest.c` runs a guest program on the host. `tests/` has the host tests,

@@ -30,10 +30,10 @@ the status colours and the result file.
   at frame boundaries, and the guest waits when two are already waiting, so
   it is paced like a Wii game waiting for vsync (at most one frame per
   display refresh);
-- its GX commands go through the `wii_gpu` device, on core 0
-  ([ADR 0016](../../../docs/decisions/0016-gx-decoding-on-another-core.md)): capture, decode (following
-  display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
-  waits for, and frame building in clip space;
+- its GX commands go through the `wii_gpu` device: capture and the pixel engine
+  interrupts `GX_DrawDone` waits for on the guest's thread, and decoding
+  (following display lists into guest memory) and frame building in clip space on
+  core 0 ([ADR 0016](../../../docs/decisions/0016-gx-decoding-on-another-core.md));
 - each completed guest frame is drawn with GX2 on the TV and the GamePad, the
   640x528 EFB shown 4:3. Once the compile thread is ready, draws use their
   generated TEV shaders, textures (decoded on the guest thread at the

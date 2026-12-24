@@ -299,7 +299,8 @@ Translate basic blocks to host PPC, cache them in the codegen area, execute.
 - Privileged instructions become calls into the virtual supervisor.
 - Interrupt checks at block boundaries and backward branches.
 - Self-modifying code: invalidate cached blocks on stores to the guest code
-  range (or on `dcbi`/`icbi`).
+  range (or on `dcbi`/`icbi`). Not implemented yet (see the
+  [to-do list](todos.md)).
 - Fallback to the interpreter for unimplemented opcodes.
 
 Why not static relocation first: rewriting every absolute address in a retail

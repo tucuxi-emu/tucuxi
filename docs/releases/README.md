@@ -22,7 +22,7 @@ straight onto the SD card's root and merge with what is there:
 ```
 wiiu/apps/launcher.wuhb                  "Tucuxi", the menu (ADR 0013)
 wiiu/apps/vm_test.wuhb                   "Tucuxi VM", the VM host
-wiiu/vm/console_demo.dol                 sample programs ([test] entries)
+wiiu/vm/console_demo.dol                 sample programs
 wiiu/vm/wpad_test.dol
 wiiu/vm/sd/apps/libreshop/               LibreShop (official release)
 wiiu/vm/docs/README.md                   docs/install.md

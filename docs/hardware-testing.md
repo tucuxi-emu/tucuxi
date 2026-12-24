@@ -93,6 +93,8 @@ again. Report the four columns, which side cyan is on, and the two values, in a
 hardware report. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
 reasoning.
 
+With the constant at 1, the host test in `gxToGx2/tests/test_cull.c` fails, because
+it expects culling to be off. It has to change when culling is turned on.
 
 ## Reporting
 

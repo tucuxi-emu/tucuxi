@@ -99,6 +99,9 @@ work. Beside it:
       type, or the GX pipe).
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009, issue #21).
+- [ ] Drop recompiled blocks when the guest overwrites their code and runs
+      `icbi` (ADR 0009, point 9). Today a program that loads code over code that
+      has already run would keep running the old blocks.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] `divw`, the SPR and MSR moves and the rest of the
