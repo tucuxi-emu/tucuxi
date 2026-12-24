@@ -31,7 +31,7 @@ succeeds. The hardware results are in `docs/cpu-side.md`.
 ```
 
 Produces `build/cpu_probe.rpx` and `build/cpu_probe.wuhb` with the pinned
-devkitPro image (same digest as the other test programs).
+build image (same digest as the other test programs).
 
 ## Run
 

@@ -108,7 +108,7 @@ changed in a later commit. Claim `vm-lib` before editing `lib/`.
 ```sh
 tools/check.sh          # host builds + all C/GX/launcher/Python tests + manifest check; must pass
 cpu/build/run_guest <file.dol> [max-steps]    # run a guest on the host VM
-tools/wiiprogs/<name>/build.sh                # build a Wii fixture (devkitPro container)
+tools/wiiprogs/<name>/build.sh                # build a Wii fixture (build container)
 tools/wiiuprogs/<name>/build.sh               # build a Wii U target
 ```
 

@@ -51,7 +51,7 @@ tools/release/package.sh 0.4.0
 
 The script builds `vm_test` (with the recompiler, as in every
 release; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
-sample programs in the pinned devkitPro image, downloads LibreShop's
+sample programs in the pinned build image, downloads LibreShop's
 official release and its source and checks both against the SHA-256
 hashes in the script, assembles the tree under `build-release/` and packs
 it. Packing runs on the host and needs `tar`, `zip`, `unzip`, `curl` and

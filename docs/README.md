@@ -17,7 +17,7 @@ from it.
 - [Homebrew compatibility list](homebrew.md) — the 20 programs 0.4.0 was
   measured against, and how they are rated.
 - [Installing and using Tucuxi](install.md) — the release package, the
-  menu, adding homebrew; also shipped in every release as
+  menu, adding homebrew; also shipped in every release since 0.3.0 as
   `wiiu/vm/docs/README.md`.
 - [Settings](configuration.md) — `sd:/wiiu/vm/config.ini`: what the GamePad's
   buttons and sticks do; shipped beside the guide above.

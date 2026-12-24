@@ -72,7 +72,7 @@ programs and libogc fixtures are built in place, after a `make clean`.
   Podman) image; the `devkitpro` job then overrides the image with `container:`.
 - Docker support for the `devkitpro` job's `container:` block. If the runner
   cannot run job containers, disable that job or move the commands into a
-  script executed on a machine with the devkitPro image.
+  script executed on a machine with the build image.
 
 No repository secrets are required. Checkout uses the runner's scoped token.
 

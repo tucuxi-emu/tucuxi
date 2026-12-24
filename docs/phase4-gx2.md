@@ -619,12 +619,12 @@ gxToGx2/
 The host-testable pieces (parser, state normalization, format conversion, shader
 IR) should build without wut so they can run in the existing `tools/check.sh`
 pipeline. Only `src/render/` and the target fixture applications require the
-pinned devkitPro image and Wii U hardware/Cemu.
+pinned build image and Wii U hardware/Cemu.
 
 ## 11. Sources and references
 
 - GX public API and limits: devkitPro libogc `ogc/gx.h` (installed in the pinned
-  devkitPro image).
+  build image).
 - GX command classes: Dolphin `Source/Core/VideoCommon/OpcodeDecoding.h` and
   `OpcodeDecoding.cpp`, which document the FIFO opcode layout and primitive
   encoding.

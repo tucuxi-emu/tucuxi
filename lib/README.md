@@ -39,7 +39,7 @@ first user.
 ## Using it
 
 The library calls coreinit, so it builds only with the wut toolchain (the
-devkitPro container). Only the portable parts of `tucuxi_ui` are built and tested on
+build container). Only the portable parts of `tucuxi_ui` are built and tested on
 the host, by the launcher's tests ([2D drawing](#2d-drawing)).
 From a program's `CMakeLists.txt`:
 

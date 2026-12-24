@@ -10,7 +10,7 @@ contributions you can make.
 - A Wii U running the [Aroma](https://aroma.foryour.cafe/) homebrew
   environment, with an SD card.
 - A PC that can build the programs: Podman, Docker or Apple's `container`
-  (the build scripts fetch the pinned devkitPro image). Prebuilt test kits
+  (the build scripts fetch the pinned build image). Prebuilt test kits
   may be attached to issues that ask for hardware testing.
 - Optional: a PC on the same network listening for UDP broadcasts on port
   4405 (for example `nc -ulk 4405`) to see `vm_test`'s log live.

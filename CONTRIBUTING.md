@@ -40,7 +40,7 @@ the launcher's menu, and runs all C and Python tests. It must pass before every
 pull request.
 
 To build the Wii and Wii U test programs you also need Podman, Docker or
-Apple's `container`; the build scripts pull the pinned devkitPro image. To
+Apple's `container`; the build scripts pull the pinned build image. To
 debug a guest program on the host, see the debugging section of
 [AGENTS.md](AGENTS.md#debugging-guest-code): it applies to people too.
 

@@ -169,7 +169,7 @@ cmake --build cpu/build
 ctest --test-dir cpu/build --output-on-failure
 ```
 
-Guest programs: `cpu/tests/guest/build.sh` (pinned devkitPro container).
+Guest programs: `cpu/tests/guest/build.sh` (pinned build container).
 
 ## Risks
 

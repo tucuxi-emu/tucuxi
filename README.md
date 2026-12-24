@@ -103,8 +103,9 @@ cpu/build/run_guest <program.dol> [max-instructions] [dump-address]
 ```
 
 The Wii and Wii U test programs under `tools/wiiprogs/` and
-`tools/wiiuprogs/` build in the official devkitPro container, pinned by
-digest; you need Podman, Docker or Apple's `container`:
+`tools/wiiuprogs/` build in the project's
+[build image](tools/container/README.md) (devkitPro's plus a shader compiler), pinned
+by digest; you need Podman, Docker or Apple's `container`:
 
 ```sh
 tools/wiiprogs/gx_libogc_spin/build.sh     # a Wii program (.dol)

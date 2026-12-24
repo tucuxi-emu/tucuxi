@@ -1,7 +1,7 @@
 # Wii Programs
 
 Small Wii programs that test one part of Tucuxi each. `build.sh` in each folder
-builds its `.dol` with the pinned devkitPro container; each README says what to
+builds its `.dol` with the pinned build container; each README says what to
 expect on the host VM and on a Wii U.
 
 | Program | Tests |

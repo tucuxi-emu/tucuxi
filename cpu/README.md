@@ -47,7 +47,7 @@ cpu/build/run_guest cpu/tests/guest/start.dol 100 0x80001000
 ```
 
 The guest fixture writes 42 to `0x80001000` and halts with `sc`. Build it with
-the pinned devkitPro container:
+the pinned build container:
 
 ```sh
 cpu/tests/guest/build.sh

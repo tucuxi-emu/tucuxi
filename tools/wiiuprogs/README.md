@@ -1,7 +1,7 @@
 # Wii U Programs
 
 Target-side test programs for Tucuxi, mirroring `tools/wiiprogs`. They build
-with the pinned devkitPro container (`devkitPPC` + wut) and run on Wii U hardware
+with the pinned build container (`devkitPPC` + wut) and run on Wii U hardware
 or Cemu.
 
 - `gx2_triangle` — first GX2 smoke test: animated triangle, TV + GamePad, bundled

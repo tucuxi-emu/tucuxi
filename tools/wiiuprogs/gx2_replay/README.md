@@ -12,7 +12,7 @@ fixture and captured by the VM. The target code is deliberately separate from
 ```
 
 Outputs `build/gx2_replay.rpx` and `build/gx2_replay.wuhb` under the pinned
-devkitPro image.
+build image.
 
 ## Content
 
