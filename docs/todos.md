@@ -107,7 +107,7 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       has already run would keep running the old blocks.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
-- [ ] `divw`, the SPR and MSR moves and the rest of the
+- [ ] `divw`, the MSR and less common SPR moves, and the rest of the
       [recompiler's slow spots](performance.md#recompiler).
 
 Done: Broadway's estimate tables, enabled FP exceptions, paired singles and

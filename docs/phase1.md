@@ -127,7 +127,7 @@ to handle hardware-register sections, but test binaries should not have them.
 
 ## Low-memory boot info
 
-Provide `wii_vm_init_boot_info` filling the fields games read early:
+Provide `wii_init_boot_info` filling the fields games read early:
 
 - 0x80000000 game ID, 0x80000018 Wii magic `0x5D1C9EA3`
 - 0x80000020 boot magic `0x0D15EA5E`, 0x80000028 physical MEM1 size

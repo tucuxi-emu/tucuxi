@@ -49,8 +49,8 @@ The two `.wuhb` files must keep their names: the launcher starts
 tools/release/package.sh 0.4.0
 ```
 
-The script builds `vm_test` (with the recompiler, as releases have been
-since 0.2.0; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
+The script builds `vm_test` (with the recompiler, as in every
+release; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
 sample programs in the pinned devkitPro image, downloads LibreShop's
 official release and its source and checks both against the SHA-256
 hashes in the script, assembles the tree under `build-release/` and packs

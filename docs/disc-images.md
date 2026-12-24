@@ -539,8 +539,8 @@ Either way:
   and will otherwise zero the DOL's own text (observed at `0x803A2CA0`);
 - install the low-memory exception vectors and write the real DOL/FST
   pointers into the boot information; a direct DOL load that only sets the
-  fixed `wii_init_boot_info` values reaches the first `sc` and then loops in
-  an uninitialised vector;
+  fixed `wii_init_boot_info` values ends at the first `sc`, because there is no
+  handler at `0xC00` (with `WII_SC_HALT=0` it runs on into the empty vector);
 - keep `WII_GAME_ID`/`WII_DISC_IMAGE` as explicit test overrides.
 
 ### Step 6 — ES, NAND and identity
