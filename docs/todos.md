@@ -48,10 +48,10 @@ recompiler.
 ## Open: graphics (0.5.0, M1)
 
 The [graphics list](graphics.md) has the 20 missing features and the order of
-work. Beside it:
+work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Run `gx_cull` on a Wii U with a build that culls, and turn culling on
-      ([how](hardware-testing.md)). Its source comments have the winding and
+      (issue #127, [how](hardware-testing.md)). Its source comments have the winding and
       columns 2 and 3 the wrong way round; correct them with that change.
 - [ ] Count `dropped_draws` in `vm_test.txt`.
 - [ ] Find why SuperTux Wii stops after a few frames on the host VM.
