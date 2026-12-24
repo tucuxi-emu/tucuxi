@@ -100,7 +100,9 @@ into Espresso machine code at run time:
    retires. `dcbi` and `icbi` invalidate conservatively, and the code cache is
    flushed after code is written. The store check is a helper call in the
    first slice and can be inlined once profiling shows it matters.
-10. **Testing.** The front end, encoders and cache policy are host-tested.
+10. **Testing.** *(Built differently: whole runs are compared on the host with
+    `WII_RECOMP_SIM=1`, and single blocks and operations on the console with
+    `recomp_probe` and `fp_probe`; `vm_test` has no differential mode.)* The front end, encoders and cache policy are host-tested.
     On Wii U, `vm_test` gains a differential mode that starts two CPUs from
     the same state, runs one with the interpreter and one with the
     recompiler, and compares GPRs, FPRs, CR, PC, LR, CTR, XER and touched

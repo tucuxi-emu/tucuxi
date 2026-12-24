@@ -61,6 +61,8 @@ work. Beside it:
 - [ ] Fill the shader cache ahead of time (issue #36).
 - [ ] Dolphin skips vertices with position index 0xFF or 0xFFFF; this is not
       done, and not verified on hardware.
+- [ ] Check the reserved position and texture coordinate formats 5 to 7, which are
+      read as floats, on hardware.
 - [ ] Make the colour of the bars beside the picture a setting. They show the
       blue debugging background.
 

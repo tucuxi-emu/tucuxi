@@ -82,7 +82,8 @@ C99 toolchain:
 - `include/gx/draw.h` — frames: a builder on the decoder that decodes every
   primitive with `gx_vertex_decode`, transforms it, generates its texture
   coordinates, and appends it to a shared clip-space vertex pool, one draw per
-  GX primitive. Each draw names a `gx_draw_state` decoded from the BP shadow
+  GX primitive, except that consecutive lists (quads, triangles, lines or points)
+  with the same state are joined. Each draw names a `gx_draw_state` decoded from the BP shadow
   (TEV stages, the texture maps they sample, TEV registers, swap tables,
   blend, depth, alpha test, cull); consecutive draws with equal state share
   one. With `gx_frame_builder_set_memory` it resolves indexed attributes.

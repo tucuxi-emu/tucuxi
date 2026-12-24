@@ -42,7 +42,8 @@ The first piece is `vm_memory` (`vm/memory.h`): MEM1/MEM2 mapped at
   the IOS tick context and the performance counters.
 - `lib/` needs the wut toolchain, so it is only compiled by the devkitPro
   builds (`build.sh`, `tools/ci-devkitpro.sh` through `vm_test`), not by
-  `tools/check.sh`. Anything that can be made portable belongs in `cpu/`
+  `tools/check.sh`. (Since ADR 0018 the portable parts of `tucuxi_ui` are the
+  exception: the launcher's host tests build them.) Anything that can be made portable belongs in `cpu/`
   instead, where it gets host tests.
 - One more directory to learn; `CONTRIBUTING.md`, `AGENTS.md` and
   `lib/README.md` describe the layout.
