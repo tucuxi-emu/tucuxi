@@ -124,7 +124,8 @@ C99 toolchain:
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with its TEV shaders, or a fixed position/colour shader until they are
   compiled, with textures, depth test, blending and alpha test, 4:3 on each screen;
-  keeps its textures across frames and generates mips on upload.
+  keeps its textures across frames. It uploads only the largest level of a texture;
+  smaller ones need the GX2 surface's mip memory and offsets, which it does not set.
 
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the

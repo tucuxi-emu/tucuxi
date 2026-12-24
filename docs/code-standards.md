@@ -21,7 +21,8 @@ it.
 
 - `cpu/` and `gxToGx2/` are C99. The compiler extensions in use are
   GCC's and Clang's byte-swap, `memcpy` and `__atomic` builtins and the `aligned`
-  attribute; avoid adding others. `gxToGx2/src/render` also needs wut.
+  attribute; avoid adding others. The renderer,
+  `gxToGx2/src/render/gx2_renderer.c`, also needs wut.
 - Wii U programs use C99/C++ where wut requires it; keep C++ to the minimum.
 - Do not depend on host `char` signedness, struct padding or unaligned access.
   Use the accessors in `wii/types.h`.

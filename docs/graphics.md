@@ -30,7 +30,7 @@ formats, which are drawn with 8 bits (feature 15).
 | 4 | Second colour channel | Missing | Reads as zero | Neverball |
 | 5 | Line and point sizes | Missing | Always one pixel | Neverball |
 | | **Textures** | | | |
-| 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Made from the largest version | Neverball |
+| 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |
 | 7 | LOD bias and anisotropic filtering | Missing | Ignored | - |
 | 8 | Texture coordinates from lights and colours (emboss, toon shading) | Missing | A constant | - |
 | 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |

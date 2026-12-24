@@ -42,7 +42,8 @@ the status colours and the result file.
   fixed position/colour shader. Culling waits for `tools/wiiprogs/gx_cull`
   to fix the front face on hardware. `vm_shaders.txt` ends with `draw`
   and `phases` lines: TEV and fallback draws, texture problems and cache
-  counts (`texture_hits`, `uploads`, `reuses`, `mips`, `evictions`), and the
+  counts (`texture_hits`, `uploads`, `reuses`, `evictions`, and `mips`, which is 0 until
+  smaller texture levels are uploaded), and the
   longest time in each phase of a refresh.
 
 The console is replaced by the picture. Messages go to UDP logging
