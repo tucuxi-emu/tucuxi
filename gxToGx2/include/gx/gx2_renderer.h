@@ -4,7 +4,7 @@
  * @brief GX2 replay of normalized GX frames (Wii U only; needs wut).
  *
  * Draws a ::gx_frame: one vertex pool (clip-space positions, colour 0 and up
- * to eight texture coordinates), one GX2 draw per GX primitive.
+ * to eight texture coordinates), one GX2 draw per ::gx_frame_draw.
  *
  * With TEV shaders (gx2_renderer_set_tev()), each draw uses the pixel shader
  * of its state's shader ID from the shader table (gx/shader_cache.h), with
@@ -26,9 +26,9 @@
  * the arena and are not touched, so a frame only uploads what is new. Images
  * are placed in the arena free space and their slots reused, so a frame keeps
  * its images between refreshes; an image that outgrows its slot or no longer
- * fits is uploaded or dropped. Mip levels are generated once, on upload, to
- * the count the sampler's LOD range can ask for (gx/texture_image.h), and the
- * sampler clamps its LODs to them.
+ * fits is uploaded or dropped. Only level 0 is uploaded and sampled: mip
+ * levels need the GX2 surface's mip memory and per-level offsets, which are
+ * not set up yet.
  *
  * Every draw applies its state's depth test and blending. Culling follows
  * the state's mode once the front face has been verified on hardware
@@ -140,9 +140,9 @@ typedef struct gx2_renderer
    uint32_t tev_draws;      /**< Draws with their TEV shader. */
    uint32_t fallback_draws; /**< Draws with the fixed shader (shader not ready). */
    uint32_t missing_textures; /**< Texture bindings that used the white fallback. */
-   uint32_t texture_uploads;   /**< Images given GPU memory (with or without mips). */
+   uint32_t texture_uploads;   /**< Images given GPU memory. */
    uint32_t texture_reuses;    /**< Images kept from an earlier frame. */
-   uint32_t mip_levels;        /**< Mip levels generated, all images. */
+   uint32_t mip_levels;        /**< Mip levels uploaded; 0 while only level 0 is. */
    uint32_t texture_evictions; /**< Held images dropped for room. */
    uint32_t efb_copies;        /**< Copies of the EFB made into textures. */
    uint32_t efb_copies_failed; /**< Copies not supported, or without memory. */

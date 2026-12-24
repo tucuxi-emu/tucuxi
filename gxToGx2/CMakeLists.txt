@@ -7,8 +7,9 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-# Host-testable pieces: CP state and FIFO decoding. The GX2 renderer
-# (src/render) is not listed here; it needs wut and is built separately.
+# Everything that builds on the host. The GX2 renderer
+# (src/render/gx2_renderer.c) is not listed here; it needs wut and is built
+# separately.
 add_library(gx_to_gx2 STATIC
 	src/decode/bp_state.c
 	src/decode/cp_state.c

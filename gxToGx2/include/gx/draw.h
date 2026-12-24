@@ -8,7 +8,9 @@
  * primitive it decodes the vertices, takes the positions through the loaded
  * position matrix, projection and viewport to clip space, and appends them to
  * one shared vertex pool. The renderer then needs no GX knowledge beyond the
- * primitive type: one vertex buffer, one draw per GX primitive.
+ * primitive type: one vertex buffer, and one draw per GX primitive, except that
+ * consecutive lists (quads, triangles, lines or points) with the same state are
+ * joined into one.
  *
  * Covered: direct vertex attributes in any VAT and format that
  * gx_vertex_decode() handles, indexed attributes once a memory accessor is

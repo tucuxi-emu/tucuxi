@@ -10,8 +10,9 @@
  * gx_texture_image_of() gives it, and gx_texture_image_of_equal() compares
  * two.
  *
- * Images are drawn with a mip pyramid when their LOD range can reach below
- * level 0 (gx_texture_image_lods()). Each level halves both sides, rounded
+ * An image needs a mip pyramid when its LOD range can reach past level 0
+ * (gx_texture_image_lods()); the renderer uploads only level 0 for now. Each
+ * level halves both sides, rounded
  * down but never below one texel, down to 1x1; an image whose sides are not
  * powers of two has its last levels 1 texel wide or tall.
  */

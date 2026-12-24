@@ -4,10 +4,11 @@
  * @brief The shader compile thread (ADR 0004, ADR 0007).
  *
  * CafeGLSL compiles GLSL to GX2 shaders on the console, which is too slow to
- * do while drawing. The compiler runs on its own thread on the main core
- * (core 1), at a lower priority than the main thread, so it uses the time the
- * main thread spends waiting for vsync and is preempted whenever the main
- * thread has work.
+ * do while drawing. The compiler runs on its own thread. With the
+ * interpreter that is on the main core (core 1), at a lower priority than the
+ * main thread, so it uses the time the main thread spends waiting for vsync and
+ * is preempted whenever the main thread has work. With the recompiler the guest
+ * takes that core, and the compiler runs on core 2 (ADR 0009).
  *
  * The main thread owns the shader table (gx_shader_cache). Once per refresh
  * it calls vm_shader_compiler_pump(), which flushes each finished shader's
