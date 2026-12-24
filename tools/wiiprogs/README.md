@@ -1,3 +1,23 @@
-# Wii Programs 
+# Wii Programs
 
-This directory will include Wii programs for testing. Some of these will just be devkitpro examples to test each layers functionality.
+Small Wii programs that test one part of Tucuxi each. `build.sh` in each folder
+builds its `.dol` with the pinned devkitPro container; each README says what to
+expect on the host VM and on a Wii U.
+
+| Program | Tests |
+|---|---|
+| [`console_demo`](console_demo/README.md) | Video setup and libogc's text console |
+| [`gx_cpu_bench`](gx_cpu_bench/README.md) | CPU speed and correctness, with a checksum |
+| [`gx_cull`](gx_cull/README.md) | Which faces GX culls; still to be run on a console |
+| [`gx_efb_copy`](gx_efb_copy/README.md) | EFB copies to a texture and to the XFB |
+| [`gx_libogc_spin`](gx_libogc_spin/README.md) | An animated picture without textures |
+| [`gx_libogc_textured`](gx_libogc_textured/README.md) | Indexed vertices, textures, a palette and TEV |
+| [`gx_libogc_textured_spin`](gx_libogc_textured_spin/README.md) | The same, animated |
+| [`gx_libogc_triangle`](gx_libogc_triangle/README.md) | One triangle through libogc |
+| [`gx_raw_triangle`](gx_raw_triangle/README.md) | GX capture without `GX_Init` |
+| [`rel_probe`](rel_probe/README.md) | Linking and calling a REL module |
+| [`wiimote`](wiimote/README.md) | devkitPro's Wii Remote example, unmodified |
+| [`wpad_test`](wpad_test/README.md) | Buttons, pointer and tilt, on screen |
+
+Fixtures that report through guest memory instead of the screen are in
+`cpu/tests/guest/`.

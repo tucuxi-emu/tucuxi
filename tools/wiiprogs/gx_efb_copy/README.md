@@ -40,6 +40,8 @@ The destination addresses are the guest addresses of `s_texture` and `s_xfb`
 
 ## On a Wii U
 
-The `vm_test` renderer currently presents the completed frame; the copies are
-captured in the frame and visible in `run_guest` diagnostics, but EFB copy
-replay is the next renderer step. The fixture is the input for that work.
+The renderer supports full-size colour copies like this one since 2026-12-22
+([ADR 0010](../../../docs/decisions/0010-efb-copies.md)): it draws the frame off the
+screen and keeps the copied part as a texture. This fixture never samples its copy,
+so on screen it shows only that the frame still completes; Wii-Tac-Toe is the
+program that has checked the result on a console.

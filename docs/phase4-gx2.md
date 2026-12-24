@@ -1,70 +1,62 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: first end-to-end path (libogc triangle, guest to GX2), 2026-12-13
+Status: homebrew draws textured 2D and 3D through GX2 on a Wii U (0.4.0). The
+20 features still missing are on the [graphics list](graphics.md), which is the
+plan for 0.5.0.
 Scope: translating the Wii GX command stream and fixed-function pipeline to
-Wii U GX2/Latte, starting with homebrew and a single triangle.
+Wii U GX2/Latte. Section 0 is the current state. Sections 1 to 11 are the
+research and plan of 2026-12-11, kept for their reasoning; notes mark what was
+decided differently.
 
 ## 0. Current status
 
-### The end-to-end path (2026-12-13)
+### The path of a picture
 
-A libogc program's GX output now reaches GX2 without hand-made data:
+1. **Guest.** A program writes GX commands to the write-gather pipe.
+2. **Device.** `cpu/src/gpu.c` (`wii_gpu`) captures the pipe writes, decodes
+   them as they arrive, follows display lists and indexed XF loads into guest
+   memory, and models the pixel engine: draw done raises PE finish (PI bit 10),
+   `GX_SetDrawSync` raises PE token (bit 9), and writes to the PE interrupt
+   status register acknowledge them. On the Wii U this runs on core 0
+   ([ADR 0016](decisions/0016-gx-decoding-on-another-core.md)).
+3. **Translation.** gxToGx2 shadows CP, XF and BP state and builds frames
+   (`draw.h`). Each primitive is decoded with its direct or indexed attributes,
+   its positions go through the position matrix, the projection and the viewport
+   to clip space, its texture coordinates through XF's texgen, and it is appended
+   to the frame's vertex pool with the draw state it was made with (TEV, texture
+   maps, blend, depth, alpha test, cull). A frame ends at a copy to the XFB.
+4. **Textures.** Every GX format is decoded to RGBA8, colour-indexed ones through
+   palettes copied into a 512 KiB TMEM shadow. Decoded images are kept across
+   frames until the guest changes them. Full-size colour copies of the EFB become
+   textures without going through guest memory
+   ([ADR 0010](decisions/0010-efb-copies.md)).
+5. **Shaders.** Each TEV setup becomes GLSL (`gx/tev_glsl.h`), compiled on the
+   console by CafeGLSL on its own thread and kept on the SD card
+   ([ADR 0004](decisions/0004-tev-on-latte.md)). Until a draw's shader is ready it
+   uses a fixed position and colour shader.
+6. **Wii U.** `vm_test` draws each completed frame with `gxToGx2/src/render` on the
+   TV and the GamePad, 4:3. `gx2_replay` draws a frame captured on the host (packet
+   version 3) without running the guest.
 
-1. **Guest:** `tools/wiiprogs/gx_libogc_triangle` calls `GX_Init`, loads a
-   position matrix and an orthographic projection, sets the viewport and draws
-   one vertex-coloured triangle, then waits in `GX_DrawDone`.
-2. **Device:** `cpu/src/gpu.c` (`wii_gpu`) takes the write-gather pipe writes,
-   decodes them as they arrive, follows display lists and indexed XF loads
-   into guest memory, and models the pixel engine: draw done raises PE finish
-   (PI bit 10), `GX_SetDrawSync` raises PE token (bit 9), and writes to the PE
-   interrupt status register acknowledge them.
-3. **Translation:** gxToGx2 shadows XF state (`xf_state.h`) and builds frames
-   (`draw.h`). Each primitive is decoded with `gx_vertex_decode`, its
-   positions go through the position matrix, the projection and the viewport
-   to clip space, its texture coordinates through XF's texgen, and it is
-   appended to the frame's vertex pool with the draw state (TEV, texture
-   maps, blend, depth, alpha test, cull) it was made with. A frame ends at a
-   copy to the XFB.
-4. **Wii U:** `vm_test`, built with gxToGx2, runs the guest between
-   frames and draws each completed frame with `gxToGx2/src/render` on the TV
-   and the GamePad. `gx2_replay` draws a frame captured on the host
-   (packet version 3) without running the guest.
+A program that draws no GX shows its XFB instead, converted from YUY2.
 
-Verified on a retail Wii U (2026-12-13): `vm_test` ran
-`tools/wiiprogs/gx_libogc_spin` with mapped guest memory and drew all 3,600
-frames on the TV and GamePad, then exited through `sc`. Its result file
-matched the host run exactly: halt pc `0x800043A8`, 7,200 primitives,
-25,200 vertices, 3,600 draw-done interrupts and frames, no lost GX bytes. Not
-yet run on Cemu, and not yet covered: lighting, TEV, textures, blending,
-z mode, culling and the real EFB/XFB sizes.
+### Verified
 
-### Indexed attributes, textures and BP state (host side)
+- `gx_libogc_spin` drew all 3,600 frames on a retail Wii U (2026-12-13), and its
+  result file matched the host run exactly: 7,200 primitives, 25,200 vertices,
+  3,600 draw-done interrupts and frames, no lost GX bytes.
+- `gx_libogc_textured` draws its two textures with TEV `GX_MODULATE` and the
+  expected colours on a retail Wii U (2026-12-14). CI checks its decoded state,
+  texels and palette on the host.
+- Wii-Tac-Toe makes its board with an EFB copy, correct on a Wii U (2026-12-22).
+- 16 of the 20 programs on the [homebrew list](homebrew.md) are usable there.
 
-- **Indexed vertex attributes** are resolved from CP arrays in guest memory.
-  gxToGx2 stays VM-free: `gx_vertex_decode_indexed` takes a
-  `gx_memory_read` callback, the frame builder holds one
-  (`gx_frame_builder_set_memory`), and `wii_gpu` supplies guest RAM. 8- and
-  16-bit indices, all attribute kinds and index-3 normals are covered; an
-  entry outside RAM drops the draw as `GX_VERTEX_UNMAPPED`.
-- **Texture decoding** (`gx/texture.h`): I4, I8, IA4, IA8, RGB565, RGB5A3,
-  RGBA8, C4, C8, C14X2 (with an IA8/RGB565/RGB5A3 TLUT) and CMPR, from tiled
-  big-endian layouts to linear RGBA8, following Dolphin's decoder (GX CMPR
-  blend weights, transparent average colour). TLUT loads copy palettes into
-  a 512 KiB TMEM shadow in `wii_gpu`, which colour-indexed textures decode
-  from. Nothing uploads to GX2 yet.
-- **BP shadow** (`gx/bp_state.h`), fed by the frame builder: gen mode, TEV
-  combiners/orders/konst selects/swap tables, TEV and konst registers, the
-  eight texture maps (address, size, format, sampler, TLUT), TLUT loads,
-  blend, depth and alpha test, with the BP write mask applied.
-- **Guest check:** `tools/wiiprogs/gx_libogc_textured` draws two triangles
-  from `GX_INDEX8` position and colour arrays with an RGB5A3 texture and a
-  CI8 texture plus TLUT. On the host it draws 2 draws / 6 vertices with no
-  drops, and the BP shadow matches libogc's calls (texture addresses, sizes,
-  formats, TLUT load, `GX_MODULATE` inputs, blend and z mode). Both textures
-  decode with the expected colours, the CI8 one through its palette in TMEM;
-  CI checks this.
-- **Shader strategy** for TEV is proposed in ADR 0004
-  (`docs/decisions/0004-tev-on-latte.md`).
+### Not done
+
+Culling is written but off until `gx_cull` has run on a console. Lighting,
+register colours, scissor, the program's own mipmaps, logic operations, fog,
+indirect and Z textures, and half-size, intensity and depth copies are missing.
+The [graphics list](graphics.md) has all of them with the order of work.
 
 ### Earlier spike notes
 
@@ -79,8 +71,7 @@ The host side first got a capture path from a raw fixture:
   serialized `triangle.gxp`, and consumes the same vertex layout.
 - `run_guest` can write the normalized packet with `WII_GX_PACKET`; the
   generated asset is byte-identical to the target's checked-in triangle packet.
-- Cemu 2.6 renders the target on TV and GamePad; real-hardware verification is
-  the next check.
+- Cemu 2.6 renders the target on TV and GamePad.
 
 The direct libogc `GX_Init` path is in `tools/wiiprogs/gx_libogc_triangle`.
 `GX_Init` completes and its command stream decodes (CP, XF and BP loads). The
@@ -95,6 +86,8 @@ acknowledgement. With both fixed, the fixture exits cleanly, and its frame is
 now the replay target's content (see the end-to-end path above).
 
 ## 1. Why this phase exists
+
+*From here on: the plan of 2026-12-11.*
 
 The CPU-side VM can eventually run Wii code, but Wii software does not draw
 through a portable API. It writes a GX command stream to the write-gather pipe
@@ -158,6 +151,7 @@ translate guest resources.
   shader headers and programs (`gfd.h`, `WHBGfxLoadGFDShaderGroup`). The
   `latte-assembler` tool assembles `.vsh`/`.psh` source into the binary shader
   format used by GFD. There is no GLSL/HLSL compiler in the Wii U runtime.
+  (CafeGLSL, linked into the app, now provides one.)
 - `GX2InitFetchShaderEx` builds fetch shaders at runtime from
   `GX2AttribStream` descriptions, so vertex layout changes do not require
   offline shader work.
@@ -166,16 +160,14 @@ translate guest resources.
 - The core allocation (ADR 0002, core assignment revised by ADR 0007) keeps
   GX2, presentation and the shader cache on the main core 1, with shader
   compilation on a lower-priority thread there. The guest runs on core 2 with
-  the single-threaded IOS state machine.
+  the single-threaded IOS state machine. With the recompiler the guest moves to
+  core 1 and shader compilation to core 2 (ADR 0009).
 
 ### 2.3 Repository assets
 
 - `tools/wiiuprogs/gx2_triangle/` — existing WHBGfx/GFD triangle smoke test.
-- `gxToGx2/` — the translation layer. It currently provides the host-testable
-  CP state shadow (`include/gx/cp_state.h`) and the GX FIFO/display-list
-  decoder (`include/gx/fifo.h`) with host tests, plus the pipe capture hook and
-  command histogram (`include/gx/capture.h`). Following display lists, XF/BP
-  state, vertex conversion, shaders, textures and the renderer are not started.
+- `gxToGx2/` — the translation layer; [its README](../gxToGx2/README.md) lists
+  what it contains.
 - `docs/cpu-side.md` — CPU-side assumptions and the Phase 5 hand-off point.
 - `docs/decisions/0002-core-allocation.md` — one renderer thread, guest
   snapshots, no live guest pointers in the renderer.
@@ -188,7 +180,7 @@ translate guest resources.
    and display lists, not just the subset emitted by libogc.
 3. **No live guest pointers in the renderer.** Vertex arrays, index arrays,
    textures, palettes, display lists and uniforms are copied or pinned in a
-   snapshot before core 2 consumes them. The guest can overwrite memory at any
+   snapshot before the renderer consumes them. The guest can overwrite memory at any
    time.
 4. **One GX2 owner.** GX2 context, command buffers and shader cache live on the
    renderer core. The guest core never calls GX2.
@@ -200,9 +192,14 @@ translate guest resources.
    hang the guest.
 7. **No runtime GLSL compiler assumption.** Shader work is generated offline or
    from a bounded precompiled set; runtime shader compilation is a research
-   question, not a dependency.
+   question, not a dependency. *(Answered: ADR 0004 chose runtime compilation
+   with CafeGLSL.)*
 
 ## 4. Architecture
+
+The diagram has the cores of ADR 0002. Today GX2 is on core 1, the FIFO is decoded
+on core 0 before the hand-over, and finished frames, not commands, cross to the
+renderer.
 
 ```
 guest CPU (core 1)
@@ -359,7 +356,9 @@ texturing follow.
 
 ### 5.4 Shader strategy
 
-There is no runtime GLSL compiler on the Wii U. Three options were considered:
+**Decided differently:** [ADR 0004](decisions/0004-tev-on-latte.md) generates GLSL
+for each TEV state and compiles it on the console with CafeGLSL. The options as
+seen before that:
 
 1. **Offline shader permutations.** Generate Latte `.vsh`/`.psh` for normalized
    state keys, assemble to GFD/GSH in CI, ship the cache in the app. Predictable
@@ -478,10 +477,11 @@ separate view or be disabled without changing guest semantics.
 
 ## 6. Threading and memory model
 
-- **Core 1:** guest CPU, IOS, FIFO capture, display-list traversal and resource
-  snapshotting. No GX2 calls.
-- **Core 2:** GX2 context, command buffer, shader cache, texture uploads,
-  draw submission, EFB copies and scanout.
+- **Guest thread** (core 2 with the interpreter, core 1 with the recompiler):
+  guest CPU, IOS, FIFO capture and texture decoding. No GX2 calls.
+- **GX worker** (core 0): command decoding, display lists and frame building.
+- **Main thread** (core 1): GX2 context, command buffer, shader cache, texture
+  uploads, draw submission, EFB copies and scanout.
 - **Queue:** single-producer/single-consumer frame packets. The producer owns
   the write index; the consumer owns the read index. No locks in the guest
   memory path.
@@ -495,10 +495,7 @@ separate view or be disabled without changing guest semantics.
   malloc/free in the per-draw path; the renderer should reuse command buffers
   and texture storage.
 
-This follows ADR 0002's rules with ADR 0007's cores. If measurements show
-FIFO capture and snapshotting are too expensive on the guest core, decoding
-can move to the main core, but the guest core still owns the immutable
-snapshot and the queue.
+This follows ADR 0002's rules with the cores of ADR 0007, 0009 and 0016.
 
 ## 7. Milestones and exit criteria
 
@@ -514,17 +511,10 @@ snapshot and the queue.
 | 4H Shader cache | state-key generation, GFD cache, fallback | repeated frames do not regenerate identical shaders |
 | 4I Retail probe | run a small retail/homebrew GX scene | no fatal parser errors; known rendering gaps are logged |
 
-Status as of 2026-12-11: milestone 4A is complete and most of 4B exists in
-`gxToGx2`, host-tested: the CP state shadow, the stream decoder, the write-gather
-pipe capture hook and a command histogram that `run_guest` prints after a run.
-Still open for 4B: following display lists into guest memory, modelling the real
-command processor registers, and recording a trace from a libogc GX triangle
-(the libogc probe does not issue GX commands yet). The Wii U `vm_test` host
-does not attach the capture hook yet.
-
-Milestone 4C is the first useful end-to-end proof: a GX command stream produced
-by a Wii binary is replayed through GX2 without a hand-written per-application
-renderer.
+Status: 4A to 4E and 4H are done, 4C and 4E on hardware. 4F lacks culling and
+scissor, and 4G lacks the copies on the [graphics list](graphics.md). For 4I, a
+WiiWare title runs on the host VM only. Work is now planned with that list, not
+with these milestones.
 
 ## 8. Test strategy
 
@@ -589,6 +579,11 @@ renderer.
 
 ### Open questions for review
 
+Answered since: 1, WHBGfx; 3, CPU decode; 4, generated shaders per state; 5,
+draw done and tokens complete when the command is decoded; 6, the GamePad shows
+the same picture as the TV. For 2, frames are drawn at each screen's own
+resolution, and only frames with a texture copy use the 640x528 EFB.
+
 1. Should the first renderer use WHBGfx or a custom GX2 context? WHBGfx is fast
    to bring up but hides scan-buffer and context details; a custom context is
    more control and more code.
@@ -605,6 +600,9 @@ renderer.
    a duplicate TV view until later?
 
 ## 10. Proposed repository layout
+
+As proposed; there is no `tools/` directory in `gxToGx2/`, and `src/draw/` holds
+the frame builder.
 
 ```
 gxToGx2/

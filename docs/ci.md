@@ -19,10 +19,12 @@ Runs on `ubuntu-latest`, installs CMake, Doxygen and Python, then executes
 
 - configures and builds `cpu/` with `-Wall -Wextra -Werror`;
 - runs the C test suite via CTest;
+- builds and tests `gxToGx2/` on its own;
 - builds and tests the launcher's menu (its icon tests only where libpng is
   installed, which this job does not do);
-- runs the Python tests for `tools/progress.py`;
 - validates `docs/progress.json`;
+- runs the Python tests in `tools/tests` (the progress report, the build image
+  pin, the GitHub project file, and the WAD, WBFS and REL tools);
 - regenerates the Doxygen HTML.
 
 ### `devkitPPC image` — the build image with CafeGLSL
@@ -47,15 +49,16 @@ ghcr.io/tucuxi-emu/devkitppc-cafeglsl@sha256:e0d661cdc76ac194c3c36bc709be4a7cebd
 
 It builds:
 
-- `tools/wiiprogs/wiimote` with the wut/Wii Makefile (`wiimote.dol`);
-- `gx2_triangle`, `cpu_probe`, `priv_probe` and `vm_test` with CMake and
-  `wut.toolchain.cmake` (`.rpx` + `.wuhb`);
-- the `tucuxi_wii`, `tucuxi_vm` and `tucuxi_vm_gx` libraries in `lib/`, as
-  part of the `vm_test` build;
-- the hand-written guest fixtures and unmodified-libogc probe with devkitPPC.
+- the Wii programs `wiimote`, `gx_raw_triangle`, `gx_libogc_textured` and
+  `rel_probe` with devkitPro's Makefiles (`.dol`);
+- every program in `tools/wiiuprogs/` with CMake and `wut.toolchain.cmake`
+  (`.rpx` + `.wuhb`), and with them the libraries in `lib/`;
+- the hand-written guest fixtures, and the libogc fixtures `libogc_probe`,
+  `wpad_input`, `bte_init`, `isfs_probe` and `sd_probe`.
 
-The job also builds the host VM inside the container and runs the libogc probe
-through `main`, checking the ES result and title-id words after its `sc` exit.
+The job also builds the host VM inside the container, runs its tests, and runs
+the libogc fixtures, `rel_probe` and `gx_libogc_textured` in it, checking the
+result words, the files on the SD card and the decoded GX state.
 
 `tools/ci-devkitpro.sh` asserts that every expected artifact exists and is
 non-empty. It builds into `build-ci/` so CI never touches a developer's

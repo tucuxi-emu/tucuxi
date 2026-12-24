@@ -1,4 +1,4 @@
-# gx_cpu_bench — interpreter speed benchmark
+# gx_cpu_bench — CPU speed benchmark
 
 Runs 600 frames. Each frame does a fixed batch of integer (table CRC32), single
 and double floating point (matrix multiplies, polynomials, a series) and memory
@@ -6,16 +6,18 @@ work (memcpy, insertion sort), then draws a progress bar and a spinning
 triangle through libogc GX and waits in `GX_DrawDone`. No libm.
 
 A frame costs about 527,000 guest instructions, so the guest reaches 60 fps
-only if the interpreter runs at about 32 MIPS or faster. On the Wii U,
+only if it runs at about 32 MIPS or faster. On the Wii U,
 `vm_test` shows one guest frame per refresh and writes a `perf` line to
-`sd:/vm_test.txt` with the interpreter's MIPS and the guest frame rate.
+`sd:/vm_test.txt` with the guest's MIPS and frame rate. Last
+measured with the recompiler: 22.4 MIPS and 42 fps (3.98 MIPS with the
+interpreter).
 
 Results in guest memory:
 
 | Address | Value |
 |---|---|
 | `0x80001000` | frames completed (600 = `0x258`) |
-| `0x80001004` | checksum of all the work: `0xB5FEFF78` on a correct interpreter |
+| `0x80001004` | checksum of all the work: `0xB5FEFF78` on a correct CPU |
 
 The checksum must match between the host and the Wii U; a difference means an
 instruction behaves differently on the two.

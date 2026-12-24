@@ -100,7 +100,7 @@ Hot blocks take 6 to 7 host instructions for one guest instruction.
 
 ## Devices, sound and network
 
-Files: `cpu/src/ios.c`, `cpu/src/net.c`, `cpu/include/wii/machine.h`,
+Files: `cpu/src/ios.c`, `cpu/src/net.c`, `lib/include/vm/machine.h`,
 `lib/source/audio.c`.
 
 - [ ] `net_retry_waits` calls `recv` on every open stream each guest

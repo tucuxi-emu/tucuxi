@@ -1,13 +1,19 @@
-# vm_test — Phase 2 Wii U VM host
+# vm_test — the Wii U VM host
 
-Runs the Phase 2 virtual-machine core on hardware. It:
+The program that runs Wii software on the Wii U, "Tucuxi VM" on the Wii U Menu.
+The [launcher](../launcher/README.md) starts it with the chosen program; opened
+by itself it runs `test.dol`. It:
 
 - maps guest MEM1 (24 MiB) at `0xA0000000` and MEM2 (64 MiB) at `0xA2000000`
   with `OSAllocVirtAddr` + `OSMapMemory`, falling back to flat heap buffers if
   the mapping is refused (`vm_memory` from the shared library in `lib/`);
-- loads `sd:/wiiu/vm/test.dol` when present, otherwise runs a built-in
-  three-instruction program that writes 42 to `0x80001000`;
-- prints the halt reason, `r3` and the result word on the TV/GamePad console.
+- loads the program named in `sd:/wiiu/vm/launch.txt`, which the launcher writes
+  ([ADR 0013](../../../docs/decisions/0013-launcher-hands-off-to-vm-test.md)), or
+  `sd:/wiiu/vm/test.dol`; with neither it runs a built-in three-instruction
+  program that writes 42 to `0x80001000`;
+- plays the guest's sound on the TV and GamePad, and passes it Wii Remote or
+  GamePad input;
+- writes the halt reason, speed and other counts to `sd:/vm_test.txt`.
 
 The machine itself (memory, vIOS and its devices, NAND, DOL loading, CPU)
 and the frame loop (GX device, pacing, GX2 presentation) come from the
@@ -15,18 +21,17 @@ and the frame loop (GX device, pacing, GX2 presentation) come from the
 `source/main.c` holds only the harness: the fallback program, when to stop,
 the status colours and the result file.
 
-It is the hardware harness, not a launcher: full IOS services and guest thread
-scheduling are not implemented yet.
-
 `vm_test` is also the **full Wii to Wii U graphics path** (built from
 `gxToGx2/`):
 
-- the guest runs on its own thread on core 2 (`vm_runner`), while the main
-  thread keeps ProcUI and GX2 and presents; completed frames are handed over
+- the guest runs on its own thread (`vm_runner`): on core 2 with the
+  interpreter, on core 1 with the recompiler. The main thread keeps ProcUI and
+  GX2 on core 1 and presents; completed frames are handed over
   at frame boundaries, and the guest waits when two are already waiting, so
   it is paced like a Wii game waiting for vsync (at most one frame per
   display refresh);
-- its GX commands go through the `wii_gpu` device: capture, decode (following
+- its GX commands go through the `wii_gpu` device, on core 0
+  ([ADR 0016](../../../docs/decisions/0016-gx-decoding-on-another-core.md)): capture, decode (following
   display lists into guest memory), the pixel engine interrupts `GX_DrawDone`
   waits for, and frame building in clip space;
 - each completed guest frame is drawn with GX2 on the TV and the GamePad, the
@@ -52,7 +57,7 @@ frame or slice), and leaving through the HOME Menu still writes the
 file, with `halt=step-limit`. The guest has no instruction budget: it runs
 until it exits or is closed from the Wii U HOME Menu. The GamePad's TV button
 is the guest's Wii Remote HOME. A `threads` line says where the guest
-thread's time went: `frame_ms` inside the interpreter loop, then waiting for
+thread's time went: `frame_ms` running the guest, then waiting for
 a free handoff slot, copying frames (microseconds) and the log callback.
 
 ## Settings
@@ -102,8 +107,8 @@ paths with `CPU_DIR`, `LIB_DIR` and `GXTOGX2_DIR`). Outputs
 
 ## Run
 
-Copy `build/vm_test.wuhb` to `sd:/wiiu/apps/` and launch it from the Homebrew
-Launcher. Build with `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh` to
+Copy `build/vm_test.wuhb` to `sd:/wiiu/apps/` and open it from the Wii U Menu
+(Aroma), directly or through the launcher. Build with `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh` to
 run guest code through the block recompiler; without it the interpreter is
 used. Instructions without a native form run inside blocks through the
 interpreter; the build logs `vm_test: recompiler enabled` at startup. The
@@ -147,13 +152,12 @@ cp tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol /path/to/sd/wiiu/vm/
 Expected: a red/green/blue triangle on a green background (the guest exited
 through `sc`), on both screens. For a live test use `gx_libogc_spin`
 instead: the triangle turns for 3,600 frames (a minute at 60 Hz if the
-interpreter keeps up), then the background turns green and the last frame
+guest keeps up), then the background turns green and the last frame
 stays. The host equivalent is
 `cpu/build/run_guest gx_libogc_triangle.dol 50000000`, whose `gx frame` lines
 show the same three clip-space vertices.
 
-If the mapping fails, the first line says `flat`; the interpreter result should
-be identical. If the DOL is missing or malformed, the fallback program runs.
+If the mapping fails, the first line says `flat`; the result should be identical. If the DOL is missing or malformed, the fallback program runs.
 
 The same fields are written to `sd:/vm_test.txt`, so a hardware run leaves a
 file to copy back.

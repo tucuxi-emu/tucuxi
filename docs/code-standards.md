@@ -19,8 +19,8 @@ it.
 
 ## Language and portability
 
-- `cpu/` is C99, no compiler-specific extensions except the endian builtins in
-  `wii/types.h`, which are wrapped and documented.
+- `cpu/` and `gxToGx2/` are C99. The only compiler extensions are the endian
+  builtins in `wii/types.h` and the `__atomic` builtins where two threads meet.
 - Wii U programs use C99/C++ where wut requires it; keep C++ to the minimum.
 - Do not depend on host `char` signedness, struct padding or unaligned access.
   Use the accessors in `wii/types.h`.
@@ -118,8 +118,7 @@ items, not noise.
 
 - Memory objects do not own their backing buffers; the caller does.
 - Loaders copy into guest memory; they never retain pointers into the input.
-- No allocation inside the CPU step loop. Phase 1 is allocation-free after
-  setup, and later phases should keep the hot path allocation-free.
+- No allocation inside the CPU step loop; keep the hot path allocation-free.
 
 ## Tests
 

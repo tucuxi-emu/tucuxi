@@ -3,8 +3,7 @@
 The first target-side check for Tucuxi. A minimal wut program that initialises
 GX2 (via WHBGfx), loads a bundled GFD shader, and draws an animated triangle on
 both the TV and the GamePad. If this builds and runs, the Wii U toolchain, GX2
-pipeline and `.wuhb` packaging all work — the foundation the `gxToGx2` layer will
-target.
+pipeline and `.wuhb` packaging all work — the foundation of the `gxToGx2` layer.
 
 Copied from devkitPro's [wiiu-examples](https://github.com/devkitPro/wiiu-examples)
 (`graphics/gx2/gx2_triangle`), which is public domain, with a container build
@@ -12,8 +11,8 @@ script and notes added here.
 
 ## Build
 
-Same pinned devkitPro image as the Wii side (`devkitpro/devkitppc`, digest in
-`build.sh`); it contains devkitPPC, wut and CMake.
+Same pinned build image as the Wii side (devkitPro's plus CafeGLSL, digest in
+`tools/container/env.sh`); it contains devkitPPC, wut and CMake.
 
 ```sh
 ./build.sh          # configure + build

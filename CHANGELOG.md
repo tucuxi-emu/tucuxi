@@ -20,6 +20,10 @@ semantic versioning once there is a release to version.
   short description; A opens the details with the long description, where A
   starts the app, and + starts it from the list. The left stick, held buttons
   and the GamePad's touchscreen work too. Runs on a Wii U.
+- Documentation: brought up to date with 0.4.0 and the graphical menu. The
+  to-do list is grouped by milestone, the phase plans say what was decided
+  differently since, and the READMEs of `cpu/`, `gxToGx2/`, `lib/` and the test
+  programs describe what they do now.
 
 ## [0.4.0] - 2026-12-22 (preview)
 

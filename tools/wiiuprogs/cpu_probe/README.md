@@ -8,7 +8,7 @@ run on retail hardware.
 
 | Line | Why it matters |
 |---|---|
-| `sys` | bus/core clock the guest will be told about; ratio is Espresso's 3× |
+| `sys` | bus/core clock the guest will be told about; measured on a retail Wii U: 248.625 and 1243.125 MHz, ratio 5 |
 | `fg` | foreground bucket address/size; upper bound on guest RAM |
 | `mapVA` | the real `OSAllocVirtAddr`/`OSMapMemory` window |
 | `phys` | physical memory available for mappings, and the data range |
@@ -22,7 +22,7 @@ run on retail hardware.
 
 Predictions from the emulator model (decaf): `mapVA = 0xA0000000 + ~0x40000000`,
 allocations at 0x80000000/0x90000000 fail, allocation at the window start
-succeeds. If hardware disagrees, the plan changes.
+succeeds. The hardware results are in `docs/cpu-side.md`.
 
 ## Build
 

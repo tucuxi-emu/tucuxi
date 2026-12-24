@@ -27,7 +27,7 @@ from rewriting work.
 
 ## Setting up
 
-You need CMake, a C11 compiler and Python 3. Then:
+You need CMake, a C99 compiler (GCC or Clang) and Python 3. Then:
 
 ```sh
 git clone https://github.com/tucuxi-emu/tucuxi.git   # or your fork
@@ -35,8 +35,8 @@ cd tucuxi
 tools/check.sh
 ```
 
-`tools/check.sh` builds the host VM (`cpu/`) and the GX library (`gxToGx2/`)
-and runs all C and Python tests. It must pass before every pull request.
+`tools/check.sh` builds the host VM (`cpu/`), the GX library (`gxToGx2/`) and
+the launcher's menu, and runs all C and Python tests. It must pass before every pull request.
 
 To build the Wii and Wii U test programs you also need Podman, Docker or
 Apple's `container`; the build scripts pull the pinned devkitPro image. To
@@ -61,7 +61,7 @@ debug a guest program on the host, see the debugging section of
 2. Write the change with a test. **A bug fix starts with a test that fails
    without the fix.** Every new instruction, device register or IOS call gets
    a host test.
-3. Follow [the code standards](docs/code-standards.md): C11, the
+3. Follow [the code standards](docs/code-standards.md): C99, the
    `.clang-format` style, Doxygen comments on public APIs, no new
    dependencies without discussion.
 4. Keep the bookkeeping in the same commit: an entry at the end of the right

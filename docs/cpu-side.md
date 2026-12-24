@@ -1,11 +1,33 @@
 # CPU side — research notes and plan
 
-Status: proposal, 2026-12-11
+Status: the original proposal, 2026-12-11; most of it is built (see the next
+section)
 Scope: executing Wii PowerPC software in Wii U mode, before the GX/GX2 layer.
 
 This document records what I found, why it matters, and the plan I recommend.
 It is deliberately written to be read before the code exists; numbers and claims
 that still need hardware confirmation are marked **probe**.
+
+## What has changed since
+
+The plan held up in outline. Where this document and the list below differ, the
+list is right:
+
+- **Execution.** The interpreter and a same-ISA block recompiler both exist
+  ([ADR 0009](decisions/0009-same-isa-block-recompiler.md)).
+- **Cores.** The guest runs on core 2 with the interpreter and on core 1 with the
+  recompiler, because only core 1 can run generated code. GX2 stays on core 1
+  ([ADR 0007](decisions/0007-guest-on-core-2.md)), and GX commands are decoded on
+  core 0 ([ADR 0016](decisions/0016-gx-decoding-on-another-core.md)).
+- **MMIO.** Guest accesses are dispatched by the interpreter and by helpers of
+  the recompiled code, not by host faults.
+- **IOS.** ES, FS, DI (raw images), SDIO, sockets, STM and the Bluetooth dongle
+  are emulated. Wii Remotes go through the dongle
+  ([ADR 0003](decisions/0003-wpad-bluetooth-emulation.md)), not an IOS service.
+- **Not built.** The debug interface (§8.5), game patching by signature (§7.2)
+  and guest MEM1 in the Wii U's own MEM1 (§3.1, layout B).
+
+[`todos.md`](todos.md) has the current state.
 
 ## TL;DR
 
@@ -265,7 +287,7 @@ Host-side tests: assemble small PPC programs with devkitPPC, run them through th
 interpreter on the Mac against a flat memory model, compare register/memory
 results. This lets us debug most of the CPU without hardware.
 
-### 4.2 DBT (phase 3)
+### 4.2 DBT (phase 4)
 
 Translate basic blocks to host PPC, cache them in the codegen area, execute.
 
@@ -454,7 +476,11 @@ an interpreter without memory/register access is miserable.
 
 ## 9. Phases and exit criteria
 
-### Phase 0 — probes (this week)
+Phases 0 to 2 are complete, and homebrew runs through phases 3 to 5. No retail
+game boots from a disc yet. Work is now planned by
+[milestone](roadmap.md), not by phase.
+
+### Phase 0 — probes
 
 `tools/wiiuprogs/cpu_probe` runs on hardware and reports:
 
@@ -469,9 +495,8 @@ an interpreter without memory/register access is miserable.
 Exit: numbers recorded in this document; privileged-mode questions answered by a
 separate crash-tolerant probe.
 
-Status: the safe probe ran on retail hardware on 2026-12-11; results are in
-§2.3. `priv_probe` is built and waiting for a hardware run; it may hang, so it
-is deliberately a separate app.
+Status: done. Both probes ran on retail hardware on 2026-12-11; the results are
+in §2.3 and §2.4.
 
 ### Phase 1 — VM + interpreter on the host
 
@@ -539,7 +564,8 @@ is deliberately a separate app.
 
 ## 12. Documentation practice
 
-- This document is the plan; update it as probes return numbers.
+- This document is the plan as it was; `todos.md` and the ADRs record what
+  became of it.
 - Every non-obvious decision gets a short ADR in `docs/decisions/`.
 - Every module gets a README that says what it is for and what it does not do.
 - Public interfaces get comments that explain *why*, not just *what*.

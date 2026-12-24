@@ -1,8 +1,8 @@
 # Installing and using Tucuxi
 
 Tucuxi runs Wii homebrew on a Wii U, in Wii U mode, as an app. It is an
-early preview: libogc homebrew starts and many programs work, slowly. It
-does not run games yet.
+early preview: many homebrew programs and games work, most of them slower than
+on a Wii. It does not run commercial Wii games.
 
 ## What you need
 
@@ -97,8 +97,8 @@ so files it changed appear on the real card afterwards.
 ## When something goes wrong
 
 - **A program shows a blue screen and nothing else.** It is running but
-  has drawn nothing yet, or it is too slow to see: Tucuxi runs Wii code
-  far slower than a Wii does (about 25 million instructions a second).
+  has drawn nothing yet, or it is too slow to see: Tucuxi runs most
+  programs slower than a Wii does, a few of them more than ten times.
   Press HOME and close the software to stop it.
 - **The menu says Aroma's RPX loader is missing.** Tucuxi starts
   `Tucuxi VM` through Aroma; check Aroma is installed and up to date, and

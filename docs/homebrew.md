@@ -1,10 +1,12 @@
 # Homebrew compatibility list
 
-The programs Tucuxi 0.4.0 is measured against (see the
-[roadmap](roadmap.md#release-plan)).
+The programs Tucuxi 0.4.0 was measured against (see the
+[roadmap](roadmap.md#release-plan)). The list stays in use: 0.5.0 needs a correct
+picture in three of them ([graphics list](graphics.md)).
 
-**0.4.0 is ready when at least 15 of these 20 are Usable or better on a
-retail Wii U**, with none of them crashing the console.
+**0.4.0 was ready when at least 15 of these 20 were Usable or better on a
+retail Wii U**, with none of them crashing the console. It was released on
+2026-12-22 with 16.
 
 ## Ratings
 
@@ -24,7 +26,7 @@ Tucuxi version given. Host VM results help to find faults but do not count.
 All but one are in the [Open Shop Channel](https://oscwii.org/) catalogue;
 versions are those of 2026-12-21. The exception is WiiDoom, whose fork is
 released on GitHub. "Tests" is what each is expected to exercise, from its
-description and controls. The survey will confirm it.
+description and controls.
 
 | Program | Version | Tests | Source | Wii U rating |
 |---|---|---|---|---|
@@ -45,7 +47,7 @@ description and controls. The survey will confirm it.
 | **Sound and complete 2D games** | | | | |
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.4.0-dev): plays with music, at 54% of full speed |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.4.0-dev): plays with sound, at 57% of full speed (30 frames per second) |
-| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 96% of full speed over 7 minutes |
+| OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 93% of full speed |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but in a world it runs at 2-16% of full speed, too slow to play |
@@ -54,8 +56,9 @@ description and controls. The survey will confirm it.
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Sixteen of the 20 meet the bar today, one more than 0.4.0 needs, and none of
-those crashed the console. Speeds are averages over one session.
+Sixteen of the 20 meet the bar, one more than 0.4.0 needed, and none of
+those crashed the console. SuperTux Wii, Neverball and FCE Ultra GX have not
+been tried on a Wii U. Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any

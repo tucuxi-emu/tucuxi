@@ -2,9 +2,8 @@
 
 A libogc console program, written for this project, that shows which Wii
 Remote buttons the guest receives. It starts libogc's WPAD stack, pairs with
-the first remote it finds (Tucuxi's default SYSCONF lists no paired remote,
-so the guest asks with `WPAD_StartPairing`, again every 10 s while slot 1
-stays empty), then every retrace shows:
+the first remote it finds (it asks with `WPAD_StartPairing` while slot 1 is empty,
+again every 10 s, so it does not need a remote registered in SYSCONF), then every retrace shows:
 
 - how long it has run and the WPAD stack's state;
 - whether each of the four slots is connected;

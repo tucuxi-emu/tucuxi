@@ -1,34 +1,33 @@
-# wii_cpu — Phase 1 host VM
+# cpu — the portable VM
 
-Portable C implementation of the guest memory model, DOL/ELF loaders and an
-interpreter for integer and basic floating-point code. It builds and runs on
-macOS today; the Wii U port replaces the flat memory buffers with mapped pages
-but keeps the interfaces.
+The part of Tucuxi that does not depend on the Wii U: guest memory, loaders, the
+CPU, emulated IOS services and devices, in C99. It builds and runs on Linux and
+macOS. The Wii U build compiles the same sources (`tucuxi_wii` in
+[`lib/`](../lib/README.md)) and supplies mapped guest memory.
 
-Plan and scope: `docs/phase1.md`. Larger design: `docs/cpu-side.md`.
+Status and open work: [`docs/todos.md`](../docs/todos.md). Design:
+[`docs/cpu-side.md`](../docs/cpu-side.md) and the
+[ADRs](../docs/decisions/README.md).
 
-## Status
+## What is here
 
-Implemented:
+| Part | Sources in `src/` |
+|---|---|
+| Guest memory map, MMIO hooks, boot information, DOL and ELF loaders | `memory.c`, `boot.c`, `dol.c` |
+| Interpreter: integer, floating point, paired singles, supervisor model, instruction cache, locked cache | `cpu.c`, `fpu_estimate.c` |
+| Block recompiler: block discovery, PowerPC emitter, memory helpers | `recomp.c`, `recomp_emit.c`, `recomp_mem.c`, `recomp_names.c` |
+| IOS: the IPC mailbox, ES, FS, DI, SDIO, STM, sockets, the Bluetooth dongle's USB device | `ios.c`, `pqueue.c` |
+| Storage behind it: NAND folder, SYSCONF, SD card folder, disc image | `nand.c`, `nand_host.c`, `sysconf.c`, `sd.c`, `di.c` |
+| Sockets on the host | `net.c` |
+| Wii Remote: input model, Bluetooth controller, virtual remote with Nunchuk, GamePad mapping | `wpad.c`, `bt.c`, `bt_remote.c`, `pad_map.c` |
+| Devices: interrupts, video interface, serial interface, audio interface, DSP with its AX, ASND and AESND programs, GX (with `gxToGx2/`) | `irq.c`, `vi.c`, `si.c`, `ai.c`, `dsp.c`, `ax.c`, `dsp_mixer.c`, `gpu.c` |
+| For the hosts: sound buffering and stretching, homebrew `meta.xml` and launch requests, settings, profile counts | `audio_ring.c`, `audio_stretch.c`, `homebrew.c`, `config.c`, `profile.c` |
 
-- guest memory map with cached/uncached aliases and MMIO hooks;
-- DOL and ELF loaders with validation;
-- low-memory boot info (`wii_init_boot_info`);
-- interpreter for the integer subset listed in `docs/phase1.md`, plus basic
-  double/single arithmetic, fused multiply-add, unary operations, compares,
-  float-to-integer conversion and FPSCR status;
-- virtual supervisor state, guest exceptions and external/decrementer delivery;
-- asynchronous IOS IPC with a minimal `/dev/es` implementation;
-- the GamePad's mapping onto a Wii Remote with a Nunchuk (`wii/pad_map.h`) and
-  the settings file that changes it (`wii/config.h`);
-- a four-slot WPAD input model and an internal `/dev/wpad` vIOS probe;
-- DSP readiness registers used by early libogc startup;
-- host test suite and a `run_guest` tool;
-- a devkitPPC guest smoke test that loads as DOL and ELF and writes a known word.
+`tools/run_guest.c` runs a guest program on the host. `tests/` has the host tests,
+and `tests/guest/` the guest programs some checks use.
 
-Not implemented: complete floating-point exception/trap behavior, most IOS
-services, guest thread scheduling, GX translation, dynamic binary translation
-and retail game boot.
+Not implemented: booting from a disc, encrypted disc partitions, USB storage, ES
+tickets and title lists, and GameCube AX lists.
 
 ## Build and test
 
@@ -38,7 +37,7 @@ cmake --build cpu/build
 ctest --test-dir cpu/build --output-on-failure
 ```
 
-No dependencies beyond a C99 compiler and CMake.
+It needs CMake and a C99 compiler (GCC or Clang), and builds `gxToGx2/` with it.
 
 ## Run a guest
 
@@ -53,6 +52,9 @@ the pinned devkitPro container:
 cpu/tests/guest/build.sh
 ```
 
+[AGENTS.md](../AGENTS.md#debugging-guest-code) lists the environment variables that
+`run_guest` takes.
+
 ## Memory map
 
 | Guest range | Backing |
@@ -64,6 +66,7 @@ cpu/tests/guest/build.sh
 | 0xCC000000 + 32 KiB | Broadway MMIO hook |
 | 0xCD000000 + 32 KiB | Hollywood MMIO hook |
 | 0xCD800000 + 16 B | IPC registers |
+| 0xE0000000 + 16 KiB | Locked cache, when the guest enables it |
 
 Low physical aliases for MEM1 (`0x00000000`) and MEM2 (`0x10000000`) are also
 available for early boot code.
@@ -73,17 +76,10 @@ big-endian host (Wii U) the conversion compiles away.
 
 ## Interpreter notes
 
-The interpreter is intentionally small and table-free: one `switch`, helpers for
-CR/CA and effective addresses. Unsupported opcodes halt with
-`WII_HALT_UNIMPLEMENTED` and leave `last_instruction` for diagnosis, rather than
-executing garbage.
+The interpreter is the reference for the recompiler and its fallback. It is one
+`switch`, with helpers for CR/CA and effective addresses. Outside guest mode an
+unsupported opcode halts with `WII_HALT_UNIMPLEMENTED` and leaves
+`last_instruction` for diagnosis; in guest mode it raises a program exception.
 
-By default `sc` is a test-harness halt hook. With guest mode enabled and the
-halt override disabled, it enters the guest syscall vector instead.
-
-## Next
-
-1. Complete FPU exception behavior and exact reciprocal estimates.
-2. MMIO device models beyond IPC/DSP readiness, especially SI/EXI and VI/AI.
-3. More IOS services and the libogc boot path.
-4. Dynamic binary translation after the interpreter coverage is trustworthy.
+An `sc` ends a run when r0 holds `WII_SC_EXIT_MARKER`, as the test programs do, or
+when the guest has no system call handler. Any other `sc` goes to the guest.

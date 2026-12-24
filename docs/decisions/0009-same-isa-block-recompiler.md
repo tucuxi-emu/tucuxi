@@ -1,8 +1,8 @@
 # ADR 0009 — A same-ISA block recompiler for guest code
 
 Date: 2026-12-14
-Status: proposed. Depends on the Wii U codegen probe (`tools/wiiuprogs/codegen_probe`)
-and maintainer review. The codegen question was answered on hardware on
+Status: proposed; implemented, and used by the release packages. The Wii U codegen
+probe (`tools/wiiuprogs/codegen_probe`) answered its hardware question on
 2026-12-14 (see below).
 
 ## Context

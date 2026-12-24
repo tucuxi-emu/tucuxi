@@ -51,7 +51,7 @@ Everything below is covered by host tests, and the items marked
 | Input | An emulated Bluetooth controller and a paired virtual Wii Remote that libogc's and the Nintendo SDK's Bluetooth stacks accept. On the Wii U the GamePad's buttons, or a real Wii Remote, drive it (**hardware**: `wpad_test`). The GamePad's touchscreen is the pointer, and its tilt is passed on. A Nunchuk is emulated (**hardware**: WiiDoom), and a settings file maps the GamePad's buttons and sticks. No gyroscope or Classic Controller. |
 | Audio | DSP emulation of the mailbox protocol, the SDK's AX command lists and libogc's ASND and AESND mixers, played on the TV and GamePad, and stretched when the guest is too slow (**hardware**: OpenHCL). |
 | Video | Video interface with retrace interrupts timed from the guest's own timing registers; the external framebuffer is converted to RGB with integer maths and shown at whole-number scales on the TV and GamePad (**hardware**: libogc console programs show their text). |
-| Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format, cached across frames), TEV shaders generated per state and compiled on the console, an offscreen EFB, and EFB copies as textures at full size (**hardware**: a libogc spinning triangle runs at 60 fps, and textured 2D and 3D homebrew draws correctly). Culling and logic ops are not done yet. |
+| Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format, cached across frames), TEV shaders generated per state and compiled on the console, an offscreen EFB, and EFB copies as textures at full size (**hardware**: a libogc spinning triangle runs at 60 fps, and textured 2D and 3D homebrew draws correctly). Culling, lighting, scissor and logic operations are among the 20 features still missing ([graphics list](docs/graphics.md)), which are the focus of 0.5.0. |
 | Speed | `gx_cpu_bench` on the Wii U: 22.4 MIPS and 42 fps with the recompiler, against 3.98 MIPS with the interpreter (**hardware**). An idle guest skips to its next retrace and sleeps, so a light guest uses little CPU (**hardware**: 8.4%). Homebrew runs at 23% to 98% of a Wii's speed in most of the programs tried, OpenHCL at 93% (**hardware**). Real games need several times more (see the [roadmap](docs/roadmap.md)). |
 
 ## Why
@@ -86,13 +86,14 @@ behind it in [`docs/decisions/`](docs/decisions/README.md).
 
 ## Building and testing
 
-On Linux or macOS with CMake, a C11 compiler and Python 3:
+On Linux or macOS with CMake, a C99 compiler (GCC or Clang) and Python 3:
 
 ```sh
 tools/check.sh
 ```
 
-This builds the host VM and the GX library and runs every C and Python test.
+This builds the host VM, the GX library and the launcher's menu, and runs
+every C and Python test.
 No devkitPro installation is needed.
 
 Run a Wii program on the host VM:

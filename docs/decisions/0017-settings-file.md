@@ -1,6 +1,7 @@
 # 0017: Settings are an INI file that people edit
 
-Status: accepted. Not yet tried on a Wii U.
+Status: accepted. The file is created and read on a Wii U; the sideways tilt has
+not been checked there.
 
 ## Context
 

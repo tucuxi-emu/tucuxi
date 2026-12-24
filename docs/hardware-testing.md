@@ -23,7 +23,9 @@ project.
 `vm_test` is the hardware harness. It maps the Wii's memory, loads a Wii
 program from the SD card, runs it in the VM and draws its graphics with GX2.
 
-1. Build it: `tools/wiiuprogs/vm_test/build.sh`. Copy
+1. Build it: `TUCUXI_RECOMPILER=1 tools/wiiuprogs/vm_test/build.sh`, as
+   releases are built. Without the variable it uses the much slower
+   interpreter. Copy
    `tools/wiiuprogs/vm_test/build/vm_test.wuhb` to `sd:/wiiu/apps/`.
 2. Build a test program and copy its `.dol` to `sd:/wiiu/vm/test.dol`, for
    example:
@@ -33,7 +35,7 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
    cp tools/wiiprogs/gx_libogc_spin/gx_libogc_spin.dol <sd>/wiiu/vm/test.dol
    ```
 
-3. Launch **Tucuxi** (`vm_test.wuhb`) from the Wii U menu. The background
+3. Launch **Tucuxi VM** (`vm_test.wuhb`) from the Wii U menu. The background
    colour shows the state:
 
    | Colour | Meaning |
@@ -59,7 +61,10 @@ value on your console is worth reporting.
 |---|---|---|
 | `gx_libogc_triangle` | `halt=sc`, `frames=1` | a red, green and blue triangle on green |
 | `gx_libogc_spin` | `halt=sc`, `mem80001000=00000E10`, `frames=3600` | a triangle turning for a minute at 60 fps |
-| `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 4 MIPS with the interpreter | a spinning triangle above a filling progress bar, about 7.5 fps |
+| `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 22 MIPS with the recompiler (0.1.0 to 0.2.1; not measured since) or 4 with the interpreter | a spinning triangle above a filling progress bar, about 42 fps with the recompiler or 7.5 with the interpreter |
+
+The `perf` line reports the guest's speed (`mips`), its frame rate
+(`guest_fps`) and how much of the time its CPU was busy.
 
 ### `gx_cull`: which winding is GX's front face
 
@@ -80,8 +85,6 @@ the right of each quad. Report the four columns, and whether cyan is on the
 right or the left, in a hardware report. Then set `GX_CULL_VERIFIED` (and
 `GX_CULL_FRONT_FACE` if cyan was mirrored) in `gxToGx2/include/gx/cull.h`.
 
-The `perf` line reports the interpreter's speed (`mips`), the guest frame
-rate (`guest_fps`) and how much of the time the interpreter was busy.
 
 ## Reporting
 

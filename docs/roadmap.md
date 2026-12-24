@@ -2,8 +2,7 @@
 
 Tucuxi is organized into milestones. Each has a goal, an exit criterion that
 can be checked (usually on a retail Wii U), and a set of GitHub issues in the
-milestone of the same name. M1 to M3 are independent and can progress in
-parallel; M4 builds on all three, and M5 on M4.
+milestone of the same name. M4 builds on M1 to M3, and M5 on M4.
 
 The detailed working checklist is [`todos.md`](todos.md), and per-area
 progress is in [`progress.md`](progress.md). This page is the overview.
@@ -20,7 +19,7 @@ written twice.
 
 | Release | Focus | Ready when |
 |---|---|---|
-| 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | 15 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U |
+| 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | Released 2026-12-22: 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U; 15 were needed |
 | 0.5.0 | Graphics (M1): the GX features still missing | 15 of the 20 features on the [graphics list](graphics.md) are done, and Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
 | Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
 
@@ -32,30 +31,19 @@ of these features, and because the missing ones are in the same code as the
 largest [slow spots for 3D](performance.md#3d-shapes): each is fixed when the
 feature beside it is written.
 
-### Work for 0.4.0
+### Left over from 0.4.0
 
-1. **Survey.** Run every program on the list on the host VM and record where
-   it stops. Fix what blocks the most programs first; the result may change
-   the order below. [First results](homebrew.md#host-survey-2026-12-21):
-   the length of GX command `0x48` comes first, then the programs that stop.
-2. **Graphics.** Culling, which is written but off until the `gx_cull`
-   fixture has run on a Wii U; then logic operations and EFB copies used as
-   textures.
-3. **Sound.** Nintendo's AX and homebrew's ASND and AESND are emulated
-   ([ADR 0015](decisions/0015-homebrew-dsp-mixers.md)), which covers the
-   listed programs seen to load a DSP program. The Wii U plays the
-   result; it still has to be heard with each program.
-4. **Input.** The pointer and acceleration (done for the GamePad), the Nunchuk
-   (emulated, not yet tried on a Wii U), then the gyroscope as a Wii MotionPlus
-   and the Classic Controller.
-5. **LibreShop.** Version 0.3's network configuration, and downloads that end
-   with a reset.
+- **Programs.** SuperTux Wii and FCE Ultra GX stop by themselves on the host
+  VM, for unknown reasons. Neverball runs there, but has not been tried on a
+  Wii U. ClassiCube shows a correct picture and is too slow to play.
+- **Input.** The gyroscope as a Wii MotionPlus, and the Classic Controller.
+- **LibreShop.** Version 0.3's network configuration, and downloads that end
+  with a reset.
 
 Two rules keep the releases apart without blocking either:
 
-- **Speed work in 0.4.0** is limited to faults that stop a listed program
-  from being usable, such as the slow 64-bit timer arithmetic that holds up
-  Flapwii Bird. Other speed work goes with changes to the same code
+- **Speed work** is limited to faults that stop a listed program from being
+  usable. Other speed work goes with changes to the same code
   ([known slow spots](performance.md)).
 - **Retail software** is checked once per release, by booting a WiiWare title
   on the host VM. That shows early if a change, speed work
@@ -68,10 +56,10 @@ Two rules keep the releases apart without blocking either:
 | [M0 Foundations](#m0-foundations) | Unmodified libogc homebrew runs and draws on a Wii U | done |
 | [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started; the focus of 0.5.0 |
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
-| [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | started |
-| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | started; was the focus of 0.4.0 |
+| [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | done |
+| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; two issues and some faults open |
 | [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | planned |
-| [M6 First release](#m6-first-release) | Something people can install and use | started |
+| [M6 First release](#m6-first-release) | Something people can install and use | done |
 
 ## M0 Foundations
 
@@ -92,12 +80,14 @@ EFB work as textures. What is missing is on the [graphics list](graphics.md).
 
 **Exit criterion:** `gx_libogc_textured` (indexed geometry, an RGB5A3 and a
 palette texture, `GX_MODULATE`, blending, depth test) renders on a Wii U and
-matches the same program in Dolphin.
+matches the same program in Dolphin. It renders on a Wii U with the expected
+colours (2026-12-14); the comparison with Dolphin has not been recorded.
 
-Main work: carry texture coordinates and per-draw state in frames; upload
-textures and samplers to GX2; prototype TEV shaders as proposed in
-[ADR 0004](decisions/0004-tev-on-latte.md) and measure them on hardware;
-raster state; palette (TLUT) loads; EFB copies.
+Done: texture coordinates and per-draw state in frames, texture and sampler
+upload, TEV shaders ([ADR 0004](decisions/0004-tev-on-latte.md)), palettes,
+depth, blending and the alpha test. Remaining work, in order: culling, colour
+and lighting, scissor and mipmaps, the other EFB copies, and the pixel features
+(fog, logic operations, indirect and Z textures).
 
 ## M2 Speed
 
@@ -110,26 +100,28 @@ registers and system instructions.
 
 **Exit criterion:** `gx_cpu_bench` runs at 60 fps on a Wii U (at least
 32 MIPS) with the same checksum as the interpreter, and the interpreter
-remains the reference that every recompiled block is tested against.
+remains the reference that every recompiled block is tested against. The last
+measurement, 42 fps, was made for 0.2.1, before the speed work in 0.4.0.
 
-Main work: profile and speed up the interpreter (it stays as the fallback and
-the reference); find out how an Aroma application can generate and run code;
-write the recompiler ADR; build a block recompiler for integer code, then
-floating point and paired singles.
+Done: the hardware probe, the recompiler for integer, floating-point and
+paired-single code ([ADR 0009](decisions/0009-same-isa-block-recompiler.md)),
+and block chaining. Remaining work: measure `gx_cpu_bench` again on a Wii U,
+then the recompiler's [known slow spots](performance.md#recompiler).
 
 ## M3 Wii Remote input
 
-**Goal:** a guest program's own WPAD code (libogc's, and later a game's)
-reads a Wii Remote. Buttons work on a Wii U, from the GamePad or a
-real Wii Remote. The pointer and acceleration work too, from the GamePad's
-touchscreen and tilt. A Nunchuk is emulated but not yet tried on a Wii U; the
-gyroscope and the Classic Controller are not emulated.
+Done. A guest program's own WPAD code (libogc's, and later a game's) reads a
+Wii Remote through the emulated Bluetooth controller
+([ADR 0003](decisions/0003-wpad-bluetooth-emulation.md)).
 
 **Exit criterion:** a libogc program reads buttons, the accelerometer and IR
-from a Wii Remote or the GamePad through `WPAD_ReadPending` on a Wii U.
+from a Wii Remote or the GamePad through `WPAD_ReadPending` on a Wii U. Met with
+`wpad_test` (libogc's `WPAD_ScanPads` calls it) and the GamePad, whose
+touchscreen is the pointer and whose tilt is passed on.
 
-Main work: a virtual remote that connects to the emulated controller, L2CAP
-control and interrupt channels, and HID reports fed from the Wii U's input.
+A real Wii Remote with a Nunchuk plays WiiDoom on a Wii U. Its acceleration and
+infrared dots are passed on too, but have not been checked there. The gyroscope
+(Wii MotionPlus) and the Classic Controller are not emulated.
 
 ## M4 Homebrew compatibility
 
@@ -138,11 +130,11 @@ playable.
 
 **Exit criterion:** 15 of the 20 programs on the
 [homebrew list](homebrew.md) (games, demos and an emulator) are usable on a
-Wii U.
+Wii U. Met by 0.4.0, with 16.
 
-Main work: see [Work for 0.4.0](#work-for-040), and guest threads and the
-scheduler, video interface timing and the remaining FPU behaviour. SD card
-access and networking are done.
+Done: SD card access, networking and sound. Remaining work: what is
+[left over from 0.4.0](#left-over-from-040), test programs for guest threads,
+a hardware run of the NAND test, and the remaining FPU behaviour.
 
 ## M5 Disc boot
 
@@ -151,16 +143,17 @@ access and networking are done.
 **Exit criterion:** a retail game boots from an ISO or WBFS image to its title
 screen. (The image is never part of the project or its tests.)
 
-Main work: `/dev/di` over disc images, the apploader, ES titles, tickets and
-contents, REL module loading.
+Done so far: `/dev/di` over raw images, an installed title's contents through
+ES, and self-contained REL modules. Remaining work: encrypted partitions and
+WBFS in `/dev/di` ([the process](disc-images.md)), the apploader, ES tickets
+and title lists, and REL modules that import from others.
 
 ## M6 First release
 
-**Goal:** a tagged release that people can install and use without building
-anything.
-
-Main work: settings. The launcher, release packages and changelog exist, and
-the [homebrew list](homebrew.md) is the start of a compatibility list.
+Done. A tagged release can be installed and used without building anything:
+since 0.3.0 it is one SD card package with a menu
+([installing](install.md)), and 0.4.0 added a
+[settings file](configuration.md) and a [compatibility list](homebrew.md).
 
 ## How milestones and issues work
 
@@ -170,7 +163,8 @@ the [homebrew list](homebrew.md) is the start of a compatibility list.
   whether it needs a Wii U (`needs hardware`) or a maintainer decision
   (`design decision`).
 - A milestone is done when its exit criterion has been shown on hardware and
-  recorded in [`todos.md`](todos.md).
-- The milestone, label and starter-issue definitions live in
+  recorded in [`todos.md`](todos.md). Its GitHub milestone is closed when no
+  issue in it is open either.
+- The label and milestone definitions and the first issues live in
   [`tools/github/project.json`](../tools/github/project.json) and are applied
-  with `tools/github/bootstrap.py`.
+  with `tools/github/bootstrap.py`. Later issues exist only on GitHub.
