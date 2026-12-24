@@ -71,19 +71,27 @@ The `perf` line reports the guest's speed (`mips`), its frame rate
 The GX2 renderer leaves culling off until this test has run on a console,
 because GX's front face through this project's clip space is not verified.
 `gx_cull` draws four quads left to right, one per cull mode (`GX_CULL_NONE`,
-`GX_CULL_BACK`, `GX_CULL_FRONT`, `GX_CULL_ALL`), each wound clockwise as seen
-by the viewer and textured magenta (top-left) over cyan (top-right):
+`GX_CULL_FRONT`, `GX_CULL_BACK`, `GX_CULL_ALL`), each wound counter-clockwise as
+seen by the viewer and textured magenta (top-left) and cyan (top-right).
+
+A normal build shows all four quads, because culling is off. Set
+`GX_CULL_VERIFIED` to 1 in `gxToGx2/include/gx/cull.h` and build `vm_test` first:
 
 ```sh
 tools/wiiprogs/gx_cull/build.sh
+tools/wiiuprogs/vm_test/build.sh
+cp tools/wiiuprogs/vm_test/build/vm_test.wuhb <sd>/wiiu/apps/
 cp tools/wiiprogs/gx_cull/gx_cull.dol <sd>/wiiu/vm/test.dol
 ```
 
-**Expected** (and the value the renderer assumes): column 1 shows the quad,
-column 2 hides it, column 3 shows it, column 4 shows nothing, and cyan is on
-the right of each quad. Report the four columns, and whether cyan is on the
-right or the left, in a hardware report. Then set `GX_CULL_VERIFIED` (and
-`GX_CULL_FRONT_FACE` if cyan was mirrored) in `gxToGx2/include/gx/cull.h`.
+Open Tucuxi VM itself, not the launcher, so that it runs `test.dol`.
+
+**Expected:** column 1 shows the quad, column 2 shows it, column 3 hides it,
+column 4 shows nothing, and cyan is on the right of each quad. If columns 2 and 3
+are the other way round, change `GX_CULL_FRONT_FACE` in the same file and run it
+again. Report the four columns, which side cyan is on, and the two values, in a
+hardware report. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
+reasoning.
 
 
 ## Reporting

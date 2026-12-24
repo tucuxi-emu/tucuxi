@@ -8,9 +8,9 @@ triangle through libogc GX and waits in `GX_DrawDone`. No libm.
 A frame costs about 527,000 guest instructions, so the guest reaches 60 fps
 only if it runs at about 32 MIPS or faster. On the Wii U,
 `vm_test` shows one guest frame per refresh and writes a `perf` line to
-`sd:/vm_test.txt` with the guest's MIPS and frame rate. Last
-measured with the recompiler: 22.4 MIPS and 42 fps (3.98 MIPS with the
-interpreter).
+`sd:/vm_test.txt` with the guest's MIPS and frame rate. The
+recompiler reached 22.4 MIPS and 42 fps on 2026-12-16 and 21.86 MIPS in 0.2.1, the
+last measurement; the interpreter runs at 3.98 MIPS.
 
 Results in guest memory:
 

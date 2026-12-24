@@ -39,7 +39,7 @@ Finished work is in the [changelog](../CHANGELOG.md).
 |---|---|
 | `gx_cpu_bench` | Interpreter 3.98 MIPS, 7.45 fps, about 310 Wii U cycles per guest instruction (2026-12-13); recompiler with chaining 22.39 MIPS, 42.47 fps (2026-12-16) |
 | Tetwiis | 65 MIPS and 72% of a Wii in play (54-93%) with the 0.4.0 speed work (2026-12-22); 40 MIPS and 45% just before it |
-| OpenHCL | 27.8 MIPS, 97% of full speed over 323 s, about 45% of the guest's core idle (2026-12-21) |
+| OpenHCL | 27.8 MIPS, 97% of full speed over 323 s, about 45% of the guest's core idle (2026-12-21); 93% in the run for the 0.4.0 notes |
 
 The homebrew list has the speeds of the other programs, and
 [ADR 0009](decisions/0009-same-isa-block-recompiler.md) the history of the
@@ -50,7 +50,9 @@ recompiler.
 The [graphics list](graphics.md) has the 20 missing features and the order of
 work. Beside it:
 
-- [ ] Run `gx_cull` on a Wii U and turn culling on.
+- [ ] Run `gx_cull` on a Wii U with a build that culls, and turn culling on
+      ([how](hardware-testing.md)). Its source comments have the winding and
+      columns 2 and 3 the wrong way round; correct them with that change.
 - [ ] Count `dropped_draws` in `vm_test.txt`.
 - [ ] Find why SuperTux Wii stops after a few frames on the host VM.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.

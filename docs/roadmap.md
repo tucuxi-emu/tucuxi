@@ -57,7 +57,7 @@ Two rules keep the releases apart without blocking either:
 | [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started; the focus of 0.5.0 |
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | done |
-| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; two issues and some faults open |
+| [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; three issues and some faults open |
 | [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | planned |
 | [M6 First release](#m6-first-release) | Something people can install and use | done |
 
@@ -101,7 +101,8 @@ registers and system instructions.
 **Exit criterion:** `gx_cpu_bench` runs at 60 fps on a Wii U (at least
 32 MIPS) with the same checksum as the interpreter, and the interpreter
 remains the reference that every recompiled block is tested against. The last
-measurement, 42 fps, was made for 0.2.1, before the speed work in 0.4.0.
+measurements, 41.6 fps for 0.2.0 and 21.86 MIPS for 0.2.1, are from before the
+speed work in 0.4.0.
 
 Done: the hardware probe, the recompiler for integer, floating-point and
 paired-single code ([ADR 0009](decisions/0009-same-isa-block-recompiler.md)),

@@ -152,8 +152,9 @@ into Espresso machine code at run time:
   interpreter's exact semantics (including its FPSCR model) while running
   inside a block, without the per-instruction tick, fetch and dispatch.
   Record forms, `andi.`/`andis.` and `mfspr`/`mtspr` for XER, LR and CTR are
-  now native, and since 2026-12-21 the other integer forms too, except those
-  that read the guest's carry (`adde`, `addze`, ...) and divisions. So are
+  now native, and since 2026-12-21 the other integer forms too, except divisions.
+  (The forms that read the guest's carry, `adde`, `addze` and the like, followed
+  in 0.4.0.) So are
   `subfic` and the scalar FP loads and stores (`lfs`,
   `lfd`, `stfs`, `stfd` with their update and indexed forms): the block
   computes the address and applies the update, and `wii_recomp_fp` does the

@@ -63,9 +63,9 @@ cpu/tests/guest/build.sh
 | 0xC0000000 + 24 MiB | MEM1, uncached alias |
 | 0x90000000 + 64 MiB | MEM2, cached |
 | 0xD0000000 + 64 MiB | MEM2, uncached alias |
-| 0xCC000000 + 32 KiB | Broadway MMIO hook |
+| 0xCC000000 + 64 KiB | Broadway MMIO hook, with the GX pipe at 0xCC008000 |
 | 0xCD000000 + 32 KiB | Hollywood MMIO hook |
-| 0xCD800000 + 16 B | IPC registers |
+| 0xCD800000 + 32 KiB | The same Hollywood registers again, with the IPC registers first |
 | 0xE0000000 + 16 KiB | Locked cache, when the guest enables it |
 
 Low physical aliases for MEM1 (`0x00000000`) and MEM2 (`0x10000000`) are also

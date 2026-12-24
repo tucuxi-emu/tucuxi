@@ -43,7 +43,9 @@ starts with a note on what has changed since; the ADRs and `todos.md` are newer.
 - [Address translation ADR](decisions/0001-address-translation.md) — why the
   guest address space is a segment table rather than a direct map.
 - Core allocation ADRs — [0002](decisions/0002-core-allocation.md) (single-threaded
-  IOS) and [0007](decisions/0007-guest-on-core-2.md) (which core runs what).
+  IOS), [0007](decisions/0007-guest-on-core-2.md) (which core runs what), and the
+  changes for the [recompiler](decisions/0009-same-isa-block-recompiler.md) and
+  [GX decoding](decisions/0016-gx-decoding-on-another-core.md).
 - [All decisions](decisions/README.md) — the ADR index.
 
 ## Process
@@ -70,7 +72,8 @@ regenerates the HTML.
 
 ## API documentation
 
-Doxygen reads `cpu/include`, `cpu/src` and these markdown files:
+Doxygen reads the headers and sources in `cpu/` and `lib/`, and the documents that
+`INPUT` in `Doxyfile` lists:
 
 ```sh
 doxygen Doxyfile

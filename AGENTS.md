@@ -163,6 +163,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_NAND_ROOT=<dir>` | Folder that holds the guest's NAND (ADR 0005). Unset: a temporary one, deleted after the run; `off`: no NAND. |
 | `WII_DISC_IMAGE=<file>` | Raw ISO/GCM image served through `/dev/di`; encrypted partitions read as stored. |
 | `WII_GX_PACKET=<file>` | Write the last completed GX frame as a packet for `gx2_replay`. |
+| `WII_GX_DUMP=1` | Print the GX pipe bytes still waiting to be decoded at the halt, in hex. |
 | `WII_GX_TRACE=<file>` | Write the GX bytes the decoder could not account for. |
 | `WII_XFB_DUMP=<file.ppm>` | Write the picture the VI is scanning out (the guest's XFB, as RGB) at the halt; the `vi:` line reports interrupts and the picture size. |
 | `WII_AUDIO_DUMP=<file.wav>` | Record what the audio DMA plays. |
