@@ -142,20 +142,19 @@ fd=1, open result=0, ES title id `00000001:00000002`.
 With the Phase 2 fixture instead, the result is `r3=0000002A` and
 `mem[80001000]=0000002A`.
 
-To see the graphics path, build the libogc triangle and copy it in:
+To see the graphics path, build the spinning triangle and copy it in:
 
 ```sh
-tools/wiiprogs/gx_libogc_triangle/build.sh
-cp tools/wiiprogs/gx_libogc_triangle/gx_libogc_triangle.dol /path/to/sd/wiiu/vm/test.dol
+tools/wiiprogs/gx_libogc_spin/build.sh
+cp tools/wiiprogs/gx_libogc_spin/gx_libogc_spin.dol /path/to/sd/wiiu/vm/test.dol
 ```
 
-Expected: a red/green/blue triangle on a green background (the guest exited
-through `sc`), on both screens. For a live test use `gx_libogc_spin`
-instead: the triangle turns for 3,600 frames (a minute at 60 Hz if the
-guest keeps up), then the background turns green and the last frame
-stays. The host equivalent is
-`cpu/build/run_guest gx_libogc_triangle.dol 50000000`, whose `gx frame` lines
-show the same three clip-space vertices.
+Expected, on both screens: a red, green and blue triangle turns for 3,600 frames
+(a minute at 60 Hz if the guest keeps up), then the background turns green,
+because the guest exited through `sc`, and the last frame stays. The host
+equivalent is `cpu/build/run_guest gx_libogc_spin.dol 2000000000`.
+`gx_libogc_triangle` draws one frame, but it sets up no TEV, so its triangle turns
+black when the TEV shaders are ready ([why](../../wiiprogs/gx_libogc_triangle/README.md)).
 
 If the mapping fails, the first line says `flat`; the result should be identical. If the DOL is missing or malformed, the fallback program runs.
 

@@ -1,6 +1,7 @@
 # Continuous integration
 
-The same two jobs are defined twice:
+The same two jobs are defined twice (a third, for the build image, runs only on
+GitHub):
 
 - `.github/workflows/ci.yml` for GitHub Actions, the public CI;
 - `.forgejo/workflows/ci.yml` for the maintainer's self-hosted Forgejo mirror

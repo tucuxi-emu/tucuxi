@@ -59,7 +59,7 @@ value on your console is worth reporting.
 
 | Program | Expected `vm_test.txt` values | What you see |
 |---|---|---|
-| `gx_libogc_triangle` | `halt=sc`, `frames=1` | a red, green and blue triangle on green |
+| `gx_libogc_triangle` | `halt=sc`, `frames=1` | a red, green and blue triangle on green at first, then a black one: the program selects a texture it never sets, which the TEV shader reads as black (expected from the code, not yet noted on a console) |
 | `gx_libogc_spin` | `halt=sc`, `mem80001000=00000E10`, `frames=3600` | a triangle turning for a minute at 60 fps |
 | `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 22 MIPS with the recompiler (0.1.0 to 0.2.1; not measured since) or 4 with the interpreter | a spinning triangle above a filling progress bar, about 42 fps with the recompiler or 7.5 with the interpreter |
 
