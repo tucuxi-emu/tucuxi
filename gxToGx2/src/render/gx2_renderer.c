@@ -41,8 +41,8 @@
 /* Arena alignment for texture images: a multiple of several GX2 surface
  * alignments. An image whose own alignment is larger gets its own. */
 #define ARENA_ALIGN 0x2000u
-/* Where a texture upload builds its mip pyramid before the level-0 image is
- * copied in: the largest RGBA8 pyramid is a third of the image again. */
+/* Where fill_texture() builds a mip pyramid, unused while only level 0 is
+ * uploaded: the largest RGBA8 pyramid is a third of the image again. */
 #define MIP_SCRATCH (GX_TEXTURE_MAX_SIDE * GX_TEXTURE_MAX_SIDE * 4u / 2u)
 
 static uint8_t s_mip_scratch[MIP_SCRATCH] __attribute__((aligned(64)));
@@ -447,7 +447,7 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
    return texture;
 }
 
-/* Give a new image its GPU memory and mips: dropped first if it does not
+/* Give a new image its GPU memory and level 0: dropped first if it does not
  * fit, by evicting the least recently used held images. NULL if it cannot
  * fit at all; the slot is then empty and binds the white fallback. */
 static GX2Texture *

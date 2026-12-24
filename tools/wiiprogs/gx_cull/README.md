@@ -13,9 +13,6 @@ exits with `sc`. It settles two questions the GX2 renderer depends on:
    appears on the left on the Wii U, the translation mirrors the image, which
    also flips the apparent winding.
 
-The comments in `source/main.c` call the quads clockwise and name columns 2 and
-3 the other way round. The table below is what the program does.
-
 ## Layout
 
 Four columns, left to right, each with its cull mode:

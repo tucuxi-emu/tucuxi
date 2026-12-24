@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# Build every Wii and Wii U artifact inside the pinned devkitPro image.
+# Build every Wii and Wii U artifact inside the pinned build image
+# (tools/container).
 #
 # This is the devkitpro CI job as a script so it can also be run by hand:
-#   container run --rm -v "$PWD":/work -w /work \
-#     docker.io/devkitpro/devkitppc@sha256:... tools/ci-devkitpro.sh
+#   . tools/container/env.sh
+#   "$ENGINE" run --rm -v "$PWD":/work -w /work "$IMAGE" tools/ci-devkitpro.sh
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

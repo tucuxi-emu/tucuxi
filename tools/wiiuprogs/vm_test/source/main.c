@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file main.c
- * @brief Wii U host for the Phase 2 VM.
+ * @brief The Wii U VM host, "Tucuxi VM".
  *
  * Builds the guest machine with the shared VM library (lib/, vm/machine.h:
  * guest RAM mapped when possible, vIOS and its devices, the NAND, the CPU),
@@ -9,8 +9,9 @@
  * interpreter and prints the result.
  *
  * Built with gxToGx2 (WII_HAVE_GXTOGX2), it is the full Wii to
- * Wii U graphics path instead: the guest runs on its own thread on core 2
- * (vm/runner.h), its GX commands go through the wii_gpu device, and each
+ * Wii U graphics path instead: the guest runs on its own thread, on core
+ * 2 with the interpreter and core 1 with the recompiler (vm/runner.h), its GX
+ * commands go through the wii_gpu device and are decoded on core 0, and each
  * completed guest frame is handed to this thread, which keeps ProcUI and GX2,
  * and drawn on the TV and the GamePad. The console is replaced by the
  * picture, so progress is logged over UDP and to sd:/vm_test.txt, and the
@@ -372,8 +373,9 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
 
 #ifdef VM_HAVE_CAFEGLSL
 /* The shader compile benchmark (issue #3): preset shaders compiled on the
- * compile thread (core 1, below the main thread) while the guest runs, with
- * the results written to sd:/vm_shaders.txt once all are back. */
+ * compile thread (core 1 below the main thread, or core 2 with the
+ * recompiler) while the guest runs, with the results written to
+ * sd:/vm_shaders.txt once all are back. */
 typedef struct shader_bench_stats {
    uint32_t count[SHADER_BENCH_SIZES];
    uint64_t total_us[SHADER_BENCH_SIZES];

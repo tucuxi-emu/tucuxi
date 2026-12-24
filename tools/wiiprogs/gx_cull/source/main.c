@@ -3,23 +3,26 @@
  * libogc GX cull fixture: which winding is GX's front, and which face the
  * GEN_MODE cull mode culls.
  *
- * Four quads are drawn side by side, one per cull mode (none, back, front,
+ * Four quads are drawn side by side, one per cull mode (none, front, back,
  * all), each over a 2x2 texture of four distinctly coloured texels. The
- * quads are wound clockwise as seen by the viewer: the triangle strip starts
- * bottom-left, bottom-right, top-left, so cross(p1 - p0, p2 - p0) points
- * away from the viewer (-z), which is clockwise as seen for this projection.
+ * quads are wound counter-clockwise as seen by the viewer: the triangle strip
+ * starts bottom-left, bottom-right, top-left, so cross(p1 - p0, p2 - p0)
+ * points at the viewer (+z). libogc's gx.h calls clockwise faces the front
+ * ones, so these should be back faces.
  *
  * The picture answers both questions at once:
  *
- * - GX_CULL_NONE (leftmost) always shows the quad; which of GX_CULL_BACK
- *   (second) and GX_CULL_FRONT (third) hides it names the face a clockwise
- *   winding is in GX's terms, and GX_CULL_ALL (rightmost) shows nothing;
+ * - GX_CULL_NONE (leftmost) always shows the quad; which of GX_CULL_FRONT
+ *   (second) and GX_CULL_BACK (third) hides it names the face a
+ *   counter-clockwise winding is in GX's terms, and GX_CULL_ALL (rightmost)
+ *   shows nothing;
  * - the texture's own left-to-right order (magenta, cyan on the top row; see
  *   below for the tiled layout) shows whether the image is mirrored on the
  *   way to the screen, which would flip the apparent winding.
  *
- * Record the result in docs/hardware-testing.md, then set GX_CULL_VERIFIED
- * and, if needed, GX_CULL_FRONT_FACE in gxToGx2/include/gx/cull.h.
+ * vm_test culls only when built with GX_CULL_VERIFIED set to 1 in
+ * gxToGx2/include/gx/cull.h; see the README. Record the result in
+ * docs/hardware-testing.md and, if needed, change GX_CULL_FRONT_FACE.
  *
  * Like gx_libogc_triangle it does no VIDEO setup; vm_test presents the one
  * frame it draws. It then waits, so the picture stays, and exits with sc
@@ -58,8 +61,8 @@ make_image(void)
    DCFlushRange(s_image, 32);
 }
 
-/* A quad wound clockwise as seen, in a column for its mode: 0 none, 1 back,
- * 2 front, 3 all. */
+/* A quad wound counter-clockwise as seen, in a column for its mode, by
+ * libogc's numbers: 0 none, 1 front, 2 back, 3 all. */
 static void
 draw_quad(u8 cull)
 {

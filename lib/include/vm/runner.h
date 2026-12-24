@@ -6,7 +6,8 @@
  * ADR 0007 (revising ADR 0002's cores): the program's main thread keeps
  * ProcUI and GX2 on core 1 (as every Wii U app does, which avoids
  * coordinating ProcUI's foreground release across cores), and the runner
- * starts a thread on core 2 that runs the guest one frame at a
+ * starts a thread on the core it is given (2 with the interpreter; 1 with the
+ * recompiler, whose code runs only there) that runs the guest one frame at a
  * time (vm_display_run_frame()) and publishes each completed frame
  * (vm_display_publish()). The threads meet only at frame boundaries, through
  * the display's queues, and through a few atomic status words.
@@ -44,8 +45,8 @@ typedef void (*vm_runner_interval_fn)(void *ctx, const char *text);
 /**
  * @brief Called once on the guest thread when the run ends.
  *
- * `perf->refreshes` holds the refreshes the presenting thread drew while the
- * guest ran. The guest and its devices are idle and safe to read.
+ * `perf->refreshes` holds the display refreshes that passed while the guest ran,
+ * drawn or not. The guest and its devices are idle and safe to read.
  *
  * @param ctx    The context given to vm_runner_start().
  * @param reason Why the guest stopped (WII_HALT_STEP_LIMIT for the step
