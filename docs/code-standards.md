@@ -51,6 +51,9 @@ it.
 | File-local variable | `s_` prefix | `s_test_count` |
 | Struct field | lowercase, no prefix | `mem1_size` |
 
+The table shows `cpu/`. `gxToGx2/` uses `gx_` and `GX_` instead, and `lib/` uses
+`vm_` and `VM_`.
+
 Names describe meaning, not type: `entry_point` is better than `addr2`.
 
 ## Headers

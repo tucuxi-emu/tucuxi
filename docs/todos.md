@@ -89,6 +89,7 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 ## Open: CPU and recompiler (M2, M4)
 
 - [ ] Measure `gx_cpu_bench` again on a Wii U.
+- [ ] Profile the interpreter and remove its hot spots (issue #10).
 - [ ] Measure the GX worker's gain: the speed with `VM_GX_THREAD` 0 and 1. In
       Tetwiis it cost the guest 0.2% in waits.
 - [ ] Measure the emitter's `optimise` flags on a Wii U; then consider shorter
@@ -138,7 +139,8 @@ natively, except what ADR 0009 lists.
 - [ ] REL modules: imports from other modules, exports by name and
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
 - [ ] USB storage.
-- [ ] Network: `poll` timeouts and `/dev/net/wd`.
+- [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name
+      lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
 - [ ] Run a WiiWare title on a Wii U.
 
