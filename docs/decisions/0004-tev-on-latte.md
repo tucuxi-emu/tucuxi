@@ -1,7 +1,10 @@
 # ADR 0004 — TEV on Latte: how GX pixel pipelines become GX2 shaders
 
 Date: 2026-12-13
-Status: accepted (2026-12-14), after the measurements below
+Status: accepted (2026-12-14), after the measurements below; implemented. The
+text below describes the project before that work. The generator is now
+`gxToGx2/src/shader/tev_glsl.c`, compiled shaders are kept on the SD card, and GX2
+runs on core 1 ([ADR 0007](0007-guest-on-core-2.md)).
 
 ## Context
 

@@ -36,7 +36,7 @@ Add `WII_WPAD_POINTER=0.25,0.75` for a pointer near x 160, y 360.
 
 ## On the Wii U
 
-Copy `wpad_test.dol` to `sd:/wiiu/vm/test.dol` and launch Tucuxi
+Copy `wpad_test.dol` to `sd:/wiiu/vm/test.dol` and launch Tucuxi VM
 (`vm_test`). With no Wii Remote connected on the Wii U, the GamePad drives
 remote 1: D-pad, A or R, B or ZR, X as 1, Y as 2, + and -, TV as HOME.
 GamePad HOME stays with the Wii U. Touch the picture to move the pointer, and

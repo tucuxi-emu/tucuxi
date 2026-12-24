@@ -118,6 +118,9 @@ into Espresso machine code at run time:
 
 ### Stage status (2026-12-14)
 
+Written while the work was under way, with some later additions. All stages now
+run on a Wii U; what remains is in the [to-do list](../todos.md).
+
 - (a) Front end: done and host-tested (`cpu/src/recomp.c`).
 - (b) Codegen: answered on one retail console; the RW/RX path works and
   `OSCodegenCopy` does not.
