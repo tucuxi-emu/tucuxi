@@ -290,6 +290,7 @@ hand_over(wii_gpu *gpu)
                                        gpu->capture.length - sent);
       if (n != 0) {
          sent += n;
+         worker->hand_overs++;
          worker->hooks.wake(worker->hooks.user);
       } else {
          worker->room_waits++;

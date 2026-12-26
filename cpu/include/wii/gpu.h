@@ -60,7 +60,7 @@
 #define WII_PE_TOKEN 0xCC00100Eu
 
 /** Captured bytes handed to the worker at once, at the latest. */
-#define WII_GPU_HANDOFF_BYTES 4096u
+#define WII_GPU_HANDOFF_BYTES 32768u
 /** Services a smaller capture may wait for more before it is handed over. */
 #define WII_GPU_HANDOFF_TICKS 32u
 /** Most bytes one wii_gpu_worker_step() takes. */
@@ -96,6 +96,7 @@ typedef struct wii_gpu_worker
    uint32_t retraces;         /**< Count last given to wii_gpu_retrace(). */
    uint32_t held_services;    /**< Services since bytes were held back. */
    uint64_t bytes;            /**< Bytes handed over. */
+   uint32_t hand_overs;       /**< Times bytes were handed over, each a wake. */
    uint32_t room_waits;       /**< Waits for room in the ring. */
    uint32_t sync_waits;       /**< Syncs that found the worker busy. */
 } wii_gpu_worker;

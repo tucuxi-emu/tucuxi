@@ -524,9 +524,10 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
    }
    const int more = snprintf(
       out + used, size - (size_t) used,
-      "gx_thread core=%u bytes=%llu room_waits=%u sync_waits=%u busy_ms=%llu\n",
+      "gx_thread core=%u bytes=%llu hand_overs=%u room_waits=%u sync_waits=%u busy_ms=%llu\n",
       display->gx.core, (unsigned long long) display->gpu.worker.bytes,
-      display->gpu.worker.room_waits, display->gpu.worker.sync_waits,
+      display->gpu.worker.hand_overs, display->gpu.worker.room_waits,
+      display->gpu.worker.sync_waits,
       (unsigned long long) OSTicksToMilliseconds(display->gx.busy));
    return more < 0 ? used : used + more;
 }
