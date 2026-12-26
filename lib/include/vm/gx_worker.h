@@ -38,6 +38,7 @@ typedef struct vm_gx_worker
    bool ran;                 /**< It started at some point (for reports). */
    unsigned core;            /**< Core it was started on. */
    OSTime busy;              /**< Time decoding (worker; read after a sync). */
+   OSTime waking;            /**< Time the guest spent waking the thread. */
    uint8_t ring[VM_GX_RING_SIZE];
    uint8_t staging[VM_GX_STAGING_SIZE];
    uint8_t stack[64u * 1024u] __attribute__((aligned(16)));

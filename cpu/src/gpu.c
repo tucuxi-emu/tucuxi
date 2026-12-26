@@ -546,6 +546,7 @@ wii_gpu_service(wii_gpu *gpu)
    }
    if (gpu->worker.attached) {
       wii_gpu_worker *worker = &gpu->worker;
+      worker->services++;
       if (gpu->capture.length != 0 &&
           (gpu->capture.length >= WII_GPU_HANDOFF_BYTES ||
            ++worker->held_services >= WII_GPU_HANDOFF_TICKS)) {

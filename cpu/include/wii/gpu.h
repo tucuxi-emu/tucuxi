@@ -96,6 +96,7 @@ typedef struct wii_gpu_worker
    uint32_t retraces;         /**< Count last given to wii_gpu_retrace(). */
    uint32_t held_services;    /**< Services since bytes were held back. */
    uint64_t bytes;            /**< Bytes handed over. */
+   uint32_t services;         /**< wii_gpu_service() calls with a worker. */
    uint32_t hand_overs;       /**< Times bytes were handed over, each a wake. */
    uint32_t room_waits;       /**< Waits for room in the ring. */
    uint32_t sync_waits;       /**< Syncs that found the worker busy. */
