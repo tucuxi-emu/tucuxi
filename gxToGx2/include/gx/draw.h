@@ -183,6 +183,7 @@ typedef struct gx_frame_builder
    bool state_current;
    gx_lighting lighting;     /**< Decoded from `xf` while `lighting_current`. */
    bool lighting_current;    /**< No channel register or light changed since. */
+   bool general_only;        /**< Never use gx/vertex_loop.h, to compare with it. */
    uint32_t states_built;    /**< Draw states built from the registers. */
 } gx_frame_builder;
 

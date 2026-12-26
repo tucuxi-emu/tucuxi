@@ -8,6 +8,8 @@
 
 #include <string.h>
 
+#include "gx/vertex_loop.h"
+
 static void
 write_be32(uint8_t *bytes, uint32_t value)
 {
@@ -232,6 +234,7 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->last_tlut_offset = 0;
    builder->state_current = false;
    builder->lighting_current = false;
+   builder->general_only = false;
    builder->states_built = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
@@ -718,6 +721,43 @@ light_vertex(const gx_frame_builder *builder, uint32_t matrix, const gx_vertex *
    memcpy(out->color1, lit[1], sizeof(out->color1));
 }
 
+/* Append a draw's vertices, whatever their format. `clip` is the matrix for
+ * position matrix `matrix`, which vertices without an index use. False, with
+ * last_error set, if one cannot be decoded. */
+static bool
+general_loop(gx_frame_builder *builder, const gx_primitive_command *command,
+             const gx_vertex_format *format, const uint8_t *vertices, uint32_t matrix,
+             float clip[4][4], unsigned texgens, uint32_t *flags)
+{
+   gx_frame *frame = builder->frame;
+   for (uint32_t i = 0; i < command->count; i++) {
+      gx_vertex vertex;
+      const gx_vertex_status status = gx_vertex_decode_format(
+         format, &builder->decoder->cp, command->vat, vertices + i * command->vertex_size,
+         command->vertex_size, builder->memory_read, builder->memory_user, &vertex);
+      if (status != GX_VERTEX_OK) {
+         builder->last_error = status;
+         return false;
+      }
+      if (vertex.present[GX_ATTR_POSMTXIDX] && (vertex.matrix_index[0] & 0x3Fu) != matrix) {
+         matrix = vertex.matrix_index[0] & 0x3Fu;
+         gx_xf_clip_matrix(&builder->xf, matrix, clip);
+      }
+      gx_frame_vertex *out = &frame->vertices[frame->vertex_count++];
+      gx_xf_apply_clip(clip, vertex.position, out->position);
+      light_vertex(builder, matrix, &vertex, out);
+      for (unsigned t = 0; t < texgens; t++) {
+         float *set = frame->texcoords[frame->texcoord_count++];
+         set[0] = set[1] = 0.0f;
+         set[2] = 1.0f;
+         if (gx_xf_texgen(&builder->xf, t, &vertex, set) != GX_TEXGEN_OK) {
+            *flags |= GX_FRAME_FLAG_TEXGEN_UNSUPPORTED;
+         }
+      }
+   }
+   return true;
+}
+
 void
 gx_frame_builder_on_primitive(void *user,
                               const gx_primitive_command *command,
@@ -758,39 +798,24 @@ gx_frame_builder_on_primitive(void *user,
       gx_lighting_from_xf(&builder->xf, &builder->lighting);
       builder->lighting_current = true;
    }
-   bool transformed = true;
-   bool texgen_unsupported = false;
-   for (uint32_t i = 0; i < command->count; i++) {
-      gx_vertex vertex;
-      const gx_vertex_status status =
-         gx_vertex_decode_format(format, cp, command->vat, vertices + i * command->vertex_size,
-                                 command->vertex_size, builder->memory_read,
-                                 builder->memory_user, &vertex);
-      if (status != GX_VERTEX_OK) {
-         /* Roll back: the draw is all or nothing. */
-         frame->vertex_count = first;
-         frame->texcoord_count = texcoord_first;
-         frame->dropped_draws++;
-         builder->last_error = status;
-         return;
-      }
-
-      const uint32_t matrix = vertex.present[GX_ATTR_POSMTXIDX]
-                                 ? vertex.matrix_index[0]
-                                 : (cp->matrix_index_a & 0x3Fu);
-      gx_frame_vertex *out = &frame->vertices[frame->vertex_count++];
-      if (!gx_xf_transform_position(&builder->xf, matrix, vertex.position, out->position)) {
-         transformed = false;
-      }
-      light_vertex(builder, matrix, &vertex, out);
-      for (unsigned t = 0; t < texgens; t++) {
-         float *set = frame->texcoords[frame->texcoord_count++];
-         set[0] = set[1] = 0.0f;
-         set[2] = 1.0f;
-         if (gx_xf_texgen(&builder->xf, t, &vertex, set) != GX_TEXGEN_OK) {
-            texgen_unsupported = true;
-         }
-      }
+   const uint32_t matrix = cp->matrix_index_a & 0x3Fu;
+   float clip[4][4];
+   uint32_t flags =
+      gx_xf_clip_matrix(&builder->xf, matrix, clip) ? 0u : GX_FRAME_FLAG_UNTRANSFORMED;
+   gx_vertex_loop loop;
+   if (!builder->general_only &&
+       gx_vertex_loop_prepare(&loop, format, &builder->xf, &builder->lighting, clip)) {
+      gx_vertex_loop_run(&loop, vertices, command->count, &frame->vertices[first],
+                         &frame->texcoords[texcoord_first]);
+      frame->vertex_count += command->count;
+      frame->texcoord_count += (uint32_t) command->count * texgens;
+   } else if (!general_loop(builder, command, format, vertices, matrix, clip, texgens,
+                            &flags)) {
+      /* Roll back: the draw is all or nothing. */
+      frame->vertex_count = first;
+      frame->texcoord_count = texcoord_first;
+      frame->dropped_draws++;
+      return;
    }
 
    /* Homebrew often draws one quad per GX_Begin with nothing changed in
@@ -822,12 +847,7 @@ gx_frame_builder_on_primitive(void *user,
       builder->last_error = GX_VERTEX_SHORT;
       return;
    }
-   if (!transformed) {
-      frame->flags |= GX_FRAME_FLAG_UNTRANSFORMED;
-   }
-   if (texgen_unsupported) {
-      frame->flags |= GX_FRAME_FLAG_TEXGEN_UNSUPPORTED;
-   }
+   frame->flags |= flags;
 }
 
 /* Texture coordinates serialized per vertex: the most any state uses. */

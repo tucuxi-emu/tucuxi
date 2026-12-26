@@ -72,6 +72,7 @@ C99 toolchain:
 
 - `include/gx/lighting.h` — the two colour channels: material, ambient and up to
   eight lights, computed per vertex.
+- `include/gx/vertex_loop.h` — a short path for the most common vertex formats.
 - `include/gx/xf_state.h` — shadow of the transform unit: position and
   texture matrices, post-transform matrices, viewport, projection and texgen
   registers. `gx_xf_transform_position` takes an object-space position
