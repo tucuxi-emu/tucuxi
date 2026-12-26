@@ -164,7 +164,7 @@ homebrew list has the playable programs.
 
 ## Recommended next action
 
-Work through the [graphics list](graphics.md), next with register
-colours and lighting.
+Work through the [graphics list](graphics.md), next with line and
+point sizes.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.
