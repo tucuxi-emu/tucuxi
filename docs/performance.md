@@ -31,8 +31,9 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       (`gx/vertex_loop.h`), 8 times as fast on a PC. Before, ClassiCube took 1.16 us
       a vertex on a Wii U. Other formats and lit draws still take the general path;
       add those that programs turn out to use.
-- [x] **The ring to the worker** holds 1 MiB, four times as much
-      (`VM_GX_RING_SIZE`); a ClassiCube frame is about 4.6 MB.
+- [x] **The ring to the worker** stays at 256 KiB (`VM_GX_RING_SIZE`). With the
+      direct vertex loop the guest no longer waits for room in ClassiCube's world
+      (79,993 waits before, none now), and 1 MiB made no difference.
 - [x] **A finished frame was copied** at publish: 70 ms a frame in ClassiCube's
       world. The buffers now change hands (`wii_gpu_exchange_frame()`).
 - [ ] **It is then copied again** by `gx2_renderer_upload`, now as one block with

@@ -19,8 +19,9 @@
 #include "wii/gpu.h"
 #include "wii/profile.h"
 
-/** @brief Bytes of the hand-over ring; a power of two. */
-#define VM_GX_RING_SIZE (1024u * 1024u)
+/** @brief Bytes of the hand-over ring; a power of two. The worker keeps
+ *  up with this size; 1 MiB made no difference in ClassiCube. */
+#define VM_GX_RING_SIZE (256u * 1024u)
 /** @brief Bytes of the worker's decode buffer: no less than the capture. */
 #define VM_GX_STAGING_SIZE (256u * 1024u)
 
