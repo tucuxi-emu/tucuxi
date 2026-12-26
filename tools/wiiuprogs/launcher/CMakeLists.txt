@@ -50,8 +50,13 @@ set(CONTENT_DIR ${CMAKE_CURRENT_BINARY_DIR}/content)
 configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png ${CONTENT_DIR}/icon.png COPYONLY)
 configure_file(${CERTIFICATES} ${CONTENT_DIR}/cacert.pem COPYONLY)
 dkp_add_asset_target(${PROJECT_NAME}_content ${CONTENT_DIR})
+# "... Dev" is installed beside a release (lib/include/vm/build.h).
+set(BUNDLE_NAME "Tucuxi")
+if(TUCUXI_DEV)
+	string(APPEND BUNDLE_NAME " Dev")
+endif()
 wut_create_wuhb(${PROJECT_NAME}
-	NAME       "Tucuxi"
+	NAME       "${BUNDLE_NAME}"
 	ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 	CONTENT    ${PROJECT_NAME}_content
 )

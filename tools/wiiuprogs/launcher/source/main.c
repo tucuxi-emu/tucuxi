@@ -41,6 +41,7 @@
 #include "compat_loader.h"
 #include "icon_loader.h"
 #include "menu.h"
+#include "vm/build.h"
 #include "vm/canvas_gx2.h"
 #include "vm/file.h"
 #include "vm/launch.h"
@@ -136,7 +137,7 @@ static void
 log_open(void)
 {
    char path[LAUNCHER_PATH_SIZE];
-   snprintf(path, sizeof(path), "%s/launcher.log", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/launcher" VM_BUILD_SUFFIX ".log", WHBGetSdCardMountPath());
    s_log = fopen(path, "w");
 }
 
@@ -470,7 +471,7 @@ static void
 append_result(const char *line)
 {
    char path[LAUNCHER_PATH_SIZE];
-   snprintf(path, sizeof(path), "%s/launcher.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/launcher" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "a");
    if (!file) {
       return;

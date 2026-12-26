@@ -52,6 +52,24 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
 `vm_test` also keeps a guest NAND at `sd:/wiiu/vm/nand`, created on the first
 run. Delete the folder to start fresh.
 
+## Beside a release: Tucuxi Dev
+
+`tools/dev-build.sh` builds the menu and the VM as **Tucuxi Dev** and **Tucuxi VM
+Dev**. Copy the contents of `build-dev/` onto the SD card: the release stays
+installed, so when something is wrong you can check whether the release does it
+too.
+
+| | Release | Dev |
+|---|---|---|
+| Apps | `launcher.wuhb`, `vm_test.wuhb` | `launcher_dev.wuhb`, `vm_test_dev.wuhb` |
+| Test program | `sd:/wiiu/vm/test.dol` | `sd:/wiiu/vm/test_dev.dol` |
+| Reports | `sd:/vm_test.txt`, `sd:/launcher.log`, ... | `sd:/vm_test_dev.txt`, `sd:/launcher_dev.log`, ... |
+| Compiled shaders | `sd:/wiiu/vm/shader_store.bin` | `sd:/wiiu/vm/shader_store_dev.bin` |
+
+Both use the same apps, Wii SD card, NAND and `config.ini`. Each menu starts the
+VM it was built with. The dev build compiles its shaders again the first time a
+program runs.
+
 ## Reference results
 
 These values come from the host VM and from a retail Wii U. A different

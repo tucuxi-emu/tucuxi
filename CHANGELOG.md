@@ -6,6 +6,11 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `tools/dev-build.sh` builds Tucuxi Dev and Tucuxi VM Dev, which are installed
+  beside a release with reports and a shader store of their own.
+
 ### Fixed
 
 - Release packages: the `.tar.gz` built on macOS no longer holds hidden `._` files.

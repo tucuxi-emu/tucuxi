@@ -26,6 +26,12 @@ target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm)
 wut_create_rpx(${PROJECT_NAME})
 dkp_target_generate_symbol_list(${PROJECT_NAME})
 
+# "... Dev" is installed beside a release (lib/include/vm/build.h).
+set(BUNDLE_NAME "Tucuxi VM")
+if(TUCUXI_DEV)
+	string(APPEND BUNDLE_NAME " Dev")
+endif()
+
 # With gxToGx2 (lib/'s tucuxi_vm_gx), vm_test is the full Wii to Wii U
 # graphics path: the guest's GX stream is decoded by wii_gpu and replayed
 # through GX2. Pointing GXTOGX2_DIR elsewhere builds the console-only
@@ -39,13 +45,13 @@ if(TARGET tucuxi_vm_gx)
 	dkp_add_asset_target(${PROJECT_NAME}_content
 		${CMAKE_CURRENT_SOURCE_DIR}/../gx2_triangle/content)
 	wut_create_wuhb(${PROJECT_NAME}
-		NAME       "Tucuxi VM"
+		NAME       "${BUNDLE_NAME}"
 		ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 		CONTENT    ${PROJECT_NAME}_content
 	)
 else()
 	wut_create_wuhb(${PROJECT_NAME}
-		NAME       "Tucuxi VM"
+		NAME       "${BUNDLE_NAME}"
 		ICON       ${CMAKE_CURRENT_SOURCE_DIR}/../meta/icon.png
 	)
 endif()
