@@ -86,33 +86,22 @@ The `perf` line reports the guest's speed (`mips`), its frame rate
 
 ### `gx_cull`: which winding is GX's front face
 
-The GX2 renderer leaves culling off until this test has run on a console,
-because GX's front face through this project's clip space is not verified.
 `gx_cull` draws four quads left to right, one per cull mode (`GX_CULL_NONE`,
 `GX_CULL_FRONT`, `GX_CULL_BACK`, `GX_CULL_ALL`), each wound counter-clockwise as
-seen by the viewer and textured magenta (top-left) and cyan (top-right).
-
-A normal build shows all four quads, because culling is off. Set
-`GX_CULL_VERIFIED` to 1 in `gxToGx2/include/gx/cull.h` and build `vm_test` first:
-
-```sh
-tools/wiiprogs/gx_cull/build.sh
-tools/wiiuprogs/vm_test/build.sh
-cp tools/wiiuprogs/vm_test/build/vm_test.wuhb <sd>/wiiu/apps/
-cp tools/wiiprogs/gx_cull/gx_cull.dol <sd>/wiiu/vm/test.dol
-```
-
-Open Tucuxi VM itself, not the launcher, so that it runs `test.dol`.
+seen by the viewer and textured magenta (top-left) and cyan (top-right). Run it as
+`test.dol` from Tucuxi VM itself, not the launcher, so that the picture stays.
 
 **Expected:** column 1 shows the quad, column 2 shows it, column 3 hides it,
-column 4 shows nothing, and cyan is on the right of each quad. If columns 2 and 3
-are the other way round, change `GX_CULL_FRONT_FACE` in the same file and run it
-again. Report the four columns, which side cyan is on, and the two values, in a
-hardware report. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
-reasoning.
+column 4 shows nothing, and cyan is on the right of each quad. The columns overlap
+a little, and the first one starts outside the picture.
 
-With the constant at 1, the host test in `gxToGx2/tests/test_cull.c` fails, because
-it expects culling to be off. It has to change when culling is turned on.
+![Two textured quads on the left half of the picture, nothing on the right](images/wiiu-gx-cull.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
+
+What a Wii draws comes from libogc's documentation; the program has not been run
+on a Wii or in Dolphin. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
+reasoning.
 
 ## Reporting
 

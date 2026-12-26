@@ -7,13 +7,10 @@
  * face is culled, so a GX "cull back" draw sets GX2's cullBack and a "cull
  * front" one its cullFront.
  *
- * Which winding is "front" depends on how GX's clip space maps onto GX2's,
- * and the sign is fixed by a hardware test (the `gx_cull` fixture, whose
- * expected picture is recorded in docs/hardware-testing.md), not guessed:
- * #GX_CULL_FRONT_FACE is the GX2 front face the current translation produces.
- * Until that test has run on a console, the renderer keeps culling off
- * (#GX_CULL_VERIFIED is 0); turning it on is a one-line change here once the
- * fixture shows the right picture.
+ * Which winding is "front" depends on how GX's clip space maps onto GX2's.
+ * GX's front faces are the clockwise ones as seen by the viewer (libogc's
+ * gx.h), and the translation keeps the winding: the `gx_cull` fixture showed
+ * that on a Wii U (2026-12-26, docs/hardware-testing.md).
  *
  * The functions are pure, so the policy is host-testable.
  */
@@ -35,15 +32,8 @@ enum {
    GX_CULL_MODE_ALL = 3    /**< GX_CULL_ALL: nothing drawn. */
 };
 
-/**
- * Whether the face direction below has been checked on a Wii U.
- *
- * false until the `gx_cull` fixture is run: see gx_cull_rules_for().
- */
-#define GX_CULL_VERIFIED 0
-
-/** GX2 front face the current translation produces (see the file comment). */
-#define GX_CULL_FRONT_FACE GX2_FRONT_FACE_CCW
+/** The winding of GX's front faces, in GX2's terms (see the file comment). */
+#define GX_CULL_FRONT_FACE GX2_FRONT_FACE_CW
 
 /** What GX2's rasterizer controls should be for a draw. */
 typedef struct gx_cull_rules
@@ -58,9 +48,6 @@ typedef struct gx_cull_rules
 
 /**
  * GX2's rasterizer state for a GX cull mode.
- *
- * With the faces unverified (GX_CULL_VERIFIED 0) culling is always off, so
- * a wrong guess cannot hide geometry: every face is drawn.
  *
  * @param cull_mode GX GEN_MODE cull mode (0-3).
  * @param[out] out  Receives the state.

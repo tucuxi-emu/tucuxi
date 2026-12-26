@@ -51,8 +51,7 @@ recompiler.
 The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
-- [ ] Run `gx_cull` on a Wii U with a build that culls, and turn culling on
-      (issue #127, [how](hardware-testing.md)).
+- [ ] Check a program that culls, such as Neverball, on a Wii U.
 - [ ] Count `dropped_draws` in `vm_test.txt`.
 - [ ] Find why SuperTux Wii stops after a few frames on the host VM.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
@@ -165,7 +164,7 @@ homebrew list has the playable programs.
 
 ## Recommended next action
 
-Work through the [graphics list](graphics.md), starting with a run of the
-`gx_cull` fixture on a Wii U so that culling can be turned on.
+Work through the [graphics list](graphics.md), next with register
+colours and lighting.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

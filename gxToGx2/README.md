@@ -118,8 +118,7 @@ C99 toolchain:
   and where the guest's 4:3 picture goes on a screen.
 
 - `include/gx/cull.h` — GX's GEN_MODE cull mode to GX2's rasterizer state.
-  The front face is a compile-time constant fixed by a hardware test; until
-  then culling is off.
+  The front face is a constant, checked on a Wii U with `gx_cull`.
 
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with its TEV shaders, or a fixed position/colour shader until they are
@@ -155,5 +154,3 @@ XF loads from guest memory into this decoder.
 
 See the [graphics list](../docs/graphics.md). The largest parts are lighting,
 scissor, the program's own mipmaps, and half-size, intensity and depth EFB copies.
-Culling is written but off until its front face is fixed on hardware (`gx/cull.h`,
-`tools/wiiprogs/gx_cull`).

@@ -15,9 +15,6 @@ gx_cull_rules_for(uint8_t cull_mode, gx_cull_rules *out)
    out->face = GX_CULL_FRONT_FACE;
    out->cull_front = false;
    out->cull_back = false;
-   if (!GX_CULL_VERIFIED) {
-      return true;
-   }
    /* Both GX and GX2 name the face to cull. */
    switch (cull_mode) {
    case GX_CULL_MODE_BACK:

@@ -53,13 +53,10 @@ it is a fixed count so the run ends by itself.
 
 ## On a Wii U
 
-A normal build of `vm_test` does not cull, so it shows all four quads. That run
-checks only the mirroring. To check the culling, set `GX_CULL_VERIFIED` to 1 in
-`gxToGx2/include/gx/cull.h`, build `vm_test`, copy the `.dol` to
-`sd:/wiiu/vm/test.dol` and compare the picture with the table. If columns 2 and 3
-are the wrong way round, change `GX_CULL_FRONT_FACE` and run it again. From
-reading the code, that is likely: the present value, `GX2_FRONT_FACE_CCW`, takes
-these quads for front faces. Record what appears in `docs/hardware-testing.md`.
+Copy the `.dol` to `sd:/wiiu/vm/test.dol`, open Tucuxi VM and compare the picture
+with the table. It matched on 2026-12-26
+([picture](../../../docs/hardware-testing.md)). If columns 2 and 3 are ever the
+wrong way round, `GX_CULL_FRONT_FACE` in `gxToGx2/include/gx/cull.h` is wrong.
 
 Running the `.dol` on a Wii or in Dolphin confirms the table itself, which comes
 from libogc's documentation and has not been checked.

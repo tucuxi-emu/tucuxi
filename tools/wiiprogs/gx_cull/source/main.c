@@ -20,9 +20,8 @@
  *   below for the tiled layout) shows whether the image is mirrored on the
  *   way to the screen, which would flip the apparent winding.
  *
- * vm_test culls only when built with GX_CULL_VERIFIED set to 1 in
- * gxToGx2/include/gx/cull.h; see the README. Record the result in
- * docs/hardware-testing.md and, if needed, change GX_CULL_FRONT_FACE.
+ * docs/hardware-testing.md has the picture from a Wii U. If it changes,
+ * GX_CULL_FRONT_FACE in gxToGx2/include/gx/cull.h is wrong.
  *
  * Like gx_libogc_triangle it does no VIDEO setup; vm_test presents the one
  * frame it draws. It then waits, so the picture stays, and exits with sc

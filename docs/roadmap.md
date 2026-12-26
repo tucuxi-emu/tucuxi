@@ -75,8 +75,8 @@ the interpreter at 3.98 MIPS on hardware.
 
 **Goal:** the GX state that almost every real program uses is drawn, not only
 decoded. Texture decoding (all formats), indexed vertices and the TEV/BP
-state shadow exist, and textured TEV drawing works on a Wii U. Culling is
-written but off until checked on a console, and full-size colour copies of the
+state shadow exist, and textured TEV drawing works on a Wii U. Culling
+works, and full-size colour copies of the
 EFB work as textures. What is missing is on the [graphics list](graphics.md).
 
 **Exit criterion:** `gx_libogc_textured` (indexed geometry, an RGB5A3 and a
@@ -86,7 +86,7 @@ colours (2026-12-14); the comparison with Dolphin has not been recorded.
 
 Done: texture coordinates and per-draw state in frames, texture and sampler
 upload, TEV shaders ([ADR 0004](decisions/0004-tev-on-latte.md)), palettes,
-depth, blending and the alpha test. Remaining work, in order: culling, colour
+depth, blending, culling and the alpha test. Remaining work, in order: colour
 and lighting, scissor and mipmaps, the other EFB copies, and the pixel features
 (fog, logic operations, indirect and Z textures).
 

@@ -54,8 +54,7 @@ A program that draws no GX shows its XFB instead, converted from YUY2.
 
 ### Not done
 
-Culling is written but off until `gx_cull` has run on a console. Lighting,
-register colours, scissor, the program's own mipmaps, logic operations, fog,
+Lighting, register colours, scissor, the program's own mipmaps, logic operations, fog,
 indirect and Z textures, and half-size, intensity and depth copies are missing.
 The [graphics list](graphics.md) has all of them with the order of work.
 
@@ -512,7 +511,7 @@ This follows ADR 0002's rules with the cores of ADR 0007, 0009 and 0016.
 | 4H Shader cache | state-key generation, GFD cache, fallback | repeated frames do not regenerate identical shaders |
 | 4I Retail probe | run a small retail/homebrew GX scene | no fatal parser errors; known rendering gaps are logged |
 
-Status: 4A to 4E and 4H are done, 4C and 4E on hardware. 4F lacks culling and
+Status: 4A to 4E and 4H are done, 4C and 4E on hardware. 4F lacks
 scissor, and 4G lacks the copies on the [graphics list](graphics.md). For 4I, a
 WiiWare title runs on the host VM only. Work is now planned with that list, not
 with these milestones.
