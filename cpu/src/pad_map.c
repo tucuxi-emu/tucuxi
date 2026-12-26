@@ -157,6 +157,39 @@ move_nunchuk(const float stick[2], int8_t out[2])
    out[1] = (int8_t) lrintf(stick[1] * scale);
 }
 
+/* TV as HOME. TV with another button belongs to the Wii U:
+ * Aroma's screenshot plugin uses TV and left. Whether TV is alone is only
+ * known when it is let go, so HOME waits until then. Takes TV, and what was
+ * held with it, out of the sample's buttons; returns whether HOME is held. */
+static bool
+tv_home(wii_pad_memory *memory, uint32_t *buttons, uint32_t *dpad)
+{
+   const bool tv = (*buttons & (1u << WII_PAD_TV)) != 0;
+   *buttons &= ~(1u << WII_PAD_TV);
+   memory->blocked_buttons &= *buttons;
+   memory->blocked_dpad &= *dpad;
+   if (tv) {
+      memory->blocked_buttons |= *buttons;
+      memory->blocked_dpad |= *dpad;
+      memory->tv_combination = memory->tv_combination || (*buttons | *dpad) != 0;
+      memory->tv_alone = !memory->tv_combination;
+      memory->home = 0;
+   } else {
+      if (memory->tv_alone) {
+         memory->home = WII_PAD_HOME_SAMPLES;
+      }
+      memory->tv_alone = false;
+      memory->tv_combination = false;
+   }
+   *buttons &= ~memory->blocked_buttons;
+   *dpad &= ~memory->blocked_dpad;
+   if (memory->home == 0) {
+      return false;
+   }
+   memory->home--;
+   return true;
+}
+
 void
 wii_pad_map_apply(const wii_pad_map *map, const wii_pad_state *pad,
                   wii_pad_memory *memory, wii_pad_remote *remote)
@@ -165,7 +198,10 @@ wii_pad_map_apply(const wii_pad_map *map, const wii_pad_state *pad,
    remote->nunchuk.accel[2] = WII_WPAD_NUNCHUK_ACCEL_1G;
    remote->nunchuk_connected = wii_pad_map_has_nunchuk(map);
 
+   uint32_t buttons = pad->buttons;
    uint32_t directions = pad->dpad & (DPAD_VERTICAL | DPAD_HORIZONTAL);
+   const bool home = map->button[WII_PAD_TV] == WII_PAD_TARGET_HOME &&
+                     tv_home(memory, &buttons, &directions);
    const float *nunchuk = NULL;
    for (unsigned i = 0; i < 2; i++) {
       const float *stick = pad->stick[i];
@@ -185,9 +221,12 @@ wii_pad_map_apply(const wii_pad_map *map, const wii_pad_state *pad,
 
    remote->buttons = turn_dpad(map->orientation, directions);
    for (unsigned i = 0; i < WII_PAD_BUTTON_COUNT; i++) {
-      if ((pad->buttons & (1u << i)) != 0) {
+      if ((buttons & (1u << i)) != 0) {
          press(map->button[i], remote);
       }
+   }
+   if (home) {
+      press(WII_PAD_TARGET_HOME, remote);
    }
    remote->buttons = cancel_opposites(remote->buttons);
    if (nunchuk) {

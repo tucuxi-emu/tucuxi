@@ -71,7 +71,8 @@ vm_wpad_set_gamepad_map(const wii_pad_map *map);
  * - Buttons, D-pad and sticks, for the remote and its Nunchuk: as
  *   vm_wpad_set_gamepad_map() says. The GamePad's own HOME is left out: the
  *   Wii U system takes it for its HOME Menu. The host must turn the system's
- *   TV menu off for TV to be free (VPADSetTVMenuInvalid).
+ *   TV menu off for TV to be free (VPADSetTVMenuInvalid). TV as HOME acts when
+ *   it is let go, and not at all with another button: see wii/pad_map.h.
  * - Acceleration: the GamePad's, as if the remote lay on its screen, pointing
  *   away from the player, or to the left when the map holds it sideways.
  * - Pointer: touching the picture points the remote there, and it stays when

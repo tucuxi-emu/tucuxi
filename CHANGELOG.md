@@ -25,6 +25,12 @@ semantic versioning.
   differently since, and the READMEs of `cpu/`, `gxToGx2/`, `lib/` and the test
   programs describe what they do now.
 
+### Fixed
+
+- The GamePad's TV button no longer sends HOME when it is held with another
+  button, so taking a screenshot with Aroma's plugin (TV and left) does not exit
+  the program or open its menu. TV alone sends HOME when it is let go.
+
 ## [0.4.0] - 2026-12-22 (preview)
 
 Much more homebrew is playable, with sound: 16 of the 20 programs on the
