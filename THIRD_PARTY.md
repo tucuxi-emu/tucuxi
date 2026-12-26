@@ -54,6 +54,16 @@ compiler based on Mesa, under the MIT licence.
 - **Brotli** (<https://github.com/google/brotli>), copyright 2009, 2010,
   2013-2016 by the Brotli Authors, under the MIT licence below.
 
+- **libcurl** (<https://curl.se>), copyright 1996-2024 Daniel Stenberg and many
+  contributors, under the curl licence below.
+- **Mbed TLS** (<https://www.trustedfirmware.org/projects/mbed-tls/>), used
+  under the GNU General Public License, version 2 or later, one of the two
+  licences it is offered under.
+- **Mozilla's list of certificate authorities**, unmodified as packaged by
+  Debian (`ca-certificates`), under the Mozilla Public License 2.0
+  (<https://mozilla.org/MPL/2.0/>). It is the file `cacert.pem` in the bundle;
+  its source is <https://packages.debian.org/source/stable/ca-certificates>.
+
 The menu's text uses the console's own font, which is not distributed.
 
 ## LibreShop (`wiiu/vm/sd/apps/libreshop`)
@@ -95,6 +105,26 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+### curl licence (libcurl)
+
+```text
+Permission to use, copy, modify, and distribute this software for any purpose
+with or without fee is hereby granted, provided that the above copyright
+notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF THIRD PARTY RIGHTS. IN
+NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+OR OTHER DEALINGS IN THE SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall not
+be used in advertising or otherwise to promote the sale, use or other dealings
+in this Software without prior written authorization of the copyright holder.
 ```
 
 ### libogc

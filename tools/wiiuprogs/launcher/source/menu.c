@@ -101,6 +101,12 @@ menu_set_items(menu *menu, const menu_item *items, uint32_t count, const char *l
 }
 
 void
+menu_items_changed(menu *menu)
+{
+   menu->lines_of = NULL; /* wrap the description again */
+}
+
+void
 menu_starting(menu *menu)
 {
    menu->view = MENU_STARTING;

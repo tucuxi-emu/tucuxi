@@ -26,6 +26,11 @@ On the touchscreen: tap a row to select it and again for its details, tap
 Start or Back, tap beside the details to close them, tap Rescan, or drag to
 scroll.
 
+Each app is labelled Runs, Boots, Broken or Untested, from the list at
+<https://compat.tucuxi-emu.app/api.html> (retail Wii U results). It is matched
+by folder name, or by name when the entry has no `slug`. A copy is kept in
+`sd:/wiiu/vm/compat.json`.
+
 `sd:/launcher.log` records what the last run of the menu did. If the
 screen cannot be set up, `sd:/launcher.txt` says so.
 
@@ -35,6 +40,8 @@ screen cannot be set up, `sd:/launcher.txt` says so.
 |---|---|
 | `source/main.c` | The console side: SD card, controllers, GX2 setup, foreground and hand-off |
 | `source/icon_loader.c` | A thread that reads and decodes icons |
+| `source/compat.c` | Reads the compatibility list and finds an app in it; portable |
+| `source/compat_loader.c` | A thread that gets the list: the SD card's copy, then the site's over HTTPS (libcurl) |
 | `source/menu.c`, `menu_layout.h` | What input does, and where things are; portable |
 | `source/menu_draw.c` | What it looks like; portable |
 | `tests/` | Host tests, and a preview that draws the menu to PNG files |
@@ -51,6 +58,11 @@ The drawing itself is `lib/`'s canvas (`vm/canvas.h`); see
 Outputs `build/launcher.rpx` and `build/launcher.wuhb`. The script mounts the
 repository root because the program links `lib/`, which builds the shared
 `cpu/` sources (override the paths with `CPU_DIR` and `LIB_DIR`).
+
+The bundle holds the build image's list of certificate authorities
+(`/etc/ssl/certs/ca-certificates.crt`), so that the menu can tell the real
+compatibility site from another. If the site moves to an authority that is not
+in it, the download fails and the log says so; a newer build image fixes that.
 
 ## Test and preview on the host
 

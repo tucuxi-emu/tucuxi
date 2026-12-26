@@ -23,7 +23,7 @@
 #define GLYPH_SIDE 1024u
 #define IMAGE_WIDTH 1024u
 #define IMAGE_HEIGHT 640u
-#define MAX_VERTICES 40000u
+#define MAX_VERTICES 48000u
 
 static uint8_t s_glyphs[GLYPH_SIDE * GLYPH_SIDE];
 static uint8_t s_images[IMAGE_WIDTH * IMAGE_HEIGHT * 4u];
@@ -232,29 +232,36 @@ make_icon(menu_item *item, uint32_t slot, const char *title, uint32_t top, uint3
    free(pixels);
 }
 
+static const compat_entry s_runs = { .status = COMPAT_RUNS, .speed = "96%", .build = "0.4.0" };
+static const compat_entry s_boots = { .status = COMPAT_BOOTS, .speed = "2\xE2\x80\x93" "16%",
+                                      .build = "0.4.0" };
+static const compat_entry s_broken = { .status = COMPAT_BROKEN, .build = "0.4.0" };
+static const compat_entry s_untested = { .status = COMPAT_UNTESTED };
+
 static menu_item s_items[] = {
    { .name = "Bubble Harbor", .version = "1.4", .author = "Example Author",
      .summary = "Match three bubbles before the tide comes in", .app = true,
-     .location = "sd:/apps/bubbleharbor",
-     .description = "Bubble Harbor is a puzzle game for one or two players.\n\n"
+     .location = "sd:/apps/bubbleharbor", .rating = &s_runs,
+     .description = "In Tucuxi: Plays well, with sound.\n\nBubble Harbor is a puzzle game for one or two players.\n\n"
                     "Aim with the D-pad or the pointer, and launch bubbles to match three of "
                     "a colour. The tide rises every minute; clear the harbor before the water "
                     "reaches the lighthouse.\n\nControls:\n  A - launch\n  B - swap bubble\n"
                     "  + - pause\n  HOME - back to the menu\n\nThanks to everyone who tested "
                     "the early versions." },
    { .name = "Card Table", .version = "0.9 beta", .author = "Sample Team", .app = true,
-     .summary = "Five patience games", .description = "", .location = "sd:/apps/cardtable" },
+     .summary = "Five patience games", .description = "", .location = "sd:/apps/cardtable",
+     .rating = &s_untested },
    { .name = "Lantern", .version = "", .author = "", .summary = "", .description = "",
-     .app = true, .location = "sd:/apps/lantern" },
+     .app = true, .location = "sd:/apps/lantern", .rating = &s_broken },
    { .name = "Moonlight Racer: The Very Long Subtitle Edition With Extra Tracks and Mirrors",
      .version = "2026.12.01-nightly", .author = "The Long Named Homebrew Collective",
      .app = true, .description = "",
      .summary = "A summary that is much too long for one line and has to be cut somewhere "
                 "sensible, before it meets the author",
-     .location = "sd:/apps/moonlight" },
+     .location = "sd:/apps/moonlight", .rating = &s_boots },
    { .name = "Pocket Synth", .version = "3.0", .author = "Example Author", .app = true,
      .summary = "Eight voices and a step sequencer", .description = "",
-     .location = "sd:/apps/pocketsynth" },
+     .location = "sd:/apps/pocketsynth", .rating = &s_runs },
    { .name = "River Chess", .version = "1.1", .author = "Sample Team", .app = true,
      .summary = "Play against the computer or a friend", .description = "",
      .location = "sd:/apps/riverchess" },

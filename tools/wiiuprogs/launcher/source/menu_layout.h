@@ -21,6 +21,9 @@ static const vm_area menu_list_area = { 0.0f, 118.0f, 1280.0f, 494.0f };
 #define MENU_ROW_LEFT 64.0f
 #define MENU_ROW_WIDTH 1128.0f
 
+/** Width of the label that says how well an app runs. */
+#define MENU_RATING_WIDTH 116.0f
+
 /** The details, with their description and buttons. */
 static const vm_area menu_panel = { 140.0f, 92.0f, 1000.0f, 536.0f };
 static const vm_area menu_description = { 188.0f, 284.0f, 904.0f, 224.0f };

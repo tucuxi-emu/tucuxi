@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "compat.h"
 #include "vm/canvas.h"
 
 /** @brief Size of the picture the menu is laid out in. */
@@ -62,6 +63,7 @@ typedef struct menu_item
    const char *summary;     /**< One line. */
    const char *description; /**< Several lines, for the details. */
    const char *location;    /**< Path shown in the details; tells items apart. */
+   const compat_entry *rating; /**< How well it runs, or NULL for not shown. */
    bool app;                /**< An app folder, not a loose .dol file. */
    bool has_icon;           /**< `icon_uv` holds its icon. */
    float icon_uv[4];        /**< In the image texture (vm_canvas_image()). */
@@ -151,6 +153,10 @@ menu_init(menu *menu);
  */
 void
 menu_set_items(menu *menu, const menu_item *items, uint32_t count, const char *location);
+
+/** @brief Say that the items' texts or ratings changed, but not the list. */
+void
+menu_items_changed(menu *menu);
 
 /** @brief Show that the selected program is starting; input is ignored. */
 void
