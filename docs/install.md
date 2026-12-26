@@ -66,13 +66,17 @@ A real Wii Remote paired with the Wii U takes over. Programs see only one remote
 so games for several players cannot be played together yet.
 For leaving a program:
 
-- **TV** is the Wii Remote's HOME. Most homebrew exits on it, which brings
-  you back to the menu.
+- **TV** is the Wii Remote's HOME, when you let it go. Most homebrew exits on
+  it, which brings you back to the menu. Held with another button it is left
+  to the Wii U, so Aroma's screenshot plugin (TV and left) does not exit the
+  program.
 - **HOME** opens the Wii U HOME Menu. Close the software there when a
   program does not exit by itself. It is like switching a Wii off: files the
   program has not finished writing are lost.
 
-The Wii U's TV remote menu is not available while a program runs.
+The Wii U's own TV Remote (the screen that TV normally opens to control your
+television) is not available while a program runs. Aroma's plugin menu is: hold
+L, D-pad down and −.
 Programs see their own SD card, keep their settings and downloads on it,
 and get the Homebrew Channel's command line (`argv`).
 

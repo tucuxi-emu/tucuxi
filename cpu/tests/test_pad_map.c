@@ -15,7 +15,7 @@
 static wii_pad_remote
 apply(const wii_pad_map *map, const wii_pad_state *pad)
 {
-   wii_pad_memory memory = {{0}};
+   wii_pad_memory memory = {0};
    wii_pad_remote remote;
    wii_pad_map_apply(map, pad, &memory, &remote);
    return remote;
@@ -49,7 +49,7 @@ WII_TEST(pad_map_defaults_press_what_each_button_pressed_before)
       {WII_PAD_ZR, WII_WPAD_BUTTON_B, 0},
       {WII_PAD_PLUS, WII_WPAD_BUTTON_PLUS, 0},
       {WII_PAD_MINUS, WII_WPAD_BUTTON_MINUS, 0},
-      {WII_PAD_TV, WII_WPAD_BUTTON_HOME, 0},
+      {WII_PAD_TV, 0, 0}, /* HOME, once let go: see the tests below */
       {WII_PAD_L, 0, WII_WPAD_EXT_BUTTON_C},
       {WII_PAD_ZL, 0, WII_WPAD_EXT_BUTTON_Z},
       {WII_PAD_LEFT_STICK_CLICK, 0, 0},
@@ -90,7 +90,7 @@ WII_TEST(pad_map_sideways_turns_the_dpad)
       /* A stick used as the D-pad turns with it. */
       const float x = (player & LEFT) != 0 ? -0.7f : ((player & RIGHT) != 0 ? 0.7f : 0.0f);
       const float y = (player & DOWN) != 0 ? -0.7f : ((player & UP) != 0 ? 0.7f : 0.0f);
-      wii_pad_memory memory = {{0}};
+      wii_pad_memory memory = {0};
       WII_CHECK_U32(push_left(&map, &memory, x, y), turns[i].remote);
    }
 }
@@ -146,7 +146,7 @@ WII_TEST(pad_map_stick_presses_the_dpad_without_flicker)
    wii_pad_map map;
    wii_pad_map_defaults(&map);
    map.stick[0] = WII_PAD_STICK_DPAD;
-   wii_pad_memory memory = {{0}};
+   wii_pad_memory memory = {0};
    WII_CHECK_U32(push_left(&map, &memory, 0.45f, 0.0f), 0u);
    WII_CHECK_U32(push_left(&map, &memory, 0.55f, 0.0f), RIGHT);
    WII_CHECK_U32(push_left(&map, &memory, 0.45f, 0.0f), RIGHT);
@@ -239,4 +239,92 @@ WII_TEST(pad_map_plugs_the_nunchuk_in_when_something_uses_it)
    WII_CHECK(!apply(&map, &idle).nunchuk_connected);
    map.stick[1] = WII_PAD_STICK_NUNCHUK;
    WII_CHECK(apply(&map, &idle).nunchuk_connected);
+}
+
+/* The remote's buttons after one sample, keeping its history. */
+static uint32_t
+hold(const wii_pad_map *map, wii_pad_memory *memory, uint32_t buttons, uint32_t dpad)
+{
+   const wii_pad_state pad = {.buttons = buttons, .dpad = dpad};
+   wii_pad_remote remote;
+   wii_pad_map_apply(map, &pad, memory, &remote);
+   return remote.buttons;
+}
+
+#define TV (1u << WII_PAD_TV)
+
+WII_TEST(pad_map_tv_alone_is_home_once_let_go)
+{
+   wii_pad_map map;
+   wii_pad_map_defaults(&map);
+   wii_pad_memory memory = {0};
+   for (unsigned i = 0; i < 30; i++) {
+      WII_CHECK_U32(hold(&map, &memory, TV, 0), 0);
+   }
+   for (unsigned i = 0; i < WII_PAD_HOME_SAMPLES; i++) {
+      WII_CHECK_U32(hold(&map, &memory, 0, 0), WII_WPAD_BUTTON_HOME);
+   }
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+   /* It works again, and another button does not cut HOME short. */
+   WII_CHECK_U32(hold(&map, &memory, TV, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), WII_WPAD_BUTTON_HOME);
+   WII_CHECK_U32(hold(&map, &memory, 1u << WII_PAD_A, 0),
+                 WII_WPAD_BUTTON_HOME | WII_WPAD_BUTTON_A);
+}
+
+WII_TEST(pad_map_tv_with_another_button_belongs_to_the_wii_u)
+{
+   wii_pad_map map;
+   wii_pad_map_defaults(&map);
+   /* TV first or last, let go first or last: the program sees nothing. */
+   for (unsigned order = 0; order < 4; order++) {
+      wii_pad_memory memory = {0};
+      if ((order & 1u) != 0) {
+         WII_CHECK_U32(hold(&map, &memory, TV, 0), 0);
+      }
+      WII_CHECK_U32(hold(&map, &memory, TV, LEFT), 0);
+      WII_CHECK_U32(hold(&map, &memory, TV, LEFT), 0);
+      WII_CHECK_U32((order & 2u) != 0 ? hold(&map, &memory, TV, 0)
+                                      : hold(&map, &memory, 0, LEFT), 0);
+      for (unsigned i = 0; i < 2 * WII_PAD_HOME_SAMPLES; i++) {
+         WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+      }
+      /* The next press is the program's again. */
+      WII_CHECK_U32(hold(&map, &memory, 0, LEFT), LEFT);
+   }
+
+   /* A button without a use counts as well, and so does the Nunchuk's. */
+   wii_pad_memory memory = {0};
+   WII_CHECK_U32(hold(&map, &memory, TV | 1u << WII_PAD_LEFT_STICK_CLICK, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+   const wii_pad_state c = {.buttons = TV | 1u << WII_PAD_L};
+   wii_pad_remote remote;
+   wii_pad_map_apply(&map, &c, &memory, &remote);
+   WII_CHECK_U32(remote.nunchuk.buttons, 0);
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+}
+
+WII_TEST(pad_map_tv_blocks_only_what_was_held_with_it)
+{
+   wii_pad_map map;
+   wii_pad_map_defaults(&map);
+   wii_pad_memory memory = {0};
+   const uint32_t a = 1u << WII_PAD_A, b = 1u << WII_PAD_B;
+   WII_CHECK_U32(hold(&map, &memory, TV | a, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, a, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, a | b, 0), WII_WPAD_BUTTON_B);
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, a, 0), WII_WPAD_BUTTON_A);
+}
+
+WII_TEST(pad_map_tv_as_another_button_acts_at_once)
+{
+   wii_pad_map map;
+   wii_pad_map_defaults(&map);
+   map.button[WII_PAD_TV] = WII_PAD_TARGET_1;
+   map.button[WII_PAD_X] = WII_PAD_TARGET_HOME;
+   wii_pad_memory memory = {0};
+   WII_CHECK_U32(hold(&map, &memory, TV, LEFT), WII_WPAD_BUTTON_1 | LEFT);
+   WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
+   WII_CHECK_U32(hold(&map, &memory, 1u << WII_PAD_X, UP), WII_WPAD_BUTTON_HOME | UP);
 }

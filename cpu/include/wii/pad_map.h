@@ -100,10 +100,18 @@ typedef struct wii_pad_state
                             the gamepad: x left, y away from the player, z up. */
 } wii_pad_state;
 
-/** @brief Directions the sticks hold on the D-pad, kept between samples. */
+/** @brief Samples HOME lasts after TV: about as long as a tap, at 60 a second. */
+#define WII_PAD_HOME_SAMPLES 8u
+
+/** @brief What a sample needs to know about those before it. */
 typedef struct wii_pad_memory
 {
-   uint32_t held[2];
+   uint32_t held[2];         /**< Directions each stick holds on the D-pad. */
+   bool tv_alone;            /**< TV is held, and nothing else was with it. */
+   bool tv_combination;      /**< TV is held, and something else was with it. */
+   unsigned home;            /**< Samples HOME still lasts. */
+   uint32_t blocked_buttons; /**< Held with TV, and not let go since. */
+   uint32_t blocked_dpad;
 } wii_pad_memory;
 
 /** @brief The Wii Remote's state, in the units of wii/wpad.h. */
@@ -145,6 +153,11 @@ wii_pad_map_has_nunchuk(const wii_pad_map *map);
  * - A stick used as the D-pad presses a direction past half way and lets go a
  *   little closer to the centre, so it does not flicker.
  * - With both sticks on the Nunchuk, the one pushed further counts.
+ * - TV as HOME acts when it is let go, for ::WII_PAD_HOME_SAMPLES samples.
+ *   Held with another button or the D-pad it is a combination for the Wii U
+ *   (Aroma's screenshot plugin uses TV and left): the program sees neither
+ *   HOME nor what was held with it, until that is let go. TV as anything else
+ *   acts at once.
  * - The Nunchuk's accelerometer stays at rest: the gamepad has one, and it is
  *   the remote's.
  *

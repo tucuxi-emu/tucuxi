@@ -71,6 +71,12 @@ With a real Wii Remote connected, the program sees that remote instead of the
 GamePad, with one exception. The remote's HOME button opens the Wii U's HOME
 Menu, so the GamePad's button for `home` (TV) still works.
 
+`tv = home` works a little differently from the other buttons. HOME is sent
+when you let go of TV, as a short press. If you hold TV with another button or
+the D-pad, the program gets neither, so that button combinations of Aroma
+plugins, such as TV and left for a screenshot, do not reach it. With `tv` set
+to anything else, it acts at once, and combinations reach the program.
+
 ### Orientation
 
 `upright` is a Wii Remote that points at the TV. `sideways` is one held like a
