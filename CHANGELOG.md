@@ -13,6 +13,11 @@ semantic versioning.
 - Culling: the sides of 3D shapes that a program hides are no longer drawn
   (feature 1 of the [graphics list](docs/graphics.md)).
 
+### Fixed
+
+- Shapes whose vertices hold their normals directly are drawn; they were
+  dropped, because the vertex was taken to be too short.
+
 ## [0.4.1] - 2026-12-26 (preview)
 
 A graphical menu that shows how well each app runs. Aroma's plugin menu and

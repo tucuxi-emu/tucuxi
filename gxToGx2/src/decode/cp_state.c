@@ -327,25 +327,29 @@ gx_cp_attribute(const gx_cp_state *state,
    return out->source != GX_ATTR_NONE;
 }
 
+/* Whether a normal, tangent and binormal have an index each. The bit means
+ * nothing for a normal alone. */
 static
 bool
-normal_index3(const gx_cp_state *state, unsigned vat)
+three_indices(const gx_cp_state *state, unsigned vat, const gx_attribute *normal)
 {
-   return (state->vat[vat].group0 & (1u << VAT_NORMAL_INDEX3)) != 0;
+   return normal->components > 1 &&
+          (state->vat[vat].group0 & (1u << VAT_NORMAL_INDEX3)) != 0;
 }
 
 /* Size in bytes of one attribute inside a vertex; 0 when the encoding is
- * undefined or the attribute is absent. */
+ * undefined or the attribute is absent. `width` is the numbers in each of
+ * its components. */
 static
 uint32_t
-attribute_size(const gx_attribute *attribute, bool three_normals, bool is_color)
+attribute_size(const gx_attribute *attribute, unsigned indices, unsigned width, bool is_color)
 {
    switch (attribute->source) {
    case GX_ATTR_NONE:
       return 0;
    case GX_ATTR_INDEX8:
    case GX_ATTR_INDEX16:
-      return (uint32_t)index_size(attribute->source) * (three_normals ? 3 : 1);
+      return (uint32_t)index_size(attribute->source) * indices;
    default:
       break;
    }
@@ -353,7 +357,8 @@ attribute_size(const gx_attribute *attribute, bool three_normals, bool is_color)
    if (is_color) {
       return color_size(attribute->color_format);
    }
-   return (uint32_t)component_size(attribute->component_format) * attribute->components;
+   return (uint32_t)component_size(attribute->component_format) * attribute->components *
+          width;
 }
 
 uint32_t
@@ -377,9 +382,11 @@ gx_cp_vertex_size(const gx_cp_state *state, unsigned vat)
          continue;
       }
 
-      const uint32_t bytes =
-         attribute_size(&description, (attribute == GX_ATTR_NRM) && normal_index3(state, vat),
-                        is_color);
+      /* A normal's components are whole vectors. */
+      const bool is_normal = attribute == GX_ATTR_NRM;
+      const unsigned indices = is_normal && three_indices(state, vat, &description) ? 3 : 1;
+      const uint32_t bytes = attribute_size(&description, indices,
+                                            is_normal ? GX_ATTR_MAX_COMPONENTS : 1, is_color);
 
       /* A present attribute with an undefined encoding (color formats 6 and 7)
        * cannot be decoded, so the whole VAT is unusable. */

@@ -110,7 +110,8 @@ typedef struct gx_cp_state {
  * Normalized description of one vertex attribute for one VAT.
  */
 typedef struct gx_attribute {
-   uint8_t components;        /**< 1, 2 or 3 components (color/pos/texcoord). */
+   uint8_t components;        /**< Numbers in a position, texcoord or colour; vectors
+                               *   in a normal (1, or 3 with tangent and binormal). */
    uint8_t component_format;  /**< #gx_component_format, or color format. */
    uint8_t color_format;       /**< #gx_color_format for colors, else 0. */
    uint8_t source;            /**< #gx_attr_source; GX_ATTR_NONE when absent. */
