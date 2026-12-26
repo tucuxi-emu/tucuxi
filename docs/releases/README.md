@@ -55,7 +55,7 @@ release; `TUCUXI_RECOMPILER=0` turns it off), the launcher and the two
 sample programs in the pinned build image, downloads LibreShop's
 official release and its source and checks both against the SHA-256
 hashes in the script, assembles the tree under `build-release/` and packs
-it. Packing runs on the host and needs `tar`, `zip`, `unzip`, `curl` and
+it. Packing runs on the host and needs `tar`, `zip`, `unzip`, `curl`, `python3` and
 `7z` (Homebrew: `brew install sevenzip`; Debian/Ubuntu: `apt install
 7zip`). Without a version it builds `dev-<commit>`.
 
