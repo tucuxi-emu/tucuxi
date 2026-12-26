@@ -11,6 +11,11 @@ semantic versioning.
 - `tools/dev-build.sh` builds Tucuxi Dev and Tucuxi VM Dev, which are installed
   beside a release with reports and a shader store of their own.
 
+### Fixed
+
+- Release packages: the `.tar.gz` built on macOS no longer holds hidden `._` files.
+  `package.sh` stops if the three archives do not hold the same files.
+
 ## [0.4.1] - 2026-12-26 (preview)
 
 A graphical menu that shows how well each app runs. Aroma's plugin menu and
