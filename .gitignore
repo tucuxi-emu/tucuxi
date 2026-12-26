@@ -68,3 +68,7 @@ tools/wiiprogs/rel_probe/source/module_rel.c
 # Release packages (tools/release/package.sh)
 /build-release/
 tools/wiiuprogs/*/build-release/
+
+# Tucuxi Dev (tools/dev-build.sh)
+/build-dev/
+tools/wiiuprogs/*/build-dev/

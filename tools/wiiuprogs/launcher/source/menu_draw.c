@@ -14,6 +14,7 @@
 #include <string.h>
 
 #include "menu_layout.h"
+#include "vm/build.h"
 
 #define PI 3.14159265f
 
@@ -185,7 +186,7 @@ draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
       x += 78.0f;
    }
    vm_canvas_text(canvas, x, centred(middle, s_title), s_title, VM_TEXT_LEFT,
-                  vm_color_hex(0xFFFFFFu, 1.0f), "Tucuxi", SIZE_MAX);
+                  vm_color_hex(0xFFFFFFu, 1.0f), VM_BUILD_TITLE, SIZE_MAX);
    /* The last result takes the place of what the scan found. */
    const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH;
    if (menu->message[0] == '\0') {

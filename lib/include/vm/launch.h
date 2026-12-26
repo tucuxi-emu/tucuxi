@@ -14,14 +14,15 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+#include "vm/build.h"
 #include "wii/homebrew.h"
 
 /** @brief The request, relative to the SD card's mount path. */
-#define VM_LAUNCH_FILE "/wiiu/vm/launch.txt"
+#define VM_LAUNCH_FILE "/wiiu/vm/launch" VM_BUILD_SUFFIX ".txt"
 /** @brief The VM host bundle, as the RPX loader takes it (SD-relative). */
-#define VM_LAUNCH_VM_BUNDLE "wiiu/apps/vm_test.wuhb"
+#define VM_LAUNCH_VM_BUNDLE "wiiu/apps/vm_test" VM_BUILD_SUFFIX ".wuhb"
 /** @brief The launcher bundle, the usual return. */
-#define VM_LAUNCH_MENU_BUNDLE "wiiu/apps/launcher.wuhb"
+#define VM_LAUNCH_MENU_BUNDLE "wiiu/apps/launcher" VM_BUILD_SUFFIX ".wuhb"
 
 /**
  * @brief Write @p request to VM_LAUNCH_FILE (the SD card must be mounted).

@@ -45,6 +45,7 @@
 #include <whb/sdcard.h>
 
 #include "vm/audio.h"
+#include "vm/build.h"
 #include "vm/config.h"
 #include "vm/launch.h"
 #include "vm/machine.h"
@@ -158,11 +159,11 @@ static bool
 load_test_dol(vm_machine *machine, uint32_t *entry)
 {
    char path[256];
-   snprintf(path, sizeof(path), "%s/wiiu/vm/test.dol", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/wiiu/vm/test" VM_BUILD_SUFFIX ".dol", WHBGetSdCardMountPath());
    char error[128] = {0};
    switch (vm_machine_load_dol(machine, path, entry, error, sizeof(error))) {
    case VM_LOAD_OK:
-      WHBLogPrint("vm_test: loaded sd:/wiiu/vm/test.dol");
+      WHBLogPrint("vm_test: loaded sd:/wiiu/vm/test" VM_BUILD_SUFFIX ".dol");
       return true;
    case VM_LOAD_INVALID:
       WHBLogPrintf("vm_test: DOL load failed: %s", error);
@@ -187,7 +188,7 @@ write_result(bool mapped,
    }
 
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_test.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/vm_test" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "w");
    if (file) {
       fprintf(file, "memory=%s\n", mapped ? "mapped" : "flat");
@@ -310,7 +311,7 @@ report_profile(const vm_machine *machine)
    size_t used = wii_profile_report(&s_profiler.profile, 24, text, sizeof(text));
    used += vm_recomp_hot_blocks(&machine->recomp, 24, text + used, sizeof(text) - used);
    char path[320];
-   snprintf(path, sizeof(path), "%s/vm_profile.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/vm_profile" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "w");
    if (file) {
       fwrite(text, 1, used, file);
@@ -470,7 +471,7 @@ bench_start(gx_shader_cache *cache, unsigned guest_core)
    s_bench.compile_priority = priority;
    /* The shader store, next to the guest NAND (sd:/wiiu/vm exists by now). */
    static char store_path[256];
-   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store.bin", WHBGetSdCardMountPath());
+   snprintf(store_path, sizeof(store_path), "%s/wiiu/vm/shader_store" VM_BUILD_SUFFIX ".bin", WHBGetSdCardMountPath());
    if (!vm_shader_compiler_start(&s_compiler,
                                  cache,
                                  shader_bench_source,
@@ -512,7 +513,7 @@ static void
 bench_append_presenting(void)
 {
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "a");
    if (!file) {
       return;
@@ -538,7 +539,7 @@ static void
 bench_append_drawing(vm_display *display)
 {
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, s_bench.reported ? "a" : "w");
    if (!file) {
       return;
@@ -593,7 +594,7 @@ bench_report(void)
 {
    const uint64_t wall_ms = OSTicksToMilliseconds(s_bench.done - s_bench.start);
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders.txt", WHBGetSdCardMountPath());
+   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *file = fopen(path, "w");
    if (!file) {
       WHBLogPrint("vm_test: cannot write vm_shaders.txt");
@@ -647,7 +648,7 @@ bench_report(void)
    fputs(store_line, file);
    /* One line per run, so consecutive runs can be compared. */
    char log_path[256];
-   snprintf(log_path, sizeof(log_path), "%s/vm_store_log.txt", WHBGetSdCardMountPath());
+   snprintf(log_path, sizeof(log_path), "%s/vm_store_log" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
    FILE *log = fopen(log_path, "a");
    if (log) {
       fputs(store_line, log);

@@ -85,6 +85,12 @@ target_link_libraries(tucuxi_vm PUBLIC tucuxi_wii)
 
 target_compile_options(tucuxi_vm PRIVATE -Wall)
 
+# The build installed beside a release (vm/build.h, tools/dev-build.sh).
+option(TUCUXI_DEV "Build Tucuxi Dev, with bundles and files of its own" OFF)
+if(TUCUXI_DEV)
+	target_compile_definitions(tucuxi_vm PUBLIC TUCUXI_DEV=1)
+endif()
+
 # 2D drawing. CafeGLSL is C++ inside, so programs linking it enable CXX.
 find_package(cafeglsl QUIET)
 find_package(PkgConfig QUIET)
