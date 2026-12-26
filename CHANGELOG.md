@@ -6,11 +6,11 @@ semantic versioning.
 
 ## [Unreleased]
 
-## [0.4.5] - 2026-12-26 (preview)
+## [0.4.1] - 2026-12-26 (preview)
 
 A graphical menu that shows how well each app runs. Aroma's plugin menu and
 screenshots work in it, and a screenshot no longer exits the program. Release
-notes: [docs/releases/0.4.5.md](docs/releases/0.4.5.md).
+notes: [docs/releases/0.4.1.md](docs/releases/0.4.1.md).
 
 ### Added
 

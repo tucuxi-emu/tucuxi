@@ -13,7 +13,7 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.4.5 preview. Tucuxi runs Wii homebrew. It cannot run commercial
+> **Status: 0.4.1 preview. Tucuxi runs Wii homebrew. It cannot run commercial
 > games yet**, and most programs run slower than on a Wii. If you want to play
 > Wii games today, use vWii or Dolphin.
 

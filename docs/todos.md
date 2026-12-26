@@ -1,6 +1,6 @@
 # TODO and project status
 
-Updated: 2026-12-26 (0.4.5)
+Updated: 2026-12-26 (0.4.1)
 Baseline commit: `7734a9c` (merge of the new README)
 Latest successful CI run on `main`: 211 (host checks, Wii and Wii U builds)
 
@@ -20,7 +20,7 @@ Finished work is in the [changelog](../CHANGELOG.md).
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
-  screenshot plugin works in it and in programs (2026-12-26, 0.4.5).
+  screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
 - A WiiWare title boots on the host VM, not yet on a Wii U.
 
 ### Milestones
