@@ -24,7 +24,7 @@ formats, which are drawn with 8 bits (feature 15).
 | # | Feature | State | What happens now | Seen in |
 |---|---|---|---|---|
 | | **Shapes and colour** | | | |
-| 1 | Culling (hiding the backs of shapes) | Written | Off until the `gx_cull` fixture has run on a Wii U: both sides are drawn | Neverball |
+| 1 | Culling (hiding the backs of shapes) | Done | Hidden sides are not drawn; `gx_cull` showed the expected picture (2026-12-26) | Neverball |
 | 2 | Colour from a register instead of the vertex | Missing | Vertex colour, or white without one | Neverball |
 | 3 | Lighting: 8 lights, ambient, falloff, spotlights | Missing | As above | Neverball |
 | 4 | Second colour channel | Missing | Reads as zero | Neverball |
@@ -50,8 +50,7 @@ formats, which are drawn with 8 bits (feature 15).
 
 ## Order of work
 
-1. **Culling** (1). Run `gx_cull` on a Wii U; turning culling on is then a
-   small change.
+1. **Culling** (1). Done.
 2. **Colour and lighting** (2, 3, 4), then **sizes** (5). These change the
    code that handles every vertex, which is also the largest
    [slow spot for 3D](performance.md#3d-shapes): do the direct vertex loops

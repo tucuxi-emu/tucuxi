@@ -10,6 +10,8 @@ semantic versioning.
 
 - `tools/dev-build.sh` builds Tucuxi Dev and Tucuxi VM Dev, which are installed
   beside a release with reports and a shader store of their own.
+- Culling: the sides of 3D shapes that a program hides are no longer drawn
+  (feature 1 of the [graphics list](docs/graphics.md)).
 
 ### Fixed
 

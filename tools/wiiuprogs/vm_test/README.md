@@ -38,9 +38,8 @@ the status colours and the result file.
   part the guest copied to its XFB (usually 640x480) filling a 4:3 picture. Once the
   compile thread is ready, draws use their generated TEV shaders, textures (decoded on the guest thread at the
   handoff, and only when the renderer does not already hold the image),
-  depth test and blending; until a draw's shader is compiled it uses the
-  fixed position/colour shader. Culling waits for `tools/wiiprogs/gx_cull`
-  to fix the front face on hardware. `vm_shaders.txt` ends with `draw`
+  depth test, culling and blending; until a draw's shader is compiled it uses the
+  fixed position/colour shader. `vm_shaders.txt` ends with `draw`
   and `phases` lines: TEV and fallback draws, texture problems and cache
   counts (`texture_hits`, `uploads`, `reuses`, `evictions`, and `mips`, which is 0 until
   smaller texture levels are uploaded), and the

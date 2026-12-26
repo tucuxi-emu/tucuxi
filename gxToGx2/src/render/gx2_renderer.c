@@ -977,7 +977,6 @@ draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end)
       const uint32_t s = draw->state < renderer->state_count ? draw->state : 0;
       const gx_draw_state *state = &renderer->states[s];
       apply_state(state);
-      /* Culling follows GX's mode once the winding is verified (gx/cull.h). */
       gx_cull_rules cull;
       gx_cull_rules_for(state->gen.cull_mode, &cull);
       GX2SetCullOnlyControl(cull.face, cull.cull_front, cull.cull_back);

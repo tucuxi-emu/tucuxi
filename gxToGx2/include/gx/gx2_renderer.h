@@ -30,10 +30,8 @@
  * levels need the GX2 surface's mip memory and per-level offsets, which are
  * not set up yet.
  *
- * Every draw applies its state's depth test and blending. Culling follows
- * the state's mode once the front face has been verified on hardware
- * (gx/cull.h); until then it stays off. Logic op blending is not translated
- * (drawn unblended).
+ * Every draw applies its state's depth test, blending and culling
+ * (gx/cull.h). Logic op blending is not translated (drawn unblended).
  *
  * Both screens are drawn directly, at their own resolution, with the shown
  * part of the EFB placed by gx_screen_place(). The offscreen 640x528 EFB
