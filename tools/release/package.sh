@@ -44,6 +44,7 @@ need tar
 need zip
 need unzip
 need curl
+need python3
 sevenzip=""
 for candidate in 7z 7zz 7za; do
 	if command -v "$candidate" >/dev/null 2>&1; then
@@ -155,11 +156,26 @@ if tar --version 2>/dev/null | grep -q GNU; then
 else
 	owner="--uid 0 --gid 0 --uname root --gname root"
 fi
+# macOS: no ._ files with extended attributes.
+export COPYFILE_DISABLE=1
 # shellcheck disable=SC2086
 tar -C "$stage" --no-recursion $owner -czf "$name.tar.gz" -T "$out/$name.files"
 # -X: no extra attributes (owner ids, macOS metadata).
 (cd "$stage" && zip -q -X "$out/$name.zip" -@ < "$out/$name.files")
 (cd "$stage" && "$sevenzip" a -bd -mx=9 "$out/$name.7z" wiiu >/dev/null)
+# The three must hold the same files, and nothing else.
+expected="$(cd "$stage" && find wiiu -type f | LC_ALL=C sort)"
+for listing in \
+	"$(python3 -c 'import sys, tarfile
+print("\n".join(sorted(m.name for m in tarfile.open(sys.argv[1]) if m.isfile())))' "$name.tar.gz")" \
+	"$(unzip -Z1 "$name.zip" | grep -v '/$' | LC_ALL=C sort)" \
+	"$("$sevenzip" l -ba -slt "$name.7z" | awk '/^Path = /{p = substr($0, 8)} /^Attributes = /{if ($3 !~ /^D/) print p}' | LC_ALL=C sort)"; do
+	if [ "$listing" != "$expected" ]; then
+		echo "package.sh: an archive does not hold the staged files:" >&2
+		diff <(echo "$expected") <(echo "$listing") >&2 || true
+		exit 1
+	fi
+done
 rm -f "$out/$name.files"
 sha256 "$name.tar.gz" "$name.zip" "$name.7z" > "$name.SHA256SUMS"
 

@@ -23,6 +23,11 @@ semantic versioning.
 - Vertex colours in the 24-bit RGBA format have their channels in the right
   order; alpha was read as red.
 
+### Fixed
+
+- Release packages: the `.tar.gz` built on macOS no longer holds hidden `._` files.
+  `package.sh` stops if the three archives do not hold the same files.
+
 ## [0.4.1] - 2026-12-26 (preview)
 
 A graphical menu that shows how well each app runs. Aroma's plugin menu and
