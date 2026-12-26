@@ -1,8 +1,8 @@
 # TODO and project status
 
-Updated: 2026-12-23 (0.4.0 plus the graphical menu)
-Baseline commit: `356f0b4` (merge of the graphical menu)
-Latest successful CI run on `main`: 195 (host checks, Wii and Wii U builds)
+Updated: 2026-12-26 (0.4.1)
+Baseline commit: `7734a9c` (merge of the new README)
+Latest successful CI run on `main`: 211 (host checks, Wii and Wii U builds)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. Two
@@ -12,14 +12,15 @@ Finished work is in the [changelog](../CHANGELOG.md).
 
 ## Current status
 
-- `tools/check.sh` passes: 438 VM tests, 177 GX tests, 29 launcher tests and
+- `tools/check.sh` passes: 442 VM tests, 177 GX tests, 39 launcher tests and
   39 Python tests. (The launcher count includes the icon tests, which need
   libpng.)
 - 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
   retail Wii U (2026-12-22).
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
-- The graphical menu runs on a Wii U (2026-12-23). It is not in a release yet.
+- The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
+  screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
 - A WiiWare title boots on the host VM, not yet on a Wii U.
 
 ### Milestones
@@ -31,7 +32,7 @@ Finished work is in the [changelog](../CHANGELOG.md).
 | M3 Wii Remote input | Met: `wpad_test` shows the GamePad's buttons (2026-12-17), touch and tilt (0.4.0) on a Wii U |
 | M4 Homebrew compatibility | Met: 16 programs usable, 15 needed (2026-12-22). Issues #17, #18 and #21 are open |
 | M5 Disc boot | Open |
-| M6 First release | Met: 0.3.0 and 0.4.0 install from one package and start from a menu |
+| M6 First release | Met: 0.3.0 and later install from one package and start from a menu |
 
 ### Speed on a Wii U
 

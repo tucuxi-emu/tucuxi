@@ -13,7 +13,7 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.4.0 preview. Tucuxi runs Wii homebrew. It cannot run commercial
+> **Status: 0.4.1 preview. Tucuxi runs Wii homebrew. It cannot run commercial
 > games yet**, and most programs run slower than on a Wii. If you want to play
 > Wii games today, use vWii or Dolphin.
 
@@ -26,8 +26,7 @@ for PCs; this project tries to do something similar on the console itself.
 | ![The details of ASCII Odyssey in the menu](docs/images/wiiu-menu-details.jpg) | ![The same details on the GamePad's screen](docs/images/wiiu-menu-details-gamepad.jpg) |
 | *Details of an app, with how well it runs* | *The same on the GamePad, where touch works too* |
 
-*Screenshots from a retail Wii U. The menu shown is newer than 0.4.0, which has
-a plain text list; it will be in the next release.*
+*Screenshots from a retail Wii U.*
 
 Tucuxi is not affiliated with or endorsed by Nintendo. It contains no
 Nintendo code, firmware, keys or games, and you need none to build or test it.
@@ -52,7 +51,7 @@ machine, but has not been run on a Wii U.
 ### How well programs run
 
 16 of the 20 programs on the [homebrew list](docs/homebrew.md) are usable on a
-Wii U. Some examples, with 0.4.0:
+Wii U. Some examples, measured with 0.4.0:
 
 | Program | Result | Speed |
 |---|---|---|

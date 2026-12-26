@@ -6,6 +6,12 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-26 (preview)
+
+A graphical menu that shows how well each app runs. Aroma's plugin menu and
+screenshots work in it, and a screenshot no longer exits the program. Release
+notes: [docs/releases/0.4.1.md](docs/releases/0.4.1.md).
+
 ### Added
 
 - [Graphics list](docs/graphics.md): the 20 graphics features still missing or
@@ -36,6 +42,8 @@ semantic versioning.
 - The GamePad's TV button no longer sends HOME when it is held with another
   button, so taking a screenshot with Aroma's plugin (TV and left) does not exit
   the program or open its menu. TV alone sends HOME when it is let go.
+- Aroma's plugin menu and screenshots work in the launcher. Both hook into GX2,
+  which the menu of 0.4.0 did not use (issue #132).
 
 ## [0.4.0] - 2026-12-22 (preview)
 

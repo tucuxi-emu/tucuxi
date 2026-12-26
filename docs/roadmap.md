@@ -20,6 +20,7 @@ written twice.
 | Release | Focus | Ready when |
 |---|---|---|
 | 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | Released 2026-12-22: 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U; 15 were needed |
+| 0.4.1 | The graphical menu and fixes for Aroma's plugins, ahead of 0.5.0 | Released 2026-12-26 |
 | 0.5.0 | Graphics (M1): the GX features still missing | 15 of the 20 features on the [graphics list](graphics.md) are done, and Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
 | Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
 

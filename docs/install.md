@@ -52,10 +52,6 @@ without the details. On the GamePad's touchscreen, tap a program to select it,
 tap it again for its details and tap **Start**; drag to scroll the list.
 **B** goes back, or rescans the card when the list is showing; **HOME** leaves.
 
-This is the graphical menu, which is newer than 0.4.0. The 0.4.0 menu is a text
-list: choose with the D-pad, **A** starts the program at once, **B** rescans,
-and has none of the labels below.
-
 Each app has a label that says how well it runs in Tucuxi, with its speed when
 that was measured:
 
