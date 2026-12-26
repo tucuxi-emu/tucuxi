@@ -64,7 +64,7 @@ count(uint32_t *counter)
 static gx_frame *
 building_frame(wii_gpu *gpu)
 {
-   return &gpu->frames[gpu->building];
+   return gpu->frames[gpu->building];
 }
 
 static void
@@ -74,7 +74,7 @@ complete_frame(wii_gpu *gpu)
    if (frame->draw_count == 0 && frame->dropped_draws == 0) {
       return;
    }
-   gx_frame *untaken = gpu->frame_ready ? &gpu->frames[gpu->building ^ 1u] : NULL;
+   gx_frame *untaken = gpu->frame_ready ? gpu->frames[gpu->building ^ 1u] : NULL;
    const bool keep = untaken && gx_frame_copies_to_texture(untaken);
    if ((keep || (untaken && gx_frame_copies_previous(frame))) &&
        (gx_frame_append(untaken, frame) ||
@@ -249,7 +249,8 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
    memset(gpu, 0, sizeof(*gpu));
    gpu->memory = memory;
    gpu->irq = irq;
-   gpu->frames = frames;
+   gpu->frames[0] = &frames[0];
+   gpu->frames[1] = &frames[1];
    gx_frame_clear(&frames[0]);
    gx_frame_clear(&frames[1]);
    if (!gx_fifo_capture_init(&gpu->capture, capture_buffer, capture_capacity)) {
@@ -563,7 +564,7 @@ wii_gpu_take_frame(wii_gpu *gpu)
    }
    gpu->frame_ready = false;
    gpu->frame_shown = false;
-   return &gpu->frames[gpu->building ^ 1u];
+   return gpu->frames[gpu->building ^ 1u];
 }
 
 const gx_frame *
@@ -572,17 +573,26 @@ wii_gpu_take_shown_frame(wii_gpu *gpu, bool retraces)
    return gpu && (gpu->frame_shown || !retraces) ? wii_gpu_take_frame(gpu) : NULL;
 }
 
+gx_frame *
+wii_gpu_exchange_frame(wii_gpu *gpu, gx_frame *empty)
+{
+   gx_frame *frame = gpu->frames[gpu->building ^ 1u];
+   gx_frame_clear(empty);
+   gpu->frames[gpu->building ^ 1u] = empty;
+   return frame;
+}
+
 const gx_frame *
 wii_gpu_last_frame(const wii_gpu *gpu)
 {
    if (!gpu || gpu->frames_completed == 0) {
       return NULL;
    }
-   return &gpu->frames[gpu->building ^ 1u];
+   return gpu->frames[gpu->building ^ 1u];
 }
 
 const gx_frame *
 wii_gpu_pending_frame(const wii_gpu *gpu)
 {
-   return gpu ? &gpu->frames[gpu->building] : NULL;
+   return gpu ? gpu->frames[gpu->building] : NULL;
 }

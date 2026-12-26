@@ -20,7 +20,7 @@
 #include "wii/profile.h"
 
 /** @brief Bytes of the hand-over ring; a power of two. */
-#define VM_GX_RING_SIZE (256u * 1024u)
+#define VM_GX_RING_SIZE (1024u * 1024u)
 /** @brief Bytes of the worker's decode buffer: no less than the capture. */
 #define VM_GX_STAGING_SIZE (256u * 1024u)
 

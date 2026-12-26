@@ -109,7 +109,7 @@ typedef struct wii_gpu
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    gx_trace counts;      /**< Command counts since init. */
-   gx_frame *frames;     /**< Two caller-provided frames: building, completed. */
+   gx_frame *frames[2];  /**< Caller-provided frames: building, completed. */
    unsigned building;    /**< Index of the frame being built. */
    bool frame_ready;     /**< The completed frame has not been taken yet. */
    bool frame_shown;     /**< And it was the last one at a retrace. */
@@ -272,7 +272,21 @@ wii_gpu_take_frame(wii_gpu *gpu);
 const gx_frame *
 wii_gpu_take_shown_frame(wii_gpu *gpu, bool retraces);
 
-/** The most recently completed frame, taken or not; NULL before the first. */
+/**
+ * Keep the frame just taken, giving another one in its place: how a frame is
+ * handed to another thread without a copy.
+ *
+ * @param gpu   GPU whose completed frame was taken and with no frame completed
+ *              since; with a worker, after wii_gpu_sync().
+ * @param empty Frame nobody uses any more. It is cleared.
+ *
+ * @return the taken frame, now the caller's.
+ */
+gx_frame *
+wii_gpu_exchange_frame(wii_gpu *gpu, gx_frame *empty);
+
+/** The most recently completed frame, taken or not; NULL before the first.
+ *  Empty after wii_gpu_exchange_frame(). */
 const gx_frame *
 wii_gpu_last_frame(const wii_gpu *gpu);
 

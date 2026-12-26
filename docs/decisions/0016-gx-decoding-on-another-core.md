@@ -101,7 +101,7 @@ off.
 
 ## Consequences
 
-- One more static ring and buffer (256 KiB each) and one more thread.
+- One more static ring and buffer (1 MiB and 256 KiB) and one more thread.
 - The guest still waits for the worker at retrace, frame publication and GX
   sync points; the gain is the overlap between them, not the whole decode
   time.

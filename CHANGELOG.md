@@ -29,6 +29,7 @@ semantic versioning.
 
 - Drawing many textured or coloured vertices is faster: common formats take a
   direct path.
+- A finished frame is handed to the screen without copying it.
 
 ## [0.4.1] - 2026-12-26 (preview)
 
