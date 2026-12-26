@@ -20,18 +20,17 @@
  * carries the s, t, q the TEV samples with. Each draw names a gx_draw_state:
  * the TEV stages, the texture maps they sample and the blend, depth, alpha
  * test and cull state, decoded from the BP shadow when the draw was made.
- * Not yet covered: lighting (the colour is vertex colour 0, or opaque white
- * without one), colour 1, and emboss or colour texgens
- * (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
+ * The two colours are XF's colour channels, already lit (gx/lighting.h). Not
+ * yet covered: emboss and colour texgens (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
  *
- * The serialized form (packet version 3) is big-endian:
+ * The serialized form (packet version 4) is big-endian:
  *
- *     header   magic 'GXP1', version 3, draw count, vertex count, flags,
+ *     header   magic 'GXP1', version 4, draw count, vertex count, flags,
  *              state count, texture coordinates per vertex  (28 bytes)
  *     draws    primitive, first vertex, vertex count, state   (16 bytes each)
  *     states   one gx_draw_state record each        (GX_PACKET_STATE_SIZE)
- *     vertices clip x, y, z, w as floats, RGBA8, then s, t, q floats for
- *              each texture coordinate         (20 + 12 * coordinates each)
+ *     vertices clip x, y, z, w as floats, two RGBA8 colours, then s, t, q
+ *              floats for each texture coordinate (24 + 12 * coordinates each)
  *
  * The state record layout is documented at gx_frame_serialize().
  */
@@ -44,6 +43,7 @@
 
 #include "gx/bp_state.h"
 #include "gx/fifo.h"
+#include "gx/lighting.h"
 #include "gx/texture.h"
 #include "gx/vertex.h"
 #include "gx/xf_state.h"
@@ -51,7 +51,7 @@
 /** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
 /** Serialized format version. */
-#define GX_PACKET_VERSION 3u
+#define GX_PACKET_VERSION 4u
 /** Serialized header size in bytes. */
 #define GX_PACKET_HEADER_SIZE 28u
 /** Serialized bytes per draw. */
@@ -59,7 +59,7 @@
 /** Serialized bytes per draw state. */
 #define GX_PACKET_STATE_SIZE 684u
 /** Serialized bytes per vertex before its texture coordinates. */
-#define GX_PACKET_VERTEX_SIZE 20u
+#define GX_PACKET_VERTEX_SIZE 24u
 /** Serialized bytes per texture coordinate of a vertex (s, t, q). */
 #define GX_PACKET_TEXCOORD_SIZE 12u
 
@@ -95,7 +95,8 @@
 typedef struct gx_frame_vertex
 {
    float position[4]; /**< Clip-space x, y, z, w (GX2 depth convention). */
-   uint8_t color[4];  /**< RGBA8. */
+   uint8_t color[4];  /**< Colour channel 0, RGBA8. */
+   uint8_t color1[4]; /**< Colour channel 1, RGBA8. */
 } gx_frame_vertex;
 
 /**
@@ -180,6 +181,8 @@ typedef struct gx_frame_builder
    /** The last state of `frame` is what the registers still describe, so a
     *  draw can use it without building its own. */
    bool state_current;
+   gx_lighting lighting;     /**< Decoded from `xf` while `lighting_current`. */
+   bool lighting_current;    /**< No channel register or light changed since. */
    uint32_t states_built;    /**< Draw states built from the registers. */
 } gx_frame_builder;
 

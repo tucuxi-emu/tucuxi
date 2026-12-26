@@ -12,6 +12,9 @@ semantic versioning.
   beside a release with reports and a shader store of their own.
 - Culling: the sides of 3D shapes that a program hides are no longer drawn
   (feature 1 of the [graphics list](docs/graphics.md)).
+- Colour and lighting: a shape can take its colour from a register, up to
+  eight lights shine on it, and the second colour channel works (features 2, 3
+  and 4 of the [graphics list](docs/graphics.md)). `gx_light` tests them.
 
 ### Fixed
 

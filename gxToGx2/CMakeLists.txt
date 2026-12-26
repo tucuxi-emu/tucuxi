@@ -14,6 +14,7 @@ add_library(gx_to_gx2 STATIC
 	src/decode/bp_state.c
 	src/decode/cp_state.c
 	src/decode/fifo.c
+	src/decode/lighting.c
 	src/decode/vertex.c
 	src/decode/texture.c
 	src/decode/texture_image.c
@@ -51,6 +52,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_texture.c
 	tests/test_bp_state.c
 	tests/test_xf_state.c
+	tests/test_lighting.c
 	tests/test_shader_id.c
 	tests/test_shader_cache.c
 	tests/test_shader_store.c

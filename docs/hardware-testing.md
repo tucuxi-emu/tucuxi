@@ -103,6 +103,12 @@ What a Wii draws comes from libogc's documentation; the program has not been run
 on a Wii or in Dolphin. [Its README](../tools/wiiprogs/gx_cull/README.md) has the
 reasoning.
 
+### `gx_light`: colour and lighting
+
+Eight shapes, one per lighting feature. Run it as `test.dol` from Tucuxi VM itself.
+[Its README](../tools/wiiprogs/gx_light/README.md) has the expected picture. Not yet
+run on a Wii U.
+
 ## Reporting
 
 Open a **Hardware test report** issue and include:

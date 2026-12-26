@@ -116,6 +116,13 @@ pipe_setup(gpu_fixture *f)
    pipe_u8(f, 0x10);
    pipe_u32(f, 0x1026u);
    pipe_u32(f, 1u);
+   /* One colour channel, the vertex's own colour. */
+   static const uint16_t channel[3] = { 0x1009, 0x100E, 0x1010 };
+   for (unsigned i = 0; i < 3; i++) {
+      pipe_u8(f, 0x10);
+      pipe_u32(f, channel[i]);
+      pipe_u32(f, 1u);
+   }
 }
 
 static void

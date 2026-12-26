@@ -25,9 +25,9 @@ formats, which are drawn with 8 bits (feature 15).
 |---|---|---|---|---|
 | | **Shapes and colour** | | | |
 | 1 | Culling (hiding the backs of shapes) | Done | Hidden sides are not drawn; `gx_cull` showed the expected picture (2026-12-26) | Neverball |
-| 2 | Colour from a register instead of the vertex | Missing | Vertex colour, or white without one | Neverball |
-| 3 | Lighting: 8 lights, ambient, falloff, spotlights | Missing | As above | Neverball |
-| 4 | Second colour channel | Missing | Reads as zero | Neverball |
+| 2 | Colour from a register instead of the vertex | Written | `gx_light` has to run on a Wii U first | Neverball |
+| 3 | Lighting: 8 lights, ambient, falloff, spotlights | Written | `gx_light` has to run on a Wii U first | Neverball |
+| 4 | Second colour channel | Written | `gx_light` has to run on a Wii U first | Neverball |
 | 5 | Line and point sizes | Missing | Always one pixel | Neverball |
 | | **Textures** | | | |
 | 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |

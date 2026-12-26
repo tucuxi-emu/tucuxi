@@ -30,6 +30,26 @@
 /** Words of post-transform matrix memory (0x0500-0x05FF). */
 #define GX_XF_POST_MATRIX_WORDS 0x100u
 
+/** First XF normal matrix word: rows of three words, not four. */
+#define GX_XF_NORMAL_MATRIX_BASE 0x0400u
+/** Words of normal matrix memory (0x0400-0x045F). */
+#define GX_XF_NORMAL_MATRIX_WORDS 0x60u
+
+/** First XF light word: eight lights of 16 words (gx/lighting.h). */
+#define GX_XF_LIGHT_BASE 0x0600u
+/** Words of light memory (0x0600-0x067F). */
+#define GX_XF_LIGHT_WORDS 0x80u
+
+/** XF register: number of colour channels (bits 0-1). */
+#define GX_XF_NUM_CHANNELS 0x1009u
+/** XF registers: ambient colour of channels 0 and 1, RGBA8. */
+#define GX_XF_AMBIENT0 0x100Au
+/** XF registers: material colour of channels 0 and 1, RGBA8. */
+#define GX_XF_MATERIAL0 0x100Cu
+/** XF registers: how red, green and blue of channels 0 and 1 are lit. */
+#define GX_XF_COLOR_CONTROL0 0x100Eu
+/** XF registers: how alpha of channels 0 and 1 is lit. */
+#define GX_XF_ALPHA_CONTROL0 0x1010u
 /** XF register: dual texture transform enable (bit 0). */
 #define GX_XF_DUALTEX 0x1012u
 /** XF register: default matrix indices: position in bits 0-5, then texture
@@ -61,6 +81,8 @@
 typedef struct gx_xf_state {
    uint32_t matrices[GX_XF_MATRIX_WORDS];       /**< Raw matrix words. */
    uint32_t post_matrices[GX_XF_POST_MATRIX_WORDS]; /**< Raw post-transform words. */
+   uint32_t normal_matrices[GX_XF_NORMAL_MATRIX_WORDS]; /**< Raw normal matrix words. */
+   uint32_t lights[GX_XF_LIGHT_WORDS];          /**< Raw light words. */
    uint32_t registers[GX_XF_REGISTER_COUNT];    /**< Raw register words. */
    bool projection_loaded; /**< Set once any projection register is written. */
    bool viewport_loaded;   /**< Set once any viewport register is written. */
@@ -112,6 +134,27 @@ gx_xf_transform_position(const gx_xf_state *state,
                          uint32_t matrix_index,
                          const float position[3],
                          float clip[4]);
+
+/**
+ * Transform an object-space position to view space, with the 3x4 matrix at
+ * row `matrix_index`: where the lights are.
+ */
+void
+gx_xf_view_position(const gx_xf_state *state,
+                    uint32_t matrix_index,
+                    const float position[3],
+                    float view[3]);
+
+/**
+ * Transform a normal to view space and make it one unit long. XF uses the
+ * 3x3 normal matrix at row `matrix_index` modulo 32, the position matrix's
+ * index. A zero normal stays zero.
+ */
+void
+gx_xf_view_normal(const gx_xf_state *state,
+                  uint32_t matrix_index,
+                  const float normal[3],
+                  float view[3]);
 
 /**
  * Number of texture coordinates XF generates per vertex (the NUM_TEXGENS

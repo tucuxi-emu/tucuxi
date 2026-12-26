@@ -38,6 +38,12 @@
 /* Bytes per vertex in the coordinate buffer: eight vec3. */
 /** Bytes of one texture coordinate set (s, t, q) in the coordinate pool. */
 #define COORD_SET_SIZE (3u * sizeof(float))
+/* The vertex buffer holds gx_frame_vertex as it is. */
+#define POSITION_OFFSET offsetof(gx_frame_vertex, position)
+#define COLOR0_OFFSET offsetof(gx_frame_vertex, color)
+#define COLOR1_OFFSET offsetof(gx_frame_vertex, color1)
+/* Vertex shader inputs before the coordinates: position and two colours. */
+#define FIXED_STREAMS 3u
 /* Arena alignment for texture images: a multiple of several GX2 surface
  * alignments. An image whose own alignment is larger gets its own. */
 #define ARENA_ALIGN 0x2000u
@@ -252,13 +258,12 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    describe_texture(&renderer->white, 1, 1, 1);
    renderer->white.surface.image =
       memalign(renderer->white.surface.alignment, renderer->white.surface.imageSize);
-   if (!WHBGfxInitShaderAttribute(&renderer->group, "aPosition", 0, 0,
+   if (!WHBGfxInitShaderAttribute(&renderer->group, "aPosition", 0, POSITION_OFFSET,
                                   GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
-       !WHBGfxInitShaderAttribute(&renderer->group, "aColour", 1, 0,
-                                  GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32) ||
+       !WHBGfxInitShaderAttribute(&renderer->group, "aColour", 0, COLOR0_OFFSET,
+                                  GX2_ATTRIB_FORMAT_UNORM_8_8_8_8) ||
        !WHBGfxInitFetchShader(&renderer->group) ||
-       !create_buffer(&renderer->positions, 4 * sizeof(float), GX_FRAME_MAX_VERTICES) ||
-       !create_buffer(&renderer->colours, 4 * sizeof(float), GX_FRAME_MAX_VERTICES) ||
+       !create_buffer(&renderer->vertices, sizeof(gx_frame_vertex), GX_FRAME_MAX_VERTICES) ||
        !create_buffer(&renderer->coords, COORD_SET_SIZE, GX_FRAME_MAX_TEXCOORD_SETS) ||
        !renderer->white.surface.image) {
       gx2_renderer_free(renderer);
@@ -277,7 +282,7 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
    bool fetch_ok = true;
    for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
       renderer->fetch_sizes[n] = GX2CalcFetchShaderSizeEx(
-         2u + n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
+         FIXED_STREAMS + n, GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
       renderer->fetch_programs[n] =
          memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
       fetch_ok = fetch_ok && renderer->fetch_programs[n];
@@ -314,15 +319,16 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
       if (!vertex[n]) {
          return false;
       }
-      /* Buffer 0 positions, 1 colour 0, 2 the coordinates (12 bytes each). */
-      GX2AttribStream streams[2 + GX_FRAME_TEXCOORDS];
+      /* Buffer 0 the frame's vertices, 1 their coordinates. */
+      GX2AttribStream streams[FIXED_STREAMS + GX_FRAME_TEXCOORDS];
       memset(streams, 0, sizeof(streams));
       const int32_t position = attrib_location(vertex[n], "in_position");
       const int32_t color = attrib_location(vertex[n], "in_color0");
-      if (position < 0 || color < 0) {
+      const int32_t color1 = attrib_location(vertex[n], "in_color1");
+      if (position < 0 || color < 0 || color1 < 0) {
          return false;
       }
-      for (unsigned s = 0; s < 2u + n; s++) {
+      for (unsigned s = 0; s < FIXED_STREAMS + n; s++) {
          GX2AttribStream *stream = &streams[s];
          stream->type = GX2_ATTRIB_INDEX_PER_VERTEX;
          stream->mask = 0x00010203u; /* x, y, z, w */
@@ -333,24 +339,31 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
             stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32;
          } else if (s == 1) {
             stream->location = (uint32_t) color;
-            stream->buffer = 1;
-            stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32_32;
+            stream->buffer = 0;
+            stream->offset = COLOR0_OFFSET;
+            stream->format = GX2_ATTRIB_FORMAT_UNORM_8_8_8_8;
+         } else if (s == 2) {
+            stream->location = (uint32_t) color1;
+            stream->buffer = 0;
+            stream->offset = COLOR1_OFFSET;
+            stream->format = GX2_ATTRIB_FORMAT_UNORM_8_8_8_8;
          } else {
             char name[16];
-            snprintf(name, sizeof(name), "in_coord%u", s - 2u);
+            snprintf(name, sizeof(name), "in_coord%u", s - FIXED_STREAMS);
             const int32_t coord = attrib_location(vertex[n], name);
             if (coord < 0) {
                return false;
             }
             stream->location = (uint32_t) coord;
-            stream->buffer = 2;
-            stream->offset = (s - 2u) * 3u * sizeof(float);
+            stream->buffer = 1;
+            stream->offset = (s - FIXED_STREAMS) * 3u * sizeof(float);
             stream->format = GX2_ATTRIB_FORMAT_FLOAT_32_32_32;
             stream->mask = 0x00010205u; /* x, y, z, 1 */
          }
       }
       const uint32_t size = renderer->fetch_sizes[n];
-      GX2InitFetchShaderEx(&renderer->fetch[n], renderer->fetch_programs[n], 2u + n, streams,
+      GX2InitFetchShaderEx(&renderer->fetch[n], renderer->fetch_programs[n],
+                           FIXED_STREAMS + n, streams,
                            GX2_FETCH_SHADER_TESSELLATION_NONE, GX2_TESSELLATION_MODE_DISCRETE);
       GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, renderer->fetch_programs[n], size);
       renderer->vertex[n] = vertex[n];
@@ -778,26 +791,18 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
       return;
    }
 
-   float *positions = GX2RLockBufferEx(&renderer->positions, 0);
-   float *colours = GX2RLockBufferEx(&renderer->colours, 0);
+   gx_frame_vertex *vertices = GX2RLockBufferEx(&renderer->vertices, 0);
    float *coords = GX2RLockBufferEx(&renderer->coords, 0);
-   if (positions && colours && coords) {
-      for (uint32_t i = 0; i < frame->vertex_count; i++) {
-         const gx_frame_vertex *v = &frame->vertices[i];
-         memcpy(positions + i * 4u, v->position, sizeof(v->position));
-         for (unsigned c = 0; c < 4; c++) {
-            colours[i * 4u + c] = v->color[c] / 255.0f;
-         }
-      }
-      /* The pool is uploaded as it is: each draw binds its own part. */
+   if (vertices && coords) {
+      /* The pools are uploaded as they are: each draw binds its own part. */
+      memcpy(vertices, frame->vertices, frame->vertex_count * sizeof(frame->vertices[0]));
       memcpy(coords, frame->texcoords, frame->texcoord_count * COORD_SET_SIZE);
       memcpy(renderer->draws, frame->draws, frame->draw_count * sizeof(frame->draws[0]));
       renderer->draw_count = frame->draw_count;
       renderer->shown_first = frame->shown_first;
    }
-   const uint32_t vertex_bytes = frame->vertex_count * 4u * sizeof(float);
-   unlock_used(&renderer->positions, positions, vertex_bytes);
-   unlock_used(&renderer->colours, colours, vertex_bytes);
+   unlock_used(&renderer->vertices, vertices,
+               frame->vertex_count * sizeof(frame->vertices[0]));
    unlock_used(&renderer->coords, coords, frame->texcoord_count * COORD_SET_SIZE);
 
    /* States: shader lookups (new shaders are queued for compiling),
@@ -1007,12 +1012,10 @@ draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end)
       }
       /* Each draw binds its own vertices and coordinates and draws from 0:
        * its coordinate sets are packed with its state's count as stride. */
-      GX2RSetAttributeBuffer(&renderer->positions, 0, renderer->positions.elemSize,
-                             draw->first * renderer->positions.elemSize);
-      GX2RSetAttributeBuffer(&renderer->colours, 1, renderer->colours.elemSize,
-                             draw->first * renderer->colours.elemSize);
+      GX2RSetAttributeBuffer(&renderer->vertices, 0, renderer->vertices.elemSize,
+                             draw->first * renderer->vertices.elemSize);
       if (state->texcoords > 0) {
-         GX2RSetAttributeBuffer(&renderer->coords, 2, state->texcoords * COORD_SET_SIZE,
+         GX2RSetAttributeBuffer(&renderer->coords, 1, state->texcoords * COORD_SET_SIZE,
                                 draw->texcoord_first * COORD_SET_SIZE);
       }
       GX2DrawEx(primitive_mode(draw->primitive), draw->count, 0, 1);
@@ -1060,11 +1063,8 @@ gx2_renderer_free(gx2_renderer *renderer)
    if (!renderer) {
       return;
    }
-   if (renderer->positions.buffer) {
-      GX2RDestroyBufferEx(&renderer->positions, 0);
-   }
-   if (renderer->colours.buffer) {
-      GX2RDestroyBufferEx(&renderer->colours, 0);
+   if (renderer->vertices.buffer) {
+      GX2RDestroyBufferEx(&renderer->vertices, 0);
    }
    if (renderer->coords.buffer) {
       GX2RDestroyBufferEx(&renderer->coords, 0);

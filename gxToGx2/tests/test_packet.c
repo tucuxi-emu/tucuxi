@@ -63,12 +63,22 @@ put_xf_word(stream *s, uint16_t address, uint32_t value)
    put_be32(s, value);
 }
 
+/* One colour channel that passes the vertex colour on, as libogc sets it. */
+static void
+put_vertex_color_channel(stream *s)
+{
+   put_xf_word(s, 0x1009, 1u);
+   put_xf_word(s, 0x100E, 1u);
+   put_xf_word(s, 0x1010, 1u);
+}
+
 /* VAT 0 with direct float XYZ position and direct RGBA8 colour 0. */
 static void
 put_pos_color_format(stream *s)
 {
    put_cp(s, 0x50, 0x00002200u); /* VCD_LO: POS direct, CLR0 direct */
    put_cp(s, 0x70, 0x00016009u); /* VAT A: POS XYZ F32, CLR0 RGBA8888 */
+   put_vertex_color_channel(s);
 }
 
 static void
@@ -222,6 +232,74 @@ GX_TEST(frame_transforms_through_perspective_and_matrix)
    GX_CHECK(near(s_frame.vertices[2].position[2] / s_frame.vertices[2].position[3], 1.0f));
 }
 
+GX_TEST(frame_lights_vertices_from_the_command_stream)
+{
+   /* A light 10 in front of a surface that a normal matrix turns towards
+    * it; changing the light's colour between two draws must show. */
+   stream s = { .length = 0 };
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 1, -1, -1, 1, 0, 1);
+   put_cp(&s, 0x50, 0x00000A00u); /* POS and NRM direct */
+   put_cp(&s, 0x70, 0x00001009u); /* POS XYZ F32, NRM F32 */
+   const float turn[9] = { 0, 0, 0, 0, 0, 0, 5, 0, 0 };
+   put_xf(&s, 0x0400, turn, 9);
+   const float light[12] = { 1, 0, 0, 1, 0, 0, 0, 0, 10, 0, 0, 0 };
+   put_xf(&s, 0x0604, light, 12);
+   put_xf_word(&s, 0x1009, 1u);
+   put_xf_word(&s, 0x100C, 0xFFFFFFFFu);
+   put_xf_word(&s, 0x100E, 0x106u); /* lit by light 0, diffuse clamp */
+   for (unsigned draw = 0; draw < 2; draw++) {
+      put_xf_word(&s, 0x0603, draw ? 0x00C80000u : 0xC8000000u);
+      put_u8(&s, 0xB8); /* points */
+      put_u8(&s, 0x00);
+      put_u8(&s, 0x01);
+      const float vertex[6] = { 0, 0, 0, 1, 0, 0 };
+      for (unsigned i = 0; i < 6; i++) {
+         put_float(&s, vertex[i]);
+      }
+   }
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+   GX_CHECK(s_frame.vertex_count == 2u);
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.vertices[0].color[0] == (255u * 201u >> 8));
+   GX_CHECK(s_frame.vertices[0].color[1] == 0u);
+   GX_CHECK(s_frame.vertices[1].color[0] == 0u);
+   GX_CHECK(s_frame.vertices[1].color[1] == (255u * 201u >> 8));
+   GX_CHECK(s_frame.vertices[0].color[3] == 255u);
+   GX_CHECK(s_frame.vertices[0].color1[0] == 0u);
+}
+
+GX_TEST(frame_carries_two_vertex_colors_and_a_lone_second_one)
+{
+   for (unsigned lone = 0; lone < 2; lone++) {
+      stream s = { .length = 0 };
+      put_vertex_color_channel(&s);
+      put_xf_word(&s, 0x1009, 2u);
+      put_xf_word(&s, 0x100F, 1u);
+      put_xf_word(&s, 0x1011, 1u);
+      put_cp(&s, 0x50, lone ? 0x00008200u : 0x0000A200u);
+      put_cp(&s, 0x70, 0x00016009u | (5u << 18));
+      put_u8(&s, 0xB8);
+      put_u8(&s, 0x00);
+      put_u8(&s, 0x01);
+      for (unsigned i = 0; i < 3; i++) {
+         put_float(&s, 0.0f);
+      }
+      if (!lone) {
+         put_be32(&s, 0x01020304u);
+      }
+      put_be32(&s, 0x05060708u);
+      gx_fifo_decoder decoder;
+      gx_frame_builder builder;
+      decode(&builder, &decoder, &s);
+      const gx_frame_vertex *v = &s_frame.vertices[0];
+      GX_CHECK(v->color[0] == (lone ? 5u : 1u) && v->color[3] == (lone ? 8u : 4u));
+      GX_CHECK(v->color1[0] == (lone ? 255u : 5u) && v->color1[3] == (lone ? 255u : 8u));
+   }
+}
+
 GX_TEST(frame_maps_partial_viewport_into_efb)
 {
    /* Identity ortho in a viewport covering the EFB's right half. */
@@ -348,6 +426,7 @@ fill_round_trip_frame(gx_frame *frame)
       }
       frame->vertices[i].color[0] = (uint8_t) (i * 40u);
       frame->vertices[i].color[3] = 0x7Fu;
+      frame->vertices[i].color1[1] = (uint8_t) (i + 1u);
       sets[0][0] = (float) i * 0.25f;
       if (i < 3) {
          sets[1][2] = 2.0f + (float) i;
@@ -369,8 +448,8 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(gx_frame_serialized_size(&s_frame) == sizeof(bytes));
    GX_CHECK(gx_frame_serialize(&s_frame, bytes, sizeof(bytes), &written));
    GX_CHECK(written == sizeof(bytes));
-   /* Header: version 3, two states, two texture coordinates per vertex. */
-   GX_CHECK(bytes[7] == 3u);
+   /* Header: version, two states, two texture coordinates per vertex. */
+   GX_CHECK(bytes[7] == GX_PACKET_VERSION);
    GX_CHECK(bytes[23] == 2u);
    GX_CHECK(bytes[27] == 2u);
    GX_CHECK(gx_frame_deserialize(&decoded, bytes, written));
@@ -384,6 +463,7 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(decoded.vertices[3].position[2] == 2.0f);
    GX_CHECK(decoded.vertices[2].color[0] == 80u);
    GX_CHECK(decoded.vertices[1].color[3] == 0x7Fu);
+   GX_CHECK(decoded.vertices[3].color1[1] == 4u);
    /* Each draw keeps the sets its state generates: two for vertices 0-2,
     * one for vertex 3, whose second set is zero in the packet. */
    GX_CHECK(decoded.texcoord_count == 7u);
@@ -420,7 +500,7 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(!gx_frame_deserialize(&decoded, bytes, written - 1));
 }
 
-GX_TEST(frame_deserialize_rejects_malformed_v3_packets)
+GX_TEST(frame_deserialize_rejects_malformed_packets)
 {
    static gx_frame decoded;
    static uint8_t bytes[GX_PACKET_HEADER_SIZE + 2 * GX_PACKET_DRAW_SIZE +
@@ -497,6 +577,7 @@ GX_TEST(frame_builder_resolves_indexed_positions_through_memory)
    }
 
    stream s = { .length = 0 };
+   put_vertex_color_channel(&s);
    put_cp(&s, 0x50, 0x00002400u); /* POS index8, CLR0 direct */
    put_cp(&s, 0x70, 0x00016009u); /* POS XYZ F32, CLR0 RGBA8888 */
    put_cp(&s, 0xA0, 0x00008000u); /* position array base */

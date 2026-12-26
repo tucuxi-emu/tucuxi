@@ -85,8 +85,7 @@ _Static_assert(GX_ARENA_BLOCKS >= GX2_RENDERER_TEXTURES, "one arena block per te
 typedef struct gx2_renderer
 {
    WHBGfxShaderGroup group; /**< Fixed position/colour fallback shader. */
-   GX2RBuffer positions;    /**< vec4 clip-space positions. */
-   GX2RBuffer colours;      /**< vec4 colours in 0..1. */
+   GX2RBuffer vertices;     /**< gx_frame_vertex: position and two colours. */
    GX2RBuffer coords;       /**< Eight vec3 texture coordinates per vertex. */
    gx_frame_draw draws[GX_FRAME_MAX_DRAWS]; /**< Draws of the uploaded frame. */
    uint32_t draw_count;
