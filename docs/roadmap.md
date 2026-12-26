@@ -86,8 +86,8 @@ colours (2026-12-14); the comparison with Dolphin has not been recorded.
 
 Done: texture coordinates and per-draw state in frames, texture and sampler
 upload, TEV shaders ([ADR 0004](decisions/0004-tev-on-latte.md)), palettes,
-depth, blending, culling and the alpha test. Remaining work, in order: colour
-and lighting, scissor and mipmaps, the other EFB copies, and the pixel features
+depth, blending, culling and the alpha test. Remaining work, in order: line and
+point sizes, scissor and mipmaps, the other EFB copies, and the pixel features
 (fog, logic operations, indirect and Z textures).
 
 ## M2 Speed

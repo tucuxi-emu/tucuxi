@@ -36,5 +36,6 @@ last draws=104 vertices=4176 dropped=0`.
 ## On a Wii U
 
 Copy the `.dol` to `sd:/wiiu/vm/test.dol` and open Tucuxi VM itself, not the menu,
-so that the picture stays. The formulas come from Dolphin's source; the program has
+so that the picture stays. It matched on 2026-12-26
+([picture](../../../docs/hardware-testing.md)). The formulas come from Dolphin's source; the program has
 not been run on a Wii.

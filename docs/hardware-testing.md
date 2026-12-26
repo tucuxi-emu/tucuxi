@@ -106,8 +106,11 @@ reasoning.
 ### `gx_light`: colour and lighting
 
 Eight shapes, one per lighting feature. Run it as `test.dol` from Tucuxi VM itself.
-[Its README](../tools/wiiprogs/gx_light/README.md) has the expected picture. Not yet
-run on a Wii U.
+[Its README](../tools/wiiprogs/gx_light/README.md) has the expected picture.
+
+![Four balls above two plates, a ball and a plate, each lit differently](images/wiiu-gx-light.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
 
 ## Reporting
 
