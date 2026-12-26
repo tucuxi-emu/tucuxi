@@ -173,10 +173,10 @@ read_color(reader *r, unsigned format, float *out)
          return false;
       }
       bits = (uint32_t)p[0] << 16 | (uint32_t)p[1] << 8 | p[2];
-      out[0] = (float)((bits >> 12) & 63) / 63.0f;
-      out[1] = (float)((bits >> 6) & 63) / 63.0f;
-      out[2] = (float)(bits & 63) / 63.0f;
-      out[3] = (float)((bits >> 18) & 63) / 63.0f;
+      out[0] = (float)((bits >> 18) & 63) / 63.0f;
+      out[1] = (float)((bits >> 12) & 63) / 63.0f;
+      out[2] = (float)((bits >> 6) & 63) / 63.0f;
+      out[3] = (float)(bits & 63) / 63.0f;
       return true;
    }
    if (format == GX_COLOR_RGBA8888) {

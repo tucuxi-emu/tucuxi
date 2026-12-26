@@ -17,6 +17,8 @@ semantic versioning.
 
 - Shapes whose vertices hold their normals directly are drawn; they were
   dropped, because the vertex was taken to be too short.
+- Vertex colours in the 24-bit RGBA format have their channels in the right
+  order; alpha was read as red.
 
 ## [0.4.1] - 2026-12-26 (preview)
 
