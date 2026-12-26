@@ -131,13 +131,17 @@ WII_TEST(compat_cuts_long_text_between_characters)
 
 WII_TEST(compat_keeps_only_what_fits)
 {
-   static char text[32u * COMPAT_MAX_ENTRIES];
-   strcpy(text, "{\"schema\": 1, \"entries\": [{}");
-   size_t used = strlen(text);
-   for (unsigned i = 0; i < COMPAT_MAX_ENTRIES + 5u; i++) {
-      used += (size_t) snprintf(text + used, sizeof(text) - used, ",{\"a\":[]}");
+   static const char start[] = "{\"schema\": 1, \"entries\": [{}";
+   static const char entry[] = ",{\"a\":[]}";
+   enum { ENTRIES = COMPAT_MAX_ENTRIES + 5, ENTRY = sizeof(entry) - 1 };
+   static char text[sizeof(start) + (size_t) ENTRIES * ENTRY + sizeof("]}")];
+   strcpy(text, start);
+   char *end = text + strlen(text);
+   for (unsigned i = 0; i < ENTRIES; i++) {
+      memcpy(end, entry, ENTRY);
+      end += ENTRY;
    }
-   snprintf(text + used, sizeof(text) - used, "]}");
+   strcpy(end, "]}");
    WII_CHECK(parse(text));
    WII_CHECK_U32((uint32_t) s_list.count, COMPAT_MAX_ENTRIES);
 }

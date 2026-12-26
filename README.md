@@ -13,46 +13,78 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.4.0 preview. Tucuxi cannot run commercial games yet.** On a
-> retail Wii U it runs Wii homebrew from a menu, with sound, an SD card, a
-> network connection and the GamePad or a real Wii Remote, and LibreShop can
-> download more. 16 of the 20 programs on the
-> [homebrew list](docs/homebrew.md) are usable; most still run slower than on
-> a Wii. A WiiWare title boots on the host VM, but not yet on the Wii U. If you
-> want to play Wii games today, use vWii or Dolphin.
+> **Status: 0.4.0 preview. Tucuxi runs Wii homebrew. It cannot run commercial
+> games yet**, and most programs run slower than on a Wii. If you want to play
+> Wii games today, use vWii or Dolphin.
 
-![The libogc threading demo's console on a Wii U GamePad through Tucuxi](docs/images/wiiu-console-threading-gamepad.jpg)
+![The Tucuxi menu on a TV: a list of Wii homebrew with icons, versions and labels such as Runs, 71%](docs/images/wiiu-menu.jpg)
 
-*The devkitPro threading example, an unmodified libogc console program,
-running inside Tucuxi on a retail Wii U: its text is the Wii program's own
-framebuffer, scanned out through the emulated video interface and shown on
-the GamePad at 1x ([TV capture](docs/images/wiiu-console-threading-tv.jpg)).*
+| | |
+|---|---|
+| ![OpenHCL's title screen](docs/images/wiiu-openhcl-title.jpg) | ![OpenHCL being played: a stone castle with ladders, spikes and a blue flame](docs/images/wiiu-openhcl-game.jpg) |
+| *[OpenHCL](https://github.com/JeffRuLz/OpenHCL), a Wii homebrew game, running in Tucuxi* | *It plays with sound, at 93% of a Wii's speed* |
+| ![The details of ASCII Odyssey in the menu](docs/images/wiiu-menu-details.jpg) | ![The same details on the GamePad's screen](docs/images/wiiu-menu-details-gamepad.jpg) |
+| *Details of an app, with how well it runs* | *The same on the GamePad, where touch works too* |
 
-![A Wii program running on a Wii U GamePad through Tucuxi](docs/images/wiiu-gx-cpu-bench.gif)
-
-*`gx_cpu_bench`, a Wii program, with its GX graphics drawn through GX2. This
-capture is from the interpreter (7.5 fps); with the block recompiler the
-same benchmark runs at 42 fps.*
+*Screenshots from a retail Wii U. The menu shown is newer than 0.4.0, which has
+a plain text list; it will be in the next release.*
 
 Tucuxi is not affiliated with or endorsed by Nintendo. It contains no
 Nintendo code, firmware, keys or games, and you need none to build or test it.
 
-## What works today
+## What it can do
 
-The portable parts of what follows are covered by host tests, and the items marked
-**hardware** have run on a retail Wii U (Aroma).
+- **Run Wii homebrew from a menu** on the TV and the GamePad, and come back to
+  the menu when a program exits.
+- **Download more homebrew** with
+  [LibreShop](https://github.com/OpenShopChannel/libreshop-client), which is
+  included.
+- **Use the GamePad as a Wii Remote** with a Nunchuk: buttons, tilt, and the
+  touchscreen as the pointer. A real Wii Remote works as well. The buttons can
+  be [changed](docs/configuration.md).
+- **Play sound**, and give programs an SD card and a network connection.
 
-| Area | State |
-|---|---|
-| CPU | Broadway interpreter: integer, floating point, paired singles (including quantized loads/stores), the supervisor model (SPRs, BATs, exceptions, decrementer), the instruction cache and the locked cache. Unmodified libogc programs run to completion. A same-ISA block recompiler with block chaining runs guest code natively on the Wii U, falling back to the interpreter per instruction (**hardware**). |
-| Memory | Guest MEM1/MEM2 mapped into the Wii U address space with `OSMapMemory` (**hardware**). |
-| IOS | IPC mailbox with asynchronous replies and interrupts; ES serving an installed title's contents (`tools/wad.py` installs a WAD with the user's own key); STM power and reset events; `/dev/fs` with a NAND backed by a host or SD-card directory and a generated SYSCONF. A WiiWare title boots on the host VM. |
-| SD card and network | A FAT32 SD card backed by a folder, and TCP/UDP sockets with host name lookups (**hardware**: LibreShop downloads and installs an app). No USB storage. |
-| Input | An emulated Bluetooth controller and a paired virtual Wii Remote that libogc's and the Nintendo SDK's Bluetooth stacks accept. On the Wii U the GamePad's buttons, or a real Wii Remote, drive it (**hardware**: `wpad_test`). The GamePad's touchscreen is the pointer, and its tilt is passed on. A Nunchuk is emulated (**hardware**: WiiDoom), and a settings file maps the GamePad's buttons and sticks. One player only; no gyroscope or Classic Controller. |
-| Audio | DSP emulation of the mailbox protocol, the SDK's AX command lists and libogc's ASND and AESND mixers, played on the TV and GamePad, and stretched when the guest is too slow (**hardware**: OpenHCL). |
-| Video | Video interface with retrace interrupts timed from the guest's own timing registers; the external framebuffer is converted to RGB with integer maths and shown at whole-number scales on the TV and GamePad (**hardware**: libogc console programs show their text). |
-| Graphics | GX command capture and decode, XF transform, indexed vertex arrays, texture decoding (every GX format, cached across frames), TEV shaders generated per state and compiled on the console, an offscreen EFB, and EFB copies as textures at full size (**hardware**: a libogc spinning triangle runs at 60 fps, and textured 2D and 3D homebrew draws correctly). Culling, lighting, scissor and logic operations are among the 20 features still missing or switched off ([graphics list](docs/graphics.md)), which are the focus of 0.5.0. |
-| Speed | `gx_cpu_bench` on the Wii U: 22.4 MIPS and 42 fps with the recompiler before the speed work in 0.4.0, against 3.98 MIPS with the interpreter (**hardware**). An idle guest skips to its next retrace and sleeps, so a light guest uses little CPU (**hardware**: 8.4%). Homebrew runs at 23% to 98% of a Wii's speed in most of the programs tried, OpenHCL at 93% (**hardware**). Real games need several times more (see the [roadmap](docs/roadmap.md)). |
+What it cannot do yet: commercial games, USB storage, more than one player, the
+Classic Controller, and [some graphics features](docs/graphics.md), which are
+the focus of 0.5.0. A WiiWare title boots on the PC version of the virtual
+machine, but has not been run on a Wii U.
+
+### How well programs run
+
+16 of the 20 programs on the [homebrew list](docs/homebrew.md) are usable on a
+Wii U. Some examples, with 0.4.0:
+
+| Program | Result | Speed |
+|---|---|---|
+| LibreShop | Downloads and installs apps | |
+| OpenHCL | Plays very well, with sound | 93% |
+| Tetwiis | Plays, with music | 72% |
+| 240p Test Suite | Correct picture; some parts are slow | 71% |
+| ASCII Odyssey | Plays, with music | 54% |
+| WiiDoom | Plays with a Wii Remote and Nunchuk | 27% |
+| ClassiCube | Correct picture, but too slow to play | 2–16% |
+
+More results are on the [compatibility site](https://compat.tucuxi-emu.app).
+[What works, in detail](docs/what-works.md) goes through the emulated hardware
+part by part.
+
+## Try it on a Wii U
+
+You need a Wii U with [Aroma](https://aroma.foryour.cafe/).
+
+1. Download the package (`.zip`, `.7z` or `.tar.gz`, all the same) from the
+   [releases](https://github.com/tucuxi-emu/tucuxi/releases).
+2. Extract it onto the Wii U's SD card.
+3. Open **Tucuxi** on the Wii U, choose a program and start it.
+4. To add homebrew, use LibreShop, or copy an app's folder into
+   `sd:/wiiu/vm/sd/apps`.
+
+While a program runs, the GamePad's **TV** button is the Wii Remote's HOME,
+which leaves most programs. The GamePad's own **HOME** opens the Wii U HOME
+Menu. [Installing and using Tucuxi](docs/install.md) has the rest.
+
+Reports of what works and what does not are one of the most useful
+contributions: see [testing on hardware](docs/hardware-testing.md).
 
 ## Why
 
@@ -102,6 +134,9 @@ Run a Wii program on the host VM:
 cpu/build/run_guest <program.dol> [max-instructions] [dump-address]
 ```
 
+For homebrew, 150000000 instructions are a good start, and
+`WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
+
 The Wii and Wii U test programs under `tools/wiiprogs/` and
 `tools/wiiuprogs/` build in the project's
 [build image](tools/container/README.md) (devkitPro's plus a shader compiler), pinned
@@ -115,28 +150,8 @@ tools/wiiuprogs/vm_test/build.sh           # the Wii U harness (.wuhb)
 Shared Wii U host code used by these programs, such as the guest RAM
 mapping, lives in [`lib/`](lib/README.md).
 
-### Running homebrew on a Wii U
-
-A release is one package to extract onto the Wii U's SD card
-(`tucuxi-<version>.zip`, `.7z` or `.tar.gz`; see
-[docs/releases](docs/releases/README.md)). It holds the **Tucuxi** menu,
-the **Tucuxi VM** app that runs programs, two sample programs and
-[LibreShop](https://github.com/OpenShopChannel/libreshop-client) for
-downloading more homebrew. With [Aroma](https://aroma.foryour.cafe/)
-installed, open **Tucuxi**, pick an app from the Wii's SD card
-(`sd:/wiiu/vm/sd/apps`) and press A (in builds newer than 0.4.0, A shows its
-details first and A again starts it). The GamePad's buttons act as the
-program's Wii Remote (D-pad, A, B, X as 1, Y as 2, + and −, TV as HOME);
-a real Wii Remote on channel 0 takes over. Programs return to the menu when
-they exit; HOME opens the Wii U HOME Menu. [Installing and using
-Tucuxi](docs/install.md) has the details.
-
-Try it on the host first with `cpu/build/run_guest program.dol 150000000`;
-`WII_XFB_DUMP=screen.ppm` writes what the program shows at the end.
-
-[Testing on hardware](docs/hardware-testing.md) explains how to run `vm_test`
-on a Wii U and what to send back. Hardware reports are one of the most useful
-contributions.
+[Testing on hardware](docs/hardware-testing.md) explains how to run your own
+build on a Wii U and what to send back.
 
 ## Contributing
 

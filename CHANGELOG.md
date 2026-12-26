@@ -28,6 +28,8 @@ semantic versioning.
   to-do list is grouped by milestone, the phase plans say what was decided
   differently since, and the READMEs of `cpu/`, `gxToGx2/`, `lib/` and the test
   programs describe what they do now.
+- README: new screenshots, and what Tucuxi does and how to try it come first.
+  The technical table moved to [what works, in detail](docs/what-works.md).
 
 ### Fixed
 
