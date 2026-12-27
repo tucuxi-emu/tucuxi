@@ -420,7 +420,10 @@ enter_exception(wii_cpu *cpu, uint32_t vector, uint32_t srr0, uint32_t srr1)
    cpu->exception_count++;
    cpu->srr0 = srr0;
    cpu->srr1 = srr1;
-   cpu->msr &= ~(WII_MSR_EE | WII_MSR_RI);
+   /* Floating point goes off too: a handler that uses it, or a thread it
+    * switches to, first gets its registers loaded (VECTOR_FP). */
+   cpu->msr &= ~(WII_MSR_EE | WII_MSR_PR | WII_MSR_FP | WII_MSR_FE0 | WII_MSR_FE1 |
+                 WII_MSR_RI);
    cpu->pc = WII_VECTOR_BASE + vector;
 }
 
@@ -847,6 +850,40 @@ take_trap(wii_cpu *cpu)
    return cpu->halt;
 }
 
+bool
+wii_cpu_uses_fpu(uint32_t instruction)
+{
+   const unsigned xo = (instruction >> 1) & 0x3FFu;
+
+   switch (instruction >> 26) {
+   case 4:
+      return xo != 1014u; /* all but dcbz_l */
+   case 31:
+      /* lfsx, lfsux, lfdx, lfdux, stfsx, stfsux, stfdx, stfdux, stfiwx */
+      return (xo >= 535u && xo <= 759u && (xo - 535u) % 32u == 0) || xo == 983u;
+   case 48: case 49: case 50: case 51: /* lfs, lfsu, lfd, lfdu */
+   case 52: case 53: case 54: case 55: /* stfs, stfsu, stfd, stfdu */
+   case 56: case 57: case 60: case 61: /* psq_l, psq_lu, psq_st, psq_stu */
+   case 59: case 63:
+      return true;
+   default:
+      return false;
+   }
+}
+
+/* Floating point is off. libogc and the SDK switch it off with each thread
+ * switch and load the thread's registers when it first needs them, here. */
+static wii_halt_reason
+take_fp_unavailable(wii_cpu *cpu)
+{
+   if (cpu->guest_mode) {
+      enter_exception(cpu, VECTOR_FP, cpu->pc, cpu->msr);
+   } else {
+      cpu->halt = WII_HALT_TRAP;
+   }
+   return cpu->halt;
+}
+
 static wii_halt_reason
 unsupported(wii_cpu *cpu)
 {
@@ -1080,6 +1117,7 @@ wii_cpu_init(wii_cpu *cpu, wii_memory *memory, uint32_t entry)
    cpu->pc = entry;
    cpu->halt = WII_HALT_NONE;
    cpu->sc_halts = true;
+   cpu->msr = WII_MSR_FP; /* as a loader leaves it */
 }
 
 void
@@ -1386,6 +1424,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
    }
 
    cpu->last_instruction = instruction;
+   if ((cpu->msr & WII_MSR_FP) == 0 && wii_cpu_uses_fpu(instruction)) {
+      return take_fp_unavailable(cpu);
+   }
    fpscr_before = cpu->fpscr;
 
    opcode = instruction >> 26;

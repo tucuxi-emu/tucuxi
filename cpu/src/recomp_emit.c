@@ -2350,6 +2350,42 @@ cache_aware(uint32_t word)
           opcode == 63;
 }
 
+/**
+ * @brief Leave the block before its first floating-point instruction when
+ *        MSR[FP] is clear: the interpreter then takes the exception.
+ *
+ * Once per block is enough. Whatever changes MSR ends the block, or leaves it.
+ */
+static bool
+emit_fp_check(wii_recomp_emitter *emitter, uint32_t word, uint32_t pc,
+              const wii_recomp_ops *ops)
+{
+   if (!ops || ops->execute == 0) {
+      return true; /* no way to take it */
+   }
+   if (emitter->slow_count >= WII_ARRAY_SIZE(emitter->slow)) {
+      return false;
+   }
+   wii_recomp_slow_path *slow = &emitter->slow[emitter->slow_count];
+
+   memset(slow, 0, sizeof(*slow));
+   slow->access.kind = 4;
+   slow->access.helper = ops->execute;
+   slow->access.word = word;
+   slow->access.pc = pc;
+   slow->fp_live = emitter->fp_live;
+   if (!emit_lwz(emitter, 0, (int) offsetof(wii_cpu, msr), 31) ||
+       !emit_d(emitter, 28, 0, 0, (int32_t) WII_MSR_FP) || /* andi. r0,r0,FP */
+       !emit_bc_placeholder(emitter, 12u, 2u, &slow->branch)) {
+      return false;
+   }
+   slow->at_branch = emitter->cache;
+   slow->at_resume = emitter->cache;
+   slow->resume = emitter->count; /* never used: the call reports the exit */
+   emitter->slow_count++;
+   return true;
+}
+
 /** @brief Emit one instruction natively, or as an interpreter call. */
 static bool
 emit_one(wii_recomp_emitter *emitter,
@@ -2488,7 +2524,16 @@ wii_recomp_emit_block(wii_recomp_emitter *emitter,
       goto fail;
    }
 
+   bool fp_checked = false;
    for (unsigned i = 0; i < body; i++) {
+      if (!fp_checked && wii_cpu_uses_fpu(block->words[i])) {
+         fp_checked = true;
+         if (!emit_fp_check(emitter, block->words[i],
+                            block->start_pc + (uint32_t) i * 4u, ops)) {
+            emitter->failed_index = i;
+            goto fail;
+         }
+      }
       if (!emit_one(emitter, block->words[i],
                     block->start_pc + (uint32_t) i * 4u, ops)) {
          emitter->failed_index = i;

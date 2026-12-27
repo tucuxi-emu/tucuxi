@@ -51,7 +51,7 @@ recompiler.
 The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
-- [ ] Check a program that culls, such as Neverball, on a Wii U.
+- [x] Check a program that culls, such as Neverball, on a Wii U.
 - [ ] Try SuperTux Wii on a Wii U. On the host VM it now reaches its title screen.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
@@ -67,7 +67,8 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 ## Open: programs and compatibility (M4)
 
 - [ ] Find why FCE Ultra GX stops on the host VM.
-- [ ] Try Neverball on a Wii U.
+- [ ] Check on a Wii U that Neverball shows its ball and its floor reflections.
+      Without them it ran at 7 to 10% of a Wii's speed (2026-12-26).
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
 - [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).
 - [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the

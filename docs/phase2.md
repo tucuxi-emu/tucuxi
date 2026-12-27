@@ -58,14 +58,22 @@ exception must never crash the host.
 | Decrementer | +0x900 | SRR0, SRR1 |
 | System call | +0xC00 | SRR0 = pc + 4, SRR1 |
 
-On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, and both
-`MSR[EE]` and `MSR[RI]` are cleared before `PC` moves to the vector. Clearing
+On entry: `SRR0` = faulting or return address, `SRR1` = old MSR, and
+`MSR[EE]`, `MSR[PR]`, `MSR[FP]`, `MSR[FE0]`, `MSR[FE1]` and `MSR[RI]` are
+cleared before `PC` moves to the vector. Clearing
 RI is required by libogc's `PPCIsInExcpt()` and exception-safe scheduler path.
 `rfi` restores `PC = SRR0`, `MSR = SRR1`.
 
 The guest base is 0x80000000; the first vector (reset) begins at +0x100.
 This matches the Wii exception-handler area, not a separate 750 low-memory
 table. Wii software installs its handlers there.
+
+Every instruction that uses an FPR or the FPSCR takes the FP unavailable
+exception while `MSR[FP]` is clear, before it changes anything. libogc
+switches threads with floating point off and loads a thread's
+FPRs in this exception, when the thread first needs them. Without it, threads
+overwrite each other's floating-point values. MSR cannot change inside a
+recompiled block, so a block checks once, before its first such instruction.
 
 ### MSR and SPRs
 

@@ -97,6 +97,7 @@ static const size_t k_sim_scalars[] = {
    offsetof(wii_cpu, pc), offsetof(wii_cpu, lr), offsetof(wii_cpu, ctr),
    offsetof(wii_cpu, cr), offsetof(wii_cpu, xer),
    offsetof(wii_cpu, recomp_budget), offsetof(wii_cpu, fpscr),
+   offsetof(wii_cpu, msr),
 };
 
 static uint32_t *

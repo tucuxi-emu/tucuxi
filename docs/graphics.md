@@ -68,6 +68,11 @@ frame is full, so that they are not mistaken for a missing feature.
 SuperTux Wii reaches its title screen on the host VM since the trap instructions
 follow their condition. It has not been tried on a Wii U.
 
+Neverball ran on a Wii U on 2026-12-26 at 7 to 10% of a Wii's speed. The level
+looked right, but the ball was missing: its threads shared floating-point
+registers, because the FP unavailable exception was never raised. That is fixed
+on the host VM, and still has to be checked on a Wii U.
+
 ## How each part is tested
 
 - Host tests for the decoded state and the values or shader made from it.
