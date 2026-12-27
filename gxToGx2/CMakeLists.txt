@@ -32,6 +32,7 @@ add_library(gx_to_gx2 STATIC
 	src/shader/shader_id.c
 	src/shader/shader_cache.c
 	src/shader/shader_store.c
+	src/shader/copy_glsl.c
 	src/shader/tev_glsl.c
 )
 
@@ -58,6 +59,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_shader_id.c
 	tests/test_shader_cache.c
 	tests/test_shader_store.c
+	tests/test_copy_glsl.c
 	tests/test_tev_glsl.c
 	tests/test_frame_textures.c
 	tests/test_efb_textures.c

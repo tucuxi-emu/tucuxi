@@ -85,6 +85,13 @@ _Static_assert(GX2_RENDERER_TEXTURES >= GX_FRAME_MAX_TEXTURES, "a frame fits in 
 _Static_assert(GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES <= GX_FRAME_NO_TEXTURE,
                "a texture's place fits in a byte");
 
+/** The square that a converting copy draws. */
+typedef struct gx2_renderer_quad
+{
+   gx_frame_vertex vertices[4];
+   float coords[4][3];
+} gx2_renderer_quad;
+
 typedef struct gx2_renderer
 {
    WHBGfxShaderGroup group; /**< Fixed position/colour fallback shader. */
@@ -106,7 +113,9 @@ typedef struct gx2_renderer
    gx_draw_state states[GX_FRAME_MAX_STATES];
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
    uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS]; /**< Cache slot per map. */
-   uint8_t *uniforms;       /**< One 256-byte block per state. */
+   uint8_t *uniforms;       /**< One 256-byte block per state, then one per copy. */
+   const GX2PixelShader *copy_shader; /**< Converts EFB copies (gx/copy_glsl.h), or NULL. */
+   gx2_renderer_quad *quad; /**< What it draws. */
    GX2Texture textures[GX2_RENDERER_TEXTURES]; /**< Images held, by cache slot. */
    /** Where the images are in `texture_arena`. An image is never moved while
     *  the GPU may read it. */
@@ -161,13 +170,15 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh);
  * pass-through vertex shaders for 0-8 texture coordinates
  * (gx_tev_vertex_glsl(), compiled in uniform block mode). Builds the fetch
  * shaders, and looks up the shaders of the frame already uploaded, if any.
- * The shaders stay owned by the caller.
+ * The shaders stay owned by the caller. `copy` is the shader for copies of the
+ * EFB that convert (gx_copy_pixel_glsl()); without it they are not made.
  *
  * @return false if a vertex shader is missing or lacks an expected input.
  */
 bool
 gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
-                     GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS]);
+                     GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS],
+                     const GX2PixelShader *copy);
 
 /**
  * Copy a frame's vertices, draws and states into the renderer, look up (and

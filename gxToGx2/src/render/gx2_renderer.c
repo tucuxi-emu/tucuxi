@@ -27,6 +27,7 @@
 #include <coreinit/memdefaultheap.h>
 #include <gx2r/draw.h>
 
+#include "gx/copy_glsl.h"
 #include "gx/cull.h"
 #include "gx/efb_textures.h"
 #include "gx/shader_id.h"
@@ -160,9 +161,10 @@ efb_init(gx2_renderer *renderer)
    depth->height = GX2_RENDERER_EFB_HEIGHT;
    depth->depth = 1;
    depth->mipLevels = 1;
-   depth->format = GX2_SURFACE_FORMAT_FLOAT_D24_S8;
+   /* Depth copies sample it; this holds all of GX's 24 bits. */
+   depth->format = GX2_SURFACE_FORMAT_FLOAT_R32;
    depth->aa = GX2_AA_MODE1X;
-   depth->use = GX2_SURFACE_USE_DEPTH_BUFFER;
+   depth->use = (GX2SurfaceUse) (GX2_SURFACE_USE_DEPTH_BUFFER | GX2_SURFACE_USE_TEXTURE);
    depth->tileMode = GX2_TILE_MODE_DEFAULT;
    GX2CalcSurfaceSizeAndAlignment(depth);
    if (!alloc_surface(depth)) {
@@ -229,6 +231,22 @@ fill_texture(GX2Texture *texture, const uint8_t *rgba)
    }
 }
 
+/* A square over the whole target, its coordinates from 0 to 1. */
+static void
+make_quad(gx2_renderer_quad *quad)
+{
+   static const float corners[4][2] = { { 0, 0 }, { 1, 0 }, { 1, 1 }, { 0, 1 } };
+   memset(quad, 0, sizeof(*quad));
+   for (unsigned i = 0; i < 4u; i++) {
+      quad->vertices[i].position[0] = corners[i][0] * 2.0f - 1.0f;
+      quad->vertices[i].position[1] = 1.0f - corners[i][1] * 2.0f;
+      quad->vertices[i].position[3] = 1.0f;
+      quad->coords[i][0] = corners[i][0];
+      quad->coords[i][1] = corners[i][1];
+   }
+   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_ATTRIBUTE_BUFFER, quad, sizeof(*quad));
+}
+
 bool
 gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
 {
@@ -261,7 +279,8 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
     * waits on the allocator, whose lock the compile thread holds much of
     * the time. */
    renderer->uniforms = memalign(GX2_UNIFORM_BLOCK_ALIGNMENT,
-                                 GX_FRAME_MAX_STATES * UNIFORM_STRIDE);
+                                 (GX_FRAME_MAX_STATES + GX_FRAME_MAX_COPIES) * UNIFORM_STRIDE);
+   renderer->quad = memalign(GX2_VERTEX_BUFFER_ALIGNMENT, sizeof(gx2_renderer_quad));
    renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);
    gx_arena_init(&renderer->arena, GX2_RENDERER_TEXTURE_ARENA);
    bool fetch_ok = true;
@@ -272,11 +291,12 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
          memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
       fetch_ok = fetch_ok && renderer->fetch_programs[n];
    }
-   if (!renderer->uniforms || !renderer->texture_arena || !fetch_ok ||
+   if (!renderer->uniforms || !renderer->quad || !renderer->texture_arena || !fetch_ok ||
        !efb_init(renderer)) {
       gx2_renderer_free(renderer);
       return false;
    }
+   make_quad(renderer->quad);
    renderer->ready = true;
    return true;
 }
@@ -295,7 +315,8 @@ attrib_location(const GX2VertexShader *shader, const char *name)
 
 bool
 gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
-                     GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
+                     GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS],
+                     const GX2PixelShader *copy)
 {
    if (!renderer || !renderer->ready || !cache || !vertex) {
       return false;
@@ -354,6 +375,7 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
       renderer->vertex[n] = vertex[n];
    }
    renderer->cache = cache;
+   renderer->copy_shader = copy;
    renderer->tev = true;
    /* A frame uploaded before now has no shader lookups; resolve them, or a
     * program that draws one frame and stops would never leave the fallback. */
@@ -617,22 +639,109 @@ note_clear(gx2_renderer *renderer, const gx_efb_copy *copy)
    renderer->efb_clear_depth = (float) (copy->clear_z & 0xFFFFFFu) / 16777215.0f;
 }
 
+/* Location of the shader's one sampler. */
+static uint32_t
+copy_sampler_location(const GX2PixelShader *shader)
+{
+   return shader->samplerVarCount ? shader->samplerVars[0].location : 0;
+}
+
+/* Draw a part of the EFB into a texture, converted as the copy asks
+ * (gx/copy_glsl.h). */
+static void
+convert_to_texture(gx2_renderer *renderer, const gx_efb_copy *copy, GX2Texture *texture)
+{
+   const GX2PixelShader *shader = renderer->copy_shader;
+   const bool depth = gx_efb_copy_is_depth(copy);
+   GX2Texture source;
+   memset(&source, 0, sizeof(source));
+   source.surface = depth ? renderer->efb_depth.surface : renderer->efb.surface;
+   source.viewNumMips = 1;
+   source.viewNumSlices = 1;
+   source.compMap = 0x00010203u;
+   GX2InitTextureRegs(&source);
+   GX2Invalidate((GX2InvalidateMode) ((depth ? GX2_INVALIDATE_MODE_DEPTH_BUFFER
+                                             : GX2_INVALIDATE_MODE_COLOR_BUFFER) |
+                                      GX2_INVALIDATE_MODE_TEXTURE),
+                 source.surface.image, source.surface.imageSize);
+
+   GX2ColorBuffer target;
+   memset(&target, 0, sizeof(target));
+   target.surface = texture->surface;
+   target.viewNumSlices = 1;
+   GX2InitColorBufferRegs(&target);
+
+   /* Each copy of a frame has a block of its own, behind the states'. */
+   uint8_t *block =
+      renderer->uniforms + (GX_FRAME_MAX_STATES + renderer->copies_done) * UNIFORM_STRIDE;
+   gx_copy_uniforms uniforms;
+   gx_copy_uniforms_from_copy(copy, &uniforms);
+   gx_copy_uniforms_write(&uniforms, block);
+   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_CPU | GX2_INVALIDATE_MODE_UNIFORM_BLOCK),
+                 block, GX_COPY_UNIFORM_BYTES);
+
+   GX2SetColorBuffer(&target, GX2_RENDER_TARGET_0);
+   GX2SetViewport(0.0f, 0.0f, (float) texture->surface.width, (float) texture->surface.height,
+                  0.0f, 1.0f);
+   GX2SetScissor(0, 0, texture->surface.width, texture->surface.height);
+   GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
+   GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
+   GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x00, FALSE, TRUE);
+   GX2SetTargetChannelMasks(GX2_CHANNEL_MASK_RGBA, 0, 0, 0, 0, 0, 0, 0);
+
+   GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_BLOCK);
+   GX2SetFetchShader(&renderer->fetch[1]);
+   GX2SetVertexShader(renderer->vertex[1]);
+   GX2SetPixelShader(shader);
+   const GX2UniformBlock *state = GX2GetPixelUniformBlock(shader, "CopyState");
+   if (state) {
+      GX2SetPixelUniformBlock(state->offset, GX_COPY_UNIFORM_BYTES, block);
+   }
+   /* The four samples are averaged in the shader: depth cannot be filtered. */
+   GX2Sampler sampler;
+   GX2InitSampler(&sampler, GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_XY_FILTER_MODE_POINT);
+   const uint32_t location = copy_sampler_location(shader);
+   GX2SetPixelTexture(&source, location);
+   GX2SetPixelSampler(&sampler, location);
+
+   const gx2_renderer_quad *quad = renderer->quad;
+   GX2SetAttribBuffer(0, sizeof(quad->vertices), sizeof(quad->vertices[0]), quad->vertices);
+   GX2SetAttribBuffer(1, sizeof(quad->coords), sizeof(quad->coords[0]), quad->coords);
+   GX2DrawEx(GX2_PRIMITIVE_MODE_QUADS, 4, 0, 1);
+}
+
+/* Copy a rectangle of the EFB as it is. */
+static void
+copy_rectangle(gx2_renderer *renderer, const gx_efb_copy *copy, GX2Surface *surface)
+{
+   GX2Rect from = { copy->src_x, copy->src_y, copy->src_x + copy->width,
+                    copy->src_y + copy->height };
+   GX2Point to = { 0, 0 };
+   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
+                                      GX2_INVALIDATE_MODE_TEXTURE),
+                 renderer->efb.surface.image, renderer->efb.surface.imageSize);
+   GX2CopySurfaceEx(&renderer->efb.surface, 0, 0, surface, 0, 0, 1, &from, &to);
+}
+
 /* Copy a part of the EFB into the texture of a slot. */
 static void
 copy_to_texture(gx2_renderer *renderer, const gx_efb_copy *copy, uint8_t slot)
 {
-   if (slot >= GX_EFB_TEXTURES) {
+   const bool converts = gx_efb_copy_converts(copy);
+   if (slot >= GX_EFB_TEXTURES || (converts && !renderer->copy_shader)) {
       renderer->efb_copies_failed++;
       return;
    }
    GX2Texture *texture = &renderer->efb_textures[slot];
    GX2Surface *surface = &texture->surface;
-   if (surface->width != copy->width || surface->height != copy->height) {
+   gx_efb_image image;
+   gx_efb_copy_image(copy, &image);
+   if (surface->width != image.width || surface->height != image.height) {
       free_surface(surface);
       memset(texture, 0, sizeof(*texture));
       surface->dim = GX2_SURFACE_DIM_TEXTURE_2D;
-      surface->width = copy->width;
-      surface->height = copy->height;
+      surface->width = image.width;
+      surface->height = image.height;
       surface->depth = 1;
       surface->mipLevels = 1;
       surface->format = renderer->efb.surface.format;
@@ -648,18 +757,18 @@ copy_to_texture(gx2_renderer *renderer, const gx_efb_copy *copy, uint8_t slot)
       texture->viewNumMips = 1;
       texture->viewNumSlices = 1;
    }
-   /* An EFB or a texture without alpha reads as opaque (component 5 is 1). */
-   const bool alpha = copy->efb_format == 1u && gx_efb_copy_texture_format(copy) != 4u;
+   /* An EFB or a texture without alpha reads as opaque (component 5 is 1).
+    * A converted copy has the right alpha for its format, except RGB565. */
+   const bool alpha =
+      gx_efb_copy_texture_format(copy) != 4u && (converts || copy->efb_format == GX_EFB_RGBA6);
    texture->compMap = alpha ? 0x00010203u : 0x00010205u;
    GX2InitTextureRegs(texture);
 
-   GX2Rect from = { copy->src_x, copy->src_y, copy->src_x + copy->width,
-                    copy->src_y + copy->height };
-   GX2Point to = { 0, 0 };
-   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
-                                      GX2_INVALIDATE_MODE_TEXTURE),
-                 renderer->efb.surface.image, renderer->efb.surface.imageSize);
-   GX2CopySurfaceEx(&renderer->efb.surface, 0, 0, surface, 0, 0, 1, &from, &to);
+   if (converts) {
+      convert_to_texture(renderer, copy, texture);
+   } else {
+      copy_rectangle(renderer, copy, surface);
+   }
    GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
                                       GX2_INVALIDATE_MODE_TEXTURE),
                  surface->image, surface->imageSize);
@@ -1085,6 +1194,7 @@ gx2_renderer_free(gx2_renderer *renderer)
    free(renderer->texture_arena);
    free(renderer->white.surface.image);
    free(renderer->uniforms);
+   free(renderer->quad);
    for (unsigned n = 0; n < GX_EFB_TEXTURES; n++) {
       free_surface(&renderer->efb_textures[n].surface);
    }

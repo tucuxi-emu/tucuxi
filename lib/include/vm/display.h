@@ -247,7 +247,8 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
  */
 bool
 vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
-                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS]);
+                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS],
+                       const GX2PixelShader *copy);
 
 /**
  * @brief Tell the display an image's texels were rewritten in place.

@@ -213,11 +213,12 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
 
 bool
 vm_display_set_shaders(vm_display *display, gx_shader_cache *cache,
-                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS])
+                       GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS],
+                       const GX2PixelShader *copy)
 {
    const OSTime start = OSGetSystemTime();
    const bool ok = display->have_renderer &&
-                   gx2_renderer_set_tev(&display->renderer, cache, vertex);
+                   gx2_renderer_set_tev(&display->renderer, cache, vertex, copy);
    display->set_shaders_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
    return ok;
 }

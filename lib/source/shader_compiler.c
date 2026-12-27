@@ -9,6 +9,7 @@
 #include <coreinit/time.h>
 #include <gx2/mem.h>
 
+#include "gx/copy_glsl.h"
 #include "gx/shader_store.h"
 #include "vm/file.h"
 #include "vm/shader_blob.h"
@@ -174,6 +175,15 @@ compile_main(int argc, void *argv)
          }
       }
    }
+   /* And the one for copies of the EFB, which every program can need. */
+   if (gx_copy_pixel_glsl(compiler->glsl, sizeof(compiler->glsl), NULL)) {
+      GX2PixelShader *shader = NULL;
+      if (CompilePixelShader(compiler->glsl, GLSL_COMPILE_BLOCK, &shader, compiler->log,
+                             (int) sizeof(compiler->log),
+                             GLSL_COMPILER_FLAG_NONE) != GLSL_SHADER_MODE_ERROR) {
+         compiler->copy = shader;
+      }
+   }
    const uint32_t vertex_us = elapsed_us(vertex_start);
 
    const OSTime load_start = OSGetSystemTime();
@@ -259,6 +269,7 @@ vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
    compiler->init_us = 0;
    compiler->vertex_us = 0;
    memset(compiler->vertex, 0, sizeof(compiler->vertex));
+   compiler->copy = NULL;
    compiler->initialized = false;
    compiler->store_path = store_path;
    compiler->store = NULL;
@@ -320,6 +331,10 @@ take_results(vm_shader_compiler *compiler)
             if (vertex && vertex->program) {
                GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, vertex->program, vertex->size);
             }
+         }
+         if (compiler->copy && compiler->copy->program) {
+            GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, compiler->copy->program,
+                          compiler->copy->size);
          }
          compiler->initialized = true;
          continue;
@@ -414,4 +429,6 @@ vm_shader_compiler_free_vertex(vm_shader_compiler *compiler)
       FreeVertexShader(compiler->vertex[n]);
       compiler->vertex[n] = NULL;
    }
+   FreePixelShader(compiler->copy);
+   compiler->copy = NULL;
 }

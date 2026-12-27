@@ -86,7 +86,7 @@
 /** Distinct draw states one frame can hold: one per draw at most. */
 #define GX_FRAME_MAX_STATES GX_FRAME_MAX_DRAWS
 /** EFB copies one frame can record. */
-#define GX_FRAME_MAX_COPIES 8u
+#define GX_FRAME_MAX_COPIES 24u
 /** Texture coordinates a vertex can have (GX generates up to eight). */
 #define GX_FRAME_TEXCOORDS 8u
 

@@ -3,8 +3,9 @@
 
 #include <string.h>
 
-enum { TF_RGB565 = 4, TF_RGB5A3 = 5, TF_RGBA8 = 6 };
-enum { PF_Z24 = 3 };
+#include "gx/texture.h"
+
+enum { TF_I4 = 0, TF_I8 = 1, TF_IA4 = 2, TF_IA8 = 3, TF_RGB565 = 4, TF_RGB5A3 = 5, TF_RGBA8 = 6 };
 
 /* Words of guest memory read to notice a change: spread over the image, few
  * enough to look at in every frame that samples it. */
@@ -15,8 +16,7 @@ static uint32_t
 digest(const gx_frame_builder *builder, uint32_t address, uint32_t width, uint32_t height,
        unsigned format)
 {
-   const uint32_t bytes = ((width + 3u) & ~3u) * ((height + 3u) & ~3u) *
-                          (format == TF_RGBA8 ? 4u : 2u);
+   const uint32_t bytes = (uint32_t) gx_texture_size(format, width, height);
    const uint8_t *texels =
       builder->memory_read ? builder->memory_read(builder->memory_user, address, bytes) : NULL;
    if (!texels) {
@@ -34,13 +34,45 @@ digest(const gx_frame_builder *builder, uint32_t address, uint32_t width, uint32
    return hash;
 }
 
+/* The texture format a program samples a copy as, by copy format. */
+static const uint8_t k_sampled[13] = {
+   [0x0] = TF_I4,     [0x1] = TF_I8,     [0x2] = TF_IA4,   [0x3] = TF_IA8,
+   [0x4] = TF_RGB565, [0x5] = TF_RGB5A3, [0x6] = TF_RGBA8, [0x7] = TF_I8,
+   [0x8] = TF_I8,     [0x9] = TF_I8,     [0xA] = TF_I8,    [0xB] = TF_IA8,
+   [0xC] = TF_IA8,
+};
+
 bool
 gx_efb_copy_supported(const gx_efb_copy *copy)
 {
-   const uint8_t format = gx_efb_copy_texture_format(copy);
-   return !copy->to_xfb && !copy->half_scale && !copy->intensity_fmt &&
-          copy->efb_format != PF_Z24 && format >= TF_RGB565 && format <= TF_RGBA8 &&
+   return !copy->to_xfb && gx_efb_copy_texture_format(copy) < sizeof(k_sampled) &&
           copy->src_x + copy->width <= 640u && copy->src_y + copy->height <= 528u;
+}
+
+bool
+gx_efb_copy_is_depth(const gx_efb_copy *copy)
+{
+   return copy->efb_format == GX_EFB_Z24;
+}
+
+bool
+gx_efb_copy_converts(const gx_efb_copy *copy)
+{
+   const uint8_t format = gx_efb_copy_texture_format(copy);
+   return copy->half_scale || gx_efb_copy_is_depth(copy) ||
+          (copy->intensity_fmt && copy->auto_conv) || format < TF_RGB565 || format > TF_RGBA8;
+}
+
+void
+gx_efb_copy_image(const gx_efb_copy *copy, gx_efb_image *out)
+{
+   const uint8_t format = gx_efb_copy_texture_format(copy);
+   const unsigned shift = copy->half_scale ? 1u : 0u;
+   const uint32_t width = (uint32_t) copy->width >> shift;
+   const uint32_t height = (uint32_t) copy->height >> shift;
+   out->width = (uint16_t) (width ? width : 1u);
+   out->height = (uint16_t) (height ? height : 1u);
+   out->format = format < sizeof(k_sampled) ? k_sampled[format] : (uint8_t) TF_RGBA8;
 }
 
 /* The slot for a copy to an address: the one it had, a free one, or the one
@@ -83,9 +115,11 @@ gx_efb_textures_take(gx_texture_cache *cache, const gx_frame *frame,
       }
       gx_texture_cache_invalidate(cache, copy->dest_address);
       texture->address = copy->dest_address;
-      texture->width = copy->width;
-      texture->height = copy->height;
-      texture->format = gx_efb_copy_texture_format(copy);
+      gx_efb_image image;
+      gx_efb_copy_image(copy, &image);
+      texture->width = image.width;
+      texture->height = image.height;
+      texture->format = image.format;
       texture->used = true;
       texture->stamp = ++cache->stamp;
       texture->contents = digest(builder, texture->address, texture->width, texture->height,

@@ -135,6 +135,7 @@ typedef struct vm_shader_compiler
     *  Written by the compile thread before the init report, read by the main
     *  thread after it. */
    GX2VertexShader *vertex[9];
+   GX2PixelShader *copy; /**< The shader for EFB copies (gx/copy_glsl.h); with `vertex`. */
    bool initialized;                    /**< The ready report arrived (main). */
    /* The store. Written by the compile thread before the ready report and
     * read by the main thread after it, except the append counters, which
@@ -209,7 +210,7 @@ void
 vm_shader_compiler_free_all(gx_shader_cache *cache);
 
 /**
- * @brief Free the vertex shaders. Main thread, after vm_shader_compiler_stop().
+ * @brief Free the vertex shaders and the copy shader. Main thread, after vm_shader_compiler_stop().
  */
 void
 vm_shader_compiler_free_vertex(vm_shader_compiler *compiler);

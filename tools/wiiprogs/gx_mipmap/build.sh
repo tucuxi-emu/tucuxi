@@ -16,4 +16,3 @@ name="$(basename "$here")"
 	make
 
 ls -l "$here/$name.dol" "$here/$name.elf"
-/$name.elf"

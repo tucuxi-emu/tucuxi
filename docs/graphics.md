@@ -42,9 +42,9 @@ formats, which are drawn with 8 bits (feature 15).
 | 14 | Fixed destination alpha | Missing | Ignored | - |
 | 15 | Framebuffer formats without alpha, or with less colour | Missing | Always 8 bits each of red, green, blue and alpha | - |
 | | **Copies of the picture** | | | |
-| 16 | Half-size copies | Missing | The copy is skipped | ASCII Odyssey |
-| 17 | Greyscale (intensity) copies | Missing | The copy is skipped | - |
-| 18 | Depth copies (shadows) | Missing | The copy is skipped | - |
+| 16 | Half-size copies | Partial | Made; `gx_copies` has not been tried on a Wii U | ASCII Odyssey |
+| 17 | Greyscale (intensity) copies | Partial | As feature 16 | - |
+| 18 | Depth copies (shadows) | Partial | As feature 16 | - |
 | 19 | Copies written to guest memory | Missing | Usable as textures only; the program cannot read them | - |
 | 20 | Reading and writing single pixels (EFB peek and poke) | Missing | Not modelled | - |
 
