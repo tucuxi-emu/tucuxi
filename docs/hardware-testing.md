@@ -89,7 +89,7 @@ tools/sessions.py compare 3 last
 
 The files and an SQLite index go into `~/.tucuxi/sessions`. Nothing is uploaded,
 and nothing on the Wii U is changed or deleted: remove old session folders by
-hand. Frame rate, speed and shares come from the slowest half of a run, so that
+hand. Frame rate, speed and shares are medians of the slowest half of a run, so that
 menus and loading do not hide how a program runs. Even so, compare runs of the
 same scene.
 
