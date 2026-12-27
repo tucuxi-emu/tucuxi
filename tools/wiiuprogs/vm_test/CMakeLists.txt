@@ -60,6 +60,11 @@ target_compile_options(${PROJECT_NAME} PRIVATE
 	-Wall
 )
 
+# For the session records (lib/include/vm/session.h).
+if(TUCUXI_COMMIT)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_COMMIT="${TUCUXI_COMMIT}")
+endif()
+
 option(TUCUXI_RECOMPILER "Run guest code through the block recompiler" OFF)
 if(TUCUXI_RECOMPILER)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_RECOMPILER=1)
