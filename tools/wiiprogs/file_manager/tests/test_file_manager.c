@@ -70,7 +70,7 @@ teardown(card *c)
    fm_work work = { 0 };
 
    fm_app_free(&c->app);
-   WII_CHECK(fm_delete(c->root, &work) == 0);
+   WII_CHECK(fm_delete(c->root, true, &work) == 0);
 }
 
 static bool

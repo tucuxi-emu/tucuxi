@@ -560,7 +560,7 @@ delete_selected(fm_app *app)
    fm_work work = start_work(app, "Deleting");
 
    if (error == 0) {
-      error = fm_delete(path, &work);
+      error = fm_delete(path, current(app)->folder, &work);
    }
    if (error == 0 || work.files + work.folders > 0) {
       forget_clip(app, path);

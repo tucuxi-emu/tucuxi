@@ -271,7 +271,9 @@ fm_copy(const char *from, const char *to, fm_work *work)
    if (error != 0) {
       /* The target was free, so all of it is ours. */
       fm_work undo = { 0 };
-      (void) fm_delete(to, &undo);
+      struct stat made;
+      const bool folder = stat(to, &made) == 0 && S_ISDIR(made.st_mode);
+      (void) fm_delete(to, folder, &undo);
    }
    return error;
 }
@@ -290,17 +292,12 @@ fm_move(const char *from, const char *to)
 }
 
 int
-fm_delete(const char *path, fm_work *work)
+fm_delete(const char *path, bool folder, fm_work *work)
 {
-   struct stat info;
-
    if (!step(work, path)) {
       return ECANCELED;
    }
-   if (stat(path, &info) != 0) {
-      return last_error();
-   }
-   if (!S_ISDIR(info.st_mode)) {
+   if (!folder) {
       if (unlink(path) != 0) {
          return last_error();
       }
@@ -318,7 +315,7 @@ fm_delete(const char *path, fm_work *work)
    for (size_t i = 0; i < list.count && error == 0; i++) {
       error = fm_join(inner, path, list.entries[i].name);
       if (error == 0) {
-         error = fm_delete(inner, work);
+         error = fm_delete(inner, list.entries[i].folder, work);
       }
    }
    free(inner);

@@ -68,9 +68,10 @@ fm_copy(const char *from, const char *to, fm_work *work);
 int
 fm_move(const char *from, const char *to);
 
-/** @brief Delete a file, or a folder and all it holds. */
+/** @brief Delete a file, or a folder and all it holds. @p folder says which of
+ *         them it is, as its @ref fm_entry does. */
 int
-fm_delete(const char *path, fm_work *work);
+fm_delete(const char *path, bool folder, fm_work *work);
 
 int
 fm_make_folder(const char *path);

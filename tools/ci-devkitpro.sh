@@ -158,24 +158,30 @@ test ! -e "$sd_root/gone.txt"
 test "$(wc -c <"$sd_root/apps/sdprobe/data.bin")" -eq 40000
 rm -rf "$sd_root"
 
-# The file manager, with a Wii Remote's buttons: + and A copy the folder "a",
-# Down and A open "b", + and A paste, HOME leaves.
+# The file manager, with a Wii Remote's buttons, each pressed for a moment.
 files_root="$(mktemp -d)"
+run_file_manager() {
+	local press="" at=9000000 button
+	for button in "$@"; do
+		press="$press,$button@$at,0@$((at + 50000))"
+		at=$((at + 2500000))
+	done
+	files_output="$(WII_SD_ROOT="$files_root" WII_IDLE_SKIP=1 WII_WPAD_PRESS="${press#,}" \
+		cpu/build-ci/run_guest tools/wiiprogs/file_manager/file_manager.dol 40000000)"
+	printf '%s\n' "$files_output"
+	grep -F 'halt: sc ' <<<"$files_output" >/dev/null
+	grep -F 'unsupported instructions=0' <<<"$files_output" >/dev/null
+}
 mkdir -p "$files_root/a/inner" "$files_root/b"
 head -c 100000 /dev/urandom >"$files_root/a/inner/data.bin"
-press=""
-at=9000000
-for button in 0010 0800 0004 0800 0010 0800 8000; do
-	press="$press,$button@$at,0@$((at + 50000))"
-	at=$((at + 2500000))
-done
-files_output="$(WII_SD_ROOT="$files_root" WII_IDLE_SKIP=1 WII_WPAD_PRESS="${press#,}" \
-	cpu/build-ci/run_guest tools/wiiprogs/file_manager/file_manager.dol 40000000)"
-printf '%s\n' "$files_output"
-grep -F 'halt: sc ' <<<"$files_output" >/dev/null
-grep -F 'unsupported instructions=0' <<<"$files_output" >/dev/null
+# + and A copy the folder "a", Down and A open "b", + and A paste, HOME leaves.
+run_file_manager 0010 0800 0004 0800 0010 0800 8000
 grep -F 'sd: synced written=1 dirs=2 removed=0 failures=0' <<<"$files_output" >/dev/null
 cmp "$files_root/a/inner/data.bin" "$files_root/b/a/inner/data.bin"
+# +, Up twice and A choose Delete for "a", Up and A confirm it, HOME leaves.
+run_file_manager 0010 0008 0008 0800 0008 0800 8000
+test ! -e "$files_root/a"
+test -f "$files_root/b/a/inner/data.bin"
 rm -rf "$files_root"
 
 # REL module: the guest-side linker loads the packed module and _prolog()
