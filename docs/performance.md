@@ -59,8 +59,9 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
 - [ ] After `GX_InvalidateTexAll` every image in use is hashed in full once a
       frame, on the guest's core: 28% of GRRLIB Examples, 8% of OpenHCL, 4% of
       Doom. FCE Ultra RX's menu samples 6.4 MB a frame, and most of that time
-      is waiting for memory. The hash now reads ahead (half the time on a
-      computer); not reading what the guest did not flush would be better.
+      is waiting for memory: 65 ms a frame on a Wii U, where reading ahead did
+      not help as it did on a computer. Do not read it at all: hash only what
+      the guest flushed from its cache (`dcbf`, `dcbst`) or a device wrote.
 - [ ] A changed image is decoded by a loop per format. Upload simple formats as
       they are instead.
 
