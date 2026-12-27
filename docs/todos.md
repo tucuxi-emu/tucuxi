@@ -52,7 +52,6 @@ The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Check a program that culls, such as Neverball, on a Wii U.
-- [ ] Count `dropped_draws` in `vm_test.txt`.
 - [ ] Find why SuperTux Wii stops after a few frames on the host VM.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
@@ -125,6 +124,13 @@ natively, except what ADR 0009 lists.
 - [ ] More than one Wii Remote: all four channels are read, but only slot 0 has a
       virtual remote the guest can see.
 - [ ] Mixing the GamePad with a real Wii Remote, or switching between them.
+- [ ] Pro Controllers, and what Bloopair makes look like one: the Wii U turns them
+      away, because Tucuxi does not call `WPADEnableURCC()`. After 0.5.0: a first
+      version is on the branch `claude/pro-controller`; with it, pressing HOME
+      froze the Wii U. No program had been started, so look at the menu first.
+- [ ] Later: move the pointer with a stick, for controllers without a touchscreen,
+      and a button that switches the right stick between the Nunchuk and the
+      pointer while a program runs.
 
 ## Open: IOS, storage and disc boot (M4, M5)
 
@@ -164,7 +170,7 @@ homebrew list has the playable programs.
 
 ## Recommended next action
 
-Work through the [graphics list](graphics.md), next with line and
-point sizes.
+Work through the [graphics list](graphics.md), next with
+mipmaps.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

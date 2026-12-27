@@ -587,10 +587,15 @@ unlock_used(GX2RBuffer *buffer, void *data, uint32_t used)
 }
 
 static void
-draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end);
+draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end, const gx_screen_view *view);
 
-static void
-set_pixel_size(float width, float height);
+/* The offscreen EFB as a target: all of it, pixel for pixel. */
+static const gx_screen_view k_efb_view = {
+   .picture = { 0.0f, 0.0f, GX_SCREEN_EFB_WIDTH, GX_SCREEN_EFB_HEIGHT },
+   .viewport = { 0.0f, 0.0f, GX_SCREEN_EFB_WIDTH, GX_SCREEN_EFB_HEIGHT },
+   .pixel_width = 1.0f,
+   .pixel_height = 1.0f,
+};
 
 /* Make the offscreen EFB the target. GX2's clears and surface copies
  * overwrite the GPU state on hardware, so this follows each of them. */
@@ -606,7 +611,6 @@ efb_begin(gx2_renderer *renderer)
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-   set_pixel_size(1.0f, 1.0f);
 }
 
 /* Clear the EFB to the guest's colour: it shows in what is copied from it. */
@@ -715,7 +719,7 @@ take_copies(gx2_renderer *renderer, const gx_frame *frame, const gx_frame_textur
       return;
    }
    efb_clear(renderer);
-   draw_draws(renderer, renderer->shown_first, renderer->draw_count);
+   draw_draws(renderer, renderer->shown_first, renderer->draw_count, &k_efb_view);
    while (renderer->copies_done < renderer->copy_count &&
           renderer->copies[renderer->copies_done].draw_index == 0) {
       do_copy(renderer);
@@ -774,7 +778,7 @@ gx2_renderer_make_copies(gx2_renderer *renderer)
    }
    while (renderer->copies_done < needed) {
       const uint32_t end = renderer->copies[renderer->copies_done].draw_index;
-      draw_draws(renderer, next, end);
+      draw_draws(renderer, next, end, &k_efb_view);
       next = end;
       do_copy(renderer);
    }
@@ -980,15 +984,46 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
    }
 }
 
+/* Line and point sizes, which GX2 counts in pixels of the target. */
+static void
+set_sizes(const gx_sizes *sizes, const gx_screen_view *view)
+{
+   const float unit = 1.0f / (float) GX_SIZE_PIXEL;
+   const float width = (float) sizes->point * unit * view->pixel_width;
+   const float height = (float) sizes->point * unit * view->pixel_height;
+   const float smaller =
+      view->pixel_width < view->pixel_height ? view->pixel_width : view->pixel_height;
+   GX2SetPointSize(width, height);
+   GX2SetPointLimits(width < height ? width : height, width < height ? height : width);
+   GX2SetLineWidth((float) sizes->line * unit * smaller);
+}
+
 /* Bind the frame's vertex pools and emit draws `first` to `end` (not
  * included) into the current target. */
 static void
-draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end)
+draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end, const gx_screen_view *view)
 {
+   const gx_draw_state *before = NULL; /* whose scissor and sizes are set */
+   bool visible = false;
    for (uint32_t i = first; i < end && i < renderer->draw_count; i++) {
       const gx_frame_draw *draw = &renderer->draws[i];
       const uint32_t s = draw->state < renderer->state_count ? draw->state : 0;
       const gx_draw_state *state = &renderer->states[s];
+      if (!before || memcmp(&before->scissor, &state->scissor, sizeof(state->scissor)) != 0) {
+         gx_screen_rect box;
+         visible = gx_screen_scissor(view, &state->scissor, &box);
+         if (visible) {
+            GX2SetScissor((uint32_t) box.x, (uint32_t) box.y, (uint32_t) box.width,
+                          (uint32_t) box.height);
+         }
+      }
+      if (!before || memcmp(&before->sizes, &state->sizes, sizeof(state->sizes)) != 0) {
+         set_sizes(&state->sizes, view);
+      }
+      before = state;
+      if (!visible) {
+         continue;
+      }
       apply_state(state);
       gx_cull_rules cull;
       gx_cull_rules_for(state->gen.cull_mode, &cull);
@@ -1030,18 +1065,6 @@ draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end)
    }
 }
 
-/* Make points and lines one EFB pixel thick, GX's usual size (the sizes in
- * BP 0x22 are not decoded yet). GX2 counts in pixels of the target. */
-static void
-set_pixel_size(float width, float height)
-{
-   const float small = width < height ? width : height;
-   const float large = width < height ? height : width;
-   GX2SetPointSize(width, height);
-   GX2SetPointLimits(small, large);
-   GX2SetLineWidth(small);
-}
-
 void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
                   const GX2DepthBuffer *depth, const gx_screen_view *view)
@@ -1061,8 +1084,7 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-   set_pixel_size(view->pixel_width, view->pixel_height);
-   draw_draws(renderer, renderer->shown_first, renderer->draw_count);
+   draw_draws(renderer, renderer->shown_first, renderer->draw_count, view);
 }
 
 void

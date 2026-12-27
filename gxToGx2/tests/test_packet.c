@@ -390,6 +390,8 @@ fill_round_trip_frame(gx_frame *frame)
    frame->draws[1] = (gx_frame_draw) { GX_PRIMITIVE_POINTS, 3, 1, 1, 6 };
    memset(frame->states, 0, 2 * sizeof(frame->states[0]));
    gx_draw_state *state = &frame->states[0];
+   state->scissor = (gx_scissor) { 300, 7, 340, 521 };
+   state->sizes = (gx_sizes) { 12, 255 };
    state->gen.texgens = 2;
    state->gen.tev_stages = 2;
    state->gen.cull_mode = 2;
@@ -478,6 +480,9 @@ GX_TEST(frame_serialization_round_trip)
    const gx_draw_state *state = &decoded.states[0];
    GX_CHECK(state->gen.texgens == 2u);
    GX_CHECK(state->gen.cull_mode == 2u);
+   GX_CHECK(state->scissor.x == 300u && state->scissor.y == 7u);
+   GX_CHECK(state->scissor.width == 340u && state->scissor.height == 521u);
+   GX_CHECK(state->sizes.line == 12u && state->sizes.point == 255u);
    GX_CHECK(state->texmaps == 0x02u);
    GX_CHECK(state->stages[1].texture_enabled);
    GX_CHECK(state->stages[1].texmap == 1u);
@@ -1233,4 +1238,47 @@ GX_TEST(frame_drops_draws_past_the_texcoord_pool)
    uint32_t sets = 0;
    const float *set = gx_frame_vertex_texcoords(&s_frame, fit * 4u - 1u, &sets);
    GX_CHECK(sets == 8u && set[21] == 1.0f && set[22] == 1.0f);
+}
+
+/* The place of a triangle's first corner in EFB pixels. */
+static void
+corner_pixel(float out[2])
+{
+   const float *p = s_frame.vertices[s_frame.draws[s_frame.draw_count - 1u].first].position;
+   out[0] = (p[0] / p[3] + 1.0f) * 320.0f;
+   out[1] = (1.0f - p[1] / p[3]) * 264.0f;
+}
+
+GX_TEST(frame_scissor_box_offset_and_sizes_reach_the_draw)
+{
+   static const float triangle[3][3] = { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 } };
+   stream s = { .length = 0 };
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   float pixel[2];
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 1, -1, -1, 1, 0, 1);
+   put_viewport(&s, 0, 0, 640, 528);
+   put_triangle(&s, triangle);
+   decode(&builder, &decoder, &s);
+
+   s.length = 0;
+   put_triangle(&s, triangle);
+   gx_frame_builder_on_bp(&builder, 0x20, (342u + 100u) << 12 | (342u + 50u));
+   gx_frame_builder_on_bp(&builder, 0x21, (342u + 299u) << 12 | (342u + 169u));
+   gx_frame_builder_on_bp(&builder, 0x59, (342u + 20u) / 2u << 10 | (342u + 40u) / 2u);
+   gx_frame_builder_on_bp(&builder, 0x22, 30u << 8 | 12u);
+   decode_more(&decoder, &s);
+
+   /* Two states, so the draws are not joined. */
+   GX_CHECK(s_frame.draw_count == 2u && s_frame.state_count == 2u);
+   GX_CHECK(s_frame.states[0].scissor.width == 640u && s_frame.states[0].sizes.line == 6u);
+   const gx_draw_state *state = &s_frame.states[1];
+   GX_CHECK(state->scissor.x == 60u && state->scissor.y == 30u);
+   GX_CHECK(state->scissor.width == 200u && state->scissor.height == 120u);
+   GX_CHECK(state->sizes.line == 12u && state->sizes.point == 30u);
+   /* The middle of the screen, moved 40 left and 20 up like the box. */
+   corner_pixel(pixel);
+   GX_CHECK(fabsf(pixel[0] - 280.0f) < 0.01f && fabsf(pixel[1] - 244.0f) < 0.01f);
 }

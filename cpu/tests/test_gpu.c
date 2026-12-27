@@ -442,6 +442,7 @@ WII_TEST(gpu_resolves_indexed_attributes_from_guest_arrays)
    WII_CHECK_U32(frame->draw_count, 1u);
    WII_CHECK_U32(frame->vertex_count, 3u);
    WII_CHECK_U32(frame->dropped_draws, 1u);
+   WII_CHECK_U32(f->gpu.dropped_draws, 1u);
    WII_CHECK(frame->vertices[2].position[0] == 0.25f);
    WII_CHECK(frame->vertices[1].position[1] == -0.5f);
    WII_CHECK_U32(frame->vertices[0].color[3], 0x42u); /* colour entry 2 */

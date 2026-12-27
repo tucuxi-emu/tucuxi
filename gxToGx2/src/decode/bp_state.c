@@ -55,6 +55,11 @@ gx_bp_reset(gx_bp_state *state)
    if (state) {
       memset(state, 0, sizeof(*state));
       state->mask = BP_VALUE_MASK;
+      state->regs[GX_BP_SCISSOR_TOP_LEFT] = 342u << 12 | 342u;
+      state->regs[GX_BP_SCISSOR_BOTTOM_RIGHT] = (342u + GX_BP_EFB_WIDTH - 1u) << 12 |
+                                                (342u + GX_BP_EFB_HEIGHT - 1u);
+      state->regs[GX_BP_SCISSOR_OFFSET] = (342u / 2u) << 10 | 342u / 2u;
+      state->regs[GX_BP_LINE_POINT_SIZE] = GX_SIZE_PIXEL << 8 | GX_SIZE_PIXEL;
    }
 }
 
@@ -281,6 +286,61 @@ gx_bp_blend_mode(const gx_bp_state *state, gx_blend_mode *out)
    out->source = (uint8_t) field(value, 8, 3);
    out->subtract = field(value, 11, 1) != 0;
    out->logic = (uint8_t) field(value, 12, 4);
+   return true;
+}
+
+/* GX counts screen coordinates from here, so that they are never negative. */
+#define SCREEN_BIAS 342
+
+bool
+gx_bp_scissor_offset(const gx_bp_state *state, int *x, int *y)
+{
+   if (!state || !x || !y) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_SCISSOR_OFFSET];
+   *x = (int) field(value, 0, 10) * 2 - SCREEN_BIAS;
+   *y = (int) field(value, 10, 10) * 2 - SCREEN_BIAS;
+   return true;
+}
+
+/* The pixels `first` to `last` of one axis, cut to 0..size. */
+static void
+scissor_axis(int first, int last, int size, uint16_t *start, uint16_t *length)
+{
+   const int from = first < 0 ? 0 : first;
+   const int to = last >= size ? size : last + 1;
+   *start = (uint16_t) (from < to ? from : 0);
+   *length = (uint16_t) (from < to ? to - from : 0);
+}
+
+bool
+gx_bp_scissor(const gx_bp_state *state, gx_scissor *out)
+{
+   int x, y;
+   if (!out || !gx_bp_scissor_offset(state, &x, &y)) {
+      return false;
+   }
+   const uint32_t top_left = state->regs[GX_BP_SCISSOR_TOP_LEFT];
+   const uint32_t bottom_right = state->regs[GX_BP_SCISSOR_BOTTOM_RIGHT];
+   x += SCREEN_BIAS;
+   y += SCREEN_BIAS;
+   scissor_axis((int) field(top_left, 12, 11) - x, (int) field(bottom_right, 12, 11) - x,
+                GX_BP_EFB_WIDTH, &out->x, &out->width);
+   scissor_axis((int) field(top_left, 0, 11) - y, (int) field(bottom_right, 0, 11) - y,
+                GX_BP_EFB_HEIGHT, &out->y, &out->height);
+   return true;
+}
+
+bool
+gx_bp_sizes(const gx_bp_state *state, gx_sizes *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   const uint32_t value = state->regs[GX_BP_LINE_POINT_SIZE];
+   out->line = (uint8_t) field(value, 0, 8);
+   out->point = (uint8_t) field(value, 8, 8);
    return true;
 }
 

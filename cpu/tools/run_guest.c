@@ -432,11 +432,14 @@ print_gx_draws(const gx_frame *frame, const gx_frame_builder *builder)
    for (uint32_t i = 0; i < frame->state_count && i < 8u; i++) {
       const gx_draw_state *state = &frame->states[i];
       printf("gx state %u stages=%u texgens=%u texcoords=%u channels=%u texmaps=0x%02X "
-             "cull=%u blend=%u src=%u dst=%u ztest=%u zfunc=%u zupdate=%u\n",
+             "cull=%u blend=%u src=%u dst=%u ztest=%u zfunc=%u zupdate=%u "
+             "scissor=%u,%u,%u,%u line=%u point=%u\n",
              i, state->gen.tev_stages, state->gen.texgens, state->texcoords,
              state->gen.color_channels, state->texmaps, state->gen.cull_mode,
              state->blend.blend, state->blend.source, state->blend.destination,
-             state->depth.test, state->depth.func, state->depth.update);
+             state->depth.test, state->depth.func, state->depth.update,
+             state->scissor.x, state->scissor.y, state->scissor.width, state->scissor.height,
+             state->sizes.line, state->sizes.point);
       for (unsigned n = 0; n < state->gen.tev_stages && n < GX_TEV_STAGES; n++) {
          const gx_tev_stage *stage = &state->stages[n];
          printf("gx state %u stage %u texture=%u texmap=%u texcoord=%u channel=%u "

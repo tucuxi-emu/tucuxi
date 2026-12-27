@@ -16,6 +16,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "gx/bp_state.h"
+
 /** The EFB, which the guest's coordinates refer to. */
 #define GX_SCREEN_EFB_WIDTH 640.0f
 #define GX_SCREEN_EFB_HEIGHT 528.0f
@@ -49,3 +51,16 @@ typedef struct gx_screen_view {
 bool
 gx_screen_place(uint32_t width, uint32_t height, float aspect, const gx_screen_rect *shown,
                 gx_screen_view *view);
+
+/**
+ * Where a scissor box falls on a render target, cut to the picture. Edges go
+ * to the nearest pixel, so boxes that touch in the EFB touch on the target.
+ *
+ * @param view    Where the EFB goes, from gx_screen_place().
+ * @param scissor The box, in EFB pixels.
+ * @param out     Receives whole pixels.
+ *
+ * @return false if nothing of it is left.
+ */
+bool
+gx_screen_scissor(const gx_screen_view *view, const gx_scissor *scissor, gx_screen_rect *out);

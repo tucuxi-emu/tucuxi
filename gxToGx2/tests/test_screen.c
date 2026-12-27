@@ -61,3 +61,23 @@ GX_TEST(screen_letterboxes_a_narrow_screen_and_rejects_none)
    GX_CHECK(!gx_screen_place(0, 720, 1.0f, NULL, &view));
    GX_CHECK(!gx_screen_place(1280, 720, 0.0f, NULL, &view));
 }
+
+GX_TEST(screen_scales_the_scissor_and_cuts_it_to_the_picture)
+{
+   const gx_screen_rect shown = { 0, 0, 640, 480 };
+   gx_screen_view view;
+   gx_screen_rect box;
+   GX_CHECK(gx_screen_place(1280, 720, 16.0f / 9.0f, &shown, &view));
+   /* The whole EFB is the whole picture: its lowest 48 lines do not show. */
+   GX_CHECK(gx_screen_scissor(&view, &(gx_scissor){ 0, 0, 640, 528 }, &box));
+   GX_CHECK(is(&box, 160, 0, 960, 720));
+   GX_CHECK(gx_screen_scissor(&view, &(gx_scissor){ 100, 40, 200, 100 }, &box));
+   GX_CHECK(is(&box, 310, 60, 300, 150));
+   /* Boxes that touch stay together, though 1.5 pixels are not whole. */
+   gx_screen_rect left, right;
+   GX_CHECK(gx_screen_scissor(&view, &(gx_scissor){ 0, 0, 5, 10 }, &left));
+   GX_CHECK(gx_screen_scissor(&view, &(gx_scissor){ 5, 0, 5, 10 }, &right));
+   GX_CHECK(left.x + left.width == right.x);
+   GX_CHECK(!gx_screen_scissor(&view, &(gx_scissor){ 0, 490, 640, 20 }, &box));
+   GX_CHECK(!gx_screen_scissor(&view, &(gx_scissor){ 10, 10, 0, 10 }, &box));
+}

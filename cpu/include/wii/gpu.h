@@ -116,6 +116,7 @@ typedef struct wii_gpu
    bool frame_ready;     /**< The completed frame has not been taken yet. */
    bool frame_shown;     /**< And it was the last one at a retrace. */
    uint32_t frames_completed;
+   uint32_t dropped_draws; /**< gx_frame.dropped_draws of all completed frames. */
    uint32_t frames_published; /**< frames_completed, for wii_gpu_frames(). */
    uint32_t lists_missing; /**< Display lists outside guest memory. */
    uint16_t pe_control;  /**< PE interrupt enables (bits 0-1). */

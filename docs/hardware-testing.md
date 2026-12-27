@@ -135,6 +135,16 @@ Eight shapes, one per lighting feature. Run it as `test.dol` from Tucuxi VM itse
 
 *On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
 
+### `gx_scissor`: scissor box, line and point sizes
+
+Every coloured shape has to fill its grey frame, and the fourth frame at the top
+stays empty. Run it as `test.dol` from Tucuxi VM itself.
+[Its README](../tools/wiiprogs/gx_scissor/README.md) has the expected picture.
+
+![Squares, lines and points of several sizes, each inside a grey frame](images/wiiu-gx-scissor.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
+
 ## Reporting
 
 Open a **Hardware test report** issue and include:
