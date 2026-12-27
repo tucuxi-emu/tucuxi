@@ -35,10 +35,12 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       direct vertex loop the guest no longer waits for room in ClassiCube's world
       (79,993 waits before, none now), and 1 MiB made no difference.
 - [ ] **Handing commands to the worker** takes the guest about 14% of the time in
-      ClassiCube's world, about 42 ms a frame (17 ms while the worker was slower).
-      A guess: the worker now sleeps between hand-overs, so each one has to wake
-      it. They are now 32 KiB instead of 4 KiB; the report counts them
-      (`hand_overs`) and times the wakes (`wake_us`). Measure this on a Wii U.
+      ClassiCube's world. The "gx" time is about 8 ms per MB of commands, and was
+      3.3 while the worker was slower. Ruled out on a Wii U: the ring's size (1 MiB
+      or 256 KiB), and waking the worker (1.5 us each, 0.6% of the "gx" time;
+      pieces of 32 KiB instead of 4 KiB did not change the time per MB). What is
+      left is mostly the copy into the ring, not timed yet. Time it, or let the
+      guest write into the ring so that there is no copy.
 - [x] **A finished frame was copied** at publish: 70 ms a frame in ClassiCube's
       world. The buffers now change hands (`wii_gpu_exchange_frame()`).
 - [ ] **It is then copied again** by `gx2_renderer_upload`, now as one block with
