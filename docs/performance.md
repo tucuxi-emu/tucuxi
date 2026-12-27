@@ -103,6 +103,8 @@ Hot blocks take 6 to 7 host instructions for one guest instruction.
       Flapwii Bird 6-9%.
 - [ ] **`mtmsr`, `mfmsr` and the SPR moves other than XER, LR and CTR** call C, and `mtmsr` ends the chain.
       240p Test Suite about 10%, SnakeWii 5%. Mind interrupt timing.
+- [ ] **Blocks with floating point check `MSR[FP]`**: 3 instructions each time
+      they run. A chain could check once, as only its end can change MSR.
 - [ ] **`lmw` and `stmw`** look up memory for each register.
 
 ## Devices, sound and network

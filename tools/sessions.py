@@ -27,7 +27,7 @@ import statistics
 import sys
 
 REMOTE = "/fs/vol/external01/wiiu/vm/sessions"
-REPORTS = ("vm_test", "vm_profile", "vm_shaders")
+REPORTS = ("vm_test", "vm_profile", "vm_shaders", "sd_changes")
 FILES = ("session",) + REPORTS
 ID = re.compile(r"[0-9]{8}-[0-9]{6}-[a-z0-9-]{1,40}")
 MAX_FILE = 4 * 1024 * 1024

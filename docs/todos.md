@@ -51,8 +51,10 @@ recompiler.
 The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
-- [ ] Check a program that culls, such as Neverball, on a Wii U.
-- [ ] Try SuperTux Wii on a Wii U. On the host VM it now reaches its title screen.
+- [x] Check a program that culls, such as Neverball, on a Wii U.
+- [x] Try SuperTux Wii on a Wii U: played on 2026-12-27, after a lost PE finish
+      interrupt and a loading picture that turned black were fixed.
+- [ ] Recheck the ASCII Odyssey hang: it may be the same lost interrupt.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
       SD card.
@@ -67,10 +69,11 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 ## Open: programs and compatibility (M4)
 
 - [ ] Run a Wii file manager such as WiiXplorer or GodMode Wii (issue #133).
-      Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM
-      and in Dolphin. Try it on a Wii U.
+      Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM,
+      in Dolphin and on a Wii U.
 - [ ] Find why FCE Ultra GX stops on the host VM.
-- [ ] Try Neverball on a Wii U.
+- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at 12%
+      of a Wii's speed in a level).
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
 - [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).
 - [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the
@@ -180,7 +183,7 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-indirect textures (9). 16 of its 20 features are done; Neverball and SuperTux Wii
-still have to be checked.
+indirect textures (9). 16 of its 20 features are done, and SuperTux
+Wii shows a correct picture.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

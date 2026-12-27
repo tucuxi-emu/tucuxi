@@ -26,10 +26,15 @@ extern "C" {
 #define WII_MSR_EE (1u << 15)
 /** Power management: the CPU naps until an interrupt. */
 #define WII_MSR_POW (1u << 18)
-/** @brief MSR floating-point exception mode 0 (MSR bit 19). */
-#define WII_MSR_FE0 (1u << 12)
-/** @brief MSR floating-point exception mode 1 (MSR bit 20). */
-#define WII_MSR_FE1 (1u << 11)
+/** @brief MSR problem state: set for a user-mode program. */
+#define WII_MSR_PR (1u << 14)
+/** @brief MSR floating point available: without it every floating-point
+ *         instruction takes the exception at 0x800. */
+#define WII_MSR_FP (1u << 13)
+/** @brief MSR floating-point exception mode 0 (MSR bit 20). */
+#define WII_MSR_FE0 (1u << 11)
+/** @brief MSR floating-point exception mode 1 (MSR bit 23). */
+#define WII_MSR_FE1 (1u << 8)
 /** @brief MSR recoverable-exception bit; clear while an exception is active. */
 #define WII_MSR_RI (1u << 1)
 /** @brief DSISR bit set when a translation for the access was not found. */
@@ -423,6 +428,11 @@ wii_cpu_step(wii_cpu *cpu);
  */
 wii_halt_reason
 wii_cpu_execute(wii_cpu *cpu, uint32_t instruction);
+
+/** @brief Whether an instruction needs MSR[FP]: all that touch an FPR or the
+ *         FPSCR, paired singles and their loads and stores included. */
+bool
+wii_cpu_uses_fpu(uint32_t instruction);
 
 /**
  * @brief Execute until a halt condition or the step budget is exhausted.

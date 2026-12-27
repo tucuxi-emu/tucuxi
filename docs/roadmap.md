@@ -35,8 +35,7 @@ feature beside it is written.
 ### Left over from 0.4.0
 
 - **Programs.** FCE Ultra GX stops by itself on the host
-  VM, for unknown reasons. Neverball runs there, but has not been tried on a
-  Wii U. ClassiCube shows a correct picture and is too slow to play.
+  VM, for unknown reasons. Neverball runs there and on a Wii U, where it is slow. ClassiCube shows a correct picture and is too slow to play.
 - **Input.** The gyroscope as a Wii MotionPlus, and the Classic Controller.
 - **LibreShop.** Version 0.3's network configuration, and downloads that end
   with a reset.

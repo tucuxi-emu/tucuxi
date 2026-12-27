@@ -633,6 +633,13 @@ audio_dump_close(audio_dump *dump)
    }
 }
 
+static void
+print_sd_change(void *ctx, wii_sd_change change, const char *path)
+{
+   (void) ctx;
+   printf("sd: %s %s\n", wii_sd_change_name(change), path);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -720,7 +727,33 @@ main(int argc, char **argv)
    if (sd_root && sd_root[0] == '\0') {
       sd_root = NULL;
    }
-   wii_sd *sd = wii_sd_open(sd_root);
+   /* WII_SD_RULES names a permissions.yaml, applied to the program that
+    * WII_ARGV says is running. */
+   static wii_sd_rules sd_rules;
+   const char *rules_path = getenv("WII_SD_RULES");
+   const char *rules_argv = getenv("WII_ARGV");
+   char rules_app[WII_SD_RULE_PATH];
+   bool have_rules = false;
+   if (rules_path && rules_path[0]) {
+      static char rules_text[64 * 1024];
+      static wii_config_warnings warnings;
+      FILE *rules_file = fopen(rules_path, "rb");
+      if (rules_file && wii_sd_rules_app(rules_argv, rules_app, sizeof(rules_app))) {
+         const size_t n = fread(rules_text, 1, sizeof(rules_text), rules_file);
+         wii_sd_rules_parse(&sd_rules, rules_app, rules_text, n, &warnings);
+         have_rules = true;
+         printf("sd: rules for %s, warnings=%u\n", rules_app, warnings.count);
+         for (unsigned i = 0; i < warnings.count && i < WII_CONFIG_WARNINGS_KEPT; i++) {
+            printf("sd: rules line %u: %s\n", warnings.entry[i].line, warnings.entry[i].text);
+         }
+      } else {
+         fprintf(stderr, "sd: WII_SD_RULES needs a readable file and WII_ARGV=sd:/apps/...\n");
+      }
+      if (rules_file) {
+         fclose(rules_file);
+      }
+   }
+   wii_sd *sd = wii_sd_open_rules(sd_root, have_rules ? &sd_rules : NULL);
    if (sd) {
       wii_ios_attach_sd(&ios, sd);
       printf("sd: %s\n", sd_root ? sd_root : "empty (not saved)");
@@ -1138,6 +1171,10 @@ main(int argc, char **argv)
                 picture.width, picture.height,
                 picture.interlaced ? "i" : "p", picture.top, picture.bottom,
                 picture.stride);
+#ifdef WII_HAVE_GXTOGX2
+         /* What a Wii U shows while no new frame comes. */
+         printf(" shows=%s", wii_gpu_owns_xfb(&gpu, picture.top) ? "gx" : "xfb");
+#endif
       }
       printf("\n");
       printf("dsp: crc=%08X lists=%u voices=%u outputs=%u unknown=%u peak=%u\n",
@@ -1330,10 +1367,13 @@ main(int argc, char **argv)
 
    if (sd && sd_root) {
       wii_sd_sync_stats stats;
+      if (have_rules) {
+         wii_sd_set_change_fn(sd, print_sd_change, NULL);
+      }
       const bool synced = wii_sd_sync(sd, &stats);
-      printf("sd: %s written=%u dirs=%u removed=%u failures=%u\n",
+      printf("sd: %s written=%u dirs=%u removed=%u failures=%u rejected=%u kept=%u\n",
              synced ? "synced" : "sync failed", stats.files_written, stats.dirs_created,
-             stats.removed, stats.failures);
+             stats.removed, stats.failures, stats.rejected, stats.kept);
    }
    wii_sd_close(sd);
    wii_di_close(&di);

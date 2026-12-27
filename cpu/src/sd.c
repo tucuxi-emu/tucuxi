@@ -95,6 +95,10 @@ struct wii_sd
    uint8_t **pages;
    uint32_t page_count;
    uint32_t page_capacity;
+
+   wii_sd_rules *rules; /* NULL allows everything */
+   wii_sd_change_fn change;
+   void *change_ctx;
 };
 
 /* ---- Little-endian helpers ---------------------------------------------- */
@@ -138,6 +142,54 @@ dup_string(const char *s)
    return copy;
 }
 
+/* ---- Rules --------------------------------------------------------------- */
+
+static wii_sd_access
+access_to(const wii_sd *sd, const char *rel)
+{
+   return sd->rules ? wii_sd_rules_access(sd->rules, rel) : WII_SD_READ_WRITE;
+}
+
+static bool
+visible(const wii_sd *sd, const char *rel, bool dir)
+{
+   if (!sd->rules) {
+      return true;
+   }
+   return dir ? wii_sd_rules_shows_dir(sd->rules, rel)
+              : (wii_sd_rules_access(sd->rules, rel) & WII_SD_READ) != 0;
+}
+
+const char *
+wii_sd_change_name(wii_sd_change change)
+{
+   switch (change) {
+   case WII_SD_WROTE:
+      return "wrote";
+   case WII_SD_MADE_DIR:
+      return "made-folder";
+   case WII_SD_REMOVED:
+      return "removed";
+   case WII_SD_REJECTED:
+      return "rejected";
+   case WII_SD_REJECTED_REMOVAL:
+      return "rejected-removal";
+   case WII_SD_KEPT:
+      return "kept";
+   case WII_SD_FAILED:
+   default:
+      return "failed";
+   }
+}
+
+static void
+report(const wii_sd *sd, wii_sd_change change, const char *rel)
+{
+   if (sd->change) {
+      sd->change(sd->change_ctx, change, rel);
+   }
+}
+
 /* ---- Folder walk ------------------------------------------------------- */
 
 static uint32_t
@@ -168,25 +220,32 @@ add_node(wii_sd *sd, const char *rel, uint32_t parent, bool dir, uint32_t size)
    return sd->node_count++;
 }
 
+typedef struct name_entry
+{
+   char *name;
+   uint32_t size;
+   wii_nand_host_kind kind;
+} name_entry;
+
 typedef struct name_list
 {
-   char **names;
+   name_entry *names;
    uint32_t count;
    uint32_t capacity;
    bool failed;
 } name_list;
 
 static bool
-collect_name(void *ctx, const char *name)
+collect_name(void *ctx, const char *name, wii_nand_host_kind kind, uint32_t size)
 {
    name_list *list = ctx;
-   if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+   if ((kind != WII_NAND_HOST_FILE && kind != WII_NAND_HOST_DIR) ||
        strlen(name) > NAME_MAX_BYTES) {
       return true;
    }
    if (list->count == list->capacity) {
       const uint32_t capacity = list->capacity ? list->capacity * 2u : 16u;
-      char **names = realloc(list->names, capacity * sizeof(*names));
+      name_entry *names = realloc(list->names, capacity * sizeof(*names));
       if (!names) {
          list->failed = true;
          return false;
@@ -194,8 +253,11 @@ collect_name(void *ctx, const char *name)
       list->names = names;
       list->capacity = capacity;
    }
-   list->names[list->count] = dup_string(name);
-   if (!list->names[list->count]) {
+   name_entry *entry = &list->names[list->count];
+   entry->kind = kind;
+   entry->size = size;
+   entry->name = dup_string(name);
+   if (!entry->name) {
       list->failed = true;
       return false;
    }
@@ -206,7 +268,7 @@ collect_name(void *ctx, const char *name)
 static int
 compare_names(const void *a, const void *b)
 {
-   return strcmp(*(char *const *) a, *(char *const *) b);
+   return strcmp(((const name_entry *) a)->name, ((const name_entry *) b)->name);
 }
 
 static bool
@@ -235,27 +297,22 @@ walk(wii_sd *sd, uint32_t dir, unsigned depth)
    if (depth > MAX_DEPTH || !host_path(sd, sd->nodes[dir].rel, host, sizeof(host))) {
       return true;
    }
-   if (!wii_nand_host_list(host, collect_name, &list) && list.failed) {
-      return false;
-   }
+   (void) wii_nand_host_list_stat(host, collect_name, &list);
    if (list.count) {
       qsort(list.names, list.count, sizeof(*list.names), compare_names);
    }
 
-   bool ok = true;
+   bool ok = !list.failed;
    uint32_t last = NONE;
    for (uint32_t i = 0; i < list.count && ok; i++) {
+      const name_entry *entry = &list.names[i];
       char child_host[PATH_MAX_BYTES];
-      uint32_t size = 0;
-      if (!join(rel, sizeof(rel), sd->nodes[dir].rel, list.names[i]) ||
-          !host_path(sd, rel, child_host, sizeof(child_host))) {
+      if (!join(rel, sizeof(rel), sd->nodes[dir].rel, entry->name) ||
+          !host_path(sd, rel, child_host, sizeof(child_host)) ||
+          !visible(sd, rel, entry->kind == WII_NAND_HOST_DIR)) {
          continue;
       }
-      const wii_nand_host_kind kind = wii_nand_host_stat(child_host, &size);
-      if (kind != WII_NAND_HOST_FILE && kind != WII_NAND_HOST_DIR) {
-         continue;
-      }
-      const uint32_t child = add_node(sd, rel, dir, kind == WII_NAND_HOST_DIR, size);
+      const uint32_t child = add_node(sd, rel, dir, entry->kind == WII_NAND_HOST_DIR, entry->size);
       if (child == NONE) {
          ok = false;
          break;
@@ -268,7 +325,7 @@ walk(wii_sd *sd, uint32_t dir, unsigned depth)
       last = child;
    }
    for (uint32_t i = 0; i < list.count; i++) {
-      free(list.names[i]);
+      free(list.names[i].name);
    }
    free(list.names);
 
@@ -646,9 +703,32 @@ layout(wii_sd *sd)
 wii_sd *
 wii_sd_open(const char *root)
 {
+   return wii_sd_open_rules(root, NULL);
+}
+
+void
+wii_sd_set_change_fn(wii_sd *sd, wii_sd_change_fn fn, void *ctx)
+{
+   if (sd) {
+      sd->change = fn;
+      sd->change_ctx = ctx;
+   }
+}
+
+wii_sd *
+wii_sd_open_rules(const char *root, const wii_sd_rules *rules)
+{
    wii_sd *sd = calloc(1, sizeof(*sd));
    if (!sd) {
       return NULL;
+   }
+   if (rules) {
+      sd->rules = malloc(sizeof(*sd->rules));
+      if (!sd->rules) {
+         free(sd);
+         return NULL;
+      }
+      *sd->rules = *rules;
    }
    for (unsigned i = 0; i < FILE_CACHE; i++) {
       sd->cache[i].node = NONE;
@@ -703,6 +783,7 @@ wii_sd_close(wii_sd *sd)
    free(sd->by_path);
    free(sd->fat);
    free(sd->root);
+   free(sd->rules);
    free(sd);
 }
 
@@ -1080,7 +1161,9 @@ chain_length(const sd_sync *sync, uint32_t first, uint32_t limit)
 }
 
 /* True if the file still has exactly the clusters and bytes it was built
- * with: same size, same run of clusters, and none of them written. */
+ * with: same size, same run of clusters, and nothing else written to them. A
+ * FAT driver writes back whole cache pages, so a file beside a new one can
+ * have been written with what it already held. */
 static bool
 file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_t size)
 {
@@ -1093,7 +1176,7 @@ file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_
    if (node->first != first) {
       return false;
    }
-   const wii_sd *sd = sync->sd;
+   wii_sd *sd = sync->sd;
    for (uint32_t c = 0; c < node->clusters; c++) {
       const uint32_t expect = c + 1u < node->clusters ? first + c + 1u : FAT_EOC;
       const uint32_t value = sync->fat[first + c] & FAT_MASK;
@@ -1102,9 +1185,15 @@ file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_
       }
    }
    const uint32_t start = cluster_sector(sd, first);
-   for (uint32_t s = 0; s < node->clusters * SPC; s++) {
-      if (overlay_find(sd, start + s)) {
-         return false;
+   for (uint32_t s = 0; (uint64_t) s * SECTOR < size; s++) {
+      const uint8_t *written = overlay_find(sd, start + s);
+      if (written) {
+         uint8_t original[SECTOR];
+         const uint32_t left = size - s * SECTOR;
+         base_sector(sd, start + s, original);
+         if (memcmp(written, original, left < SECTOR ? left : SECTOR) != 0) {
+            return false;
+         }
       }
    }
    return true;
@@ -1235,6 +1324,34 @@ safe_name(const char *name)
 }
 
 static void
+reject(sd_sync *sync, const char *rel)
+{
+   sync->stats.rejected++;
+   report(sync->sd, WII_SD_REJECTED, rel);
+}
+
+static void
+fail(sd_sync *sync, const char *rel)
+{
+   sync->stats.failures++;
+   report(sync->sd, WII_SD_FAILED, rel);
+}
+
+/* True if the guest may save the new or changed file @p rel. Where it cannot
+ * read, a file it cannot see must not be replaced. */
+static bool
+may_write(const sd_sync *sync, const char *rel)
+{
+   const wii_sd_access access = access_to(sync->sd, rel);
+   char host[PATH_MAX_BYTES];
+   if (!(access & WII_SD_WRITE)) {
+      return false;
+   }
+   return (access & WII_SD_READ) || !host_path(sync->sd, rel, host, sizeof(host)) ||
+          wii_nand_host_stat(host, NULL) == WII_NAND_HOST_MISSING;
+}
+
+static void
 sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
 {
    wii_sd *sd = sync->sd;
@@ -1317,11 +1434,16 @@ sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
       if (e[11] & ATTR_DIR) {
          char host[PATH_MAX_BYTES];
          if (!orig || !orig->dir) {
+            if (!(access_to(sd, child) & WII_SD_WRITE)) {
+               reject(sync, child);
+               continue;
+            }
             if (host_path(sd, child, host, sizeof(host)) && wii_nand_host_mkdir(host)) {
                sync->stats.dirs_created++;
+               report(sd, WII_SD_MADE_DIR, child);
             } else if (!(host_path(sd, child, host, sizeof(host)) &&
                          wii_nand_host_stat(host, NULL) == WII_NAND_HOST_DIR)) {
-               sync->stats.failures++;
+               fail(sync, child);
                continue;
             }
          }
@@ -1338,13 +1460,21 @@ sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
          orig->seen = true;
          continue;
       }
+      if (!may_write(sync, child)) {
+         reject(sync, child);
+         if (orig) {
+            orig->seen = true;
+         }
+         continue;
+      }
       if (export_file(sync, child, cluster, size)) {
          sync->stats.files_written++;
+         report(sd, WII_SD_WROTE, child);
          if (orig && !orig->dir) {
             orig->seen = true; /* replaced, not removed */
          }
       } else {
-         sync->stats.failures++;
+         fail(sync, child);
       }
    }
    free(data);
@@ -1388,11 +1518,23 @@ wii_sd_sync(wii_sd *sd, wii_sd_sync_stats *stats)
    const uint32_t root_cluster = get32(boot + 44);
    sync_dir(&sync, valid_cluster(sd, root_cluster) ? root_cluster : ROOT_CLUSTER, "", 0);
 
-   /* Remove what the guest deleted, children before their directories. */
+   /* Remove what the guest deleted, children before their directories; not
+    * if a write was rejected, which may have been its only other copy. */
+   const bool hold = sync.stats.rejected > 0;
    for (uint32_t i = sd->node_count; i-- > 1u;) {
       const sd_node *node = &sd->nodes[i];
       char host[PATH_MAX_BYTES];
       if (node->seen || !host_path(sd, node->rel, host, sizeof(host))) {
+         continue;
+      }
+      if (!(access_to(sd, node->rel) & WII_SD_WRITE)) {
+         sync.stats.rejected++;
+         report(sd, WII_SD_REJECTED_REMOVAL, node->rel);
+         continue;
+      }
+      if (hold) {
+         sync.stats.kept++;
+         report(sd, WII_SD_KEPT, node->rel);
          continue;
       }
       /* Opened for reading while the guest ran; Windows-like hosts and the
@@ -1406,8 +1548,9 @@ wii_sd_sync(wii_sd *sd, wii_sd_sync_stats *stats)
       }
       if (node->dir ? wii_nand_host_rmdir(host) : wii_nand_host_remove(host)) {
          sync.stats.removed++;
+         report(sd, WII_SD_REMOVED, node->rel);
       } else {
-         sync.stats.failures++;
+         fail(&sync, node->rel);
       }
    }
 

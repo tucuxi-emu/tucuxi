@@ -357,3 +357,74 @@ WII_TEST(supervisor_twi_compares_with_a_signed_value)
    WII_CHECK(traps(TWI(16, 0u), 0x80000000u, 0u) && !traps(TWI(16, 0u), 1u, 0u));
    WII_CHECK(traps(TWI(31, 0u), 0u, 0u));
 }
+
+/* Run one instruction with MSR[FP] clear; true if it took the exception. */
+static bool
+fp_unavailable(uint32_t instruction)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+   put32(&fixture, 0x80003100u, instruction);
+   put32(&fixture, 0x80008000u, 0x3F800000u);
+   fixture.cpu.gpr[4] = 0x80008000u;
+   fixture.cpu.fpr[1] = 5.0;
+   fixture.cpu.fpr[2] = 7.0;
+   fixture.cpu.msr = WII_MSR_EE | WII_MSR_RI;
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   const bool taken = fixture.cpu.pc == 0x80000800u;
+   if (taken) {
+      WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
+      WII_CHECK_U32(fixture.cpu.srr1, WII_MSR_EE | WII_MSR_RI);
+      WII_CHECK_U32(fixture.cpu.msr, 0u);
+      WII_CHECK(fixture.cpu.fpr[1] == 5.0 && fixture.cpu.gpr[4] == 0x80008000u);
+   } else {
+      WII_CHECK_U32(fixture.cpu.pc, 0x80003104u);
+   }
+   fixture_free(&fixture);
+   return taken;
+}
+
+/* libogc and the SDK leave MSR[FP] clear after a thread switch and load the
+ * thread's FPRs in this exception; without it the threads share them. */
+WII_TEST(supervisor_fp_instructions_need_msr_fp)
+{
+   static const uint32_t fp[] = {
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xCC240008u, /* lfdu f1, 8(r4) */
+      0xD0240000u, /* stfs f1, 0(r4) */
+      0xDC240008u, /* stfdu f1, 8(r4) */
+      0x7C20242Eu, /* lfsx f1, 0, r4 */
+      0x7C202FAEu, /* stfiwx f1, 0, r5 */
+      0xE0240000u, /* psq_l f1, 0(r4), 0, qr0 */
+      0xF0240000u, /* psq_st f1, 0(r4), 0, qr0 */
+      0xEC21102Au, /* fadds f1, f1, f2 */
+      0xFC201090u, /* fmr f1, f2 */
+      0xFC011000u, /* fcmpu cr0, f1, f2 */
+      0xFC20048Eu, /* mffs f1 */
+      0x1021102Au, /* ps_add f1, f1, f2 */
+   };
+   for (size_t i = 0; i < WII_ARRAY_SIZE(fp); i++) {
+      WII_CHECK(fp_unavailable(fp[i]));
+   }
+   WII_CHECK(!fp_unavailable(0x80640000u)); /* lwz r3, 0(r4) */
+   WII_CHECK(!fp_unavailable(0x7C60212Eu)); /* stwx r3, 0, r4 */
+   WII_CHECK(!fp_unavailable(0x100027ECu)); /* dcbz_l 0, r4: no FPR */
+}
+
+/* An exception turns floating point off, and rfi brings it back. */
+WII_TEST(supervisor_exception_disables_floating_point)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+   WII_CHECK((fixture.cpu.msr & WII_MSR_FP) != 0); /* a program starts with it */
+   fixture.cpu.msr = 0x0000F932u; /* EE FP ME FE0 FE1 IR DR RI, and PR */
+   put32(&fixture, 0x80003100u, 0x44000002u); /* sc */
+   put32(&fixture, 0x80000C00u, 0x4C000064u); /* rfi */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80000C00u);
+   WII_CHECK_U32(fixture.cpu.srr1, 0x0000F932u);
+   WII_CHECK_U32(fixture.cpu.msr & 0x0000F900u, 0x00001000u); /* only ME stays */
+   WII_CHECK(wii_cpu_step(&fixture.cpu) == WII_HALT_NONE);
+   WII_CHECK_U32(fixture.cpu.msr, 0x0000F932u);
+   fixture_free(&fixture);
+}

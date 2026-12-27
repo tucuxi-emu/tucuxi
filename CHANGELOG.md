@@ -35,6 +35,12 @@ semantic versioning.
   alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
 - Fog, and depth taken from a texture (features 12 and 13 of the
   [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
+- `sd:/vm_start.log` records each step of starting and closing the VM with its
+  time, so that a hang there can be found.
+- [Permissions](docs/configuration.md#permissions-on-the-wiis-sd-card) for the
+  Wii's SD card: a program sees its own folder in `apps` and everything outside
+  `apps`, and `sd:/wiiu/vm/permissions.yaml` can change that for each program.
+  `sd:/sd_changes.txt` lists what a run changed and what was rejected.
 - A small file manager for the Wii's SD card, `tools/wiiprogs/file_manager`: it
   copies, moves, renames and deletes, and makes folders. It stands in until one of
   the larger Wii file managers runs (issue #133). The release package holds it.
@@ -58,6 +64,21 @@ semantic versioning.
   holds. SuperTux Wii crashed at the first one; it now reaches its title screen.
 - Copies of the picture that reach past its edge are made instead of refused.
   Neverball masks its shiny floors with them.
+- Programs whose threads both use floating point no longer mix up their numbers:
+  an instruction that needs floating point while it is off now takes the
+  exception that loads the thread's registers. Neverball's ball vanished when its
+  music changed the ball's rotation.
+- Programs start much sooner on a Wii U when the Wii's SD card holds many files:
+  the VM no longer looks up every file by its path (22 seconds for 2,800 files; now 1.4).
+- Closing the VM with HOME while it is still starting no longer starts the shader
+  compiler first, which could hang the console.
+- A file that a program did not change is no longer written to the SD card again
+  when the program saves another file next to it (Neverball: a 5 MB font).
+- A program that uses draw sync no longer stops drawing for good on a Wii U:
+  acknowledging one graphics interrupt also dropped the other (SuperTux Wii
+  stopped after two pictures).
+- The last picture stays on the screen of a Wii U while a program loads,
+  instead of turning black after four retraces.
 
 ### Changed
 

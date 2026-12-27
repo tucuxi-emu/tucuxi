@@ -193,11 +193,11 @@ typedef struct wii_recomp_emitter
     *  every entry, or zero for none. Set after @ref wii_recomp_emitter_init. */
    uint32_t run_counter;
    /** Branches to patch to the epilogue: helper failures and block exits. */
-   size_t exit_fixups[WII_RECOMP_MAX_BLOCK + 2u * WII_RECOMP_MAX_EXITS];
+   size_t exit_fixups[WII_RECOMP_MAX_BLOCK + 1u + 2u * WII_RECOMP_MAX_EXITS];
    /** Number of entries in ::exit_fixups. */
    unsigned exit_fixup_count;
    /** Inline accesses whose helper call is still to be emitted. */
-   wii_recomp_slow_path slow[WII_RECOMP_MAX_BLOCK];
+   wii_recomp_slow_path slow[WII_RECOMP_MAX_BLOCK + 1u]; /* and MSR[FP] */
    /** Number of entries in ::slow. */
    unsigned slow_count;
    /** While emitting: the host FPSCR holds the guest's. */

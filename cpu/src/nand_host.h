@@ -70,3 +70,22 @@ typedef bool (*wii_nand_host_entry_fn)(void *ctx, const char *name);
  */
 bool
 wii_nand_host_list(const char *path, wii_nand_host_entry_fn fn, void *ctx);
+
+/**
+ * @brief As wii_nand_host_entry_fn, with what wii_nand_host_stat() would say.
+ *
+ * @return false to stop the listing early.
+ */
+typedef bool (*wii_nand_host_stat_fn)(void *ctx, const char *name, wii_nand_host_kind kind,
+                                      uint32_t size);
+
+/**
+ * @brief List a directory with each entry's kind and size.
+ *
+ * On the Wii U a lookup by path takes about 8 ms and the listing already
+ * holds the answer, so this is much faster there than a stat of each entry.
+ *
+ * @return false if the directory could not be opened.
+ */
+bool
+wii_nand_host_list_stat(const char *path, wii_nand_host_stat_fn fn, void *ctx);
