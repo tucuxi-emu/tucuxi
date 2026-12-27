@@ -28,14 +28,14 @@ formats, which are drawn with 8 bits (feature 15).
 | 2 | Colour from a register instead of the vertex | Done | Drawn; `gx_light` showed the expected picture (2026-12-26) | Neverball |
 | 3 | Lighting: 8 lights, ambient, falloff, spotlights | Done | Lit per vertex; as above | Neverball |
 | 4 | Second colour channel | Done | As above | Neverball |
-| 5 | Line and point sizes | Written | Drawn with their size; not checked on a Wii U yet (`gx_scissor`). A texture on a wide line or a point is not spread over it | Neverball |
+| 5 | Line and point sizes | Done | Drawn with their size; `gx_scissor` showed the expected picture (2026-12-26). A texture on a wide line or a point is not spread over it | Neverball |
 | | **Textures** | | | |
 | 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |
 | 7 | LOD bias and anisotropic filtering | Missing | Ignored | - |
 | 8 | Texture coordinates from lights and colours (emboss, toon shading) | Missing | A constant | - |
 | 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |
 | | **Pixels** | | | |
-| 10 | Scissor box and offset | Written | Cut off and moved; not checked on a Wii U yet (`gx_scissor`) | 240p Test Suite, Wii-Tac-Toe |
+| 10 | Scissor box and offset | Done | Cut off and moved; as feature 5 | 240p Test Suite, Wii-Tac-Toe |
 | 11 | Logic operations | Missing | Drawn without blending | - |
 | 12 | Fog | Missing | Ignored | - |
 | 13 | Depth from a texture (Z textures) | Missing | Ignored | Neverball |
@@ -51,12 +51,12 @@ formats, which are drawn with 8 bits (feature 15).
 ## Order of work
 
 1. **Culling** (1). Done.
-2. **Colour and lighting** (2, 3, 4): done. Then **sizes** (5). These change the
+2. **Colour and lighting** (2, 3, 4): done, and **sizes** (5) too. These change the
    code that handles every vertex, which is also the largest
    [slow spot for 3D](performance.md#3d-shapes): do the direct vertex loops
    and the once-per-draw matrices in the same work. ClassiCube needs that
    most.
-3. **Scissor** (10) and **mipmaps** (6).
+3. **Scissor** (10): done. Then **mipmaps** (6).
 4. **Copies** (16, 17, 18), with the
    [texture slow spots](performance.md#textures).
 5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was
