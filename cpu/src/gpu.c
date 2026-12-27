@@ -105,6 +105,20 @@ raise_pe(wii_gpu *gpu, uint16_t pending, uint16_t enable, uint32_t cause)
    }
 }
 
+/* An interrupt's PI line is up while it is pending and enabled. */
+static void
+update_pe_line(wii_gpu *gpu, uint16_t pending, uint16_t enable, uint32_t cause)
+{
+   if (!gpu->irq) {
+      return;
+   }
+   if ((gpu->pe_pending & pending) && (gpu->pe_control & enable)) {
+      wii_irq_raise(gpu->irq, cause);
+   } else {
+      wii_irq_clear(gpu->irq, cause);
+   }
+}
+
 /* Count an event for the guest's thread; only the worker writes these. */
 static void
 publish_event(uint32_t *events)
@@ -503,22 +517,15 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       }
       if (address == WII_PE_INTERRUPT_STATUS && size == 2) {
          if (write) {
+            /* Writing a pending bit acknowledges it. */
             gpu->pe_control = (uint16_t) (*value & PE_ENABLE_MASK);
-            /* Pending bits are write-one-to-clear and drop the PI line. */
-            if (*value & PE_TOKEN_PENDING) {
-               gpu->pe_pending &= (uint16_t) ~PE_TOKEN_PENDING;
-               if (gpu->irq) {
-                  wii_irq_clear(gpu->irq, WII_GPU_PI_PE_TOKEN);
-               }
-            }
-            if (*value & PE_FINISH_PENDING) {
-               gpu->pe_pending &= (uint16_t) ~PE_FINISH_PENDING;
-               if (gpu->irq) {
-                  wii_irq_clear(gpu->irq, WII_GPU_PI_PE_FINISH);
-               }
-            }
+            gpu->pe_pending &= (uint16_t) ~(*value & (PE_TOKEN_PENDING | PE_FINISH_PENDING));
+            update_pe_line(gpu, PE_TOKEN_PENDING, PE_TOKEN_ENABLE, WII_GPU_PI_PE_TOKEN);
+            update_pe_line(gpu, PE_FINISH_PENDING, PE_FINISH_ENABLE, WII_GPU_PI_PE_FINISH);
          } else {
-            *value = gpu->pe_control | gpu->pe_pending;
+            /* The pending bits are write only: a handler that writes back what
+             * it read must not acknowledge the other interrupt too. */
+            *value = gpu->pe_control;
          }
          return true;
       }

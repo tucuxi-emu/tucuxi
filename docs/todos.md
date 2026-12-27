@@ -53,6 +53,9 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [x] Check a program that culls, such as Neverball, on a Wii U.
 - [ ] Try SuperTux Wii on a Wii U. On the host VM it now reaches its title screen.
+      On a Wii U it stopped after two pictures (2026-12-27), a lost PE finish
+      interrupt; fixed, to be tried again. The ASCII Odyssey hang may be the
+      same fault: recheck it.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
       SD card.

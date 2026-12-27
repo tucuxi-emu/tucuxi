@@ -54,7 +54,7 @@
 #define WII_PE_BASE 0xCC001000u
 #define WII_PE_SIZE 0x100u
 /** PE interrupt status/control: 0 token enable, 1 finish enable,
- *  2 token pending, 3 finish pending (write 1 to acknowledge). */
+ *  2 token and 3 finish: write 1 to acknowledge, always read as 0. */
 #define WII_PE_INTERRUPT_STATUS 0xCC00100Au
 /** PE draw sync token (16 bits). */
 #define WII_PE_TOKEN 0xCC00100Eu
