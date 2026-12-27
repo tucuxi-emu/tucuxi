@@ -410,7 +410,7 @@ gx_texture_decode_level(unsigned format,
              (bx + 1u) * block_width <= level_width) {
             decode_whole_block(format, block, tlut,
                                rgba + ((size_t) by * block_height * level_width +
-                                       bx * block_width) * 4u,
+                                       (size_t) bx * block_width) * 4u,
                                (size_t) level_width * 4u);
             continue;
          }
