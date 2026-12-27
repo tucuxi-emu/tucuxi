@@ -29,7 +29,7 @@ WII_TEST(profile_reports_shares_and_groups_operations)
    add(WII_PROFILE_MEMORY, 0xCC008000u, 15);
    add(WII_PROFILE_DISPATCH, 0x12345678u, 4);
    add(99u, 0, 1);
-   wii_profile_end_window(&s_profile, 20000000u, 30375000u, 1000000u);
+   wii_profile_end_window(&s_profile, 20000000u, 30375000u, 1000000u, 25u, 70000u);
 
    const size_t used = wii_profile_report(&s_profile, 8, text, sizeof(text));
    WII_CHECK(used == strlen(text));
@@ -39,7 +39,7 @@ WII_TEST(profile_reports_shares_and_groups_operations)
    WII_CHECK(strstr(text, "profile_helper ps_mul=30.00%\n") != NULL);
    WII_CHECK(strstr(text, "profile_memory CC008000=15.00%\n") != NULL);
    WII_CHECK(strstr(text, "profile_native 80003100=40.00% 80004000=10.00%\n") != NULL);
-   WII_CHECK(strstr(text, "window at_s=0 speed=50% mips=20.0 other=1.0%") != NULL);
+   WII_CHECK(strstr(text, "window at_s=0 ms=1000 frames=25 vertices=70000 speed=50% mips=20.0 other=1.0%") != NULL);
 }
 
 WII_TEST(profile_keeps_equal_counts_apart_and_windows_in_order)
@@ -49,14 +49,14 @@ WII_TEST(profile_keeps_equal_counts_apart_and_windows_in_order)
    wii_profile_init(&s_profile);
    add(WII_PROFILE_NATIVE, 0x80003100u, 5);
    add(WII_PROFILE_NATIVE, 0x80003200u, 5);
-   wii_profile_end_window(&s_profile, 0, 0, 10000000u);
+   wii_profile_end_window(&s_profile, 0, 0, 10000000u, 0, 0);
    add(WII_PROFILE_WAIT, 0, 10);
-   wii_profile_end_window(&s_profile, 0, 0, 10000000u);
+   wii_profile_end_window(&s_profile, 0, 0, 10000000u, 0, 0);
    (void) wii_profile_report(&s_profile, 8, text, sizeof(text));
    WII_CHECK(strstr(text, "80003100=25.00%") != NULL);
    WII_CHECK(strstr(text, "80003200=25.00%") != NULL);
-   WII_CHECK(strstr(text, "window at_s=0 speed=0% mips=0.0 native=100.0%\n") != NULL);
-   WII_CHECK(strstr(text, "window at_s=10 speed=0% mips=0.0 wait=100.0%\n") != NULL);
+   WII_CHECK(strstr(text, "window at_s=0 ms=10000 frames=0 vertices=0 speed=0% mips=0.0 native=100.0%\n") != NULL);
+   WII_CHECK(strstr(text, "window at_s=10 ms=10000 frames=0 vertices=0 speed=0% mips=0.0 wait=100.0%\n") != NULL);
 }
 
 WII_TEST(profile_survives_many_details_and_a_small_buffer)
@@ -70,7 +70,7 @@ WII_TEST(profile_survives_many_details_and_a_small_buffer)
    WII_CHECK_U32(s_profile.samples[WII_PROFILE_NATIVE], 40000u);
    WII_CHECK(s_profile.dropped >= 40000u - WII_PROFILE_SLOTS);
    for (unsigned i = 0; i < WII_PROFILE_WINDOWS + 5u; i++) {
-      wii_profile_end_window(&s_profile, 0, 0, 1);
+      wii_profile_end_window(&s_profile, 0, 0, 1, 0, 0);
    }
    WII_CHECK_U32(s_profile.window_count, WII_PROFILE_WINDOWS);
    const size_t used = wii_profile_report(&s_profile, 8, text, sizeof(text));

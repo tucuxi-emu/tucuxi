@@ -72,11 +72,14 @@ wii_profile_add(wii_profile *profile, uint32_t phase, uint32_t detail)
 
 void
 wii_profile_end_window(wii_profile *profile, uint32_t instructions,
-                       uint32_t ticks, uint32_t wall_us)
+                       uint32_t ticks, uint32_t wall_us, uint32_t frames,
+                       uint32_t vertices)
 {
    profile->current.instructions = instructions;
    profile->current.ticks = ticks;
    profile->current.wall_us = wall_us;
+   profile->current.frames = frames;
+   profile->current.vertices = vertices;
    if (profile->window_count < WII_PROFILE_WINDOWS) {
       profile->windows[profile->window_count++] = profile->current;
    }
@@ -182,8 +185,10 @@ wii_profile_report(const wii_profile *profile, unsigned top, char *out,
       const unsigned mips = (unsigned) (window->instructions * 10ull / us);
 
       start_s = (uint32_t) (start_us / 1000000u);
-      used = append(out, size, used, "window at_s=%u speed=%u%% mips=%u.%u",
-                    (unsigned) start_s, speed, mips / 10u, mips % 10u);
+      used = append(out, size, used, "window at_s=%u ms=%u frames=%u vertices=%u speed=%u%% mips=%u.%u",
+                    (unsigned) start_s, (unsigned) (window->wall_us / 1000u),
+                    (unsigned) window->frames, (unsigned) window->vertices, speed, mips / 10u,
+                    mips % 10u);
       used = append_shares(out, size, used, window->samples);
       start_us += window->wall_us;
    }

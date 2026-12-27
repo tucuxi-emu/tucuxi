@@ -26,12 +26,20 @@
 /** @brief Seconds in each window of the report. */
 #define VM_PROFILER_WINDOW_SECONDS 10u
 
+/** @brief Counters other threads keep, read for each window; any may be NULL. */
+typedef struct vm_profiler_counters
+{
+   const volatile uint32_t *drawing;  /**< Nonzero while drawing. */
+   const volatile uint32_t *frames;   /**< Pictures the guest completed. */
+   const volatile uint32_t *vertices; /**< Vertices it drew. */
+} vm_profiler_counters;
+
 /** @brief The sampler and what it counted. Large: give it static storage. */
 typedef struct vm_profiler
 {
    OSThread thread;                  /**< The sampling thread. */
    const wii_cpu *cpu;               /**< Guest CPU; not owned. */
-   const volatile uint32_t *drawing; /**< Nonzero while drawing, or NULL. */
+   vm_profiler_counters counters;    /**< Not owned. */
    uint32_t stop;                    /**< Asks the thread to end (atomic). */
    bool started;                     /**< The thread exists. */
    wii_profile profile;              /**< The samples. */
@@ -43,7 +51,7 @@ typedef struct vm_profiler
  *
  * @param profiler Storage; must not move until vm_profiler_stop().
  * @param cpu      Guest CPU; must outlive the sampling.
- * @param drawing  The presenting thread's flag, or NULL.
+ * @param counters Counters; must outlive the sampling.
  * @param core     Core to sample from; not the guest's.
  * @param priority Thread priority.
  *
@@ -51,7 +59,7 @@ typedef struct vm_profiler
  */
 bool
 vm_profiler_start(vm_profiler *profiler, const wii_cpu *cpu,
-                  const volatile uint32_t *drawing, unsigned core, int priority);
+                  const vm_profiler_counters *counters, unsigned core, int priority);
 
 /** @brief Stop sampling and wait for the thread. Safe if it never started. */
 void

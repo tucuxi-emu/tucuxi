@@ -18,7 +18,7 @@
  *    vm_machine_load_dol(&machine, path, &entry, error, sizeof(error));
  *    vm_machine_start(&machine, entry);
  *    wii_cpu_run(&machine.cpu, steps);
- *    vm_machine_destroy(&machine);
+ *    vm_machine_destroy(&machine, NULL);
  * }
  * @endcode
  */
@@ -70,6 +70,8 @@ typedef struct vm_machine
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
    wii_sd *sd;            /**< Guest SD card, or NULL (vm_machine_attach_sd_card()). */
    wii_image_info image;  /**< Layout of the last image vm_machine_load_dol() loaded. */
+   uint32_t image_size;   /**< Bytes in its file. */
+   uint32_t image_crc32;  /**< CRC-32 of its file. */
    wii_cpu cpu;           /**< The guest CPU, valid after vm_machine_start(). */
    unsigned poll_counter; /**< Ticks since start; WPAD is polled every 256. */
    vm_codegen codegen;    /**< Codegen area, valid once the recompiler is enabled. */
@@ -216,9 +218,11 @@ vm_machine_run(vm_machine *machine, uint32_t max_instructions);
  * failed machine.
  *
  * @param machine Machine to tear down; cleared afterwards.
+ * @param sync    Receives what was written back to the guest's SD card
+ *                folder, or NULL.
  */
 void
-vm_machine_destroy(vm_machine *machine);
+vm_machine_destroy(vm_machine *machine, wii_sd_sync_stats *sync);
 
 /**
  * @brief Tick, first half: poll the Wii Remotes every 256 ticks.

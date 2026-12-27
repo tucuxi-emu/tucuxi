@@ -63,7 +63,7 @@ wii_profile_enter_detail(wii_profile_mark *mark, wii_profile_phase phase,
 /** @brief Buckets for details; a power of two. */
 #define WII_PROFILE_SLOTS 16384u
 /** @brief Most time windows kept; later ones are counted in the totals only. */
-#define WII_PROFILE_WINDOWS 90u
+#define WII_PROFILE_WINDOWS 360u
 
 /** @brief Samples with one phase and detail. */
 typedef struct wii_profile_slot
@@ -81,6 +81,8 @@ typedef struct wii_profile_window
    uint32_t instructions;                /**< Guest instructions run. */
    uint32_t ticks;                       /**< Guest timebase ticks passed. */
    uint32_t wall_us;                     /**< Real time passed. */
+   uint32_t frames;                      /**< Pictures the guest completed. */
+   uint32_t vertices;                    /**< Vertices it drew. */
 } wii_profile_window;
 
 /** @brief A profile. Large: give it static storage. */
@@ -117,10 +119,13 @@ wii_profile_add(wii_profile *profile, uint32_t phase, uint32_t detail);
  * @param instructions Guest instructions run in the window.
  * @param ticks        Guest timebase ticks (60.75 MHz) that passed in it.
  * @param wall_us      Real time it took.
+ * @param frames       Pictures the guest completed in it.
+ * @param vertices     Vertices it drew.
  */
 void
 wii_profile_end_window(wii_profile *profile, uint32_t instructions,
-                       uint32_t ticks, uint32_t wall_us);
+                       uint32_t ticks, uint32_t wall_us, uint32_t frames,
+                       uint32_t vertices);
 
 /**
  * @brief Write the profile as text.

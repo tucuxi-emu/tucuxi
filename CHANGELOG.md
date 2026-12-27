@@ -15,6 +15,9 @@ semantic versioning.
 - Colour and lighting: a shape can take its colour from a register, up to
   eight lights shine on it, and the second colour channel works (features 2, 3
   and 4 of the [graphics list](docs/graphics.md)). `gx_light` tests them.
+- Tucuxi Dev keeps the reports of every run in a folder of its own, and
+  `tools/sessions.py` collects and compares them
+  ([how](docs/hardware-testing.md#sessions)).
 
 ### Fixed
 
