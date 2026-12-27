@@ -85,6 +85,9 @@ semantic versioning.
 - Drawing many textured or coloured vertices is faster: common formats take a
   direct path.
 - A finished frame is handed to the screen without copying it.
+- Textures are read again only where the program or a device wrote to memory, not
+  after every texture invalidate. That check took 41% of the time in Tetwiis, 50%
+  in Hexaswiiper and 66% in FCE Ultra RX on a Wii U.
 - Shapes without a size are left out. FCE Ultra RX draws each space as one, with a
   texture that looked 4 MB large.
 

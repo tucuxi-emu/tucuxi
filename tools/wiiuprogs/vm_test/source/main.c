@@ -644,7 +644,8 @@ bench_append_drawing(vm_display *display)
            "draw tev=%s vertex_shaders=%u/9 copy_shader=%u vertex_ms=%u tev_draws=%u fallback_draws=%u "
            "missing_textures=%u texture_failures=%u textures_ms=%llu "
            "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
-           "mips=%u evictions=%u efb_copies=%u efb_failed=%u efb_wait_ms=%u\n",
+           "mips=%u evictions=%u efb_copies=%u efb_failed=%u efb_wait_ms=%u "
+           "textures_compared=%u\n",
            s_bench.tev_ok ? "on" : "off",
            vertex_ok,
            s_compiler.copy != NULL,
@@ -663,7 +664,8 @@ bench_append_drawing(vm_display *display)
            r->texture_evictions,
            r->efb_copies,
            r->efb_copies_failed,
-           display->copy_wait_ms);
+           display->copy_wait_ms,
+           display->texture_cache.compared);
    fprintf(file,
            "phases first_tev_refresh=%u tv_us=%u@%u drc_us=%u@%u gpu_us=%u@%u "
            "finish_us=%u@%u\n",

@@ -53,12 +53,14 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
 
 Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
 
-- [ ] After `GX_InvalidateTexAll` every image in use is hashed in full once a
-      frame, on the guest's core: 28% of GRRLIB Examples, 8% of OpenHCL, 4% of
-      Doom. FCE Ultra RX's menu samples 6.4 MB a frame, and most of that time
-      is waiting for memory: 65 ms a frame on a Wii U, where reading ahead did
-      not help as it did on a computer. Do not read it at all: hash only what
-      the guest flushed from its cache (`dcbf`, `dcbst`) or a device wrote.
+- [x] **After `GX_InvalidateTexAll` every image in use was hashed in full** once a
+      frame, on the guest's core: 15 ms a frame in Tetwiis, 42 in Hexaswiiper, 98
+      in FCE Ultra RX. Now `dcbf`, `dcbst` and device writes note their 4 KiB page
+      (`wii_mem_note_write()`), and only images on a noted page are hashed. Plain
+      stores are not noted, so each image is still hashed at every 16th check, in
+      case a program does not flush. On the host FCE Ultra RX's menu went from
+      1.5 ms to 0.07 ms a frame. Not measured on a Wii U yet.
+      `WII_GX_TEXTURES=full` hashes them all, to compare how many are decoded.
 - [x] **A quad without a size** still had its texture read: FCE Ultra RX draws a
       space with a 0 x 0 texture, which the registers describe as 1024 x 1024
       (4 MB). Such shapes are left out (`has_no_size()`).

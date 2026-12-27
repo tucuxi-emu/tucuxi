@@ -230,6 +230,8 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->last_error = GX_VERTEX_OK;
    builder->memory_read = NULL;
    builder->memory_user = NULL;
+   builder->memory_epoch = NULL;
+   builder->memory_written = NULL;
    builder->tmem = NULL;
    builder->tlut_copies = 0;
    builder->tlut_failures = 0;
@@ -250,6 +252,16 @@ gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void
    if (builder) {
       builder->memory_read = read;
       builder->memory_user = user;
+   }
+}
+
+void
+gx_frame_builder_set_writes(gx_frame_builder *builder, gx_memory_epoch epoch,
+                            gx_memory_written written)
+{
+   if (builder) {
+      builder->memory_epoch = epoch;
+      builder->memory_written = written;
    }
 }
 

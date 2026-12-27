@@ -89,11 +89,24 @@ gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, 
 
 void
 gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
-                              uint32_t checked)
+                              uint32_t checked, uint32_t epoch)
 {
    if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
-      cache->entries[slot].contents = contents;
+      gx_texture_cache_entry *entry = &cache->entries[slot];
+      entry->contents = contents;
+      entry->checked = checked;
+      entry->epoch = epoch;
+      /* Images that arrive together are not all read again in one frame. */
+      entry->trusted = slot % (GX_TEXTURE_TRUSTED_CHECKS + 1u);
+   }
+}
+
+void
+gx_texture_cache_trust(gx_texture_cache *cache, uint32_t slot, uint32_t checked)
+{
+   if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
       cache->entries[slot].checked = checked;
+      cache->entries[slot].trusted++;
    }
 }
 

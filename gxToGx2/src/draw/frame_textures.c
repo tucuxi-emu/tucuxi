@@ -92,26 +92,35 @@ digest(const gx_frame_builder *builder, const gx_texture_map *map)
 }
 
 /* Whether the image in a slot still has the texels it was decoded from. They
- * are only read when the guest has invalidated TMEM since the last look. */
+ * are only read when the guest has invalidated TMEM since the last look, and
+ * then only if they may have been written, or were trusted for long enough. */
 static bool
 still_current(gx_texture_cache *cache, uint32_t slot, const gx_texture_map *map,
-              const gx_frame_builder *builder)
+              const gx_frame_builder *builder, uint32_t epoch)
 {
    const gx_texture_cache_entry *entry = gx_texture_cache_get(cache, slot);
    if (entry->checked == builder->texture_invalidates) {
       return true;
    }
+   if (builder->memory_written && entry->trusted < GX_TEXTURE_TRUSTED_CHECKS &&
+       !builder->memory_written(builder->memory_user, map->address, gx_texture_image_size(map),
+                                entry->epoch)) {
+      gx_texture_cache_trust(cache, slot, builder->texture_invalidates);
+      return true;
+   }
+   cache->compared++;
    if (digest(builder, map) != entry->contents) {
       return false;
    }
-   gx_texture_cache_set_contents(cache, slot, entry->contents, builder->texture_invalidates);
+   gx_texture_cache_set_contents(cache, slot, entry->contents, builder->texture_invalidates,
+                                 epoch);
    return true;
 }
 
 /* The index of a map's image, decoding it on first use. */
 static uint8_t
 texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_builder *builder,
-            uint8_t *pool, size_t pool_size, gx_texture_cache *cache)
+            uint8_t *pool, size_t pool_size, gx_texture_cache *cache, uint32_t epoch)
 {
    const uint8_t index = listed(out, map);
    if (index != GX_FRAME_NO_TEXTURE) {
@@ -130,7 +139,7 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
    }
    bool held = cache && gx_texture_image_of(map, &key) &&
                gx_texture_cache_lookup(cache, &key, &slot);
-   if (held && !still_current(cache, slot, map, builder)) {
+   if (held && !still_current(cache, slot, map, builder, epoch)) {
       gx_texture_cache_drop(cache, slot);
       cache->invalidated++;
       held = false;
@@ -165,7 +174,8 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
          if (cache && gx_texture_image_of(map, &key) &&
              gx_texture_cache_take(cache, &key, &slot)) {
             texture->cache_slot = (uint16_t) slot;
-            gx_texture_cache_set_contents(cache, slot, contents, builder->texture_invalidates);
+            gx_texture_cache_set_contents(cache, slot, contents, builder->texture_invalidates,
+                                          epoch);
          }
       }
    }
@@ -194,13 +204,17 @@ build(gx_frame_textures *out, const gx_frame *frame, const gx_frame_builder *bui
       /* Before the lookups: a draw may sample a copy made in its own frame. */
       gx_efb_textures_take(cache, frame, builder, out->copy_slot);
    }
+   /* Ended before any texel is read: a write from now on is a later one. */
+   const uint32_t epoch =
+      cache && builder->memory_epoch ? builder->memory_epoch(builder->memory_user) : 0u;
    const uint32_t states =
       frame->state_count > GX_FRAME_MAX_STATES ? GX_FRAME_MAX_STATES : frame->state_count;
    for (uint32_t s = 0; s < states; s++) {
       const gx_draw_state *state = &frame->states[s];
       for (unsigned m = 0; m < GX_TEXMAPS; m++) {
          if (state->texmaps & (1u << m)) {
-            out->index[s][m] = texture_for(out, &state->maps[m], builder, pool, pool_size, cache);
+            out->index[s][m] = texture_for(out, &state->maps[m], builder, pool, pool_size, cache,
+                                           epoch);
          }
       }
    }
