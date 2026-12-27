@@ -31,6 +31,10 @@ semantic versioning.
 - A frame can make 24 copies of the picture instead of 8.
 - The agent guide documents the Work & Claims project board: statuses, claiming,
   and the `gh` commands to keep it in sync (`AGENTS.md`).
+- Logic operations, a fixed destination alpha, and framebuffer formats without
+  alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
+- Fog, and depth taken from a texture (features 12 and 13 of the
+  [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
 
 ### Fixed
 
@@ -45,6 +49,8 @@ semantic versioning.
   kept, and one that does not fit no longer empties the place of another.
 - Textures drawn smaller than they are look smooth where the program asks for
   it; the filter bits were read in the wrong order, so they looked blocky.
+- Shapes that asked for both blending and a logic operation were drawn without
+  blending.
 
 ### Changed
 

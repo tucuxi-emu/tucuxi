@@ -392,6 +392,11 @@ fill_round_trip_frame(gx_frame *frame)
    gx_draw_state *state = &frame->states[0];
    state->scissor = (gx_scissor) { 300, 7, 340, 521 };
    state->sizes = (gx_sizes) { 12, 255 };
+   state->dst_alpha = (gx_dst_alpha) { true, 0x5A };
+   state->fog.range[5] = 0x123456;
+   state->fog.a = 0xABCDE;
+   state->fog.color = 0x102030;
+   state->z_texture = (gx_z_texture) { 2, 1, true, 0xFEDCBA };
    state->gen.texgens = 2;
    state->gen.tev_stages = 2;
    state->gen.cull_mode = 2;
@@ -486,6 +491,11 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(state->scissor.x == 300u && state->scissor.y == 7u);
    GX_CHECK(state->scissor.width == 340u && state->scissor.height == 521u);
    GX_CHECK(state->sizes.line == 12u && state->sizes.point == 255u);
+   GX_CHECK(state->dst_alpha.enable && state->dst_alpha.value == 0x5Au);
+   GX_CHECK(state->fog.range[5] == 0x123456u && state->fog.a == 0xABCDEu);
+   GX_CHECK(state->fog.color == 0x102030u);
+   GX_CHECK(state->z_texture.op == 2u && state->z_texture.type == 1u);
+   GX_CHECK(state->z_texture.depth && state->z_texture.bias == 0xFEDCBAu);
    GX_CHECK(state->texmaps == 0x02u);
    GX_CHECK(state->stages[1].texture_enabled);
    GX_CHECK(state->stages[1].texmap == 1u);

@@ -23,9 +23,9 @@
  * The two colours are XF's colour channels, already lit (gx/lighting.h). Not
  * yet covered: emboss and colour texgens (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
  *
- * The serialized form (packet version 6) is big-endian:
+ * The serialized form (packet version 7) is big-endian:
  *
- *     header   magic 'GXP1', version 6, draw count, vertex count, flags,
+ *     header   magic 'GXP1', version 7, draw count, vertex count, flags,
  *              state count, texture coordinates per vertex  (28 bytes)
  *     draws    primitive, first vertex, vertex count, state   (16 bytes each)
  *     states   one gx_draw_state record each        (GX_PACKET_STATE_SIZE)
@@ -51,13 +51,13 @@
 /** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
 /** Serialized format version. */
-#define GX_PACKET_VERSION 6u
+#define GX_PACKET_VERSION 7u
 /** Serialized header size in bytes. */
 #define GX_PACKET_HEADER_SIZE 28u
 /** Serialized bytes per draw. */
 #define GX_PACKET_DRAW_SIZE 16u
 /** Serialized bytes per draw state. */
-#define GX_PACKET_STATE_SIZE 728u
+#define GX_PACKET_STATE_SIZE 780u
 /** Serialized bytes per vertex before its texture coordinates. */
 #define GX_PACKET_VERTEX_SIZE 24u
 /** Serialized bytes per texture coordinate of a vertex (s, t, q). */
@@ -120,6 +120,9 @@ typedef struct gx_draw_state
    gx_alpha_compare alpha;
    gx_scissor scissor;     /**< The scissor offset is in the vertices already. */
    gx_sizes sizes;
+   gx_dst_alpha dst_alpha;
+   gx_fog fog;
+   gx_z_texture z_texture;
 } gx_draw_state;
 
 /** One GX primitive. */
@@ -367,7 +370,8 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
  * colour update, alpha update, subtract, source, destination, logic); depth
  * (test, func, update, zero); alpha test (ref0, ref1, comp0, comp1, logic,
  * three zeros); scissor box (x, y, width, height, each u16); line and point
- * size and two zeros.
+ * size; fixed alpha (on, value); the 11 fog registers from BP 0xE8, u32 each;
+ * depth texture (operation, type, depth and a zero, bias u32).
  *
  * @return true on success, false for invalid arguments or too small a buffer.
  */

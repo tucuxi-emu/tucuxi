@@ -23,6 +23,7 @@ enum {
    KEY_COMP0 = 4,
    KEY_COMP1 = 5,
    KEY_LOGIC = 6,
+   KEY_EFFECTS = 7,
    KEY_STAGE0 = 8,
    STAGE_SIZE = 32,
    ST_COLOR = 0,  /* a, b, c, d, bias, subtract, clamp, scale, dest */
@@ -172,7 +173,7 @@ put_compare_alpha(text *t, const uint8_t *c)
 }
 
 static void
-put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords)
+put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords, bool depth)
 {
    const uint8_t *cc = s + ST_COLOR;
    const uint8_t *ac = s + ST_ALPHA;
@@ -195,8 +196,13 @@ put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords)
        * coordinate as it is. */
       const unsigned coord = s[ST_TEXCOORD] < texcoords ? s[ST_TEXCOORD] : 0u;
       put(t, "   textemp = ivec4(round(255.0 * texture(tex%u, "
-             "coord%u.z == 0.0 ? coord%u.xy : coord%u.xy / coord%u.z))).",
+             "coord%u.z == 0.0 ? coord%u.xy : coord%u.xy / coord%u.z)))",
           s[ST_SLOT], coord, coord, coord, coord);
+      if (depth) {
+         /* The depth texture is read before the swap. */
+         put(t, ";\n   ztexture = textemp;\n   textemp = textemp");
+      }
+      put(t, ".");
       put_swizzle(t, s + ST_TEX_SWAP);
       put(t, ";\n");
    } else if (texcoords == 0) {
@@ -261,6 +267,63 @@ put_alpha_test(text *t, const uint8_t *key)
    put(t, ")) {\n      discard;\n   }\n");
 }
 
+/* The pixel's depth in 24 bits, changed by the depth texture. */
+static void
+put_depth(text *t, const uint8_t *key, bool z_texture)
+{
+   put(t, "   int depth = clamp(int((clip.z / clip.w * 0.5 + 0.5) * 16777216.0), 0, 16777215);\n");
+   if (z_texture) {
+      put(t, "   depth = (%sztexture.r * tev_ztexture.x + ztexture.g * tev_ztexture.y +\n"
+             "            ztexture.b * tev_ztexture.z + ztexture.a * tev_ztexture.w +\n"
+             "            tev_depth.x) & 0xFFFFFF;\n",
+          key[KEY_EFFECTS] & GX_SHADER_Z_TEXTURE_ADD ? "depth + " : "");
+      if (key[KEY_LOGIC] & GX_SHADER_WRITES_DEPTH) {
+         put(t, "   gl_FragDepth = (float(depth) + 0.5) / 16777216.0;\n");
+      }
+   }
+}
+
+/* Mix in the fog's colour, as Dolphin's WriteFog. The range adjustment
+ * follows libogc, which writes the factors: one for every 32 pixels from the
+ * centre, times 256. Dolphin has another reading and calls it a guess. */
+static void
+put_fog(text *t, uint8_t effects)
+{
+   if (effects & GX_SHADER_FOG_ORTHO) {
+      put(t, "   float fog = tev_fog.x * float(depth) / 16777216.0;\n");
+   } else {
+      put(t, "   float fog = tev_fog.x * 16777216.0 /\n"
+             "               float(tev_depth.y - (depth >> tev_fog_color.a));\n");
+   }
+   if (effects & GX_SHADER_FOG_RANGE) {
+      put(t, "   vec4 column = vec4(abs((clip.x / clip.w * 0.5 + 0.5) * 640.0 - tev_fog.z) / 32.0);\n"
+             "   vec4 first = clamp(column - vec4(0.0, 1.0, 2.0, 3.0), 0.0, 1.0);\n"
+             "   vec4 second = clamp(column - vec4(4.0, 5.0, 6.0, 7.0), 0.0, 1.0);\n"
+             "   vec4 third = clamp(column - vec4(8.0, 9.0, 10.0, 11.0), 0.0, 1.0);\n"
+             "   fog = fog * (1.0 + dot(first, tev_fog_range[0]) + dot(second, tev_fog_range[1]) +\n"
+             "                dot(third, tev_fog_range[2]));\n");
+   }
+   put(t, "   fog = clamp(fog - tev_fog.y, 0.0, 1.0);\n");
+   switch (effects & GX_SHADER_FOG_TYPE) {
+   case 4:
+      put(t, "   fog = 1.0 - exp2(-8.0 * fog);\n");
+      break;
+   case 5:
+      put(t, "   fog = 1.0 - exp2(-8.0 * fog * fog);\n");
+      break;
+   case 6:
+      put(t, "   fog = exp2(-8.0 * (1.0 - fog));\n");
+      break;
+   case 7:
+      put(t, "   fog = exp2(-8.0 * (1.0 - fog) * (1.0 - fog));\n");
+      break;
+   default:
+      break;
+   }
+   put(t, "   int mixed = int(round(fog * 256.0));\n"
+          "   prev.rgb = (prev.rgb * (256 - mixed) + tev_fog_color.rgb * mixed) >> 8;\n");
+}
+
 bool
 gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length)
 {
@@ -273,14 +336,23 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
       return false;
    }
    text t = { out, size, 0, false };
+   const uint8_t effects = id->key[KEY_EFFECTS];
+   const bool fog = (effects & GX_SHADER_FOG_TYPE) != 0;
+   bool z_texture = (effects & (GX_SHADER_Z_TEXTURE_ADD | GX_SHADER_Z_TEXTURE_REPLACE)) != 0;
 
+   unsigned depth_stage = GX_TEV_STAGES;
    unsigned samplers = 0;
    for (unsigned i = 0; i < stages; i++) {
       const uint8_t *s = id->key + KEY_STAGE0 + i * STAGE_SIZE;
       if (s[ST_TEX_ENABLED] && s[ST_SLOT] != 0xFFu && s[ST_SLOT] + 1u > samplers) {
          samplers = s[ST_SLOT] + 1u;
       }
+      if (s[ST_TEX_ENABLED] && s[ST_SLOT] != 0xFFu && texcoords > 0) {
+         depth_stage = i;
+      }
    }
+
+   z_texture = z_texture && depth_stage < GX_TEV_STAGES;
 
    put(&t, "#version 450\n"
            "// TEV, %u stage%s (gxToGx2 tev_glsl %u)\n"
@@ -288,9 +360,16 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
            "{\n"
            "   ivec4 tev_registers[4];\n"
            "   ivec4 tev_konst[4];\n"
-           "   ivec4 tev_alpha_ref;\n"
-           "};\n",
+           "   ivec4 tev_alpha_ref;\n",
        stages, stages == 1u ? "" : "s", GX_TEV_GLSL_VERSION, GX_TEV_UNIFORM_BINDING);
+   if (fog || z_texture) {
+      put(&t, "   ivec4 tev_fog_color;\n"
+              "   ivec4 tev_ztexture;\n"
+              "   ivec4 tev_depth;\n"
+              "   vec4 tev_fog;\n"
+              "   vec4 tev_fog_range[3];\n");
+   }
+   put(&t, "};\n");
    for (unsigned s = 0; s < samplers && texcoords > 0; s++) {
       put(&t, "layout(binding = %u) uniform sampler2D tex%u;\n", s, s);
    }
@@ -298,6 +377,9 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
    put(&t, "layout(location = %u) in vec4 color1;\n", GX_TEV_LOCATION_COLOR1);
    for (unsigned c = 0; c < texcoords; c++) {
       put(&t, "layout(location = %u) in vec3 coord%u;\n", GX_TEV_LOCATION_COORD0 + c, c);
+   }
+   if (fog || z_texture) {
+      put(&t, "layout(location = %u) in vec4 clip;\n", GX_TEV_LOCATION_CLIP);
    }
    put(&t, "layout(location = 0) out vec4 frag_color;\n"
            "\n"
@@ -312,9 +394,13 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
            "   ivec3 comp16 = ivec3(1, 256, 0);\n"
            "   ivec3 comp24 = ivec3(1, 256, 256 * 256);\n"
            "   ivec4 rastemp, textemp, konsttemp, tevin_a, tevin_b, tevin_c, tevin_d;\n");
+   if (z_texture) {
+      put(&t, "   ivec4 ztexture;\n");
+   }
 
    for (unsigned i = 0; i < stages; i++) {
-      put_stage(&t, i, id->key + KEY_STAGE0 + i * STAGE_SIZE, texcoords);
+      put_stage(&t, i, id->key + KEY_STAGE0 + i * STAGE_SIZE, texcoords,
+                z_texture && i == depth_stage);
    }
 
    /* The last stage's result is output, whatever its destination. */
@@ -331,6 +417,15 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
            "   if (prev.a == 1) {\n"
            "      prev.a = 0;\n"
            "   }\n");
+   if (fog || z_texture) {
+      put_depth(&t, id->key, z_texture);
+   }
+   if (fog) {
+      put_fog(&t, effects);
+   }
+   if (effects & GX_SHADER_FIXED_ALPHA) {
+      put(&t, "   prev.a = tev_alpha_ref.z;\n");
+   }
    put(&t, "   frag_color = vec4(prev) / 255.0;\n"
            "}\n");
 
@@ -359,6 +454,7 @@ gx_tev_vertex_glsl(unsigned texcoords, char *out, size_t size, size_t *length)
    for (unsigned c = 0; c < texcoords; c++) {
       put(&t, "layout(location = %u) in vec3 in_coord%u;\n", 3u + c, c);
    }
+   put(&t, "layout(location = %u) out vec4 clip;\n", GX_TEV_LOCATION_CLIP);
    put(&t, "layout(location = %u) out vec4 color0;\n", GX_TEV_LOCATION_COLOR0);
    put(&t, "layout(location = %u) out vec4 color1;\n", GX_TEV_LOCATION_COLOR1);
    for (unsigned c = 0; c < texcoords; c++) {
@@ -367,6 +463,7 @@ gx_tev_vertex_glsl(unsigned texcoords, char *out, size_t size, size_t *length)
    put(&t, "void main()\n"
            "{\n"
            "   gl_Position = in_position;\n"
+           "   clip = in_position;\n"
            "   color0 = in_color0;\n"
            "   color1 = in_color1;\n");
    for (unsigned c = 0; c < texcoords; c++) {
@@ -380,6 +477,50 @@ gx_tev_vertex_glsl(unsigned texcoords, char *out, size_t size, size_t *length)
       *length = t.used;
    }
    return true;
+}
+
+/* A register's 20 bits are the top of a float. */
+static float
+fog_float(uint32_t value)
+{
+   const uint32_t bits = (value & 0xFFFFFu) << 12;
+   float out;
+   memcpy(&out, &bits, sizeof(out));
+   return out;
+}
+
+static bool
+is_infinite(uint32_t value)
+{
+   return ((value >> 11) & 0xFFu) == 0xFFu;
+}
+
+static void
+fog_uniforms(const gx_fog *fog, gx_tev_uniforms *out)
+{
+   out->fog[0] = fog_float(fog->a);
+   out->fog[1] = fog_float(fog->c);
+   if (is_infinite(fog->a) && is_infinite(fog->c)) {
+      /* All fog, or none, by the signs (Dolphin's FogParams::GetC()). */
+      const bool all = ((fog->a | fog->c) & (1u << 19)) == 0;
+      out->fog[0] = 0.0f;
+      out->fog[1] = all ? -2.0f : 2.0f;
+   }
+   out->depth[1] = (int32_t) (fog->b_magnitude & 0xFFFFFFu);
+   out->fog_color[0] = (int32_t) ((fog->color >> 16) & 0xFFu);
+   out->fog_color[1] = (int32_t) ((fog->color >> 8) & 0xFFu);
+   out->fog_color[2] = (int32_t) (fog->color & 0xFFu);
+   out->fog_color[3] = (int32_t) fog->b_shift;
+   if (fog->range[0]) {
+      out->fog[2] = (float) (int32_t) (fog->range[0] & 0x3FFu) - 342.0f;
+      float before = 1.0f;
+      for (unsigned i = 0; i < 10u; i++) {
+         const uint32_t pair = fog->range[1u + i / 2u];
+         const float factor = (float) ((i & 1u ? pair >> 12 : pair) & 0xFFFu) / 256.0f;
+         out->fog_range[i / 4u][i % 4u] = factor - before;
+         before = factor;
+      }
+   }
 }
 
 void
@@ -397,6 +538,17 @@ gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out)
    }
    out->alpha_ref[0] = state->alpha.ref0;
    out->alpha_ref[1] = state->alpha.ref1;
+   out->alpha_ref[2] = state->dst_alpha.value;
+   if (gx_fog_type(&state->fog) != 0) {
+      fog_uniforms(&state->fog, out);
+   }
+   if (state->z_texture.op != 0) {
+      static const int32_t weights[4][4] = {
+         { 0, 0, 0, 1 }, { 1, 0, 0, 256 }, { 65536, 256, 1, 0 }, { 0, 0, 0, 0 },
+      };
+      memcpy(out->z_texture, weights[state->z_texture.type & 3u], sizeof(out->z_texture));
+      out->depth[0] = (int32_t) state->z_texture.bias;
+   }
 }
 
 void

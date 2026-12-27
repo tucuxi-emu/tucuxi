@@ -61,7 +61,7 @@
 /** @brief Bytes of stack for the compile thread (Mesa recurses). */
 #define VM_SHADER_STACK_SIZE (1024u * 1024u)
 /** @brief Bytes for one shader's GLSL source. */
-#define VM_SHADER_SOURCE_SIZE (16u * 1024u)
+#define VM_SHADER_SOURCE_SIZE (24u * 1024u)
 /** @brief Bytes kept of the compiler's log for the last failure. */
 #define VM_SHADER_LOG_SIZE 1024u
 /** @brief Bytes for one shader's blob, and for its store entry. */

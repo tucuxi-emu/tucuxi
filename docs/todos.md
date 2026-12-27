@@ -177,6 +177,7 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-the pixel shader features (9, 11 to 15).
+indirect textures (9). 16 of its 20 features are done; Neverball and SuperTux Wii
+still have to be checked.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

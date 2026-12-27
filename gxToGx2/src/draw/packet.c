@@ -440,15 +440,21 @@ gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out)
    for (unsigned table = 0; table < GX_TEV_SWAP_TABLES; table++) {
       gx_bp_swap_table(&builder->bp, table, out->swap_tables[table]);
    }
-   gx_bp_blend_mode(&builder->bp, &out->blend);
+   gx_bp_pixel_output(&builder->bp, &out->blend, &out->dst_alpha);
    gx_bp_z_mode(&builder->bp, &out->depth);
    gx_bp_alpha_compare(&builder->bp, &out->alpha);
    gx_bp_scissor(&builder->bp, &out->scissor);
    gx_bp_sizes(&builder->bp, &out->sizes);
+   gx_bp_fog(&builder->bp, &out->fog);
+   gx_bp_z_texture(&builder->bp, &out->z_texture);
    return true;
 }
 
 /* State records: see gx_frame_serialize() for the layout. */
+
+/* The fog registers in the order of their numbers. */
+#define FOG_WORDS (sizeof(gx_fog) / sizeof(uint32_t))
+_Static_assert(sizeof(gx_fog) == 11u * sizeof(uint32_t), "gx_fog is eleven registers");
 
 static uint8_t *
 put_combiner(uint8_t *p, const gx_tev_combiner *c)
@@ -561,6 +567,18 @@ encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
    write_be16(p + 6, state->scissor.height);
    p[8] = state->sizes.line;
    p[9] = state->sizes.point;
+   p[10] = state->dst_alpha.enable;
+   p[11] = state->dst_alpha.value;
+   p += 12;
+   uint32_t fog[FOG_WORDS];
+   memcpy(fog, &state->fog, sizeof(fog));
+   for (unsigned i = 0; i < FOG_WORDS; i++, p += 4) {
+      write_be32(p, fog[i]);
+   }
+   p[0] = state->z_texture.op;
+   p[1] = state->z_texture.type;
+   p[2] = state->z_texture.depth;
+   write_be32(p + 4, state->z_texture.bias);
 }
 
 /* Decode a record, rejecting values no builder produces. */
@@ -660,7 +678,20 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
    state->scissor.height = read_be16(p + 6);
    state->sizes.line = p[8];
    state->sizes.point = p[9];
-   return state->scissor.x + state->scissor.width <= GX_BP_EFB_WIDTH &&
+   state->dst_alpha.enable = p[10] != 0;
+   state->dst_alpha.value = p[11];
+   p += 12;
+   uint32_t fog[FOG_WORDS];
+   for (unsigned i = 0; i < FOG_WORDS; i++, p += 4) {
+      fog[i] = read_be32(p);
+   }
+   memcpy(&state->fog, fog, sizeof(fog));
+   state->z_texture.op = p[0];
+   state->z_texture.type = p[1];
+   state->z_texture.depth = p[2] != 0;
+   state->z_texture.bias = read_be32(p + 4);
+   return state->z_texture.op <= 2u &&
+          state->scissor.x + state->scissor.width <= GX_BP_EFB_WIDTH &&
           state->scissor.y + state->scissor.height <= GX_BP_EFB_HEIGHT;
 }
 

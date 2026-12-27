@@ -27,6 +27,7 @@
 #include <coreinit/memdefaultheap.h>
 #include <gx2r/draw.h>
 
+#include "gx/blend.h"
 #include "gx/copy_glsl.h"
 #include "gx/cull.h"
 #include "gx/efb_textures.h"
@@ -313,6 +314,29 @@ attrib_location(const GX2VertexShader *shader, const char *name)
    return -1;
 }
 
+static gx_shader_entry *
+request_shader(gx2_renderer *renderer, const gx_draw_state *state)
+{
+   gx_shader_id id;
+   gx_shader_id_from_state(state, &id);
+   return gx_shader_cache_request(renderer->cache, &id, GX_SHADER_SOURCE_OBSERVED);
+}
+
+/* Look up the shaders of a state: one, or two if the alpha is drawn apart. */
+static void
+request_shaders(gx2_renderer *renderer, uint32_t s)
+{
+   const gx_draw_state *state = &renderer->states[s];
+   gx_blend_pass passes[2];
+   renderer->shaders[s] = request_shader(renderer, state);
+   renderer->color_shaders[s] = NULL;
+   if (gx_blend_passes(state, passes) == 2u) {
+      gx_draw_state color = *state;
+      memset(&color.dst_alpha, 0, sizeof(color.dst_alpha));
+      renderer->color_shaders[s] = request_shader(renderer, &color);
+   }
+}
+
 bool
 gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
                      GX2VertexShader *const vertex[GX2_RENDERER_VERTEX_SHADERS],
@@ -380,9 +404,7 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
    /* A frame uploaded before now has no shader lookups; resolve them, or a
     * program that draws one frame and stops would never leave the fallback. */
    for (uint32_t s = 0; s < renderer->state_count; s++) {
-      gx_shader_id id;
-      gx_shader_id_from_state(&renderer->states[s], &id);
-      renderer->shaders[s] = gx_shader_cache_request(cache, &id, GX_SHADER_SOURCE_OBSERVED);
+      request_shaders(renderer, s);
    }
    return true;
 }
@@ -835,6 +857,12 @@ gx2_renderer_copies_due(const gx2_renderer *renderer)
    return renderer && renderer->ready && copies_needed(renderer) > renderer->copies_done;
 }
 
+static bool
+shader_waits(const gx_shader_entry *entry)
+{
+   return entry && (entry->status == GX_SHADER_PENDING || entry->status == GX_SHADER_MISSING);
+}
+
 bool
 gx2_renderer_copies_ready(const gx2_renderer *renderer)
 {
@@ -845,8 +873,8 @@ gx2_renderer_copies_ready(const gx2_renderer *renderer)
    const uint32_t draws = needed ? renderer->copies[needed - 1u].draw_index : 0;
    for (uint32_t i = 0; i < draws && i < renderer->draw_count; i++) {
       const uint32_t s = renderer->draws[i].state;
-      const gx_shader_entry *entry = s < renderer->state_count ? renderer->shaders[s] : NULL;
-      if (entry && (entry->status == GX_SHADER_PENDING || entry->status == GX_SHADER_MISSING)) {
+      if (s < renderer->state_count &&
+          (shader_waits(renderer->shaders[s]) || shader_waits(renderer->color_shaders[s]))) {
          return false;
       }
    }
@@ -914,11 +942,9 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
    memcpy(renderer->states, frame->states, states * sizeof(frame->states[0]));
    for (uint32_t s = 0; s < states; s++) {
       renderer->shaders[s] = NULL;
+      renderer->color_shaders[s] = NULL;
       if (renderer->tev) {
-         gx_shader_id id;
-         gx_shader_id_from_state(&frame->states[s], &id);
-         renderer->shaders[s] =
-            gx_shader_cache_request(renderer->cache, &id, GX_SHADER_SOURCE_OBSERVED);
+         request_shaders(renderer, s);
       }
       gx_tev_uniforms uniforms;
       gx_tev_uniforms_from_state(&frame->states[s], &uniforms);
@@ -976,34 +1002,24 @@ blend_factor(uint8_t factor, bool source)
    }
 }
 
-/* Depth test and blending from a draw state. */
+/* Depth test and blending for one pass over a draw. */
 static void
-apply_state(const gx_draw_state *state)
+apply_pass(const gx_draw_state *state, const gx_blend_pass *pass)
 {
-   /* GX writes depth only when the test is on. Compare functions share
-    * their encoding (NEVER..ALWAYS) with GX2. */
-   GX2SetDepthOnlyControl(state->depth.test, state->depth.test && state->depth.update,
+   /* Compare functions share their encoding (NEVER..ALWAYS) with GX2. */
+   GX2SetDepthOnlyControl(state->depth.test, pass->depth,
                           (GX2CompareFunction) (state->depth.func & 7u));
-
-   const gx_blend_mode *blend = &state->blend;
-   if (blend->blend && !blend->logic_op) {
-      if (blend->subtract) {
-         /* Subtractive blending is dst - src; the factors are ignored. */
-         GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_ONE,
-                            GX2_BLEND_COMBINE_MODE_REV_SUB, FALSE, GX2_BLEND_MODE_ONE,
-                            GX2_BLEND_MODE_ZERO, GX2_BLEND_COMBINE_MODE_ADD);
-      } else {
-         GX2SetBlendControl(GX2_RENDER_TARGET_0, blend_factor(blend->source, true),
-                            blend_factor(blend->destination, false),
-                            GX2_BLEND_COMBINE_MODE_ADD, FALSE, GX2_BLEND_MODE_ONE,
-                            GX2_BLEND_MODE_ZERO, GX2_BLEND_COMBINE_MODE_ADD);
-      }
-      GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x01, FALSE, TRUE);
-   } else {
-      GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x00, FALSE, TRUE);
+   if (pass->blend) {
+      GX2SetBlendControl(GX2_RENDER_TARGET_0, blend_factor(pass->source, true),
+                         blend_factor(pass->destination, false),
+                         pass->subtract ? GX2_BLEND_COMBINE_MODE_REV_SUB
+                                        : GX2_BLEND_COMBINE_MODE_ADD,
+                         pass->replace_alpha, GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_ZERO,
+                         GX2_BLEND_COMBINE_MODE_ADD);
    }
+   GX2SetColorControl((GX2LogicOp) pass->logic, pass->blend ? 0x01 : 0x00, FALSE, TRUE);
    const GX2ChannelMask mask =
-      (GX2ChannelMask) ((blend->color_update ? 0x7u : 0u) | (blend->alpha_update ? 0x8u : 0u));
+      (GX2ChannelMask) ((pass->color ? 0x7u : 0u) | (pass->alpha ? 0x8u : 0u));
    GX2SetTargetChannelMasks(mask, 0, 0, 0, 0, 0, 0, 0);
 }
 
@@ -1087,6 +1103,37 @@ set_sizes(const gx_sizes *sizes, const gx_screen_view *view)
    GX2SetLineWidth((float) sizes->line * unit * smaller);
 }
 
+/* Set a state's shaders, uniforms and textures; the fixed shader while its
+ * own is not ready. */
+static void
+use_shader(gx2_renderer *renderer, uint32_t s, const gx_shader_entry *entry)
+{
+   const gx_draw_state *state = &renderer->states[s];
+   if (renderer->tev && entry && entry->status == GX_SHADER_READY) {
+      const GX2PixelShader *pixel = entry->shader;
+      const unsigned coords = state->texcoords < GX2_RENDERER_VERTEX_SHADERS
+                                 ? state->texcoords
+                                 : GX2_RENDERER_VERTEX_SHADERS - 1u;
+      GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_BLOCK);
+      GX2SetFetchShader(&renderer->fetch[coords]);
+      GX2SetVertexShader(renderer->vertex[coords]);
+      GX2SetPixelShader(pixel);
+      const GX2UniformBlock *block = GX2GetPixelUniformBlock(pixel, "TevState");
+      if (block) {
+         GX2SetPixelUniformBlock(block->offset, GX_TEV_UNIFORM_BYTES,
+                                 renderer->uniforms + s * UNIFORM_STRIDE);
+      }
+      bind_textures(renderer, s, pixel);
+      renderer->tev_draws++;
+   } else {
+      GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);
+      GX2SetFetchShader(&renderer->group.fetchShader);
+      GX2SetVertexShader(renderer->group.vertexShader);
+      GX2SetPixelShader(renderer->group.pixelShader);
+      renderer->fallback_draws++;
+   }
+}
+
 /* Bind the frame's vertex pools and emit draws `first` to `end` (not
  * included) into the current target. */
 static void
@@ -1113,35 +1160,10 @@ draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end, const gx_screen
       if (!visible) {
          continue;
       }
-      apply_state(state);
       gx_cull_rules cull;
       gx_cull_rules_for(state->gen.cull_mode, &cull);
       GX2SetCullOnlyControl(cull.face, cull.cull_front, cull.cull_back);
 
-      const gx_shader_entry *entry = renderer->state_count ? renderer->shaders[s] : NULL;
-      if (renderer->tev && entry && entry->status == GX_SHADER_READY) {
-         const GX2PixelShader *pixel = entry->shader;
-         const unsigned coords = state->texcoords < GX2_RENDERER_VERTEX_SHADERS
-                                    ? state->texcoords
-                                    : GX2_RENDERER_VERTEX_SHADERS - 1u;
-         GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_BLOCK);
-         GX2SetFetchShader(&renderer->fetch[coords]);
-         GX2SetVertexShader(renderer->vertex[coords]);
-         GX2SetPixelShader(pixel);
-         const GX2UniformBlock *block = GX2GetPixelUniformBlock(pixel, "TevState");
-         if (block) {
-            GX2SetPixelUniformBlock(block->offset, GX_TEV_UNIFORM_BYTES,
-                                    renderer->uniforms + s * UNIFORM_STRIDE);
-         }
-         bind_textures(renderer, s, pixel);
-         renderer->tev_draws++;
-      } else {
-         GX2SetShaderMode(GX2_SHADER_MODE_UNIFORM_REGISTER);
-         GX2SetFetchShader(&renderer->group.fetchShader);
-         GX2SetVertexShader(renderer->group.vertexShader);
-         GX2SetPixelShader(renderer->group.pixelShader);
-         renderer->fallback_draws++;
-      }
       /* Each draw binds its own vertices and coordinates and draws from 0:
        * its coordinate sets are packed with its state's count as stride. */
       GX2RSetAttributeBuffer(&renderer->vertices, 0, renderer->vertices.elemSize,
@@ -1150,7 +1172,17 @@ draw_draws(gx2_renderer *renderer, uint32_t first, uint32_t end, const gx_screen
          GX2RSetAttributeBuffer(&renderer->coords, 1, state->texcoords * COORD_SET_SIZE,
                                 draw->texcoord_first * COORD_SET_SIZE);
       }
-      GX2DrawEx(primitive_mode(draw->primitive), draw->count, 0, 1);
+      gx_blend_pass passes[2];
+      const unsigned pass_count = gx_blend_passes(state, passes);
+      for (unsigned p = 0; p < pass_count; p++) {
+         const gx_shader_entry *entry = renderer->state_count ? renderer->shaders[s] : NULL;
+         if (entry && !passes[p].fixed_alpha && renderer->color_shaders[s]) {
+            entry = renderer->color_shaders[s];
+         }
+         apply_pass(state, &passes[p]);
+         use_shader(renderer, s, entry);
+         GX2DrawEx(primitive_mode(draw->primitive), draw->count, 0, 1);
+      }
    }
 }
 
