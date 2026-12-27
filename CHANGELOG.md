@@ -35,6 +35,8 @@ semantic versioning.
   alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
 - Fog, and depth taken from a texture (features 12 and 13 of the
   [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
+- `sd:/vm_start.log` records each step of starting and closing the VM with its
+  time, so that a hang there can be found.
 
 ### Fixed
 
@@ -59,6 +61,10 @@ semantic versioning.
   an instruction that needs floating point while it is off now takes the
   exception that loads the thread's registers. Neverball's ball vanished when its
   music changed the ball's rotation.
+- Programs start much sooner on a Wii U when the Wii's SD card holds many files:
+  the VM no longer looks up every file by its path (22 seconds for 2,800 files).
+- Closing the VM with HOME while it is still starting no longer starts the shader
+  compiler first, which could hang the console.
 
 ### Changed
 

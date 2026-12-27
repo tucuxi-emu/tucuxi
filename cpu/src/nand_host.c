@@ -12,6 +12,21 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+static wii_nand_host_kind
+kind_of(const struct stat *info, uint32_t *size)
+{
+   if (S_ISDIR(info->st_mode)) {
+      return WII_NAND_HOST_DIR;
+   }
+   if (!S_ISREG(info->st_mode)) {
+      return WII_NAND_HOST_OTHER;
+   }
+   if (size) {
+      *size = info->st_size > (off_t) UINT32_MAX ? UINT32_MAX : (uint32_t) info->st_size;
+   }
+   return WII_NAND_HOST_FILE;
+}
+
 wii_nand_host_kind
 wii_nand_host_stat(const char *path, uint32_t *size)
 {
@@ -23,16 +38,7 @@ wii_nand_host_stat(const char *path, uint32_t *size)
    if (stat(path, &info) != 0) {
       return WII_NAND_HOST_MISSING;
    }
-   if (S_ISDIR(info.st_mode)) {
-      return WII_NAND_HOST_DIR;
-   }
-   if (!S_ISREG(info.st_mode)) {
-      return WII_NAND_HOST_OTHER;
-   }
-   if (size) {
-      *size = info.st_size > (off_t) UINT32_MAX ? UINT32_MAX : (uint32_t) info.st_size;
-   }
-   return WII_NAND_HOST_FILE;
+   return kind_of(&info, size);
 }
 
 bool
@@ -73,6 +79,39 @@ wii_nand_host_list(const char *path, wii_nand_host_entry_fn fn, void *ctx)
          continue;
       }
       if (!fn(ctx, entry->d_name)) {
+         break;
+      }
+   }
+   closedir(dir);
+   return true;
+}
+
+bool
+wii_nand_host_list_stat(const char *path, wii_nand_host_stat_fn fn, void *ctx)
+{
+   DIR *dir = opendir(path);
+   if (!dir) {
+      return false;
+   }
+
+   const struct dirent *entry;
+   while ((entry = readdir(dir)) != NULL) {
+      if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+         continue;
+      }
+      uint32_t size = 0;
+      wii_nand_host_kind kind = WII_NAND_HOST_OTHER;
+#ifdef __WIIU__
+      /* devkitPPC's readdir returns the entry's stat, filled in by wut. */
+      kind = kind_of(&entry->d_stat, &size);
+#endif
+      if (kind == WII_NAND_HOST_OTHER) {
+         char child[1024];
+         const int n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+         kind = n >= 0 && (size_t) n < sizeof(child) ? wii_nand_host_stat(child, &size)
+                                                     : WII_NAND_HOST_MISSING;
+      }
+      if (!fn(ctx, entry->d_name, kind, size)) {
          break;
       }
    }
