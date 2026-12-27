@@ -1,8 +1,7 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: homebrew draws textured 2D and 3D through GX2 on a Wii U (0.4.0). The
-20 features still missing or switched off are on the [graphics list](graphics.md), which is the
-plan for 0.5.0.
+Status: homebrew draws textured, lit 2D and 3D through GX2 on a Wii U (0.5.0).
+The [graphics list](graphics.md) has the four features still missing.
 Scope: translating the Wii GX command stream and fixed-function pipeline to
 Wii U GX2/Latte. Section 0 is the current state. Sections 1 to 11 are the
 research and plan of 2026-12-11, kept for their reasoning; notes mark what was
