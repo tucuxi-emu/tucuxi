@@ -1161,7 +1161,9 @@ chain_length(const sd_sync *sync, uint32_t first, uint32_t limit)
 }
 
 /* True if the file still has exactly the clusters and bytes it was built
- * with: same size, same run of clusters, and none of them written. */
+ * with: same size, same run of clusters, and nothing else written to them. A
+ * FAT driver writes back whole cache pages, so a file beside a new one can
+ * have been written with what it already held. */
 static bool
 file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_t size)
 {
@@ -1174,7 +1176,7 @@ file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_
    if (node->first != first) {
       return false;
    }
-   const wii_sd *sd = sync->sd;
+   wii_sd *sd = sync->sd;
    for (uint32_t c = 0; c < node->clusters; c++) {
       const uint32_t expect = c + 1u < node->clusters ? first + c + 1u : FAT_EOC;
       const uint32_t value = sync->fat[first + c] & FAT_MASK;
@@ -1183,9 +1185,15 @@ file_unchanged(const sd_sync *sync, const sd_node *node, uint32_t first, uint32_
       }
    }
    const uint32_t start = cluster_sector(sd, first);
-   for (uint32_t s = 0; s < node->clusters * SPC; s++) {
-      if (overlay_find(sd, start + s)) {
-         return false;
+   for (uint32_t s = 0; (uint64_t) s * SECTOR < size; s++) {
+      const uint8_t *written = overlay_find(sd, start + s);
+      if (written) {
+         uint8_t original[SECTOR];
+         const uint32_t left = size - s * SECTOR;
+         base_sector(sd, start + s, original);
+         if (memcmp(written, original, left < SECTOR ? left : SECTOR) != 0) {
+            return false;
+         }
       }
    }
    return true;

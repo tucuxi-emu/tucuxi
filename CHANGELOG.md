@@ -66,9 +66,11 @@ semantic versioning.
   exception that loads the thread's registers. Neverball's ball vanished when its
   music changed the ball's rotation.
 - Programs start much sooner on a Wii U when the Wii's SD card holds many files:
-  the VM no longer looks up every file by its path (22 seconds for 2,800 files).
+  the VM no longer looks up every file by its path (22 seconds for 2,800 files; now 1.4).
 - Closing the VM with HOME while it is still starting no longer starts the shader
   compiler first, which could hang the console.
+- A file that a program did not change is no longer written to the SD card again
+  when the program saves another file next to it (Neverball: a 5 MB font).
 
 ### Changed
 

@@ -503,3 +503,31 @@ WII_TEST(sd_rules_keep_the_original_when_its_new_place_is_rejected)
    wii_sd_close(sd);
    nand_test_root_destroy(&root);
 }
+
+/* libfat writes whole cache pages, so a file's own sectors come back unchanged
+ * when a new file lies beside it. */
+WII_TEST(sd_sync_leaves_a_file_written_back_unchanged)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   write_text(root.path, "SAME.TXT", "same");
+   wii_sd *sd = wii_sd_open(root.path);
+   WII_CHECK(sd != NULL);
+   const uint32_t sector = wii_sd_file_sector(sd, "SAME.TXT");
+   uint8_t b[2u * SECTOR];
+   WII_CHECK(wii_sd_read(sd, sector, 2, b));
+   memset(b + 4, 0xAA, sizeof(b) - 4u); /* past the end: not the file's */
+   WII_CHECK(wii_sd_write(sd, sector, 2, b));
+   wii_sd_sync_stats stats;
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.files_written, 0);
+   b[3] = 'E';
+   WII_CHECK(wii_sd_write(sd, sector, 1, b));
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.files_written, 1);
+   char text[16];
+   WII_CHECK(read_text(root.path, "SAME.TXT", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "samE") == 0);
+   wii_sd_close(sd);
+   nand_test_root_destroy(&root);
+}
