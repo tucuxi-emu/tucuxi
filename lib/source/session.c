@@ -15,7 +15,7 @@
 #include "wii/session.h"
 
 /* The reports a run writes. */
-static const char *const k_reports[] = { "vm_test", "vm_profile", "vm_shaders" };
+static const char *const k_reports[] = { "vm_test", "vm_profile", "vm_shaders", "sd_changes" };
 
 static wii_session s_session;
 static char s_program[512];

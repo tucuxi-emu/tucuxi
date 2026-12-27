@@ -132,10 +132,11 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed);
  * use. The SD card must be mounted and stay mounted until then.
  *
  * @param machine Machine from vm_machine_init().
+ * @param rules   What the program may see and change; NULL for everything.
  * @return false if the folder cannot be read; the slot stays empty.
  */
 bool
-vm_machine_attach_sd_card(vm_machine *machine);
+vm_machine_attach_sd_card(vm_machine *machine, const wii_sd_rules *rules);
 
 /**
  * @brief Load a DOL (or a PowerPC ELF, as `boot.elf` apps ship) from a host

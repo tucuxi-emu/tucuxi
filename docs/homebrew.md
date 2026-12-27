@@ -58,8 +58,8 @@ description and controls.
 
 Sixteen of the 20 meet the bar, one more than 0.4.0 needed, and none of
 those crashed the console. SuperTux Wii and FCE Ultra GX have not been tried on
-a Wii U. Neverball ran there at 7 to 10%, without its ball (fixed since, not yet
-retested). Speeds are averages over one session.
+a Wii U. Neverball runs there at 8 to 12% and a level looks right; its floor
+reflections have not been looked at. B on its title screen is Exit. Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any

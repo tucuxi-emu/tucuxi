@@ -1,6 +1,6 @@
 # 0012: The guest SD card is a host folder, synced at exit
 
-Status: accepted
+Status: accepted; [0019](0019-sd-card-permissions.md) limits what each program sees
 
 ## Context
 

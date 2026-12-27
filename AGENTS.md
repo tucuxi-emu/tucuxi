@@ -240,6 +240,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_WPAD_NUNCHUK=<x>,<y>[,<buttons>[,<n>]]` | Plug a Nunchuk into that remote: stick from -1 to 1 (right and up), buttons 1 for Z and 2 for C, at rest until n steps have run. |
 | `WII_ARGV="<arg0> <arg1> ..."` | Pass a command line to `main()` the way the Homebrew Channel does (libogc's `_arg` record; space-separated, at most 32 arguments), e.g. `WII_ARGV="sd:/apps/foo/boot.dol --x"`. The `argv:` line says whether the program took it. |
 | `WII_SD_ROOT=<dir>` | Folder the guest's SD card holds (ADR 0012); the guest's changes are written back at the end of the run (`sd: synced ...`). Unset: an empty card that is thrown away. |
+| `WII_SD_RULES=<file>` | Apply a `permissions.yaml` (ADR 0019) to that card for the program `WII_ARGV` names (`sd:/apps/<folder>/...`), and print each change and rejection at the end. |
 | `WII_NAND_ROOT=<dir>` | Folder that holds the guest's NAND (ADR 0005). Unset: a temporary one, deleted after the run; `off`: no NAND. |
 | `WII_DISC_IMAGE=<file>` | Raw ISO/GCM image served through `/dev/di`; encrypted partitions read as stored. |
 | `WII_GX_PACKET=<file>` | Write the last completed GX frame as a packet for `gx2_replay`. |

@@ -107,7 +107,7 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
 }
 
 bool
-vm_machine_attach_sd_card(vm_machine *machine)
+vm_machine_attach_sd_card(vm_machine *machine, const wii_sd_rules *rules)
 {
    char path[WII_NAND_ROOT_MAX];
    snprintf(path, sizeof(path), "%s/wiiu", WHBGetSdCardMountPath());
@@ -115,7 +115,7 @@ vm_machine_attach_sd_card(vm_machine *machine)
    snprintf(path, sizeof(path), "%s/wiiu/vm", WHBGetSdCardMountPath());
    mkdir(path, 0777);
    snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
-   machine->sd = wii_sd_open(path);
+   machine->sd = wii_sd_open_rules(path, rules);
    wii_ios_attach_sd(&machine->ios, machine->sd);
    return machine->sd != NULL;
 }

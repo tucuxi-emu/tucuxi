@@ -23,7 +23,8 @@ from it.
   menu, adding homebrew; also shipped in every release since 0.3.0 as
   `wiiu/vm/docs/README.md`.
 - [Settings](configuration.md) — `sd:/wiiu/vm/config.ini`: what the GamePad's
-  buttons and sticks do; shipped beside the guide above.
+  buttons and sticks do; `permissions.yaml`: what each program may see and
+  change on the Wii's SD card; shipped beside the guide above.
 - [Releases](releases/README.md) — the package format and how to build it.
 - [Testing on a Wii U](hardware-testing.md) — running `vm_test`, reference
   results and what to report.

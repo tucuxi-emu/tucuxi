@@ -23,6 +23,7 @@ proposed, accepted, superseded, rejected.
 | [0016](0016-gx-decoding-on-another-core.md) | Decoding the guest's GX commands on another core | proposed; implemented |
 | [0017](0017-settings-file.md) | Settings are an INI file that people edit | accepted |
 | [0018](0018-menu-drawn-with-gx2.md) | The menu is drawn with GX2, from code that also runs on the host | accepted |
+| [0019](0019-sd-card-permissions.md) | Each program sees its own part of the SD card | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

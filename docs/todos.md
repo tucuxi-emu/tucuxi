@@ -67,9 +67,8 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 ## Open: programs and compatibility (M4)
 
 - [ ] Find why FCE Ultra GX stops on the host VM.
-- [ ] Check on a Wii U that Neverball shows its ball and its floor reflections.
-      Without them it ran at 7 to 10% of a Wii's speed (2026-12-26).
-      B on its title screen is Exit: a run that "closes by itself" is that.
+- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at 12%
+      of a Wii's speed in a level).
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
 - [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).
 - [ ] Wii-Tac-Toe runs at 1 to 53 fps on a Wii U, 4.5 on average, with the
@@ -179,7 +178,7 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-indirect textures (9). 16 of its 20 features are done; Neverball and SuperTux Wii
-still have to be checked.
+indirect textures (9). 16 of its 20 features are done; SuperTux Wii still has
+to be checked.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

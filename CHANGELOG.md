@@ -37,6 +37,10 @@ semantic versioning.
   [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
 - `sd:/vm_start.log` records each step of starting and closing the VM with its
   time, so that a hang there can be found.
+- [Permissions](docs/configuration.md#permissions-on-the-wiis-sd-card) for the
+  Wii's SD card: a program sees its own folder in `apps` and everything outside
+  `apps`, and `sd:/wiiu/vm/permissions.yaml` can change that for each program.
+  `sd:/sd_changes.txt` lists what a run changed and what was rejected.
 
 ### Fixed
 
@@ -62,9 +66,11 @@ semantic versioning.
   exception that loads the thread's registers. Neverball's ball vanished when its
   music changed the ball's rotation.
 - Programs start much sooner on a Wii U when the Wii's SD card holds many files:
-  the VM no longer looks up every file by its path (22 seconds for 2,800 files).
+  the VM no longer looks up every file by its path (22 seconds for 2,800 files; now 1.4).
 - Closing the VM with HOME while it is still starting no longer starts the shader
   compiler first, which could hang the console.
+- A file that a program did not change is no longer written to the SD card again
+  when the program saves another file next to it (Neverball: a 5 MB font).
 
 ### Changed
 
