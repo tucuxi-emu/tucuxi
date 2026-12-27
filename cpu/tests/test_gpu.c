@@ -152,7 +152,7 @@ WII_TEST(gpu_draw_done_raises_pe_finish_and_the_copy_completes_the_frame)
    pipe_bp(f, 0x45000002u);
    wii_gpu_service(&f->gpu);
    WII_CHECK(f->irq.flags & WII_GPU_PI_PE_FINISH);
-   WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0x0Bu);
+   WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0x03u);
    /* The picture is not finished: a guest may wait after every draw. */
    WII_CHECK(wii_gpu_take_frame(&f->gpu) == NULL);
    WII_CHECK_U32(wii_gpu_pending_frame(&f->gpu)->draw_count, 1u);
@@ -174,6 +174,48 @@ WII_TEST(gpu_draw_done_raises_pe_finish_and_the_copy_completes_the_frame)
    pe_write(f, WII_PE_INTERRUPT_STATUS, (pe_read(f, WII_PE_INTERRUPT_STATUS) & ~8u) | 8u);
    WII_CHECK(!(f->irq.flags & WII_GPU_PI_PE_FINISH));
    WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0x03u);
+   fixture_free(f);
+}
+
+/* GX_CopyDisp of 640x480 to an XFB, clearing the EFB. */
+static void
+pipe_copy_display(gpu_fixture *f, uint32_t address)
+{
+   pipe_bp(f, 0x49000000u);
+   pipe_bp(f, 0x4A000000u | (479u << 10) | 639u);
+   pipe_bp(f, 0x4B000000u | (address >> 5));
+   pipe_bp(f, 0x4D000000u | (1280u >> 5));
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+}
+
+/* A picture GX draws is never in guest memory. While the program loads its
+ * next one, the host must not show the empty memory instead. */
+WII_TEST(gpu_owns_an_xfb_until_the_program_writes_to_it)
+{
+   gpu_fixture *f = fixture_new();
+   const uint32_t xfb = 0x40000u;
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_copy_display(f, xfb);
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, 0x80000000u | xfb));
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, xfb + 1280u)); /* the bottom field */
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb - 1280u));
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb + 480u * 1280u));
+
+   /* A console prints one 8x16 character over it. */
+   for (unsigned line = 0; line < 16; line++) {
+      memset(f->mem1 + xfb + (100u + line) * 1280u + 64u, 0xEB, 16);
+   }
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
+
+   /* The next picture covers it; an empty screen after that does not. */
+   pipe_triangle(f);
+   pipe_copy_display(f, xfb);
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, xfb));
+   pipe_copy_display(f, xfb);
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
    fixture_free(f);
 }
 
@@ -225,13 +267,37 @@ WII_TEST(gpu_draw_sync_token_raises_pe_token)
    fixture_free(f);
 }
 
+/* The acknowledge bits are write only. If they could be read, libogc's token
+ * handler, status = (status & ~4) | 4, would acknowledge a finish as well and
+ * GX_DrawDone would wait for ever. */
+WII_TEST(gpu_acknowledging_a_token_keeps_a_finish)
+{
+   gpu_fixture *f = fixture_new();
+   pe_write(f, WII_PE_INTERRUPT_STATUS, 0x0F);
+   pipe_bp(f, 0x48001234u);
+   pipe_bp(f, 0x45000002u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK(f->irq.flags & WII_GPU_PI_PE_TOKEN);
+   pe_write(f, WII_PE_INTERRUPT_STATUS, (pe_read(f, WII_PE_INTERRUPT_STATUS) & ~4u) | 4u);
+   WII_CHECK(!(f->irq.flags & WII_GPU_PI_PE_TOKEN));
+   WII_CHECK(f->irq.flags & WII_GPU_PI_PE_FINISH);
+   pe_write(f, WII_PE_INTERRUPT_STATUS, (pe_read(f, WII_PE_INTERRUPT_STATUS) & ~8u) | 8u);
+   WII_CHECK(!(f->irq.flags & WII_GPU_PI_PE_FINISH));
+   fixture_free(f);
+}
+
 WII_TEST(gpu_disabled_pe_interrupts_stay_pending_without_irq)
 {
    gpu_fixture *f = fixture_new();
    pipe_bp(f, 0x45000002u);
    wii_gpu_service(&f->gpu);
    WII_CHECK(!(f->irq.flags & WII_GPU_PI_PE_FINISH));
-   WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0x08u);
+   WII_CHECK_U32(pe_read(f, WII_PE_INTERRUPT_STATUS), 0u);
+   /* Enabling it lets the waiting one through. */
+   pe_write(f, WII_PE_INTERRUPT_STATUS, 0x02);
+   WII_CHECK(f->irq.flags & WII_GPU_PI_PE_FINISH);
+   pe_write(f, WII_PE_INTERRUPT_STATUS, 0x00);
+   WII_CHECK(!(f->irq.flags & WII_GPU_PI_PE_FINISH));
    /* A boundary with no draws does not make an empty frame. */
    WII_CHECK(wii_gpu_take_frame(&f->gpu) == NULL);
    WII_CHECK_U32(f->gpu.frames_completed, 0u);

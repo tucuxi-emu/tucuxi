@@ -71,6 +71,11 @@ semantic versioning.
   compiler first, which could hang the console.
 - A file that a program did not change is no longer written to the SD card again
   when the program saves another file next to it (Neverball: a 5 MB font).
+- A program that uses draw sync no longer stops drawing for good on a Wii U:
+  acknowledging one graphics interrupt also dropped the other (SuperTux Wii
+  stopped after two pictures).
+- The last picture stays on the screen of a Wii U while a program loads,
+  instead of turning black after four retraces.
 
 ### Changed
 

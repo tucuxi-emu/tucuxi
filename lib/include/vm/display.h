@@ -42,8 +42,8 @@
  *
  * The external framebuffer: a program that draws no GX frame (a libogc
  * console program) shows only what it writes to the XFB, which the VI scans
- * out. When no GX frame has completed for VM_XFB_GX_FIELDS fields,
- * vm_display_publish() converts the VI's picture (wii/vi.h's
+ * out. When no GX frame has completed for VM_XFB_GX_FIELDS fields and the
+ * VI is not showing the last one (wii_gpu_owns_xfb()), vm_display_publish() converts the VI's picture (wii/vi.h's
  * wii_vi_convert, integer YUY2 to RGBA) once per retrace into one of
  * VM_XFB_SLOTS images and hands it over through its own pair of queues;
  * it never waits for one, so a busy presenter costs the guest a skipped
@@ -183,6 +183,7 @@ typedef struct vm_display
    uint32_t xfb_gx_fields;           /**< VI interrupts at the last GX frame. */
    uint32_t xfb_published;           /**< Pictures handed over. */
    uint32_t xfb_skipped;             /**< Retraces with no free image. */
+   uint32_t xfb_held;                /**< Retraces that kept the last GX frame. */
    uint32_t xfb_unsupported;         /**< Retraces whose VI mode was refused. */
    /* Presenting thread: */
    vm_xfb_image *xfb_current;        /**< Newest picture, held until replaced. */

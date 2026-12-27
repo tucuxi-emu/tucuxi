@@ -141,6 +141,11 @@ publish_xfb(vm_display *display)
       display->xfb_unsupported++;
       return false;
    }
+   /* The last frame is still on show: its copy never reached the XFB. */
+   if (gx_frames != 0 && wii_gpu_owns_xfb(&display->gpu, picture.top)) {
+      display->xfb_held++;
+      return false;
+   }
    if (!OSReceiveMessage(&display->xfb_free, &message, OS_MESSAGE_FLAGS_NONE)) {
       display->xfb_skipped++;
       return false;
@@ -511,12 +516,12 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
                    "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
                    "unknown=%u lost=%u dropped_draws=%u\n"
                    "vi interrupts=%u xfb_published=%u xfb_skipped=%u "
-                   "xfb_unsupported=%u xfb_presented=%u xfb_fallback=%u%u\n",
+                   "xfb_unsupported=%u xfb_held=%u xfb_presented=%u xfb_fallback=%u%u\n",
                    c->primitives, c->vertices, c->lists, c->draw_done,
                    display->gpu.frames_completed, c->unknown,
                    display->gpu.capture.lost_bytes, display->gpu.dropped_draws, vi->interrupts,
                    display->xfb_published, display->xfb_skipped,
-                   display->xfb_unsupported,
+                   display->xfb_unsupported, display->xfb_held,
                    __atomic_load_n(&display->xfb_presented, __ATOMIC_ACQUIRE),
                    display->xfb_targets[0].failed ? 1u : 0u,
                    display->xfb_targets[1].failed ? 1u : 0u);

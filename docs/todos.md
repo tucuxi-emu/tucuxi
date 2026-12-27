@@ -52,7 +52,9 @@ The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [x] Check a program that culls, such as Neverball, on a Wii U.
-- [ ] Try SuperTux Wii on a Wii U. On the host VM it now reaches its title screen.
+- [x] Try SuperTux Wii on a Wii U: played on 2026-12-27, after a lost PE finish
+      interrupt and a loading picture that turned black were fixed.
+- [ ] Recheck the ASCII Odyssey hang: it may be the same lost interrupt.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
       SD card.
@@ -178,7 +180,7 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-indirect textures (9). 16 of its 20 features are done; SuperTux Wii still has
-to be checked.
+indirect textures (9). 16 of its 20 features are done, and SuperTux
+Wii shows a correct picture.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

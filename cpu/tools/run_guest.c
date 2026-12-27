@@ -1171,6 +1171,10 @@ main(int argc, char **argv)
                 picture.width, picture.height,
                 picture.interlaced ? "i" : "p", picture.top, picture.bottom,
                 picture.stride);
+#ifdef WII_HAVE_GXTOGX2
+         /* What a Wii U shows while no new frame comes. */
+         printf(" shows=%s", wii_gpu_owns_xfb(&gpu, picture.top) ? "gx" : "xfb");
+#endif
       }
       printf("\n");
       printf("dsp: crc=%08X lists=%u voices=%u outputs=%u unknown=%u peak=%u\n",

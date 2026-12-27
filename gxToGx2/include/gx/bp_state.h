@@ -48,6 +48,7 @@ enum {
    GX_BP_EFB_SIZE = 0x4A,     /**< Copy source width-1/height-1, 10 bits each. */
    GX_BP_EFB_DEST = 0x4B,     /**< Copy destination address >> 5. */
    GX_BP_EFB_STRIDE = 0x4D,   /**< Copy destination stride. */
+   GX_BP_EFB_Y_SCALE = 0x4E,  /**< Copy vertical scale: 256 / scale, 9 bits. */
    GX_BP_EFB_CLEAR_AR = 0x4F, /**< Clear colour, alpha/red. */
    GX_BP_EFB_CLEAR_GB = 0x50, /**< Clear colour, green/blue. */
    GX_BP_EFB_CLEAR_Z = 0x51,  /**< Clear depth. */

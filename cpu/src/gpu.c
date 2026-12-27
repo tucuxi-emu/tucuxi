@@ -67,6 +67,65 @@ building_frame(wii_gpu *gpu)
    return gpu->frames[gpu->building];
 }
 
+/* Lines looked at in a checksum: every seventh, so that each row of a text
+ * console's 16-line characters is hit at least twice. */
+#define XFB_CHECK_LINES 7u
+
+static bool
+xfb_check(const wii_gpu *gpu, const wii_gpu_xfb_copy *copy, uint32_t *check)
+{
+   uint32_t sum = 0;
+
+   for (uint32_t line = 0; line < copy->lines; line += XFB_CHECK_LINES) {
+      const uint8_t *bytes = guest_span(gpu->memory, copy->address + line * copy->stride,
+                                        copy->width);
+      if (!bytes) {
+         return false;
+      }
+      for (uint32_t i = 0; i + 4u <= copy->width; i += 4u) {
+         uint32_t word;
+         memcpy(&word, bytes + i, sizeof(word));
+         sum = (((sum << 5) | (sum >> 27)) ^ word) * 0x9E3779B1u;
+      }
+   }
+   *check = sum;
+   return true;
+}
+
+/* Remember a copy to an XFB, for wii_gpu_owns_xfb(). */
+static void
+note_xfb_copy(wii_gpu *gpu)
+{
+   gx_efb_copy source;
+   if (!gx_bp_efb_copy(&gpu->builder.bp, &source)) {
+      return;
+   }
+   /* Nothing drawn since the EFB was cleared: an empty screen. */
+   const bool empty = building_frame(gpu)->draw_count == 0 &&
+                      building_frame(gpu)->dropped_draws == 0 && gpu->xfb_cleared;
+   gpu->xfb_cleared = source.clear;
+
+   wii_gpu_xfb_copy *copy = NULL;
+   for (uint32_t i = 0; i < WII_GPU_XFB_COPIES && !copy; i++) {
+      if (gpu->xfb_copies[i].lines != 0 &&
+          gpu->xfb_copies[i].address == source.dest_address) {
+         copy = &gpu->xfb_copies[i];
+      }
+   }
+   if (!copy) {
+      copy = &gpu->xfb_copies[gpu->xfb_next];
+      gpu->xfb_next = (gpu->xfb_next + 1u) % WII_GPU_XFB_COPIES;
+   }
+   const uint32_t scale = gpu->builder.bp.regs[GX_BP_EFB_Y_SCALE] & 0x1FFu;
+   copy->address = source.dest_address;
+   copy->stride = source.dest_stride << 5;
+   copy->width = source.width * 2u;
+   copy->lines = source.scale_invert && scale ? source.height * 256u / scale : source.height;
+   if (empty || !xfb_check(gpu, copy, &copy->check)) {
+      copy->lines = 0;
+   }
+}
+
 static void
 complete_frame(wii_gpu *gpu)
 {
@@ -102,6 +161,20 @@ raise_pe(wii_gpu *gpu, uint16_t pending, uint16_t enable, uint32_t cause)
    gpu->pe_pending |= pending;
    if ((gpu->pe_control & enable) && gpu->irq) {
       wii_irq_raise(gpu->irq, cause);
+   }
+}
+
+/* An interrupt's PI line is up while it is pending and enabled. */
+static void
+update_pe_line(wii_gpu *gpu, uint16_t pending, uint16_t enable, uint32_t cause)
+{
+   if (!gpu->irq) {
+      return;
+   }
+   if ((gpu->pe_pending & pending) && (gpu->pe_control & enable)) {
+      wii_irq_raise(gpu->irq, cause);
+   } else {
+      wii_irq_clear(gpu->irq, cause);
    }
 }
 
@@ -193,6 +266,7 @@ on_bp(void *user, uint8_t command, uint32_t value)
       break;
    case BP_COPY_EXECUTE:
       if (value & BP_COPY_TO_XFB) {
+         note_xfb_copy(gpu);
          complete_frame(gpu);
       }
       break;
@@ -473,6 +547,27 @@ wii_gpu_retrace(wii_gpu *gpu, uint32_t retraces)
    gpu->frame_shown = gpu->frame_ready;
 }
 
+bool
+wii_gpu_owns_xfb(wii_gpu *gpu, uint32_t address)
+{
+   if (!gpu) {
+      return false;
+   }
+   if (gpu->worker.attached) {
+      wii_gpu_sync(gpu);
+   }
+   const uint32_t physical = address & 0x3FFFFFFFu;
+   for (uint32_t i = 0; i < WII_GPU_XFB_COPIES; i++) {
+      const wii_gpu_xfb_copy *copy = &gpu->xfb_copies[i];
+      uint32_t check;
+      if (physical >= copy->address &&
+          physical - copy->address < copy->lines * copy->stride) {
+         return xfb_check(gpu, copy, &check) && check == copy->check;
+      }
+   }
+   return false;
+}
+
 uint32_t
 wii_gpu_frames(const wii_gpu *gpu)
 {
@@ -503,22 +598,15 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       }
       if (address == WII_PE_INTERRUPT_STATUS && size == 2) {
          if (write) {
+            /* Writing a pending bit acknowledges it. */
             gpu->pe_control = (uint16_t) (*value & PE_ENABLE_MASK);
-            /* Pending bits are write-one-to-clear and drop the PI line. */
-            if (*value & PE_TOKEN_PENDING) {
-               gpu->pe_pending &= (uint16_t) ~PE_TOKEN_PENDING;
-               if (gpu->irq) {
-                  wii_irq_clear(gpu->irq, WII_GPU_PI_PE_TOKEN);
-               }
-            }
-            if (*value & PE_FINISH_PENDING) {
-               gpu->pe_pending &= (uint16_t) ~PE_FINISH_PENDING;
-               if (gpu->irq) {
-                  wii_irq_clear(gpu->irq, WII_GPU_PI_PE_FINISH);
-               }
-            }
+            gpu->pe_pending &= (uint16_t) ~(*value & (PE_TOKEN_PENDING | PE_FINISH_PENDING));
+            update_pe_line(gpu, PE_TOKEN_PENDING, PE_TOKEN_ENABLE, WII_GPU_PI_PE_TOKEN);
+            update_pe_line(gpu, PE_FINISH_PENDING, PE_FINISH_ENABLE, WII_GPU_PI_PE_FINISH);
          } else {
-            *value = gpu->pe_control | gpu->pe_pending;
+            /* The pending bits are write only: a handler that writes back what
+             * it read must not acknowledge the other interrupt too. */
+            *value = gpu->pe_control;
          }
          return true;
       }
