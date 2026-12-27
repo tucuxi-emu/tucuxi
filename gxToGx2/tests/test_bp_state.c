@@ -254,3 +254,70 @@ GX_TEST(bp_blend_z_and_alpha_test)
    GX_CHECK(alpha.comp0 == 4u && alpha.comp1 == 7u && alpha.logic == 0u);
    GX_CHECK(!gx_bp_blend_mode(NULL, &blend) && !gx_bp_z_mode(&bp, NULL));
 }
+
+/* GX_SetScissor(): the corners, 342 added, y in bits 0-10 and x in 12-22; the
+ * second is the last pixel inside. */
+static void
+set_scissor(gx_bp_state *bp, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
+{
+   gx_bp_load(bp, 0x20, (x + 342u) << 12 | (y + 342u));
+   gx_bp_load(bp, 0x21, (x + 342u + width - 1u) << 12 | (y + 342u + height - 1u));
+}
+
+/* GX_SetScissorBoxOffset(): 342 added and halved, x in bits 0-9, y in 10-19. */
+static void
+set_scissor_offset(gx_bp_state *bp, int x, int y)
+{
+   gx_bp_load(bp, 0x59, (uint32_t) (y + 342) / 2u << 10 | (uint32_t) (x + 342) / 2u);
+}
+
+static bool
+scissor_is(const gx_bp_state *bp, unsigned x, unsigned y, unsigned width, unsigned height)
+{
+   gx_scissor box;
+   return gx_bp_scissor(bp, &box) && box.x == x && box.y == y && box.width == width &&
+          box.height == height;
+}
+
+GX_TEST(bp_scissor_box_and_offset)
+{
+   gx_bp_state bp;
+   int x, y;
+   gx_bp_reset(&bp);
+   /* Never set: the whole EFB. */
+   GX_CHECK(scissor_is(&bp, 0, 0, 640, 528));
+   GX_CHECK(gx_bp_scissor_offset(&bp, &x, &y) && x == 0 && y == 0);
+
+   set_scissor(&bp, 100, 50, 200, 120);
+   GX_CHECK(scissor_is(&bp, 100, 50, 200, 120));
+   set_scissor(&bp, 0, 0, 1, 1);
+   GX_CHECK(scissor_is(&bp, 0, 0, 1, 1));
+   /* Cut to the EFB. */
+   set_scissor(&bp, 600, 500, 100, 100);
+   GX_CHECK(scissor_is(&bp, 600, 500, 40, 28));
+   set_scissor(&bp, 640, 0, 10, 10);
+   GX_CHECK(gx_bp_scissor(&bp, &(gx_scissor){ 0 }) && scissor_is(&bp, 0, 0, 0, 10));
+
+   /* The offset moves the box left and up, and off the EFB's edge. */
+   set_scissor(&bp, 100, 50, 200, 120);
+   set_scissor_offset(&bp, 40, 20);
+   GX_CHECK(scissor_is(&bp, 60, 30, 200, 120));
+   GX_CHECK(gx_bp_scissor_offset(&bp, &x, &y) && x == 40 && y == 20);
+   set_scissor_offset(&bp, 150, -30);
+   GX_CHECK(scissor_is(&bp, 0, 80, 150, 120));
+   /* The register's 0 is an offset too, the lowest. */
+   gx_bp_load(&bp, 0x59, 0);
+   GX_CHECK(gx_bp_scissor_offset(&bp, &x, &y) && x == -342 && y == -342);
+   GX_CHECK(!gx_bp_scissor(NULL, &(gx_scissor){ 0 }) && !gx_bp_scissor(&bp, NULL));
+}
+
+GX_TEST(bp_line_and_point_sizes)
+{
+   gx_bp_state bp;
+   gx_sizes sizes;
+   gx_bp_reset(&bp);
+   GX_CHECK(gx_bp_sizes(&bp, &sizes) && sizes.line == 6u && sizes.point == 6u);
+   /* GX_SetLineWidth(12, GX_TO_ONE), GX_SetPointSize(255, GX_TO_ZERO). */
+   gx_bp_load(&bp, 0x22, 5u << 16 | 255u << 8 | 12u);
+   GX_CHECK(gx_bp_sizes(&bp, &sizes) && sizes.line == 12u && sizes.point == 255u);
+}

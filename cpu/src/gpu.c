@@ -74,6 +74,7 @@ complete_frame(wii_gpu *gpu)
    if (frame->draw_count == 0 && frame->dropped_draws == 0) {
       return;
    }
+   gpu->dropped_draws += frame->dropped_draws;
    gx_frame *untaken = gpu->frame_ready ? gpu->frames[gpu->building ^ 1u] : NULL;
    const bool keep = untaken && gx_frame_copies_to_texture(untaken);
    if ((keep || (untaken && gx_frame_copies_previous(frame))) &&

@@ -508,12 +508,12 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
    const wii_vi *vi = &display->machine->vi;
    const int used = snprintf(out, size,
                    "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
-                   "unknown=%u lost=%u\n"
+                   "unknown=%u lost=%u dropped_draws=%u\n"
                    "vi interrupts=%u xfb_published=%u xfb_skipped=%u "
                    "xfb_unsupported=%u xfb_presented=%u xfb_fallback=%u%u\n",
                    c->primitives, c->vertices, c->lists, c->draw_done,
                    display->gpu.frames_completed, c->unknown,
-                   display->gpu.capture.lost_bytes, vi->interrupts,
+                   display->gpu.capture.lost_bytes, display->gpu.dropped_draws, vi->interrupts,
                    display->xfb_published, display->xfb_skipped,
                    display->xfb_unsupported,
                    __atomic_load_n(&display->xfb_presented, __ATOMIC_ACQUIRE),

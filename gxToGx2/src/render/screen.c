@@ -44,3 +44,26 @@ gx_screen_place(uint32_t width, uint32_t height, float aspect, const gx_screen_r
    view->viewport.height = GX_SCREEN_EFB_HEIGHT * scale_y;
    return true;
 }
+
+/* An edge at `value`, to the nearest pixel within low..high. */
+static float
+edge(float value, float low, float high)
+{
+   return value <= low ? low : value >= high ? high : whole(value);
+}
+
+bool
+gx_screen_scissor(const gx_screen_view *view, const gx_scissor *scissor, gx_screen_rect *out)
+{
+   const gx_screen_rect *picture = &view->picture;
+   const float right = picture->x + picture->width;
+   const float bottom = picture->y + picture->height;
+   const float x = view->viewport.x + (float) scissor->x * view->pixel_width;
+   const float y = view->viewport.y + (float) scissor->y * view->pixel_height;
+   out->x = edge(x, picture->x, right);
+   out->y = edge(y, picture->y, bottom);
+   out->width = edge(x + (float) scissor->width * view->pixel_width, picture->x, right) - out->x;
+   out->height =
+      edge(y + (float) scissor->height * view->pixel_height, picture->y, bottom) - out->y;
+   return out->width > 0.0f && out->height > 0.0f;
+}

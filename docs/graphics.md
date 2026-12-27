@@ -28,14 +28,14 @@ formats, which are drawn with 8 bits (feature 15).
 | 2 | Colour from a register instead of the vertex | Done | Drawn; `gx_light` showed the expected picture (2026-12-26) | Neverball |
 | 3 | Lighting: 8 lights, ambient, falloff, spotlights | Done | Lit per vertex; as above | Neverball |
 | 4 | Second colour channel | Done | As above | Neverball |
-| 5 | Line and point sizes | Missing | Always one pixel | Neverball |
+| 5 | Line and point sizes | Written | Drawn with their size; not checked on a Wii U yet (`gx_scissor`). A texture on a wide line or a point is not spread over it | Neverball |
 | | **Textures** | | | |
 | 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |
 | 7 | LOD bias and anisotropic filtering | Missing | Ignored | - |
 | 8 | Texture coordinates from lights and colours (emboss, toon shading) | Missing | A constant | - |
 | 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |
 | | **Pixels** | | | |
-| 10 | Scissor box and offset | Missing | Nothing is cut off, except at the edge of the picture | 240p Test Suite, Wii-Tac-Toe |
+| 10 | Scissor box and offset | Written | Cut off and moved; not checked on a Wii U yet (`gx_scissor`) | 240p Test Suite, Wii-Tac-Toe |
 | 11 | Logic operations | Missing | Drawn without blending | - |
 | 12 | Fog | Missing | Ignored | - |
 | 13 | Depth from a texture (Z textures) | Missing | Ignored | Neverball |
@@ -62,8 +62,8 @@ formats, which are drawn with 8 bits (feature 15).
 5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was
    seen to use most of them, but retail games do.
 
-Before the first of these, count `dropped_draws` in `vm_test.txt`, so that a
-shape lost because a frame is full is not mistaken for a missing feature.
+`dropped_draws` in `vm_test.txt` counts the shapes lost, for example because a
+frame is full, so that they are not mistaken for a missing feature.
 
 SuperTux Wii has to run first: it stops after a few frames on the host VM, for
 an unknown reason.

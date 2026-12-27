@@ -48,9 +48,6 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
 - [ ] **Waiting for draw done** switches threads: 240p Test Suite waits after
       each of 1.4 million quads, 26 us each for 11 us of decoding. Poll briefly
       before `OSWaitEvent`. About 10% there.
-- [ ] Count `gx_frame.dropped_draws` in `vm_test.txt`. ClassiCube averages 716
-      primitives a frame and a frame holds 512 draws. Most are probably merged,
-      but nothing reports it when one is lost.
 
 ## Textures
 

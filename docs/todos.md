@@ -52,7 +52,6 @@ The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Check a program that culls, such as Neverball, on a Wii U.
-- [ ] Count `dropped_draws` in `vm_test.txt`.
 - [ ] Find why SuperTux Wii stops after a few frames on the host VM.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold

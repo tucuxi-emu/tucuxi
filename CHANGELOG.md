@@ -18,6 +18,10 @@ semantic versioning.
 - Tucuxi Dev keeps the reports of every run in a folder of its own, and
   `tools/sessions.py` collects and compares them
   ([how](docs/hardware-testing.md#sessions)).
+- Scissor box: what a program cuts off is no longer drawn, and lines and points
+  have the size it asks for (features 10 and 5 of the
+  [graphics list](docs/graphics.md)). `gx_scissor` tests them.
+- `vm_test.txt` counts shapes that were lost (`dropped_draws`).
 
 ### Fixed
 

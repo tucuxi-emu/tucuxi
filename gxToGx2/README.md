@@ -90,7 +90,7 @@ C99 toolchain:
   (TEV stages, the texture maps they sample, TEV registers, swap tables,
   blend, depth, alpha test, cull); consecutive draws with equal state share
   one. With `gx_frame_builder_set_memory` it resolves indexed attributes.
-  Frames serialize to packet version 4 (`GXP1`, big-endian) for offline
+  Frames serialize to packet version 5 (`GXP1`, big-endian) for offline
   replay.
 
 - `include/gx/shader_id.h`, `shader_cache.h`, `shader_store.h` — the shader

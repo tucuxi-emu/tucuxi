@@ -36,6 +36,9 @@
 /** BP register numbers the shadow interprets. */
 enum {
    GX_BP_GEN_MODE = 0x00,
+   GX_BP_SCISSOR_TOP_LEFT = 0x20,     /**< y in bits 0-10, x in bits 12-22. */
+   GX_BP_SCISSOR_BOTTOM_RIGHT = 0x21, /**< The last pixel inside, likewise. */
+   GX_BP_LINE_POINT_SIZE = 0x22, /**< Line width, bits 0-7; point size, 8-15. */
    GX_BP_TEV_ORDER0 = 0x28,   /**< 0x28-0x2F: two stages each. */
    GX_BP_Z_MODE = 0x40,
    GX_BP_BLEND_MODE = 0x41,
@@ -48,6 +51,7 @@ enum {
    GX_BP_EFB_CLEAR_GB = 0x50, /**< Clear colour, green/blue. */
    GX_BP_EFB_CLEAR_Z = 0x51,  /**< Clear depth. */
    GX_BP_COPY_EXECUTE = 0x52, /**< EFB copy trigger and format. */
+   GX_BP_SCISSOR_OFFSET = 0x59, /**< x in bits 0-9, y in 10-19; pixels / 2. */
    GX_BP_TLUT_SOURCE = 0x64,  /**< LOADTLUT0: source address >> 5. */
    GX_BP_TLUT_LOAD = 0x65,    /**< LOADTLUT1: TMEM offset and size; starts the load. */
    GX_BP_TEX_INVALIDATE = 0x66, /**< Texels held in TMEM are stale (GX_InvalidateTexAll). */
@@ -187,6 +191,27 @@ typedef struct gx_blend_mode
    uint8_t logic;       /**< GX_LO_* operation. */
 } gx_blend_mode;
 
+/** The EFB, which the scissor box is limited to. */
+#define GX_BP_EFB_WIDTH 640
+#define GX_BP_EFB_HEIGHT 528
+
+/** The part of the EFB a draw may change (BP 0x20, 0x21, 0x59), in EFB
+ *  pixels. Without width or height it changes nothing. */
+typedef struct gx_scissor
+{
+   uint16_t x, y, width, height;
+} gx_scissor;
+
+/** Line and point sizes (BP 0x22), in sixths of an EFB pixel. */
+typedef struct gx_sizes
+{
+   uint8_t line;
+   uint8_t point;
+} gx_sizes;
+
+/** One EFB pixel in the units of #gx_sizes. */
+#define GX_SIZE_PIXEL 6u
+
 /** Depth test (BP 0x40). */
 typedef struct gx_z_mode
 {
@@ -205,7 +230,11 @@ typedef struct gx_alpha_compare
    uint8_t logic;         /**< 0 AND, 1 OR, 2 XOR, 3 XNOR. */
 } gx_alpha_compare;
 
-/** Reset to power-on state: all registers zero, no pending mask. */
+/**
+ * Reset to power-on state: no pending mask and all registers zero, but for the
+ * scissor and the line and point sizes. Those start as GX_Init() sets them,
+ * the whole EFB and one pixel, for command streams that never do.
+ */
 void
 gx_bp_reset(gx_bp_state *state);
 
@@ -279,6 +308,24 @@ gx_efb_copy_texture_format(const gx_efb_copy *copy);
 /** Decode the blend mode. @return false for NULL arguments. */
 bool
 gx_bp_blend_mode(const gx_bp_state *state, gx_blend_mode *out);
+
+/**
+ * The scissor offset: GX subtracts it from the place of every pixel, both of
+ * what is drawn and of the scissor box. 0 unless a program moves it.
+ *
+ * @return false for NULL arguments.
+ */
+bool
+gx_bp_scissor_offset(const gx_bp_state *state, int *x, int *y);
+
+/** Decode the scissor box, moved by its offset and cut to the EFB. @return
+ *  false for NULL arguments. */
+bool
+gx_bp_scissor(const gx_bp_state *state, gx_scissor *out);
+
+/** Decode the line and point sizes. @return false for NULL arguments. */
+bool
+gx_bp_sizes(const gx_bp_state *state, gx_sizes *out);
 
 /** Decode the depth mode. @return false for NULL arguments. */
 bool

@@ -427,6 +427,8 @@ gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out)
    gx_bp_blend_mode(&builder->bp, &out->blend);
    gx_bp_z_mode(&builder->bp, &out->depth);
    gx_bp_alpha_compare(&builder->bp, &out->alpha);
+   gx_bp_scissor(&builder->bp, &out->scissor);
+   gx_bp_sizes(&builder->bp, &out->sizes);
    return true;
 }
 
@@ -533,6 +535,13 @@ encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
    p[2] = state->alpha.comp0;
    p[3] = state->alpha.comp1;
    p[4] = state->alpha.logic;
+   p += 8;
+   write_be16(p, state->scissor.x);
+   write_be16(p + 2, state->scissor.y);
+   write_be16(p + 4, state->scissor.width);
+   write_be16(p + 6, state->scissor.height);
+   p[8] = state->sizes.line;
+   p[9] = state->sizes.point;
 }
 
 /* Decode a record, rejecting values no builder produces. */
@@ -622,7 +631,15 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
    state->alpha.comp0 = p[2];
    state->alpha.comp1 = p[3];
    state->alpha.logic = p[4];
-   return true;
+   p += 8;
+   state->scissor.x = read_be16(p);
+   state->scissor.y = read_be16(p + 2);
+   state->scissor.width = read_be16(p + 4);
+   state->scissor.height = read_be16(p + 6);
+   state->sizes.line = p[8];
+   state->sizes.point = p[9];
+   return state->scissor.x + state->scissor.width <= GX_BP_EFB_WIDTH &&
+          state->scissor.y + state->scissor.height <= GX_BP_EFB_HEIGHT;
 }
 
 /* The state index for a draw made now: the previous draw's when equal,
@@ -721,6 +738,25 @@ light_vertex(const gx_frame_builder *builder, uint32_t matrix, const gx_vertex *
    memcpy(out->color1, lit[1], sizeof(out->color1));
 }
 
+/* gx_xf_clip_matrix(), moved by the scissor offset, which GX subtracts from
+ * the place of every pixel. */
+static bool
+clip_matrix(const gx_frame_builder *builder, uint32_t matrix, float clip[4][4])
+{
+   int x, y;
+   if (!gx_xf_clip_matrix(&builder->xf, matrix, clip)) {
+      return false;
+   }
+   gx_bp_scissor_offset(&builder->bp, &x, &y);
+   if (x != 0 || y != 0) {
+      for (unsigned c = 0; c < 4; c++) {
+         clip[0][c] -= (float) x / (GX_EFB_WIDTH * 0.5f) * clip[3][c];
+         clip[1][c] += (float) y / (GX_EFB_HEIGHT * 0.5f) * clip[3][c];
+      }
+   }
+   return true;
+}
+
 /* Append a draw's vertices, whatever their format. `clip` is the matrix for
  * position matrix `matrix`, which vertices without an index use. False, with
  * last_error set, if one cannot be decoded. */
@@ -741,7 +777,7 @@ general_loop(gx_frame_builder *builder, const gx_primitive_command *command,
       }
       if (vertex.present[GX_ATTR_POSMTXIDX] && (vertex.matrix_index[0] & 0x3Fu) != matrix) {
          matrix = vertex.matrix_index[0] & 0x3Fu;
-         gx_xf_clip_matrix(&builder->xf, matrix, clip);
+         clip_matrix(builder, matrix, clip);
       }
       gx_frame_vertex *out = &frame->vertices[frame->vertex_count++];
       gx_xf_apply_clip(clip, vertex.position, out->position);
@@ -801,7 +837,7 @@ gx_frame_builder_on_primitive(void *user,
    const uint32_t matrix = cp->matrix_index_a & 0x3Fu;
    float clip[4][4];
    uint32_t flags =
-      gx_xf_clip_matrix(&builder->xf, matrix, clip) ? 0u : GX_FRAME_FLAG_UNTRANSFORMED;
+      clip_matrix(builder, matrix, clip) ? 0u : GX_FRAME_FLAG_UNTRANSFORMED;
    gx_vertex_loop loop;
    if (!builder->general_only &&
        gx_vertex_loop_prepare(&loop, format, &builder->xf, &builder->lighting, clip)) {
