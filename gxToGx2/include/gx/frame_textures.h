@@ -31,8 +31,10 @@
 #include "gx/draw.h"
 #include "gx/texture_cache.h"
 
-/** Distinct textures one frame can carry. */
-#define GX_FRAME_MAX_TEXTURES 32u
+/** Distinct textures one frame can carry. A menu may draw every letter of its
+ *  text as an image of its own; an index has to stay below
+ *  #GX_FRAME_NO_TEXTURE. */
+#define GX_FRAME_MAX_TEXTURES 160u
 /** "No texture" in gx_frame_textures.index. */
 #define GX_FRAME_NO_TEXTURE 0xFFu
 /** "No cache slot" in gx_frame_texture.cache_slot. */
@@ -43,7 +45,8 @@ typedef struct gx_frame_texture
 {
    gx_texture_map map;  /**< The map it was decoded from (image fields identify it). */
    uint32_t offset;     /**< Byte offset of its RGBA8 texels in the pool. */
-   uint16_t cache_slot; /**< gx_texture_cache slot holding it, or #GX_FRAME_NO_SLOT. */
+   uint16_t cache_slot; /**< gx_texture_cache slot holding it, or #GX_FRAME_NO_SLOT
+                         *   (it was not decoded, so it has no place). */
    bool decoded;        /**< false: undecodable or no room; use a fallback. */
    uint8_t state;       /**< #GX_FRAME_TEXTURE_NEW or #GX_FRAME_TEXTURE_CACHED. */
 } gx_frame_texture;
@@ -72,7 +75,7 @@ typedef struct gx_frame_textures
    const uint8_t *pool; /**< The texels (the pool given to the build). */
    size_t pool_used;    /**< Bytes of the pool in use. */
    uint32_t failed;     /**< Images not decoded: no room or undecodable. */
-   uint32_t dropped;    /**< Maps left without a texture: more than 32 images. */
+   uint32_t dropped;    /**< Maps left without a texture: more than #GX_FRAME_MAX_TEXTURES images. */
    uint32_t cached;     /**< Images the renderer already held (cached builds). */
 } gx_frame_textures;
 

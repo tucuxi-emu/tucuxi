@@ -180,22 +180,104 @@ GX_TEST(frame_textures_records_the_cache_slot_not_the_list_index)
 
 GX_TEST(frame_textures_drop_maps_past_the_texture_limit)
 {
+   enum { STATES = GX_FRAME_MAX_TEXTURES + 8 };
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    setup(&builder, &decoder);
-   /* 40 states, each sampling a different (unreadable) image. */
+   /* Each state samples a different (unreadable) image. */
    gx_frame_clear(&s_frame);
-   s_frame.state_count = 40;
-   memset(s_frame.states, 0, 40 * sizeof(s_frame.states[0]));
-   for (unsigned s = 0; s < 40; s++) {
+   s_frame.state_count = STATES;
+   memset(s_frame.states, 0, STATES * sizeof(s_frame.states[0]));
+   for (unsigned s = 0; s < STATES; s++) {
       s_frame.states[s].texmaps = 0x01;
       s_frame.states[s].maps[0] = map(0x00200000u + s * 0x100u, 4, 4, 4);
    }
    GX_CHECK(gx_frame_textures_build(&s_textures, &s_frame, &builder, s_pool, sizeof(s_pool)));
    GX_CHECK(s_textures.count == GX_FRAME_MAX_TEXTURES);
-   GX_CHECK(s_textures.dropped == 40u - GX_FRAME_MAX_TEXTURES);
-   GX_CHECK(s_textures.index[39][0] == GX_FRAME_NO_TEXTURE);
-   GX_CHECK(s_textures.index[31][0] == 31u);
+   GX_CHECK(s_textures.dropped == 8u);
+   GX_CHECK(s_textures.index[STATES - 1][0] == GX_FRAME_NO_TEXTURE);
+   GX_CHECK(s_textures.index[GX_FRAME_MAX_TEXTURES - 1u][0] == GX_FRAME_MAX_TEXTURES - 1u);
+}
+
+GX_TEST(frame_textures_hold_a_menu_that_draws_every_letter_as_an_image)
+{
+   /* FCE Ultra RX: a hundred small images a frame, the same in the next. */
+   enum { LETTERS = 100 };
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   static gx_texture_cache cache;
+   static uint8_t pool[LETTERS * 64];
+
+   setup(&builder, &decoder);
+   gx_texture_cache_reset(&cache);
+   gx_frame_clear(&s_frame);
+   s_frame.state_count = LETTERS;
+   memset(s_frame.states, 0, LETTERS * sizeof(s_frame.states[0]));
+   for (unsigned s = 0; s < LETTERS; s++) {
+      s_frame.states[s].texmaps = 0x01;
+      /* All readable, and all different images: sizes tell them apart. */
+      s_frame.states[s].maps[0] = map(0x9000u + (s % 25u) * 32u, 1u + s / 25u, 4, 4);
+   }
+   for (unsigned frame = 0; frame < 2; frame++) {
+      GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, pool,
+                                              sizeof(pool), &cache));
+      GX_CHECK(s_textures.dropped == 0u);
+      GX_CHECK(s_textures.failed == 0u);
+      GX_CHECK(s_textures.cached == (frame ? LETTERS : 0u));
+   }
+   GX_CHECK(cache.evictions == 0u);
+}
+
+GX_TEST(frame_textures_without_room_leave_the_slots_of_others_alone)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   fill_frame();
+   gx_texture_cache_reset(&cache);
+   /* Room for the first image only. The renderer empties the slot named by
+    * an image that did not decode, so it must not be one in use. */
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool, 64, &cache));
+   GX_CHECK(s_textures.textures[0].cache_slot == 0u);
+   GX_CHECK(!s_textures.textures[1].decoded);
+   GX_CHECK(s_textures.textures[1].cache_slot == GX_FRAME_NO_SLOT);
+   GX_CHECK(s_textures.textures[2].cache_slot == GX_FRAME_NO_SLOT);
+   /* The next frame has room for it. */
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_CACHED);
+   GX_CHECK(s_textures.textures[1].decoded);
+   GX_CHECK(s_textures.textures[1].cache_slot == 1u);
+}
+
+GX_TEST(frame_textures_notice_any_changed_byte)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   gx_texture_cache_reset(&cache);
+   gx_frame_clear(&s_frame);
+   s_frame.state_count = 1;
+   memset(s_frame.states, 0, sizeof(s_frame.states[0]));
+   s_frame.states[0].texmaps = 0x01;
+   s_frame.states[0].maps[0] = map(0x9000u, 12, 4, 4); /* 96 bytes: not a multiple of 64 */
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   for (unsigned i = 0; i < 96; i++) {
+      s_memory[i] ^= 0x01u;
+      builder.texture_invalidates++;
+      GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                              sizeof(s_pool), &cache));
+      GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_NEW);
+   }
+   builder.texture_invalidates++;
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_CACHED);
 }
 
 /* The red image is state 0's: whether the build decoded it again. */
