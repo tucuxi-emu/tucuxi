@@ -70,6 +70,8 @@ C99 toolchain:
   `gx_frame_builder_decode_texture` decodes a texture map from guest memory,
   colour-indexed formats through that palette.
 
+- `include/gx/lighting.h` — the two colour channels: material, ambient and up to
+  eight lights, computed per vertex.
 - `include/gx/xf_state.h` — shadow of the transform unit: position and
   texture matrices, post-transform matrices, viewport, projection and texgen
   registers. `gx_xf_transform_position` takes an object-space position
@@ -87,7 +89,7 @@ C99 toolchain:
   (TEV stages, the texture maps they sample, TEV registers, swap tables,
   blend, depth, alpha test, cull); consecutive draws with equal state share
   one. With `gx_frame_builder_set_memory` it resolves indexed attributes.
-  Frames serialize to packet version 3 (`GXP1`, big-endian) for offline
+  Frames serialize to packet version 4 (`GXP1`, big-endian) for offline
   replay.
 
 - `include/gx/shader_id.h`, `shader_cache.h`, `shader_store.h` — the shader
@@ -152,5 +154,5 @@ XF loads from guest memory into this decoder.
 
 ## Not implemented yet
 
-See the [graphics list](../docs/graphics.md). The largest parts are lighting,
+See the [graphics list](../docs/graphics.md). The largest parts are
 scissor, the program's own mipmaps, and half-size, intensity and depth EFB copies.

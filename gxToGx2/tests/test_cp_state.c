@@ -96,14 +96,34 @@ GX_TEST(cp_vertex_size_indexed_normal)
    state.vcd_lo |= 3u << 11;
    GX_CHECK(gx_cp_vertex_size(&state, 0) == 14);
 
-   /* Three indices (normal, tangent, binormal) when NormalIndex3 is set. */
+   /* NormalIndex3 means nothing for a single normal; with a tangent and a
+    * binormal there are three indices. */
    state.vat[0].group0 |= 1u << 31;
+   GX_CHECK(gx_cp_vertex_size(&state, 0) == 14);
+   state.vat[0].group0 |= 1u << 9;
    GX_CHECK(gx_cp_vertex_size(&state, 0) == 18);
 
    /* A direct normal/binormal/tangent triple in s8. */
    state.vat[0].group0 = (state.vat[0].group0 & ~(3u << 11)) | (1u << 9) | (1u << 10);
    state.vcd_lo = (state.vcd_lo & ~(3u << 11)) | (1u << 11);
-   GX_CHECK(gx_cp_vertex_size(&state, 0) == 15);
+   GX_CHECK(gx_cp_vertex_size(&state, 0) == 21);
+}
+
+GX_TEST(cp_vertex_size_direct_normal_is_a_vector)
+{
+   /* 12 bytes of position and colour, then x, y, z. */
+   static const struct
+   {
+      uint32_t format, size;
+   } cases[] = { { 1, 3 }, { 3, 6 }, { 4, 12 } };
+   for (unsigned i = 0; i < 3; i++) {
+      gx_cp_state state = triangle_state();
+      state.vcd_lo |= 1u << 11;
+      state.vat[0].group0 |= cases[i].format << 10;
+      GX_CHECK(gx_cp_vertex_size(&state, 0) == 12 + cases[i].size);
+      state.vat[0].group0 |= 1u << 9; /* and tangent and binormal */
+      GX_CHECK(gx_cp_vertex_size(&state, 0) == 12 + 3 * cases[i].size);
+   }
 }
 
 GX_TEST(cp_vertex_size_texcoords)

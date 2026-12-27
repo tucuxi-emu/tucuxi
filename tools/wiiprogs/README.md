@@ -9,6 +9,7 @@ expect on the host VM and on a Wii U.
 | [`console_demo`](console_demo/README.md) | Video setup and libogc's text console |
 | [`gx_cpu_bench`](gx_cpu_bench/README.md) | CPU speed and correctness, with a checksum |
 | [`gx_cull`](gx_cull/README.md) | Which faces GX culls |
+| [`gx_light`](gx_light/README.md) | Register colours, lights and the second colour channel |
 | [`gx_efb_copy`](gx_efb_copy/README.md) | EFB copies to a texture and to the XFB |
 | [`gx_libogc_spin`](gx_libogc_spin/README.md) | An animated picture without textures |
 | [`gx_libogc_textured`](gx_libogc_textured/README.md) | Indexed vertices, textures, a palette and TEV |

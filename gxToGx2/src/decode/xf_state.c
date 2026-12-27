@@ -46,6 +46,12 @@ gx_xf_load(gx_xf_state *state, uint16_t address, const uint8_t *values, unsigned
       } else if (target >= GX_XF_POST_MATRIX_BASE &&
                  target < GX_XF_POST_MATRIX_BASE + GX_XF_POST_MATRIX_WORDS) {
          state->post_matrices[target - GX_XF_POST_MATRIX_BASE] = word;
+      } else if (target >= GX_XF_NORMAL_MATRIX_BASE &&
+                 target < GX_XF_NORMAL_MATRIX_BASE + GX_XF_NORMAL_MATRIX_WORDS) {
+         state->normal_matrices[target - GX_XF_NORMAL_MATRIX_BASE] = word;
+      } else if (target >= GX_XF_LIGHT_BASE &&
+                 target < GX_XF_LIGHT_BASE + GX_XF_LIGHT_WORDS) {
+         state->lights[target - GX_XF_LIGHT_BASE] = word;
       } else if (target >= GX_XF_REGISTER_BASE &&
                  target < GX_XF_REGISTER_BASE + GX_XF_REGISTER_COUNT) {
          state->registers[target - GX_XF_REGISTER_BASE] = word;
@@ -78,6 +84,51 @@ gx_xf_float(const gx_xf_state *state, uint32_t address)
    return 0.0f;
 }
 
+void
+gx_xf_view_position(const gx_xf_state *state, uint32_t matrix_index, const float position[3],
+                    float view[3])
+{
+   /* Three rows of four words from matrix_index * 4. */
+   const uint32_t base = (matrix_index & 0x3Fu) * 4u;
+   if (base + 12u <= GX_XF_MATRIX_WORDS) {
+      /* The usual case, without a range check per word. */
+      float m[12];
+      memcpy(m, &state->matrices[base], sizeof(m));
+      for (unsigned row = 0; row < 3; row++) {
+         const float *r = &m[row * 4u];
+         view[row] = r[0] * position[0] + r[1] * position[1] + r[2] * position[2] + r[3];
+      }
+      return;
+   }
+   for (unsigned row = 0; row < 3; row++) {
+      const uint32_t r = base + row * 4u;
+      view[row] = gx_xf_float(state, r + 0) * position[0] +
+                  gx_xf_float(state, r + 1) * position[1] +
+                  gx_xf_float(state, r + 2) * position[2] + gx_xf_float(state, r + 3);
+   }
+}
+
+void
+gx_xf_view_normal(const gx_xf_state *state, uint32_t matrix_index, const float normal[3],
+                  float view[3])
+{
+   /* Three rows of three words; the last indices run past the memory. */
+   const uint32_t base = (matrix_index & 0x1Fu) * 3u;
+   float m[9] = { 0 };
+   const uint32_t left = GX_XF_NORMAL_MATRIX_WORDS - base;
+   memcpy(m, &state->normal_matrices[base], (left < 9u ? left : 9u) * sizeof(m[0]));
+   for (unsigned row = 0; row < 3; row++) {
+      const float *r = &m[row * 3u];
+      view[row] = r[0] * normal[0] + r[1] * normal[1] + r[2] * normal[2];
+   }
+   const float length = sqrtf(view[0] * view[0] + view[1] * view[1] + view[2] * view[2]);
+   if (length > 0.0f) {
+      for (unsigned i = 0; i < 3; i++) {
+         view[i] /= length;
+      }
+   }
+}
+
 bool
 gx_xf_transform_position(const gx_xf_state *state,
                          uint32_t matrix_index,
@@ -95,26 +146,8 @@ gx_xf_transform_position(const gx_xf_state *state,
       return false;
    }
 
-   /* Position matrix: three rows of four words from matrix_index * 4. */
-   const uint32_t base = (matrix_index & 0x3Fu) * 4u;
    float view[3];
-   if (base + 12u <= GX_XF_MATRIX_WORDS) {
-      /* The usual case, without a range check per word. */
-      float m[12];
-      memcpy(m, &state->matrices[base], sizeof(m));
-      for (unsigned row = 0; row < 3; row++) {
-         const float *r = &m[row * 4u];
-         view[row] = r[0] * position[0] + r[1] * position[1] + r[2] * position[2] + r[3];
-      }
-   } else {
-      for (unsigned row = 0; row < 3; row++) {
-         const uint32_t r = base + row * 4u;
-         view[row] = gx_xf_float(state, r + 0) * position[0] +
-                     gx_xf_float(state, r + 1) * position[1] +
-                     gx_xf_float(state, r + 2) * position[2] +
-                     gx_xf_float(state, r + 3);
-      }
-   }
+   gx_xf_view_position(state, matrix_index, position, view);
 
    float p[6];
    for (unsigned i = 0; i < 6; i++) {

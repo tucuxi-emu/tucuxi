@@ -231,6 +231,7 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->tlut_failures = 0;
    builder->last_tlut_offset = 0;
    builder->state_current = false;
+   builder->lighting_current = false;
    builder->states_built = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
@@ -386,6 +387,9 @@ gx_frame_builder_on_xf(void *user, uint16_t address, const uint8_t *values, unsi
       /* Matrices and lights lie below the registers. */
       if ((uint32_t) address + count > GX_XF_REGISTER_BASE) {
          builder->state_current = false;
+      }
+      if (gx_lighting_affected(address, count)) {
+         builder->lighting_current = false;
       }
    }
 }
@@ -677,6 +681,43 @@ mergeable_draw(gx_frame *frame, uint32_t primitive, uint32_t first, uint32_t tex
    return last;
 }
 
+/* The vertex's own colours as XF takes them. A lone colour 1 stands in for
+ * colour 0, and a missing colour is white. */
+static void
+vertex_colors(const gx_vertex *vertex, uint8_t out[GX_CHANNELS][4])
+{
+   memset(out, 0xFF, GX_CHANNELS * 4u);
+   unsigned channel = 0;
+   for (unsigned i = 0; i < GX_CHANNELS; i++) {
+      if (vertex->present[GX_ATTR_CLR0 + i]) {
+         for (unsigned c = 0; c < 4; c++) {
+            out[channel][c] = unit_to_u8(vertex->colors[i][c]);
+         }
+         channel++;
+      }
+   }
+}
+
+/* Both colour channels of a vertex. */
+static void
+light_vertex(const gx_frame_builder *builder, uint32_t matrix, const gx_vertex *vertex,
+             gx_frame_vertex *out)
+{
+   const gx_lighting *lighting = &builder->lighting;
+   float view[3] = { 0 };
+   float normal[3] = { 0 };
+   if (lighting->needs_normal) {
+      gx_xf_view_position(&builder->xf, matrix, vertex->position, view);
+      gx_xf_view_normal(&builder->xf, matrix, vertex->normals[0], normal);
+   }
+   uint8_t own[GX_CHANNELS][4];
+   uint8_t lit[GX_CHANNELS][4];
+   vertex_colors(vertex, own);
+   gx_lighting_vertex(lighting, view, normal, own, lit);
+   memcpy(out->color, lit[0], sizeof(out->color));
+   memcpy(out->color1, lit[1], sizeof(out->color1));
+}
+
 void
 gx_frame_builder_on_primitive(void *user,
                               const gx_primitive_command *command,
@@ -713,6 +754,10 @@ gx_frame_builder_on_primitive(void *user,
       gx_vertex_format_update(&built, cp, command->vat);
       format = &built;
    }
+   if (!builder->lighting_current) {
+      gx_lighting_from_xf(&builder->xf, &builder->lighting);
+      builder->lighting_current = true;
+   }
    bool transformed = true;
    bool texgen_unsupported = false;
    for (uint32_t i = 0; i < command->count; i++) {
@@ -737,13 +782,7 @@ gx_frame_builder_on_primitive(void *user,
       if (!gx_xf_transform_position(&builder->xf, matrix, vertex.position, out->position)) {
          transformed = false;
       }
-      if (vertex.present[GX_ATTR_CLR0]) {
-         for (unsigned c = 0; c < 4; c++) {
-            out->color[c] = unit_to_u8(vertex.colors[0][c]);
-         }
-      } else {
-         memset(out->color, 0xFF, sizeof(out->color));
-      }
+      light_vertex(builder, matrix, &vertex, out);
       for (unsigned t = 0; t < texgens; t++) {
          float *set = frame->texcoords[frame->texcoord_count++];
          set[0] = set[1] = 0.0f;
@@ -866,6 +905,7 @@ gx_frame_serialize(const gx_frame *frame, uint8_t *buffer, size_t capacity, size
          write_float(cursor + c * 4u, v->position[c]);
       }
       memcpy(cursor + 16u, v->color, 4);
+      memcpy(cursor + 20u, v->color1, 4);
       memset(cursor + GX_PACKET_VERTEX_SIZE, 0, record_size - GX_PACKET_VERTEX_SIZE);
       cursor += record_size;
    }
@@ -941,6 +981,7 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
          v->position[c] = read_float(cursor + c * 4u);
       }
       memcpy(v->color, cursor + 16u, 4);
+      memcpy(v->color1, cursor + 20u, 4);
       cursor += record_size;
    }
    /* Each draw keeps the sets its state generates, packed in draw order. */
@@ -968,7 +1009,7 @@ gx_frame_deserialize(gx_frame *frame, const uint8_t *buffer, size_t length)
    frame->draw_count = draws;
    frame->vertex_count = vertices;
    frame->state_count = states;
-   /* EFB copies are runtime frame data, not part of packet version 3. */
+   /* EFB copies are runtime frame data, not part of the packet. */
    frame->copy_count = 0;
    frame->dropped_copies = 0;
    frame->shown_first = 0;

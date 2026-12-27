@@ -12,9 +12,16 @@ semantic versioning.
   beside a release with reports and a shader store of their own.
 - Culling: the sides of 3D shapes that a program hides are no longer drawn
   (feature 1 of the [graphics list](docs/graphics.md)).
+- Colour and lighting: a shape can take its colour from a register, up to
+  eight lights shine on it, and the second colour channel works (features 2, 3
+  and 4 of the [graphics list](docs/graphics.md)). `gx_light` tests them.
 
 ### Fixed
 
+- Shapes whose vertices hold their normals directly are drawn; they were
+  dropped, because the vertex was taken to be too short.
+- Vertex colours in the 24-bit RGBA format have their channels in the right
+  order; alpha was read as red.
 - Release packages: the `.tar.gz` built on macOS no longer holds hidden `._` files.
   `package.sh` stops if the three archives do not hold the same files.
 

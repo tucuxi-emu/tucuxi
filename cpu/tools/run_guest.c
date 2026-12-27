@@ -1166,7 +1166,8 @@ main(int argc, char **argv)
          printf(" tex%u=(%.3f,%.3f,%.3f)", t, coords[t * 3u], coords[t * 3u + 1u],
                 coords[t * 3u + 2u]);
       }
-      printf("\n");
+      printf(" rgba1=%u,%u,%u,%u\n", v->color1[0], v->color1[1], v->color1[2],
+             v->color1[3]);
    }
    print_gx_draws(frame, &gpu.builder);
    printf("gx copies=%u dropped=%u\n", frame->copy_count, frame->dropped_copies);

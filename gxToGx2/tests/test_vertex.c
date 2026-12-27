@@ -150,7 +150,7 @@ GX_TEST(vertex_decode_color_formats)
    static const uint8_t rgb888[] = {0x00, 0xFF, 0x00};
    static const uint8_t rgb888x[] = {0x00, 0x00, 0xFF, 0x7F};
    static const uint8_t rgba4444[] = {0x0F, 0x00};
-   static const uint8_t rgba6666[] = {0xFC, 0x00, 0x00};
+   static const uint8_t rgba6666[] = {0xFC, 0x00, 0x3F}; /* red on top, alpha last */
    static const uint8_t rgba8888[] = {0x80, 0x40, 0x20, 0x10};
    static const struct
    {
@@ -164,7 +164,7 @@ GX_TEST(vertex_decode_color_formats)
       {1u << 14, 0, rgb888, 3, {0.0f, 1.0f, 0.0f, 1.0f}},
       {2u << 14, 0, rgb888x, 4, {0.0f, 0.0f, 1.0f, 1.0f}},
       {3u << 14, 1u << 13, rgba4444, 2, {0.0f, 1.0f, 0.0f, 0.0f}},
-      {4u << 14, 1u << 13, rgba6666, 3, {0.0f, 0.0f, 0.0f, 1.0f}},
+      {4u << 14, 1u << 13, rgba6666, 3, {1.0f, 0.0f, 0.0f, 1.0f}},
       {5u << 14, 1u << 13, rgba8888, 4,
        {128.0f / 255.0f, 64.0f / 255.0f, 32.0f / 255.0f, 16.0f / 255.0f}},
    };

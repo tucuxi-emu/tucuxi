@@ -375,7 +375,8 @@ GX_TEST(tev_glsl_vertex_shader_matches_the_pixel_varyings)
    size_t length = 0;
    GX_CHECK(gx_tev_vertex_glsl(2, s_glsl, sizeof(s_glsl), &length));
    GX_CHECK(contains(s_glsl, "layout(location = 0) in vec4 in_position;"));
-   GX_CHECK(contains(s_glsl, "layout(location = 3) in vec3 in_coord1;"));
+   GX_CHECK(contains(s_glsl, "layout(location = 2) in vec4 in_color1;"));
+   GX_CHECK(contains(s_glsl, "layout(location = 4) in vec3 in_coord1;"));
    GX_CHECK(contains(s_glsl, "layout(location = 0) out vec4 color0;"));
    GX_CHECK(contains(s_glsl, "layout(location = 1) out vec4 color1;"));
    GX_CHECK(contains(s_glsl, "layout(location = 3) out vec3 coord1;"));

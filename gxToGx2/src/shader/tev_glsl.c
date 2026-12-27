@@ -353,10 +353,11 @@ gx_tev_vertex_glsl(unsigned texcoords, char *out, size_t size, size_t *length)
    put(&t, "#version 450\n"
            "// Pass-through for gxToGx2 frames (clip-space positions), %u coordinate%s\n"
            "layout(location = 0) in vec4 in_position;\n"
-           "layout(location = 1) in vec4 in_color0;\n",
+           "layout(location = 1) in vec4 in_color0;\n"
+           "layout(location = 2) in vec4 in_color1;\n",
        texcoords, texcoords == 1u ? "" : "s");
    for (unsigned c = 0; c < texcoords; c++) {
-      put(&t, "layout(location = %u) in vec3 in_coord%u;\n", 2u + c, c);
+      put(&t, "layout(location = %u) in vec3 in_coord%u;\n", 3u + c, c);
    }
    put(&t, "layout(location = %u) out vec4 color0;\n", GX_TEV_LOCATION_COLOR0);
    put(&t, "layout(location = %u) out vec4 color1;\n", GX_TEV_LOCATION_COLOR1);
@@ -367,7 +368,7 @@ gx_tev_vertex_glsl(unsigned texcoords, char *out, size_t size, size_t *length)
            "{\n"
            "   gl_Position = in_position;\n"
            "   color0 = in_color0;\n"
-           "   color1 = vec4(0.0);\n");
+           "   color1 = in_color1;\n");
    for (unsigned c = 0; c < texcoords; c++) {
       put(&t, "   coord%u = in_coord%u;\n", c, c);
    }

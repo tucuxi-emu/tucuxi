@@ -25,9 +25,9 @@ formats, which are drawn with 8 bits (feature 15).
 |---|---|---|---|---|
 | | **Shapes and colour** | | | |
 | 1 | Culling (hiding the backs of shapes) | Done | Hidden sides are not drawn; `gx_cull` showed the expected picture (2026-12-26) | Neverball |
-| 2 | Colour from a register instead of the vertex | Missing | Vertex colour, or white without one | Neverball |
-| 3 | Lighting: 8 lights, ambient, falloff, spotlights | Missing | As above | Neverball |
-| 4 | Second colour channel | Missing | Reads as zero | Neverball |
+| 2 | Colour from a register instead of the vertex | Done | Drawn; `gx_light` showed the expected picture (2026-12-26) | Neverball |
+| 3 | Lighting: 8 lights, ambient, falloff, spotlights | Done | Lit per vertex; as above | Neverball |
+| 4 | Second colour channel | Done | As above | Neverball |
 | 5 | Line and point sizes | Missing | Always one pixel | Neverball |
 | | **Textures** | | | |
 | 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |
@@ -51,7 +51,7 @@ formats, which are drawn with 8 bits (feature 15).
 ## Order of work
 
 1. **Culling** (1). Done.
-2. **Colour and lighting** (2, 3, 4), then **sizes** (5). These change the
+2. **Colour and lighting** (2, 3, 4): done. Then **sizes** (5). These change the
    code that handles every vertex, which is also the largest
    [slow spot for 3D](performance.md#3d-shapes): do the direct vertex loops
    and the once-per-draw matrices in the same work. ClassiCube needs that

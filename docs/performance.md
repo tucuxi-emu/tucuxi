@@ -36,9 +36,8 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       frame is about 3.3 MB. Try 1 to 2 MiB.
 - [ ] **A finished frame is copied** by `gx_frame_copy` at publish: 48 ms a frame
       in ClassiCube's world, 11% of Wii Static. Exchange buffers instead.
-- [ ] **It is then copied again** by `gx2_renderer_upload`, with four divisions
-      a vertex for the colour. First bind `gx_frame_vertex` as one interleaved
-      stream with 8-bit colours; later let the GPU read the frame in place.
+- [ ] **It is then copied again** by `gx2_renderer_upload`, now as one block with
+      8-bit colours. Later let the GPU read the frame in place.
 - [ ] **Waiting for draw done** switches threads: 240p Test Suite waits after
       each of 1.4 million quads, 26 us each for 11 us of decoding. Poll briefly
       before `OSWaitEvent`. About 10% there.
