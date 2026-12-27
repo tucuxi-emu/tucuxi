@@ -75,6 +75,85 @@ but still works on a branch and never pushes to `main`.
    `tools/agent-worktree.sh remove <agent> <topic>` refuses to delete a
    worktree with uncommitted changes. Delete the branch with `git branch -d`.
 
+## Using the Work & Claims board
+
+Every open issue in this repository is tracked on the **Work & Claims** GitHub
+project board (org `tucuxi-emu`, project #1):
+
+<https://github.com/orgs/tucuxi-emu/projects/1>
+
+The board is the shared, durable record of what is claimed and where the work
+stands. It complements, not replaces, the local `agent-claim.sh` claim board
+from the section above: the local board keeps agents on one machine out of
+each other's way inside a shared clone, while the GitHub board is the
+cross-machine, human-visible record of claims and progress. Both are
+advisory; the user arbitrates.
+
+### Statuses
+
+| Status | Meaning |
+|---|---|
+| `Todo` | Open and not claimed. Anyone may pick it up. |
+| `In Progress` | Claimed; someone is working on it. |
+| `Done` | Work merged, or the issue resolved and closed. |
+
+### Claiming work
+
+1. **Check the board first.** Never start work on an issue that shows
+   `In Progress` or is assigned to someone else. Pick a `Todo` issue, or tell
+   the user and let them decide.
+2. **Claim it.** Assign yourself to the issue and move the board item to
+   `In Progress` in the same step, so nobody else picks it up while you work.
+3. **Release it when done.** When the work is merged or the issue is closed,
+   set the board item to `Done`. If you abandon the work instead, unassign
+   yourself and move the item back to `Todo` so someone else can take it.
+   Never release someone else's claim.
+
+### Keeping the board in sync
+
+- A newly opened issue should be added to the board at `Todo`. If you open an
+  issue, add it yourself.
+- If you notice an open issue that is missing from the board, add it.
+- The user (or the maintainer's tooling) reconciles the board with the issue
+  tracker; do not archive or delete items on your own.
+
+### Commands
+
+The `gh` token needs the `project` scope. If a command fails with a missing
+scope, run `gh auth refresh -s project` once.
+
+```sh
+# What is claimed and where it stands
+gh project item-list 1 --owner tucuxi-emu
+
+# Add an open issue to the board (status starts at Todo)
+gh project item-add 1 --owner tucuxi-emu --url <issue-url>
+
+# Claim an issue: assign yourself, then move the board item to In Progress
+gh issue edit <n> --repo tucuxi-emu/tucuxi --add-assignee @me
+gh project item-edit 1 --owner tucuxi-emu \
+  --url https://github.com/tucuxi-emu/tucuxi/issues/<n> \
+  --field "Status" --value "In Progress"
+
+# Release when merged or resolved
+gh project item-edit 1 --owner tucuxi-emu \
+  --url https://github.com/tucuxi-emu/tucuxi/issues/<n> \
+  --field "Status" --value "Done"
+
+# Unclaim without finishing: unassign yourself, set back to Todo
+gh issue edit <n> --repo tucuxi-emu/tucuxi --remove-assignee @me
+gh project item-edit 1 --owner tucuxi-emu \
+  --url https://github.com/tucuxi-emu/tucuxi/issues/<n> \
+  --field "Status" --value "Todo"
+```
+
+Milestones (`M1`–`M5`, see `docs/roadmap.md`) and labels (`area:`,
+`type:`, `blocked`, `design decision`, `help wanted`, `good first issue`,
+`needs hardware`) are visible on the board items; use them to choose what to
+work on. An issue labelled `design decision` needs a maintainer decision or an
+ADR before code, and `blocked` is waiting on another issue — check the
+referenced issue before starting either.
+
 ### Files that conflict often
 
 Almost every change touches these, so expect to rebase:

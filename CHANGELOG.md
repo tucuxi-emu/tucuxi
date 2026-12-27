@@ -29,6 +29,8 @@ semantic versioning.
   depth, which many effects are made with (features 16 to 18 of the
   [graphics list](docs/graphics.md)). `gx_copies` tests them.
 - A frame can make 24 copies of the picture instead of 8.
+- The agent guide documents the Work & Claims project board: statuses, claiming,
+  and the `gh` commands to keep it in sync (`AGENTS.md`).
 
 ### Fixed
 
