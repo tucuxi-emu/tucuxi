@@ -22,6 +22,9 @@ semantic versioning.
   have the size it asks for (features 10 and 5 of the
   [graphics list](docs/graphics.md)). `gx_scissor` tests them.
 - `vm_test.txt` counts shapes that were lost (`dropped_draws`).
+- Mipmaps: a program's own smaller versions of a texture are used in the
+  distance, with its LOD bias and anisotropic filtering (features 6 and 7 of the
+  [graphics list](docs/graphics.md)). `gx_mipmap` tests them.
 
 ### Fixed
 
@@ -34,6 +37,8 @@ semantic versioning.
 - Missing letters and flicker in menus that draw each letter as a texture
   (FCE Ultra RX): a frame can use 160 textures instead of 32, more of them are
   kept, and one that does not fit no longer empties the place of another.
+- Textures drawn smaller than they are look smooth where the program asks for
+  it; the filter bits were read in the wrong order, so they looked blocky.
 
 ### Changed
 

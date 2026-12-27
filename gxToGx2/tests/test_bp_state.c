@@ -171,7 +171,7 @@ GX_TEST(bp_texture_maps_low_and_high_banks)
    GX_CHECK(map.format == GX_TEXFMT_C8);
    GX_CHECK(map.address == 0x10123460u);
    GX_CHECK(map.wrap_s == 1u && map.wrap_t == 2u);
-   GX_CHECK(map.mag_filter == 1u && map.min_filter == 5u);
+   GX_CHECK(map.mag_filter == 1u && map.min_filter == 1u && map.mip_filter == 1u);
    GX_CHECK(map.min_lod == 0u && map.max_lod == 0xA0u);
    GX_CHECK(map.tlut_offset == 0x600u);
    GX_CHECK(map.tlut_format == GX_TLUT_RGB5A3);
@@ -320,4 +320,37 @@ GX_TEST(bp_line_and_point_sizes)
    /* GX_SetLineWidth(12, GX_TO_ONE), GX_SetPointSize(255, GX_TO_ZERO). */
    gx_bp_load(&bp, 0x22, 5u << 16 | 255u << 8 | 12u);
    GX_CHECK(gx_bp_sizes(&bp, &sizes) && sizes.line == 12u && sizes.point == 255u);
+}
+
+GX_TEST(bp_texture_filters_follow_the_hardware_layout)
+{
+   /* libogc's _gx2HWFiltConv: what GX_NEAR, GX_LINEAR, GX_NEAR_MIP_NEAR,
+    * GX_LIN_MIP_NEAR, GX_NEAR_MIP_LIN and GX_LIN_MIP_LIN put in bits 5-7. */
+   static const struct
+   {
+      uint32_t hardware;
+      uint8_t min, mip;
+   } filters[6] = { { 0, 0, 0 }, { 4, 1, 0 }, { 1, 0, 1 }, { 5, 1, 1 }, { 2, 0, 2 }, { 6, 1, 2 } };
+   for (unsigned i = 0; i < 6; i++) {
+      gx_bp_state bp;
+      gx_texture_map map;
+      gx_bp_reset(&bp);
+      gx_bp_load(&bp, GX_BP_TEX_MODE0, filters[i].hardware << 5);
+      GX_CHECK(gx_bp_texture_map(&bp, 0, &map));
+      GX_CHECK(map.min_filter == filters[i].min && map.mip_filter == filters[i].mip);
+      GX_CHECK(map.mag_filter == 0u);
+   }
+}
+
+GX_TEST(bp_texture_lod_bias_and_anisotropy)
+{
+   gx_bp_state bp;
+   gx_texture_map map;
+   gx_bp_reset(&bp);
+   /* GX_InitTexObjLOD(): a bias of -1.5 in 1/32, GX_ANISO_4. */
+   gx_bp_load(&bp, GX_BP_TEX_MODE0, (uint32_t) (-48 & 0xFF) << 9 | 2u << 19);
+   GX_CHECK(gx_bp_texture_map(&bp, 0, &map));
+   GX_CHECK(map.lod_bias == -48 && map.anisotropy == 2u);
+   gx_bp_load(&bp, GX_BP_TEX_MODE0, 127u << 9);
+   GX_CHECK(gx_bp_texture_map(&bp, 0, &map) && map.lod_bias == 127 && map.anisotropy == 0u);
 }

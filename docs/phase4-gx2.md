@@ -37,7 +37,7 @@ decided differently.
    uses a fixed position and colour shader.
 6. **Wii U.** `vm_test` draws each completed frame with `gxToGx2/src/render` on the
    TV and the GamePad, 4:3. `gx2_replay` draws a frame captured on the host (packet
-   version 5) without running the guest.
+   version 6) without running the guest.
 
 A program that draws no GX shows its XFB instead, converted from YUY2.
 
@@ -54,8 +54,7 @@ A program that draws no GX shows its XFB instead, converted from YUY2.
 
 ### Not done
 
-Line and point sizes, scissor, the program's own mipmaps, logic operations, fog,
-indirect and Z textures, and half-size, intensity and depth copies are missing.
+Logic operations, fog, indirect and Z textures, and half-size, intensity and depth copies are missing.
 The [graphics list](graphics.md) has all of them with the order of work.
 
 ### Earlier spike notes

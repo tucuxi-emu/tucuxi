@@ -64,8 +64,7 @@ oldest_slot(const gx_texture_cache *cache)
 }
 
 bool
-gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint8_t levels,
-                      uint32_t *out)
+gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint32_t *out)
 {
    if (!cache || !key) {
       return false;
@@ -80,7 +79,6 @@ gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, 
    gx_texture_cache_entry *entry = &cache->entries[slot];
    memset(entry, 0, sizeof(*entry));
    entry->key = *key;
-   entry->levels = levels ? levels : 1u;
    entry->stamp = ++cache->stamp;
    entry->used = true;
    if (out) {
@@ -96,14 +94,6 @@ gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t c
    if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
       cache->entries[slot].contents = contents;
       cache->entries[slot].checked = checked;
-   }
-}
-
-void
-gx_texture_cache_set_levels(gx_texture_cache *cache, uint32_t slot, uint8_t levels)
-{
-   if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
-      cache->entries[slot].levels = levels ? levels : 1u;
    }
 }
 

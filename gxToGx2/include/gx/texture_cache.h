@@ -43,7 +43,6 @@
 typedef struct gx_texture_cache_entry
 {
    gx_texture_image_key key;
-   uint8_t levels;      /**< Mip levels uploaded, 1 or more. */
    uint32_t stamp;      /**< Last use (a generation counter). */
    uint32_t contents;   /**< Digest of the texels it was decoded from. */
    uint32_t checked;    /**< The builder's invalidates when they were last compared. */
@@ -99,25 +98,19 @@ gx_texture_cache_lookup(gx_texture_cache *cache, const gx_texture_image_key *key
  *
  * @param cache The cache.
  * @param key   Image identity (the slot is not looked up by it).
- * @param levels Mip levels, at least 1.
  * @param[out] out Receives the slot index.
  *
  * @return false only for NULL arguments.
  */
 bool
-gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint8_t levels,
-                      uint32_t *out);
+gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint32_t *out);
 
 /** Record the texels a slot's image has, and when they were looked at. */
 void
 gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
                               uint32_t checked);
 
-/** Update the slot's mip level count after a re-upload at another count. */
-void
-gx_texture_cache_set_levels(gx_texture_cache *cache, uint32_t slot, uint8_t levels);
-
-/** The record for a slot, or NULL: for the renderer to compare levels. */
+/** The record for a slot, or NULL: for the renderer to compare images. */
 const gx_texture_cache_entry *
 gx_texture_cache_get(const gx_texture_cache *cache, uint32_t slot);
 

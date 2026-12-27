@@ -30,8 +30,8 @@ formats, which are drawn with 8 bits (feature 15).
 | 4 | Second colour channel | Done | As above | Neverball |
 | 5 | Line and point sizes | Done | Drawn with their size; `gx_scissor` showed the expected picture (2026-12-26). A texture on a wide line or a point is not spread over it | Neverball |
 | | **Textures** | | | |
-| 6 | The program's own smaller versions of a texture (mipmaps) | Missing | Only the largest version is used, at every distance | Neverball |
-| 7 | LOD bias and anisotropic filtering | Missing | Ignored | - |
+| 6 | The program's own smaller versions of a texture (mipmaps) | Done | Used by distance; `gx_mipmap` showed the expected picture (2026-12-26) | Neverball |
+| 7 | LOD bias and anisotropic filtering | Done | As feature 6. The choice between edge and diagonal LOD is ignored | - |
 | 8 | Texture coordinates from lights and colours (emboss, toon shading) | Missing | A constant | - |
 | 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |
 | | **Pixels** | | | |
@@ -56,7 +56,7 @@ formats, which are drawn with 8 bits (feature 15).
    [slow spot for 3D](performance.md#3d-shapes): do the direct vertex loops
    and the once-per-draw matrices in the same work. ClassiCube needs that
    most.
-3. **Scissor** (10): done. Then **mipmaps** (6).
+3. **Scissor** (10): done. **Mipmaps** (6, with 7): done.
 4. **Copies** (16, 17, 18), with the
    [texture slow spots](performance.md#textures).
 5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was

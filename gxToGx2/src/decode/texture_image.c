@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file
- * @brief Texture image identity and mip chains.
+ * @brief Texture image identity and mip levels.
  */
 
 #include "gx/texture_image.h"
@@ -19,6 +19,7 @@ gx_texture_image_of(const gx_texture_map *map, gx_texture_image_key *out)
    out->width = map->width;
    out->height = map->height;
    out->format = map->format;
+   out->levels = (uint8_t) gx_texture_image_levels(map);
    if (gx_texture_uses_tlut(map->format)) {
       out->tlut_offset = map->tlut_offset;
       out->tlut_format = map->tlut_format;
@@ -33,58 +34,53 @@ gx_texture_image_of_equal(const gx_texture_image_key *a, const gx_texture_image_
       return false;
    }
    return a->address == b->address && a->width == b->width && a->height == b->height &&
-          a->format == b->format &&
+          a->format == b->format && a->levels == b->levels &&
           (!gx_texture_uses_tlut(a->format) ||
            (a->tlut_offset == b->tlut_offset && a->tlut_format == b->tlut_format));
 }
 
-unsigned
-gx_texture_mip_chain(unsigned width, unsigned height, gx_texture_level *levels,
-                     unsigned max_levels)
+static bool
+power_of_two(unsigned value)
 {
-   if (width == 0 || height == 0 || width > GX_TEXTURE_MAX_SIDE ||
-       height > GX_TEXTURE_MAX_SIDE || !levels || max_levels == 0) {
-      return 0;
-   }
-   unsigned count = 0;
-   unsigned w = width;
-   unsigned h = height;
-   for (;;) {
-      if (count == GX_TEXTURE_MAX_LEVELS) {
-         break;
-      }
-      if (count == max_levels) {
-         /* Keep what was asked for, not less than level 0 alone. */
-         return count;
-      }
-      levels[count].width = (uint16_t) w;
-      levels[count].height = (uint16_t) h;
-      count++;
-      if (w == 1 && h == 1) {
-         break;
-      }
-      w = (w + 1u) / 2u;
-      h = (h + 1u) / 2u;
-   }
-   return count;
+   return value != 0 && (value & (value - 1u)) == 0;
 }
 
 unsigned
-gx_texture_image_lods(const gx_texture_map *map)
+gx_texture_image_levels(const gx_texture_map *map)
 {
-   if (!map) {
+   if (!map || map->mip_filter == 0 || !power_of_two(map->width) || !power_of_two(map->height)) {
       return 1;
    }
-   gx_texture_level levels[GX_TEXTURE_MAX_LEVELS];
-   const unsigned chain =
-      gx_texture_mip_chain(map->width, map->height, levels, GX_TEXTURE_MAX_LEVELS);
-   if (chain <= 1) {
-      return 1;
+   /* max_lod is fixed point 4.4; a part of a level needs the next one too. */
+   const unsigned wanted = (map->max_lod + 15u) / 16u + 1u;
+   unsigned levels = 1;
+   for (unsigned side = map->width > map->height ? map->width : map->height; side > 1u;
+        side >>= 1) {
+      levels++;
    }
-   /* min_lod is fixed point 4.4: 0x10 is level 1.0, 0x08 level 0.5. A
-    * range that starts at or above 1.0 never samples a coarser level. */
-   if (map->min_lod >= 0x10u) {
-      return 1;
+   return wanted < levels ? wanted : levels;
+}
+
+uint32_t
+gx_texture_image_size(const gx_texture_map *map)
+{
+   /* Where a level behind the last would start. */
+   return map ? gx_texture_level_offset(map->format, map->width, map->height,
+                                        gx_texture_image_levels(map))
+              : 0;
+}
+
+size_t
+gx_texture_image_rgba_size(const gx_texture_map *map)
+{
+   size_t size = 0;
+   const unsigned levels = gx_texture_image_levels(map);
+   for (unsigned level = 0; level < levels; level++) {
+      unsigned width, height;
+      if (!map || !gx_texture_level_size(map->width, map->height, level, &width, &height)) {
+         return 0;
+      }
+      size += (size_t) width * height * 4u;
    }
-   return chain;
+   return size;
 }

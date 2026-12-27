@@ -44,7 +44,7 @@
 typedef struct gx_frame_texture
 {
    gx_texture_map map;  /**< The map it was decoded from (image fields identify it). */
-   uint32_t offset;     /**< Byte offset of its RGBA8 texels in the pool. */
+   uint32_t offset;     /**< Byte offset of its RGBA8 texels in the pool, level after level. */
    uint16_t cache_slot; /**< gx_texture_cache slot holding it, or #GX_FRAME_NO_SLOT
                          *   (it was not decoded, so it has no place). */
    bool decoded;        /**< false: undecodable or no room; use a fallback. */

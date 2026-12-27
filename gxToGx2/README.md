@@ -90,7 +90,7 @@ C99 toolchain:
   (TEV stages, the texture maps they sample, TEV registers, swap tables,
   blend, depth, alpha test, cull); consecutive draws with equal state share
   one. With `gx_frame_builder_set_memory` it resolves indexed attributes.
-  Frames serialize to packet version 5 (`GXP1`, big-endian) for offline
+  Frames serialize to packet version 6 (`GXP1`, big-endian) for offline
   replay.
 
 - `include/gx/shader_id.h`, `shader_cache.h`, `shader_store.h` — the shader
@@ -108,8 +108,8 @@ C99 toolchain:
   integer arithmetic, and the pass-through vertex shaders.
 
 - `include/gx/texture_image.h`, `texture_cache.h` — the identity of a GX
-  image (address, size, format, palette; not the sampler), the mip chain it
-  can have and how many levels its LOD range asks for, and the cache of
+  image (address, size, format, palette; not the sampler), the
+  smaller levels its mip filter and LOD range ask for, and the cache of
   images the renderer holds across frames, with LRU replacement.
   `gx_frame_textures_build_cached()` skips decoding images already held.
 
@@ -126,8 +126,7 @@ C99 toolchain:
 - `include/gx/gx2_renderer.h` (Wii U only, not in the host build) — draws a
   frame with its TEV shaders, or a fixed position/colour shader until they are
   compiled, with textures, depth test, blending and alpha test, 4:3 on each screen;
-  keeps its textures across frames. It uploads only the largest level of a texture;
-  smaller ones need the GX2 surface's mip memory and offsets, which it does not set.
+  keeps its textures, with their mip levels, across frames.
 
 The parent's `run_guest` attaches the capture hook and prints a GX command
 histogram after a run (`WII_GX_TRACE=<file>` also writes the bytes the
@@ -156,4 +155,4 @@ XF loads from guest memory into this decoder.
 ## Not implemented yet
 
 See the [graphics list](../docs/graphics.md). The largest parts are
-scissor, the program's own mipmaps, and half-size, intensity and depth EFB copies.
+half-size, intensity and depth EFB copies, and indirect textures.

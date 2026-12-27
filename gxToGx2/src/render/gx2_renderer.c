@@ -47,13 +47,6 @@
 /* Arena alignment for texture images: a multiple of several GX2 surface
  * alignments. An image whose own alignment is larger gets its own. */
 #define ARENA_ALIGN 0x2000u
-/* Where fill_texture() builds a mip pyramid, unused while only level 0 is
- * uploaded: the largest RGBA8 pyramid is a third of the image again. */
-#define MIP_SCRATCH (GX_TEXTURE_MAX_SIDE * GX_TEXTURE_MAX_SIDE * 4u / 2u)
-
-static uint8_t s_mip_scratch[MIP_SCRATCH] __attribute__((aligned(64)));
-static gx_texture_level s_levels[GX_TEXTURE_MAX_LEVELS];
-
 static GX2PrimitiveMode
 primitive_mode(uint32_t primitive)
 {
@@ -195,6 +188,12 @@ efb_init(gx2_renderer *renderer)
    return true;
 }
 
+static uint32_t
+align_up(uint32_t value, uint32_t alignment)
+{
+   return (value + alignment - 1u) / alignment * alignment;
+}
+
 /* Copy linear RGBA8 rows into the texture's pitched image. */
 static void
 fill_rows(uint8_t *image, uint32_t pitch_bytes, uint32_t width, uint32_t height,
@@ -206,41 +205,27 @@ fill_rows(uint8_t *image, uint32_t pitch_bytes, uint32_t width, uint32_t height,
    }
 }
 
-/* Fill a texture's image from linear RGBA8 level 0, generating levels 1 and
- * up as a box filter of the one before. */
+/* Texels in a row of a linear level behind the first. */
+#define MIP_PITCH_ALIGN 64u
+
+/* Fill a texture's levels from linear RGBA8, one level after another. GX2 has
+ * the second at `mipmaps` and gives the offsets of the others from there. */
 static void
 fill_texture(GX2Texture *texture, const uint8_t *rgba)
 {
-   const uint32_t levels = texture->surface.mipLevels;
-   const uint32_t pitch = texture->surface.pitch * 4u;
-   if (levels <= 1u) {
-      fill_rows(texture->surface.image, pitch, texture->surface.width,
-                texture->surface.height, rgba);
-      return;
-   }
-   /* Levels are laid end to end (row-padded by the pitch), smallest last, so
-    * nothing has to be read back. Each is filtered from the previous. */
-   const unsigned count = gx_texture_mip_chain(texture->surface.width, texture->surface.height,
-                                              s_levels, GX_TEXTURE_MAX_LEVELS);
-   const unsigned chain = count < levels ? count : levels;
-   const uint8_t *previous = rgba;
-   size_t offset = 0;
-   size_t scratch_used = 0;
-   for (unsigned level = 0; level < chain; level++) {
-      const size_t bytes = (size_t) s_levels[level].width * s_levels[level].height * 4u;
-      if (level != 0u) {
-         if (scratch_used + bytes > sizeof(s_mip_scratch) ||
-             !gx_texture_mip_down(previous, s_levels[level - 1].width,
-                                  s_levels[level - 1].height, s_mip_scratch + scratch_used,
-                                  s_levels[level].width, s_levels[level].height)) {
-            break;
-         }
-         previous = s_mip_scratch + scratch_used;
-         scratch_used += bytes;
+   const GX2Surface *surface = &texture->surface;
+   fill_rows(surface->image, surface->pitch * 4u, surface->width, surface->height, rgba);
+   rgba += (size_t) surface->width * surface->height * 4u;
+   for (uint32_t level = 1; level < surface->mipLevels; level++) {
+      const uint32_t width = surface->width >> level ? surface->width >> level : 1u;
+      const uint32_t height = surface->height >> level ? surface->height >> level : 1u;
+      const uint32_t pitch = align_up(width, MIP_PITCH_ALIGN) * 4u;
+      const uint32_t offset = level == 1u ? 0u : surface->mipLevelOffset[level - 1u];
+      if (offset + pitch * height > surface->mipmapSize) {
+         return; /* Not laid out as thought: write nothing outside. */
       }
-      fill_rows(texture->surface.image + offset, pitch, s_levels[level].width,
-                s_levels[level].height, previous);
-      offset += bytes;
+      fill_rows((uint8_t *) surface->mipmaps + offset, pitch, width, height, rgba);
+      rgba += (size_t) width * height * 4u;
    }
 }
 
@@ -380,12 +365,6 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
    return true;
 }
 
-static uint32_t
-align_up(uint32_t value, uint32_t alignment)
-{
-   return (value + alignment - 1u) / alignment * alignment;
-}
-
 /* The texture held in a cache slot, or NULL unless the cache entry, the key
  * and the GX2 image all agree. */
 static GX2Texture *
@@ -400,7 +379,7 @@ held_texture(gx2_renderer *renderer, uint32_t slot, const gx_texture_image_key *
    }
    GX2Texture *texture = &renderer->textures[slot];
    if (!texture->surface.image || texture->surface.width != key->width ||
-       texture->surface.height != key->height || texture->surface.mipLevels != entry->levels) {
+       texture->surface.height != key->height || texture->surface.mipLevels != key->levels) {
       return NULL;
    }
    return texture;
@@ -435,6 +414,7 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
 {
    GX2Texture *texture = &renderer->textures[slot];
    void *const image = texture->surface.image;
+   void *const mipmaps = texture->surface.mipmaps;
    const bool reuse = image && texture->surface.width == width &&
                       texture->surface.height == height &&
                       texture->surface.mipLevels == levels;
@@ -442,6 +422,7 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
    if (reuse) {
       /* describe_texture() cleared the struct; keep the allocation. */
       texture->surface.image = image;
+      texture->surface.mipmaps = mipmaps;
       return texture;
    }
    if (image) {
@@ -449,28 +430,29 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
    }
    const uint32_t alignment = align_up(
       texture->surface.alignment ? texture->surface.alignment : 1u, ARENA_ALIGN);
+   const uint32_t mips = align_up(texture->surface.imageSize, alignment);
    const uint32_t offset =
-      gx_arena_reserve(&renderer->arena, texture->surface.imageSize, alignment);
+      gx_arena_reserve(&renderer->arena, mips + texture->surface.mipmapSize, alignment);
    texture->surface.image =
       offset == GX_ARENA_NONE ? NULL : renderer->texture_arena + offset;
    if (!texture->surface.image) {
       texture->surface.width = 0;
       return NULL;
    }
+   if (levels > 1u) {
+      texture->surface.mipmaps = (uint8_t *) texture->surface.image + mips;
+   }
    return texture;
 }
 
-/* Give a new image its GPU memory and level 0: dropped first if it does not
+/* Give a new image its GPU memory and texels: dropped first if it does not
  * fit, by evicting the least recently used held images. NULL if it cannot
  * fit at all; the slot is then empty and binds the white fallback. */
 static GX2Texture *
 upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture *source,
                    const uint8_t *texels)
 {
-   /* Mip levels need the GX2 surface's mip arena and per-level pitch/offset;
-    * until that upload lands, sample level 0 rather than write a chain the
-    * surface does not describe. */
-   const uint8_t wanted = 1;
+   const uint8_t wanted = (uint8_t) gx_texture_image_levels(&source->map);
    GX2Texture *texture = prepare_texture(renderer, slot, source->map.width,
                                          source->map.height, wanted);
    while (!texture) {
@@ -509,18 +491,17 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
    fill_texture(texture, texels);
    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, texture->surface.image,
                  texture->surface.imageSize);
-   renderer->texture_uploads++;
    if (wanted > 1u) {
-      renderer->mip_levels += wanted;
+      GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, texture->surface.mipmaps,
+                    texture->surface.mipmapSize);
+      renderer->mip_levels += wanted - 1u;
    }
-   if (renderer->texture_cache) {
-      gx_texture_cache_set_levels(renderer->texture_cache, slot, wanted);
-   }
+   renderer->texture_uploads++;
    return texture;
 }
 
 /* Take the frame's textures: confirm the images the cache says are held,
- * re-upload one whose mip count changed, and upload new ones. Textures the
+ * and upload new ones. Textures the
  * frame does not sample stay held. The renderer's texture array is indexed
  * by the cache slot the frame's build assigned each image (which need not
  * be its index in the frame's list). */
@@ -950,10 +931,7 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       } else {
          renderer->missing_textures++;
       }
-      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. GX's min filter values are
-       * 0 near, 1 linear, 2 near-mip-near, 3 linear-mip-near, 4
-       * near-mip-linear, 5 trilinear: bit 0 is the base filter, bits 1-2
-       * choose the mip filter. */
+      /* GX wrap: 0 clamp, 1 repeat, 2 mirror. */
       static const GX2TexClampMode wrap[4] = {
          GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_CLAMP_MODE_WRAP, GX2_TEX_CLAMP_MODE_MIRROR,
          GX2_TEX_CLAMP_MODE_CLAMP,
@@ -966,19 +944,21 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       GX2InitSamplerXYFilter(&sampler,
                              m->mag_filter ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                            : GX2_TEX_XY_FILTER_MODE_POINT,
-                             (m->min_filter & 1u) ? GX2_TEX_XY_FILTER_MODE_LINEAR
+                             m->min_filter ? GX2_TEX_XY_FILTER_MODE_LINEAR
                                                   : GX2_TEX_XY_FILTER_MODE_POINT,
-                             GX2_TEX_ANISO_RATIO_NONE);
+                             m->anisotropy >= 2u ? GX2_TEX_ANISO_RATIO_4_TO_1
+                             : m->anisotropy == 1u ? GX2_TEX_ANISO_RATIO_2_TO_1
+                                                   : GX2_TEX_ANISO_RATIO_NONE);
       const GX2TexMipFilterMode mip_filter =
-         m->min_filter >= 4u ? GX2_TEX_MIP_FILTER_MODE_LINEAR
-         : m->min_filter >= 2u ? GX2_TEX_MIP_FILTER_MODE_POINT
+         m->mip_filter >= 2u ? GX2_TEX_MIP_FILTER_MODE_LINEAR
+         : m->mip_filter == 1u ? GX2_TEX_MIP_FILTER_MODE_POINT
                                : GX2_TEX_MIP_FILTER_MODE_NONE;
       GX2InitSamplerZMFilter(&sampler, GX2_TEX_Z_FILTER_MODE_POINT, mip_filter);
       /* GX's LOD range is fixed point 4.4; GX2's is float. A texture with no
        * mips is sampled at level 0 whatever the range says. */
       const bool mips = texture->surface.mipLevels > 1u;
       GX2InitSamplerLOD(&sampler, mips ? m->min_lod / 16.0f : 0.0f,
-                        mips ? m->max_lod / 16.0f : 0.0f, 0.0f);
+                        mips ? m->max_lod / 16.0f : 0.0f, mips ? m->lod_bias / 32.0f : 0.0f);
       GX2SetPixelTexture(texture, (uint32_t) location);
       GX2SetPixelSampler(&sampler, (uint32_t) location);
    }

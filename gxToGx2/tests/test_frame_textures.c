@@ -159,7 +159,7 @@ GX_TEST(frame_textures_records_the_cache_slot_not_the_list_index)
    other.width = 8;
    other.height = 8;
    other.format = GX_TEXFMT_RGBA8;
-   GX_CHECK(gx_texture_cache_take(&cache, &other, 1, NULL));
+   GX_CHECK(gx_texture_cache_take(&cache, &other, NULL));
 
    GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
                                            sizeof(s_pool), &cache));
@@ -323,4 +323,57 @@ GX_TEST(frame_textures_decode_rewritten_texels_after_an_invalidate)
    /* An invalidate with nothing rewritten decodes nothing. */
    gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
    GX_CHECK(!red_image_is_new(&builder, &cache));
+}
+
+/* An 8x8 RGB565 image, red, with a green 4x4, a blue 2x2 and a white 1x1. */
+static gx_texture_map
+image_with_levels(void)
+{
+   static const uint8_t color[4][2] = { { 0xF8, 0x00 }, { 0x07, 0xE0 }, { 0x00, 0x1F }, { 0xFF, 0xFF } };
+   uint8_t *texels = s_memory;
+   for (unsigned level = 0; level < 4; level++) {
+      for (unsigned i = 0; i < (level == 0 ? 64u : 16u); i++) {
+         *texels++ = color[level][0];
+         *texels++ = color[level][1];
+      }
+   }
+   gx_texture_map m = map(0x9000u, 8, 8, 4);
+   m.mip_filter = 1;
+   m.max_lod = 0xA0;
+   return m;
+}
+
+GX_TEST(frame_textures_decode_the_programs_own_levels)
+{
+   static gx_texture_cache cache;
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache_reset(&cache);
+   setup(&builder, &decoder);
+   gx_frame_clear(&s_frame);
+   s_frame.state_count = 1;
+   memset(s_frame.states, 0, sizeof(s_frame.states[0]));
+   s_frame.states[0].texmaps = 0x01;
+   s_frame.states[0].maps[0] = image_with_levels();
+
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.count == 1u && s_textures.pool_used == 85u * 4u);
+   const uint8_t *t = gx_frame_texture_texels(&s_textures, &s_textures.textures[0]);
+   GX_CHECK(t != NULL);
+   GX_CHECK(t[0] == 255u && t[63 * 4] == 255u && t[63 * 4 + 1] == 0u);
+   GX_CHECK(t[64 * 4 + 1] == 255u && t[79 * 4 + 1] == 255u && t[64 * 4] == 0u);
+   GX_CHECK(t[80 * 4 + 2] == 255u && t[80 * 4] == 0u && t[83 * 4 + 2] == 255u);
+   GX_CHECK(t[84 * 4] == 255u && t[84 * 4 + 1] == 255u && t[84 * 4 + 2] == 255u);
+
+   /* A change to a smaller level alone is noticed too. */
+   gx_frame_builder_on_bp(&builder, GX_BP_TEX_INVALIDATE, 0);
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.cached == 1u);
+   s_memory[128u + 2u * 32u] = 0x12;
+   gx_frame_builder_on_bp(&builder, GX_BP_TEX_INVALIDATE, 0);
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.cached == 0u && s_textures.textures[0].decoded);
 }
