@@ -177,6 +177,48 @@ WII_TEST(gpu_draw_done_raises_pe_finish_and_the_copy_completes_the_frame)
    fixture_free(f);
 }
 
+/* GX_CopyDisp of 640x480 to an XFB, clearing the EFB. */
+static void
+pipe_copy_display(gpu_fixture *f, uint32_t address)
+{
+   pipe_bp(f, 0x49000000u);
+   pipe_bp(f, 0x4A000000u | (479u << 10) | 639u);
+   pipe_bp(f, 0x4B000000u | (address >> 5));
+   pipe_bp(f, 0x4D000000u | (1280u >> 5));
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+}
+
+/* A picture GX draws is never in guest memory. While the program loads its
+ * next one, the host must not show the empty memory instead. */
+WII_TEST(gpu_owns_an_xfb_until_the_program_writes_to_it)
+{
+   gpu_fixture *f = fixture_new();
+   const uint32_t xfb = 0x40000u;
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_copy_display(f, xfb);
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, 0x80000000u | xfb));
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, xfb + 1280u)); /* the bottom field */
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb - 1280u));
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb + 480u * 1280u));
+
+   /* A console prints one 8x16 character over it. */
+   for (unsigned line = 0; line < 16; line++) {
+      memset(f->mem1 + xfb + (100u + line) * 1280u + 64u, 0xEB, 16);
+   }
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
+
+   /* The next picture covers it; an empty screen after that does not. */
+   pipe_triangle(f);
+   pipe_copy_display(f, xfb);
+   WII_CHECK(wii_gpu_owns_xfb(&f->gpu, xfb));
+   pipe_copy_display(f, xfb);
+   WII_CHECK(!wii_gpu_owns_xfb(&f->gpu, xfb));
+   fixture_free(f);
+}
+
 WII_TEST(gpu_exchanges_a_taken_frame_for_an_empty_one)
 {
    gpu_fixture *f = fixture_new();

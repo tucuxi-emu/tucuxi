@@ -74,6 +74,8 @@ semantic versioning.
 - A program that uses draw sync no longer stops drawing for good on a Wii U:
   acknowledging one graphics interrupt also dropped the other (SuperTux Wii
   stopped after two pictures).
+- The last picture stays on the screen of a Wii U while a program loads,
+  instead of turning black after four retraces.
 
 ### Changed
 

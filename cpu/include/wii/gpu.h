@@ -102,6 +102,20 @@ typedef struct wii_gpu_worker
    uint32_t sync_waits;       /**< Syncs that found the worker busy. */
 } wii_gpu_worker;
 
+/** Display copies remembered: enough for a program that flips three XFBs. */
+#define WII_GPU_XFB_COPIES 4u
+
+/** An external framebuffer the GPU copied a picture to. The copy itself is
+ *  not done: the memory keeps what the program last wrote there. */
+typedef struct wii_gpu_xfb_copy
+{
+   uint32_t address; /**< Physical address of the first line. */
+   uint32_t stride;  /**< Bytes from line to line. */
+   uint32_t width;   /**< Bytes used of each line. */
+   uint32_t lines;   /**< Lines; 0 for an unused entry. */
+   uint32_t check;   /**< Checksum of the memory at the copy. */
+} wii_gpu_xfb_copy;
+
 typedef struct wii_gpu
 {
    wii_memory *memory;   /**< Guest memory, for display lists. */
@@ -119,6 +133,9 @@ typedef struct wii_gpu
    uint32_t dropped_draws; /**< gx_frame.dropped_draws of all completed frames. */
    uint32_t frames_published; /**< frames_completed, for wii_gpu_frames(). */
    uint32_t lists_missing; /**< Display lists outside guest memory. */
+   wii_gpu_xfb_copy xfb_copies[WII_GPU_XFB_COPIES]; /**< Worker's while it runs. */
+   uint32_t xfb_next;    /**< Entry the next new address takes. */
+   bool xfb_cleared;     /**< The last display copy cleared the EFB. */
    uint16_t pe_control;  /**< PE interrupt enables (bits 0-1). */
    uint16_t pe_pending;  /**< PE pending interrupts (bits 2-3). */
    uint16_t pe_token;    /**< Last draw sync token. */
@@ -153,6 +170,20 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
  */
 void
 wii_gpu_attach_pipe(wii_gpu *gpu);
+
+/**
+ * Whether the picture the VI scans out is one the GPU drew. Such a picture is
+ * only in the frame, never in guest memory, so a host must keep showing the
+ * frame. False once the program has written to that memory after the copy (a
+ * console printing over it), or if the last copy there was of an empty screen.
+ *
+ * Waits for an attached worker; call it on the guest's thread.
+ *
+ * @param gpu     Device state.
+ * @param address Guest address of the picture's first line (either field).
+ */
+bool
+wii_gpu_owns_xfb(wii_gpu *gpu, uint32_t address);
 
 /**
  * Broadway MMIO hook for the write-gather pipe, the command processor and the
