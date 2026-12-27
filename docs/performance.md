@@ -26,16 +26,23 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       native. ClassiCube's vertex loop takes about 1,000 cycles a vertex.
       Append inside the block instead. ClassiCube's world and Wii Static
       15-20%, Terri-Fried and Flapwii Bird 6-8%.
-- [ ] **The worker's path for a vertex is generic**: it clears a 176-byte
-      `gx_vertex`, builds floats byte by byte, turns colours into floats and
-      back, and works out projection and viewport again. About 1.1 us a vertex.
-      Combine the matrices once per draw and add direct loops for the common
-      formats, with the generic path as the reference in tests. Do this with
-      the item above, or the guest only waits longer for the worker.
-- [ ] **The ring to the worker** holds 256 KiB (`VM_GX_RING_SIZE`); a ClassiCube
-      frame is about 3.3 MB. Try 1 to 2 MiB.
-- [ ] **A finished frame is copied** by `gx_frame_copy` at publish: 48 ms a frame
-      in ClassiCube's world, 11% of Wii Static. Exchange buffers instead.
+- [x] **The worker's path for a vertex**: draws with float positions and texture
+      coordinates and RGBA8 colours, unlit, take one direct loop
+      (`gx/vertex_loop.h`), 8 times as fast on a PC. Before, ClassiCube took 1.16 us
+      a vertex on a Wii U. Other formats and lit draws still take the general path;
+      add those that programs turn out to use.
+- [x] **The ring to the worker** stays at 256 KiB (`VM_GX_RING_SIZE`). With the
+      direct vertex loop the guest no longer waits for room in ClassiCube's world
+      (79,993 waits before, none now), and 1 MiB made no difference.
+- [ ] **Handing commands to the worker** takes the guest about 14% of the time in
+      ClassiCube's world. The "gx" time is about 8 ms per MB of commands, and was
+      3.3 while the worker was slower. Ruled out on a Wii U: the ring's size (1 MiB
+      or 256 KiB), and waking the worker (1.5 us each, 0.6% of the "gx" time;
+      pieces of 32 KiB instead of 4 KiB did not change the time per MB). What is
+      left is mostly the copy into the ring, not timed yet. Time it, or let the
+      guest write into the ring so that there is no copy.
+- [x] **A finished frame was copied** at publish: 70 ms a frame in ClassiCube's
+      world. The buffers now change hands (`wii_gpu_exchange_frame()`).
 - [ ] **It is then copied again** by `gx2_renderer_upload`, now as one block with
       8-bit colours. Later let the GPU read the frame in place.
 - [ ] **Waiting for draw done** switches threads: 240p Test Suite waits after

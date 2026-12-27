@@ -73,7 +73,7 @@ the decoder and the frame builder.
 - Only aligned 32-bit loads and stores with acquire/release ordering cross
   cores. There is no read-modify-write atomic on these paths (Espresso's
   lwarx/stwcx. erratum). Cached memory is coherent between the cores.
-- The guest hands over when 4 KiB are captured, after 32 ticks with less, on
+- The guest hands over when 32 KiB are captured, after 32 ticks with less, on
   a PE register read and on every sync. The worker is woken on each hand-over
   and sleeps only when the ring is empty.
 - A full ring makes the guest wait; no byte is dropped for lack of room in

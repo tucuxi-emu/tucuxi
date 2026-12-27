@@ -12,7 +12,7 @@
  * (vm/runner.h) and the presenting thread, which owns GX2 and ProcUI, is the
  * program's main thread. The guest side calls vm_display_run_frame() and
  * vm_display_publish(); the presenting side calls vm_display_present(). A
- * completed frame is copied into one of VM_DISPLAY_SLOTS handoff slots, with
+ * completed frame is put into one of VM_DISPLAY_SLOTS handoff slots, with
  * the textures its draws sample decoded alongside it (gx/frame_textures.h,
  * since the presenting thread must not read guest memory), and passed
  * through an OSMessageQueue, so the two sides share nothing else while
@@ -112,6 +112,14 @@ typedef struct vm_xfb_target
    bool failed;        /**< Not usable: the screen shows the clear colour. */
 } vm_xfb_target;
 
+/** A completed frame on its way to the presenting thread. */
+typedef struct vm_display_slot
+{
+   gx_frame *frame;            /**< One of the display's; it changes owner. */
+   gx_frame_textures textures; /**< Its decoded textures. */
+   uint8_t pool[VM_TEXTURE_POOL_SIZE]; /**< Their texels. */
+} vm_display_slot;
+
 /**
  * @brief GX device, renderer and pacing state.
  *
@@ -124,7 +132,8 @@ typedef struct vm_xfb_target
 typedef struct vm_display
 {
    uint8_t capture[VM_CAPTURE_SIZE]; /**< Storage for undecoded pipe bytes. */
-   gx_frame frames[2];               /**< Frame being built, frame completed. */
+   /** Two for the GX device (being built, completed) and one for each slot. */
+   gx_frame frames[2 + VM_DISPLAY_SLOTS];
    wii_gpu gpu;                      /**< The guest GX device. */
    gx2_renderer renderer;            /**< Draws frames, if `have_renderer`. */
    bool have_renderer;               /**< false: run the guest, show no picture. */
@@ -136,16 +145,14 @@ typedef struct vm_display
    OSMutex texture_lock;             /**< Serializes the cache between the
                                       *   guest's frame build and the renderer. */
    uint32_t tlut_loads;              /**< TLUT loads seen, to notice palette changes. */
-   gx_frame slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
-   gx_frame_textures slot_textures[VM_DISPLAY_SLOTS]; /**< Their decoded textures. */
-   uint8_t slot_pools[VM_DISPLAY_SLOTS][VM_TEXTURE_POOL_SIZE]; /**< Their texels. */
+   vm_display_slot slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
    OSMessageQueue free_slots;        /**< Slots the guest may fill. */
    OSMessageQueue ready_slots;       /**< Filled slots, oldest first. */
    OSMessage free_messages[VM_DISPLAY_SLOTS];
    OSMessage ready_messages[VM_DISPLAY_SLOTS];
    uint32_t published;               /**< Frames handed over (guest thread). */
    OSTime publish_wait;              /**< Time waiting for a free slot (guest thread). */
-   OSTime publish_copy;              /**< Time copying frames into slots (guest thread). */
+   OSTime publish_copy;              /**< Time exchanging frames (guest thread). */
    OSTime publish_textures;          /**< Time decoding their textures (guest thread). */
    uint32_t texture_failures;        /**< Images not decoded (guest thread). */
    uint32_t texture_hits;            /**< Images already held, not decoded (guest thread). */
@@ -278,7 +285,8 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf);
  *
  * Guest thread. Does nothing if no frame completed since the last call.
  * Otherwise waits for a free slot, polling every millisecond so that
- * `*stop` can end the wait, copies the frame into it (gx_frame_copy()) and
+ * `*stop` can end the wait, puts the frame into it in
+ * exchange for the one it held (wii_gpu_exchange_frame()),
  * decodes the images it samples that the renderer does not hold yet
  * (gx_frame_textures_build_cached()), then queues it.
  *

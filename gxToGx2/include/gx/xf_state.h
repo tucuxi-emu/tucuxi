@@ -136,6 +136,20 @@ gx_xf_transform_position(const gx_xf_state *state,
                          float clip[4]);
 
 /**
+ * Everything gx_xf_transform_position() does, as one matrix (by rows) for the
+ * position matrix at row `matrix_index`: position, projection and viewport.
+ *
+ * @return false if no projection has been loaded yet; the matrix is then the
+ *         identity.
+ */
+bool
+gx_xf_clip_matrix(const gx_xf_state *state, uint32_t matrix_index, float clip[4][4]);
+
+/** Take an object-space position through a gx_xf_clip_matrix(). */
+void
+gx_xf_apply_clip(const float clip[4][4], const float position[3], float out[4]);
+
+/**
  * Transform an object-space position to view space, with the 3x4 matrix at
  * row `matrix_index`: where the lights are.
  */
@@ -162,6 +176,22 @@ gx_xf_view_normal(const gx_xf_state *state,
  */
 unsigned
 gx_xf_texgen_count(const gx_xf_state *state);
+
+/**
+ * A texgen as one matrix (by rows) from (s, t, 1) of a vertex texture
+ * coordinate to (s, t, q), for vertices without matrix indices.
+ *
+ * @param state         XF shadow.
+ * @param texgen        Coordinate to generate, below #GX_XF_TEXGENS.
+ * @param[out] texcoord Vertex texture coordinate it reads.
+ * @param[out] m        Receives the matrix.
+ *
+ * @return false for a texgen that is not one: another source, emboss,
+ *         colour, or a normalized dual texture transform.
+ */
+bool
+gx_xf_texgen_matrix(const gx_xf_state *state, unsigned texgen, unsigned *texcoord,
+                    float m[3][3]);
 
 /**
  * Generate texture coordinate `texgen` for a decoded vertex, as XF does for a

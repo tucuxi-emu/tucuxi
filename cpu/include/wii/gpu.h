@@ -60,7 +60,7 @@
 #define WII_PE_TOKEN 0xCC00100Eu
 
 /** Captured bytes handed to the worker at once, at the latest. */
-#define WII_GPU_HANDOFF_BYTES 4096u
+#define WII_GPU_HANDOFF_BYTES 32768u
 /** Services a smaller capture may wait for more before it is handed over. */
 #define WII_GPU_HANDOFF_TICKS 32u
 /** Most bytes one wii_gpu_worker_step() takes. */
@@ -96,6 +96,8 @@ typedef struct wii_gpu_worker
    uint32_t retraces;         /**< Count last given to wii_gpu_retrace(). */
    uint32_t held_services;    /**< Services since bytes were held back. */
    uint64_t bytes;            /**< Bytes handed over. */
+   uint32_t services;         /**< wii_gpu_service() calls with a worker. */
+   uint32_t hand_overs;       /**< Times bytes were handed over, each a wake. */
    uint32_t room_waits;       /**< Waits for room in the ring. */
    uint32_t sync_waits;       /**< Syncs that found the worker busy. */
 } wii_gpu_worker;
@@ -109,7 +111,7 @@ typedef struct wii_gpu
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    gx_trace counts;      /**< Command counts since init. */
-   gx_frame *frames;     /**< Two caller-provided frames: building, completed. */
+   gx_frame *frames[2];  /**< Caller-provided frames: building, completed. */
    unsigned building;    /**< Index of the frame being built. */
    bool frame_ready;     /**< The completed frame has not been taken yet. */
    bool frame_shown;     /**< And it was the last one at a retrace. */
@@ -272,7 +274,21 @@ wii_gpu_take_frame(wii_gpu *gpu);
 const gx_frame *
 wii_gpu_take_shown_frame(wii_gpu *gpu, bool retraces);
 
-/** The most recently completed frame, taken or not; NULL before the first. */
+/**
+ * Keep the frame just taken, giving another one in its place: how a frame is
+ * handed to another thread without a copy.
+ *
+ * @param gpu   GPU whose completed frame was taken and with no frame completed
+ *              since; with a worker, after wii_gpu_sync().
+ * @param empty Frame nobody uses any more. It is cleared.
+ *
+ * @return the taken frame, now the caller's.
+ */
+gx_frame *
+wii_gpu_exchange_frame(wii_gpu *gpu, gx_frame *empty);
+
+/** The most recently completed frame, taken or not; NULL before the first.
+ *  Empty after wii_gpu_exchange_frame(). */
 const gx_frame *
 wii_gpu_last_frame(const wii_gpu *gpu);
 

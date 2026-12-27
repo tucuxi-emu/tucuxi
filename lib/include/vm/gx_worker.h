@@ -19,7 +19,8 @@
 #include "wii/gpu.h"
 #include "wii/profile.h"
 
-/** @brief Bytes of the hand-over ring; a power of two. */
+/** @brief Bytes of the hand-over ring; a power of two. The worker keeps
+ *  up with this size; 1 MiB made no difference in ClassiCube. */
 #define VM_GX_RING_SIZE (256u * 1024u)
 /** @brief Bytes of the worker's decode buffer: no less than the capture. */
 #define VM_GX_STAGING_SIZE (256u * 1024u)
@@ -37,6 +38,7 @@ typedef struct vm_gx_worker
    bool ran;                 /**< It started at some point (for reports). */
    unsigned core;            /**< Core it was started on. */
    OSTime busy;              /**< Time decoding (worker; read after a sync). */
+   OSTime waking;            /**< Time the guest spent waking the thread. */
    uint8_t ring[VM_GX_RING_SIZE];
    uint8_t staging[VM_GX_STAGING_SIZE];
    uint8_t stack[64u * 1024u] __attribute__((aligned(16)));

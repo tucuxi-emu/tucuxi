@@ -78,6 +78,7 @@ vm_display_init(vm_display *display, vm_machine *machine, const char *shader_pat
    OSInitMessageQueue(&display->free_slots, display->free_messages, VM_DISPLAY_SLOTS);
    OSInitMessageQueue(&display->ready_slots, display->ready_messages, VM_DISPLAY_SLOTS);
    for (uint32_t i = 0; i < VM_DISPLAY_SLOTS; i++) {
+      display->slots[i].frame = &display->frames[2u + i];
       OSMessage message = { .message = &display->slots[i] };
       OSSendMessage(&display->free_slots, &message, OS_MESSAGE_FLAGS_NONE);
    }
@@ -183,9 +184,8 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    }
    const OSTime copy_start = OSGetSystemTime();
    display->publish_wait += copy_start - wait_start;
-   gx_frame *slot = message.message;
-   const uint32_t index = (uint32_t) (slot - display->slots);
-   gx_frame_copy(slot, frame);
+   vm_display_slot *slot = message.message;
+   slot->frame = wii_gpu_exchange_frame(&display->gpu, slot->frame);
    const OSTime textures_start = OSGetSystemTime();
    display->publish_copy += textures_start - copy_start;
    /* The texels: the presenting thread must not read guest memory. Only the
@@ -199,11 +199,11 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
       gx_texture_cache_invalidate_tlut(&display->texture_cache,
                                        display->gpu.builder.last_tlut_offset);
    }
-   gx_frame_textures_build_cached(&display->slot_textures[index], slot, &display->gpu.builder,
-                                  display->slot_pools[index], VM_TEXTURE_POOL_SIZE,
+   gx_frame_textures_build_cached(&slot->textures, slot->frame, &display->gpu.builder,
+                                  slot->pool, VM_TEXTURE_POOL_SIZE,
                                   &display->texture_cache);
-   display->texture_failures += display->slot_textures[index].failed;
-   display->texture_hits += display->slot_textures[index].cached;
+   display->texture_failures += slot->textures.failed;
+   display->texture_hits += slot->textures.cached;
    display->publish_textures += OSGetSystemTime() - textures_start;
    OSUnlockMutex(&display->texture_lock);
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
@@ -402,13 +402,12 @@ vm_display_present(vm_display *display, const float rgb[3])
    if (make_copies(display) &&
        OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
       if (display->have_renderer) {
-         const gx_frame *slot = message.message;
-         const uint32_t index = (uint32_t) (slot - display->slots);
-         note_shown_efb(display, slot);
+         const vm_display_slot *slot = message.message;
+         note_shown_efb(display, slot->frame);
          const OSTime start = OSGetSystemTime();
          OSLockMutex(&display->texture_lock);
          display->drawing = 1;
-         gx2_renderer_upload(&display->renderer, slot, &display->slot_textures[index],
+         gx2_renderer_upload(&display->renderer, slot->frame, &slot->textures,
                              &display->texture_cache);
          display->drawing = 0;
          OSUnlockMutex(&display->texture_lock);
@@ -525,9 +524,13 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
    }
    const int more = snprintf(
       out + used, size - (size_t) used,
-      "gx_thread core=%u bytes=%llu room_waits=%u sync_waits=%u busy_ms=%llu\n",
+      "gx_thread core=%u bytes=%llu services=%u hand_overs=%u wake_us=%llu room_waits=%u "
+      "sync_waits=%u busy_ms=%llu\n",
       display->gx.core, (unsigned long long) display->gpu.worker.bytes,
-      display->gpu.worker.room_waits, display->gpu.worker.sync_waits,
+      display->gpu.worker.services, display->gpu.worker.hand_overs,
+      (unsigned long long) OSTicksToMicroseconds(display->gx.waking),
+      display->gpu.worker.room_waits,
+      display->gpu.worker.sync_waits,
       (unsigned long long) OSTicksToMilliseconds(display->gx.busy));
    return more < 0 ? used : used + more;
 }

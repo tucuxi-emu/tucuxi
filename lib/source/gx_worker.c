@@ -29,7 +29,9 @@ static void
 wake(void *user)
 {
    vm_gx_worker *worker = user;
+   const OSTime start = OSGetSystemTime();
    OSSignalEvent(&worker->work);
+   worker->waking += OSGetSystemTime() - start;
 }
 
 static void
@@ -57,6 +59,7 @@ vm_gx_worker_start(vm_gx_worker *worker, wii_gpu *gpu, wii_profile_mark *mark, u
    worker->stop = 0;
    worker->core = core;
    worker->busy = 0;
+   worker->waking = 0;
 
    const wii_gpu_worker_hooks hooks = { wake, wait_progress, worker };
    if (!wii_gpu_worker_attach(gpu, worker->ring, sizeof(worker->ring), worker->staging,

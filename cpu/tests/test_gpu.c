@@ -177,6 +177,39 @@ WII_TEST(gpu_draw_done_raises_pe_finish_and_the_copy_completes_the_frame)
    fixture_free(f);
 }
 
+WII_TEST(gpu_exchanges_a_taken_frame_for_an_empty_one)
+{
+   gpu_fixture *f = fixture_new();
+   gx_frame *spare = calloc(1, sizeof(*spare));
+   WII_CHECK(spare != NULL);
+   spare->draw_count = 3; /* left from an earlier picture */
+   pipe_setup(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   const gx_frame *taken = wii_gpu_take_frame(&f->gpu);
+   WII_CHECK(taken != NULL);
+   gx_frame *kept = wii_gpu_exchange_frame(&f->gpu, spare);
+   WII_CHECK(kept == taken);
+
+   /* Two more pictures leave the kept one alone, and use the spare. */
+   pipe_triangle(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK_U32(kept->vertex_count, 3u);
+   WII_CHECK_U32(wii_gpu_take_frame(&f->gpu)->vertex_count, 6u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004000u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK(wii_gpu_take_frame(&f->gpu) == spare);
+   WII_CHECK_U32(spare->draw_count, 1u);
+   WII_CHECK_U32(spare->vertex_count, 3u);
+   WII_CHECK_U32(kept->vertex_count, 3u);
+   free(spare);
+   fixture_free(f);
+}
+
 WII_TEST(gpu_draw_sync_token_raises_pe_token)
 {
    gpu_fixture *f = fixture_new();
