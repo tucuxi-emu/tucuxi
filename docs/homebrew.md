@@ -92,7 +92,7 @@ Five stop:
 | Program | What happens | Cause |
 |---|---|---|
 | Neverball | The GX command stream goes out of step | The `0x48` fault below |
-| SuperTux Wii | The GX command stream stalls; with that fixed it draws a few frames, then exits by itself | The `0x48` fault, then unknown |
+| SuperTux Wii | The GX command stream stalls; with that fixed it draws a few frames, then exits by itself | The `0x48` fault, then `tw`, which stopped a program whatever its condition. Fixed since: it reaches its title screen |
 | SnakeWii | Exits: it cannot create a file on the SD card | Its libogc brings up the card but never reads a sector. The commands match LibreShop's in a different order. Fixed since: the library checks its buffers against the end of MEM1 at `0x80003108`, which was 0 |
 | 240p Test Suite | Waits for ever before setting up video, with or without a Wii Remote | The same word in low memory. Fixed since |
 | FCE Ultra GX | Its exception handler ends the program before video is set up | Unknown |

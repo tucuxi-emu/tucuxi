@@ -19,6 +19,8 @@
 #define VECTOR_EXTERNAL    0x500u
 #define VECTOR_ALIGNMENT   0x600u
 #define VECTOR_PROGRAM     0x700u
+/* SRR1[14]: the program exception is a trap. */
+#define SRR1_TRAP          0x00020000u
 #define VECTOR_FP          0x800u
 #define VECTOR_DECREMENTER 0x900u
 #define VECTOR_SYSCALL     0xC00u
@@ -822,6 +824,27 @@ cpu_ps_compare(wii_cpu *cpu, unsigned crfd, float a, float b, bool ordered)
    }
    cr_set_field(cpu, crfd, value);
    fpu_update_summary(cpu);
+}
+
+/* Whether tw or twi traps: any condition of its TO field holds. */
+static bool
+trap_condition(unsigned to, uint32_t a, uint32_t b)
+{
+   const int32_t signed_a = (int32_t) a;
+   const int32_t signed_b = (int32_t) b;
+   return ((to & 16u) && signed_a < signed_b) || ((to & 8u) && signed_a > signed_b) ||
+          ((to & 4u) && a == b) || ((to & 2u) && a < b) || ((to & 1u) && a > b);
+}
+
+static wii_halt_reason
+take_trap(wii_cpu *cpu)
+{
+   if (cpu->guest_mode) {
+      enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr | SRR1_TRAP);
+   } else {
+      cpu->halt = WII_HALT_TRAP;
+   }
+   return cpu->halt;
 }
 
 static wii_halt_reason
@@ -1654,6 +1677,12 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       break;
    }
 
+   case 3: /* twi */
+      if (trap_condition(rd, cpu->gpr[ra], (uint32_t) (int32_t) (int16_t) (instruction & 0xFFFFu))) {
+         return take_trap(cpu);
+      }
+      break;
+
    case 7: /* mulli */
       cpu->gpr[rd] = cpu->gpr[ra] * simm;
       break;
@@ -2313,12 +2342,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          break;
       }
       case 4: /* tw */
-         if (cpu->guest_mode) {
-            enter_exception(cpu, VECTOR_PROGRAM, cpu->pc, cpu->msr);
-            return cpu->halt;
+         if (trap_condition(rd, cpu->gpr[ra], cpu->gpr[rb])) {
+            return take_trap(cpu);
          }
-         cpu->halt = WII_HALT_TRAP;
-         return cpu->halt;
+         break;
 
       case 8: { /* subfc */
          const uint64_t sum = (uint64_t) cpu->gpr[rb] +

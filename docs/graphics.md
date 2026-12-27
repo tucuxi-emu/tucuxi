@@ -65,8 +65,8 @@ formats, which are drawn with 8 bits (feature 15).
 `dropped_draws` in `vm_test.txt` counts the shapes lost, for example because a
 frame is full, so that they are not mistaken for a missing feature.
 
-SuperTux Wii has to run first: it stops after a few frames on the host VM, for
-an unknown reason.
+SuperTux Wii reaches its title screen on the host VM since the trap instructions
+follow their condition. It has not been tried on a Wii U.
 
 ## How each part is tested
 

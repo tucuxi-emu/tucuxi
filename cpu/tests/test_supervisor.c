@@ -307,3 +307,53 @@ WII_TEST(supervisor_exception_clears_and_restores_ri)
 
    fixture_free(&fixture);
 }
+
+/* Run a trap instruction on r3 and r4; true if it was taken. */
+static bool
+traps(uint32_t instruction, uint32_t a, uint32_t b)
+{
+   supervisor_fixture fixture;
+   fixture_init(&fixture);
+   put32(&fixture, 0x80000700u, 0x48000000u); /* b . */
+   put32(&fixture, 0x80003100u, instruction);
+   put32(&fixture, 0x80003104u, 0x48000000u); /* b . */
+   fixture.cpu.gpr[3] = a;
+   fixture.cpu.gpr[4] = b;
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 4) == WII_HALT_STEP_LIMIT);
+   const bool taken = fixture.cpu.pc == 0x80000700u;
+   if (taken) {
+      WII_CHECK_U32(fixture.cpu.srr0, 0x80003100u);
+      WII_CHECK((fixture.cpu.srr1 & 0x00020000u) != 0); /* SRR1[14]: a trap */
+   } else {
+      WII_CHECK_U32(fixture.cpu.pc, 0x80003104u);
+   }
+   fixture_free(&fixture);
+   return taken;
+}
+
+/* The TO field (bits 6-10): less, greater, equal, less and greater without
+ * sign, from its high bit down. */
+#define TW(to) (0x7C032008u | (uint32_t) (to) << 21)             /* tw to, r3, r4 */
+#define TWI(to, value) (0x0C030000u | (uint32_t) (to) << 21 | (value)) /* twi to, r3, value */
+
+WII_TEST(supervisor_tw_traps_only_when_its_condition_holds)
+{
+   /* What std::shared_ptr checks its count with: tweq r3, r4. */
+   WII_CHECK(!traps(TW(4), 1u, 0x7FFFFFFFu));
+   WII_CHECK(traps(TW(4), 0x7FFFFFFFu, 0x7FFFFFFFu));
+   /* -1 against 1: less with a sign, greater without. */
+   WII_CHECK(traps(TW(16), 0xFFFFFFFFu, 1u) && !traps(TW(16), 1u, 0xFFFFFFFFu));
+   WII_CHECK(traps(TW(8), 1u, 0xFFFFFFFFu) && !traps(TW(8), 0xFFFFFFFFu, 1u));
+   WII_CHECK(traps(TW(2), 1u, 0xFFFFFFFFu) && !traps(TW(2), 0xFFFFFFFFu, 1u));
+   WII_CHECK(traps(TW(1), 0xFFFFFFFFu, 1u) && !traps(TW(1), 1u, 0xFFFFFFFFu));
+   WII_CHECK(!traps(TW(27), 5u, 5u) && !traps(TW(0), 1u, 2u));
+   WII_CHECK(traps(TW(31), 5u, 5u)); /* trap */
+}
+
+WII_TEST(supervisor_twi_compares_with_a_signed_value)
+{
+   WII_CHECK(traps(TWI(4, 0xFFFFu), 0xFFFFFFFFu, 0u));
+   WII_CHECK(!traps(TWI(4, 0xFFFFu), 0x0000FFFFu, 0u));
+   WII_CHECK(traps(TWI(16, 0u), 0x80000000u, 0u) && !traps(TWI(16, 0u), 1u, 0u));
+   WII_CHECK(traps(TWI(31, 0u), 0u, 0u));
+}
