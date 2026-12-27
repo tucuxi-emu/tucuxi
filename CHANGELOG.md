@@ -51,6 +51,8 @@ semantic versioning.
   it; the filter bits were read in the wrong order, so they looked blocky.
 - Shapes that asked for both blending and a logic operation were drawn without
   blending.
+- The trap instructions `tw` and `twi` stop a program only when their condition
+  holds. SuperTux Wii crashed at the first one; it now reaches its title screen.
 
 ### Changed
 
