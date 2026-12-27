@@ -168,25 +168,32 @@ add_node(wii_sd *sd, const char *rel, uint32_t parent, bool dir, uint32_t size)
    return sd->node_count++;
 }
 
+typedef struct name_entry
+{
+   char *name;
+   uint32_t size;
+   wii_nand_host_kind kind;
+} name_entry;
+
 typedef struct name_list
 {
-   char **names;
+   name_entry *names;
    uint32_t count;
    uint32_t capacity;
    bool failed;
 } name_list;
 
 static bool
-collect_name(void *ctx, const char *name)
+collect_name(void *ctx, const char *name, wii_nand_host_kind kind, uint32_t size)
 {
    name_list *list = ctx;
-   if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+   if ((kind != WII_NAND_HOST_FILE && kind != WII_NAND_HOST_DIR) ||
        strlen(name) > NAME_MAX_BYTES) {
       return true;
    }
    if (list->count == list->capacity) {
       const uint32_t capacity = list->capacity ? list->capacity * 2u : 16u;
-      char **names = realloc(list->names, capacity * sizeof(*names));
+      name_entry *names = realloc(list->names, capacity * sizeof(*names));
       if (!names) {
          list->failed = true;
          return false;
@@ -194,8 +201,11 @@ collect_name(void *ctx, const char *name)
       list->names = names;
       list->capacity = capacity;
    }
-   list->names[list->count] = dup_string(name);
-   if (!list->names[list->count]) {
+   name_entry *entry = &list->names[list->count];
+   entry->kind = kind;
+   entry->size = size;
+   entry->name = dup_string(name);
+   if (!entry->name) {
       list->failed = true;
       return false;
    }
@@ -206,7 +216,7 @@ collect_name(void *ctx, const char *name)
 static int
 compare_names(const void *a, const void *b)
 {
-   return strcmp(*(char *const *) a, *(char *const *) b);
+   return strcmp(((const name_entry *) a)->name, ((const name_entry *) b)->name);
 }
 
 static bool
@@ -235,27 +245,21 @@ walk(wii_sd *sd, uint32_t dir, unsigned depth)
    if (depth > MAX_DEPTH || !host_path(sd, sd->nodes[dir].rel, host, sizeof(host))) {
       return true;
    }
-   if (!wii_nand_host_list(host, collect_name, &list) && list.failed) {
-      return false;
-   }
+   (void) wii_nand_host_list_stat(host, collect_name, &list);
    if (list.count) {
       qsort(list.names, list.count, sizeof(*list.names), compare_names);
    }
 
-   bool ok = true;
+   bool ok = !list.failed;
    uint32_t last = NONE;
    for (uint32_t i = 0; i < list.count && ok; i++) {
+      const name_entry *entry = &list.names[i];
       char child_host[PATH_MAX_BYTES];
-      uint32_t size = 0;
-      if (!join(rel, sizeof(rel), sd->nodes[dir].rel, list.names[i]) ||
+      if (!join(rel, sizeof(rel), sd->nodes[dir].rel, entry->name) ||
           !host_path(sd, rel, child_host, sizeof(child_host))) {
          continue;
       }
-      const wii_nand_host_kind kind = wii_nand_host_stat(child_host, &size);
-      if (kind != WII_NAND_HOST_FILE && kind != WII_NAND_HOST_DIR) {
-         continue;
-      }
-      const uint32_t child = add_node(sd, rel, dir, kind == WII_NAND_HOST_DIR, size);
+      const uint32_t child = add_node(sd, rel, dir, entry->kind == WII_NAND_HOST_DIR, entry->size);
       if (child == NONE) {
          ok = false;
          break;
@@ -268,7 +272,7 @@ walk(wii_sd *sd, uint32_t dir, unsigned depth)
       last = child;
    }
    for (uint32_t i = 0; i < list.count; i++) {
-      free(list.names[i]);
+      free(list.names[i].name);
    }
    free(list.names);
 

@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "../src/nand_host.h"
 #include "nand_test_root.h"
 #include "wii/sd.h"
 
@@ -129,6 +130,46 @@ find_root_entry(wii_sd *sd, const volume *v, uint32_t cluster, uint8_t *dir)
       }
    }
    return UINT32_MAX;
+}
+
+typedef struct listed
+{
+   unsigned files, dirs, others;
+   uint32_t size;
+} listed;
+
+static bool
+note_entry(void *ctx, const char *name, wii_nand_host_kind kind, uint32_t size)
+{
+   listed *seen = ctx;
+   if (kind == WII_NAND_HOST_FILE && strcmp(name, "five.txt") == 0) {
+      seen->files++;
+      seen->size = size;
+   } else if (kind == WII_NAND_HOST_DIR && strcmp(name, "folder") == 0) {
+      seen->dirs++;
+   } else {
+      seen->others++;
+   }
+   return true;
+}
+
+WII_TEST(host_listing_gives_kind_and_size)
+{
+   nand_test_root temp;
+   nand_test_root_create(&temp);
+   const char *root = temp.path;
+   write_text(root, "five.txt", "12345");
+   make_dir(root, "folder");
+   listed seen = { 0 };
+   WII_CHECK(wii_nand_host_list_stat(root, note_entry, &seen));
+   WII_CHECK_U32(seen.files, 1);
+   WII_CHECK_U32(seen.size, 5);
+   WII_CHECK_U32(seen.dirs, 1);
+   WII_CHECK_U32(seen.others, 0);
+   char missing[NAND_TEST_PATH_MAX];
+   snprintf(missing, sizeof(missing), "%s/none", root);
+   WII_CHECK(!wii_nand_host_list_stat(missing, note_entry, &seen));
+   nand_test_root_destroy(&temp);
 }
 
 WII_TEST(sd_empty_card_is_one_fat32_partition)

@@ -61,6 +61,8 @@ semantic versioning.
   an instruction that needs floating point while it is off now takes the
   exception that loads the thread's registers. Neverball's ball vanished when its
   music changed the ball's rotation.
+- Programs start much sooner on a Wii U when the Wii's SD card holds many files:
+  the VM no longer looks up every file by its path (22 seconds for 2,800 files).
 
 ### Changed
 
