@@ -112,6 +112,10 @@ would on a Wii:
   `sd:/wiiu/vm/sd/apps/`, so you get
   `sd:/wiiu/vm/sd/apps/<name>/boot.dol`.
 
+Some programs expect a folder that they do not make themselves. FCE Ultra RX says
+"Error opening directory!" until there is a `sd:/wiiu/vm/sd/fceugx/roms`. Make
+such a folder by hand, as on a Wii.
+
 What a program writes to its SD card is saved to the folder when it stops,
 so files it changed appear on the real card afterwards.
 

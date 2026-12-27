@@ -11,6 +11,8 @@ from it.
 - [TODO and project status](todos.md) — what works, what is open and what
   comes next.
 - [What works, in detail](what-works.md) — the emulated hardware, part by part.
+- [From 480i to your TV](video-output.md) — how and why interlaced pictures are
+  shown as whole frames.
 - [Known slow spots](performance.md) — what slows guests down on a Wii U, by
   area; read before changing that area
 - [Graphics list](graphics.md) — the 20 graphics features, missing or switched off, 0.5.0 is
