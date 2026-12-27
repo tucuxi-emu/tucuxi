@@ -53,6 +53,8 @@ semantic versioning.
   blending.
 - The trap instructions `tw` and `twi` stop a program only when their condition
   holds. SuperTux Wii crashed at the first one; it now reaches its title screen.
+- Copies of the picture that reach past its edge are made instead of refused.
+  Neverball masks its shiny floors with them.
 
 ### Changed
 
