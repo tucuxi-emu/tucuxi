@@ -27,6 +27,9 @@ semantic versioning.
   order; alpha was read as red.
 - Release packages: the `.tar.gz` built on macOS no longer holds hidden `._` files.
   `package.sh` stops if the three archives do not hold the same files.
+- Missing letters and flicker in menus that draw each letter as a texture
+  (FCE Ultra RX): a frame can use 160 textures instead of 32, more of them are
+  kept, and one that does not fit no longer empties the place of another.
 
 ### Changed
 

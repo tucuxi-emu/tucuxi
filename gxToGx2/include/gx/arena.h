@@ -15,7 +15,7 @@
 #include <stdint.h>
 
 /** Blocks an arena can hold. */
-#define GX_ARENA_BLOCKS 64u
+#define GX_ARENA_BLOCKS 224u
 
 /** Returned by gx_arena_reserve() when nothing fits. */
 #define GX_ARENA_NONE UINT32_MAX

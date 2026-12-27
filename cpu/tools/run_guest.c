@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "wii/boot.h"
@@ -28,6 +29,9 @@
 #include "wii/gpu.h"
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
+#ifdef WII_HAVE_GXTOGX2
+#include "gx/frame_textures.h"
+#endif
 #include "gx_thread.h"
 #include "recomp_sim.h"
 #endif
@@ -89,6 +93,64 @@ parse_number(const char *text, uint64_t maximum, uint64_t *result)
 
 /* WII_TICK_CHECK=1: at every call the gate would skip, run the tick anyway
  * and report any device state it changed. A clean run proves the skips. */
+#ifdef WII_HAVE_GXTOGX2
+/*
+ * WII_GX_TEXTURES=1: find and decode the textures of every completed frame as
+ * vm_display does on a Wii U, and count what that takes.
+ */
+typedef struct texture_stats
+{
+   bool enabled;
+   uint32_t completed; /* The GPU's count at the last frame looked at. */
+   uint32_t frames;
+   uint32_t most;      /* Images in the frame that has the most. */
+   uint64_t images;
+   uint64_t decoded;
+   uint64_t bytes;     /* Decoded, as RGBA8. */
+   uint64_t failed;
+   uint64_t dropped;
+   uint64_t ns;
+} texture_stats;
+
+static texture_stats s_textures;
+
+static void
+count_textures(const wii_gpu *gpu)
+{
+   /* As VM_TEXTURE_POOL_SIZE in lib/include/vm/display.h. */
+   static uint8_t pool[12u * 1024u * 1024u];
+   static gx_frame_textures textures;
+   static gx_texture_cache cache;
+   static uint32_t tlut_copies;
+   const gx_frame *frame = wii_gpu_last_frame(gpu);
+
+   if (!s_textures.enabled || !frame || s_textures.completed == gpu->frames_completed) {
+      return;
+   }
+   s_textures.completed = gpu->frames_completed;
+   if (gpu->builder.tlut_copies != tlut_copies) {
+      tlut_copies = gpu->builder.tlut_copies;
+      gx_texture_cache_invalidate_tlut(&cache, gpu->builder.last_tlut_offset);
+   }
+   struct timespec start;
+   struct timespec end;
+   clock_gettime(CLOCK_MONOTONIC, &start);
+   gx_frame_textures_build_cached(&textures, frame, &gpu->builder, pool, sizeof(pool), &cache);
+   clock_gettime(CLOCK_MONOTONIC, &end);
+   s_textures.ns += (uint64_t) ((end.tv_sec - start.tv_sec) * 1000000000ll + end.tv_nsec -
+                                start.tv_nsec);
+   s_textures.frames++;
+   s_textures.images += textures.count;
+   s_textures.decoded += textures.count - textures.cached - textures.failed;
+   s_textures.bytes += textures.pool_used;
+   s_textures.failed += textures.failed;
+   s_textures.dropped += textures.dropped;
+   if (textures.count > s_textures.most) {
+      s_textures.most = textures.count;
+   }
+}
+#endif
+
 typedef struct tick_check
 {
    wii_ios ios;
@@ -226,6 +288,7 @@ ios_tick(void *ctx)
 #ifdef WII_HAVE_GXTOGX2
    if (state->gpu != NULL && state->ios->vi != NULL) {
       wii_gpu_retrace(state->gpu, state->ios->vi->interrupts);
+      count_textures(state->gpu);
    }
 #endif
 }
@@ -784,6 +847,7 @@ main(int argc, char **argv)
    wii_gpu_init(&gpu, &memory, &irq, gx_capture_bytes, sizeof(gx_capture_bytes), gx_frames);
    wii_ios_attach_broadway(&ios, wii_gpu_mmio, &gpu);
    wii_gpu_attach_pipe(&gpu);
+   s_textures.enabled = getenv("WII_GX_TEXTURES") != NULL;
 #endif
 
    wii_image_info info;
@@ -1178,6 +1242,15 @@ main(int argc, char **argv)
              i, copy->draw_index, copy->src_x, copy->src_y, copy->width, copy->height,
              copy->dest_address, copy->dest_stride, copy->pixel_format, copy->to_xfb,
              copy->clear, copy->half_scale);
+   }
+   if (s_textures.enabled) {
+      printf("gx textures frames=%u images=%llu most=%u decoded=%llu kb=%llu failed=%llu "
+             "dropped=%llu ms=%llu\n",
+             s_textures.frames, (unsigned long long) s_textures.images, s_textures.most,
+             (unsigned long long) s_textures.decoded,
+             (unsigned long long) (s_textures.bytes / 1024u),
+             (unsigned long long) s_textures.failed, (unsigned long long) s_textures.dropped,
+             (unsigned long long) (s_textures.ns / 1000000u));
    }
    printf("gx tlut loads=%u copied=%u failed=%u\n", gpu.builder.bp.tlut_loads,
           gpu.builder.tlut_copies, gpu.builder.tlut_failures);
