@@ -66,7 +66,9 @@ formats, which are drawn with 8 bits (feature 15).
 frame is full, so that they are not mistaken for a missing feature.
 
 SuperTux Wii reaches its title screen on the host VM since the trap instructions
-follow their condition. It has not been tried on a Wii U.
+follow their condition. On a Wii U it was played for ten minutes on 2026-12-27:
+levels, map and text look right and no draw was dropped. It holds full speed in
+its levels and drops to about 58% for some stretches.
 
 Neverball ran on a Wii U on 2026-12-26 at 7 to 10% of a Wii's speed. The level
 looked right, but the ball was missing: its threads shared floating-point

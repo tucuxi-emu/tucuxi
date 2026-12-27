@@ -48,7 +48,7 @@ description and controls.
 | ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.4.0-dev): plays with music, at 54% of full speed |
 | Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.4.0-dev): plays with sound, at 57% of full speed (30 frames per second) |
 | OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 93% of full speed |
-| SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | - |
+| SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | Usable (0.5.0-dev): two levels played, correct picture, 92% of full speed on average; loads for 10 to 20 seconds |
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but in a world it runs at 2-16% of full speed, too slow to play |
 | WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | Usable (0.4.0-dev): plays with a real Wii Remote and Nunchuk, at 27% of full speed on average |
@@ -57,7 +57,7 @@ description and controls.
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
 Sixteen of the 20 meet the bar, one more than 0.4.0 needed, and none of
-those crashed the console. SuperTux Wii and FCE Ultra GX have not been tried on
+those crashed the console. FCE Ultra GX has not been tried on
 a Wii U. Neverball runs there at 8 to 12% and a level looks right; its floor
 reflections have not been looked at. B on its title screen is Exit. Speeds are averages over one session.
 
