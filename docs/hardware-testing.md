@@ -155,6 +155,18 @@ quarter. Run it as `test.dol` from Tucuxi VM itself.
 
 *On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
 
+### `gx_copies`: copies at half size, in greyscale and of the depth
+
+Each copy of the picture is above the same picture drawn from plain colours, so
+the upper and lower half of all fifteen must look the same. Run it as `test.dol`
+from Tucuxi VM itself.
+[Its README](../tools/wiiprogs/gx_copies/README.md) says what each one is.
+
+![Fifteen pictures of four coloured or grey squares, each drawn twice](images/wiiu-gx-copies.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, every colour equal in the screenshot,
+with `halt=sc`, `efb_copies=15` and `efb_failed=0`.*
+
 ## Reporting
 
 Open a **Hardware test report** issue and include:

@@ -41,4 +41,5 @@ no pictures, so what is in the copies shows only on a Wii U.
 
 Copy the `.dol` to `sd:/wiiu/vm/test.dol` and open Tucuxi VM itself, not the menu,
 so that the picture stays. `vm_test.txt` should have `copy_shader=1`,
-`efb_copies=15` and `efb_failed=0`.
+`efb_copies=15` and `efb_failed=0`. It matched on 2026-12-26
+([picture](../../../docs/hardware-testing.md)).
