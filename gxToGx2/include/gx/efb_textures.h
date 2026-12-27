@@ -22,12 +22,38 @@
 #include "gx/draw.h"
 #include "gx/texture_cache.h"
 
+/** EFB pixel formats (GX_PF_*) that matter to a copy. */
+enum { GX_EFB_RGBA6 = 1, GX_EFB_Z24 = 3 };
+
+/** The texture a copy makes. */
+typedef struct gx_efb_image
+{
+   uint16_t width;
+   uint16_t height;
+   uint8_t format; /**< GX_TF_*, as the program samples it. */
+} gx_efb_image;
+
 /**
- * Whether the renderer can make a texture of a copy: colour (not depth or
- * intensity), in RGB565, RGB5A3 or RGBA8, at full size, from inside the EFB.
+ * Whether the renderer can make a texture of a copy: a known format, from
+ * inside the EFB.
  */
 bool
 gx_efb_copy_supported(const gx_efb_copy *copy);
+
+/** Whether a copy takes the depth buffer instead of the colours. */
+bool
+gx_efb_copy_is_depth(const gx_efb_copy *copy);
+
+/**
+ * Whether a copy changes the pixels (gx/copy_glsl.h). One that does not is a
+ * plain copy of a rectangle; the bits RGB565 and RGB5A3 would lose are kept.
+ */
+bool
+gx_efb_copy_converts(const gx_efb_copy *copy);
+
+/** The size and format of the texture that a supported copy makes. */
+void
+gx_efb_copy_image(const gx_efb_copy *copy, gx_efb_image *out);
 
 /**
  * Give each of a frame's copies to a texture a slot. An image the cache holds

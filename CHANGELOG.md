@@ -25,6 +25,10 @@ semantic versioning.
 - Mipmaps: a program's own smaller versions of a texture are used in the
   distance, with its LOD bias and anisotropic filtering (features 6 and 7 of the
   [graphics list](docs/graphics.md)). `gx_mipmap` tests them.
+- Copies of the picture at half size, in greyscale, of a single channel and of the
+  depth, which many effects are made with (features 16 to 18 of the
+  [graphics list](docs/graphics.md)). `gx_copies` tests them.
+- A frame can make 24 copies of the picture instead of 8.
 
 ### Fixed
 

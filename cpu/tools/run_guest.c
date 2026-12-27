@@ -30,6 +30,7 @@
 #include "wii/recomp.h"
 #include "wii/recomp_emit.h"
 #ifdef WII_HAVE_GXTOGX2
+#include "gx/efb_textures.h"
 #include "gx/frame_textures.h"
 #endif
 #include "gx_thread.h"
@@ -1244,10 +1245,11 @@ main(int argc, char **argv)
    for (uint32_t i = 0; i < frame->copy_count; i++) {
       const gx_efb_copy *copy = &frame->copies[i];
       printf("gx copy %u draw=%u src=%u,%u %ux%u dest=0x%08X stride=%u fmt=%u xfb=%u "
-             "clear=%u half=%u\n",
+             "clear=%u half=%u intensity=%u depth=%u made=%u\n",
              i, copy->draw_index, copy->src_x, copy->src_y, copy->width, copy->height,
              copy->dest_address, copy->dest_stride, copy->pixel_format, copy->to_xfb,
-             copy->clear, copy->half_scale);
+             copy->clear, copy->half_scale, copy->intensity_fmt && copy->auto_conv,
+             gx_efb_copy_is_depth(copy), !copy->to_xfb && gx_efb_copy_supported(copy));
    }
    if (s_textures.enabled) {
       printf("gx textures frames=%u images=%llu most=%u decoded=%llu kb=%llu failed=%llu "

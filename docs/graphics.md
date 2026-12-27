@@ -42,9 +42,9 @@ formats, which are drawn with 8 bits (feature 15).
 | 14 | Fixed destination alpha | Missing | Ignored | - |
 | 15 | Framebuffer formats without alpha, or with less colour | Missing | Always 8 bits each of red, green, blue and alpha | - |
 | | **Copies of the picture** | | | |
-| 16 | Half-size copies | Missing | The copy is skipped | ASCII Odyssey |
-| 17 | Greyscale (intensity) copies | Missing | The copy is skipped | - |
-| 18 | Depth copies (shadows) | Missing | The copy is skipped | - |
+| 16 | Half-size copies | Done | Made; `gx_copies` showed the expected picture (2026-12-26) | ASCII Odyssey |
+| 17 | Greyscale (intensity) copies | Done | As feature 16 | - |
+| 18 | Depth copies (shadows) | Done | As feature 16 | - |
 | 19 | Copies written to guest memory | Missing | Usable as textures only; the program cannot read them | - |
 | 20 | Reading and writing single pixels (EFB peek and poke) | Missing | Not modelled | - |
 
@@ -57,8 +57,8 @@ formats, which are drawn with 8 bits (feature 15).
    and the once-per-draw matrices in the same work. ClassiCube needs that
    most.
 3. **Scissor** (10): done. **Mipmaps** (6, with 7): done.
-4. **Copies** (16, 17, 18), with the
-   [texture slow spots](performance.md#textures).
+4. **Copies** (16, 17, 18): done. The
+   [texture slow spots](performance.md#textures) next to them are still open.
 5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was
    seen to use most of them, but retail games do.
 

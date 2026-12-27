@@ -114,6 +114,12 @@ natively, except what ADR 0009 lists.
 
 ## Open: input and settings
 
+- [ ] ASCII Odyssey hung in one of three runs on a Wii U (2026-12-26, commit
+      8a88a20), about ten seconds in. Its stack pointer was 0 when an exception
+      came, so libogc's handler faulted on its first store, over and over
+      (`pc=80000300`). Not seen on the host in four runs of 700 million
+      instructions, which got no further than its first screens. Unknown cause.
+- [ ] A copy that clears the EFB clears all of it, not only what it copied.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.
 - [ ] Check on a Wii U that sideways tilt feels right.
@@ -171,6 +177,6 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-the missing copies of the picture (16 to 18).
+the pixel shader features (9, 11 to 15).
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

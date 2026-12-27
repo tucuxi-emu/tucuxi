@@ -560,12 +560,13 @@ bench_append_drawing(vm_display *display)
       vertex_ok += s_compiler.vertex[n] != NULL;
    }
    fprintf(file,
-           "draw tev=%s vertex_shaders=%u/9 vertex_ms=%u tev_draws=%u fallback_draws=%u "
+           "draw tev=%s vertex_shaders=%u/9 copy_shader=%u vertex_ms=%u tev_draws=%u fallback_draws=%u "
            "missing_textures=%u texture_failures=%u textures_ms=%llu "
            "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
            "mips=%u evictions=%u efb_copies=%u efb_failed=%u efb_wait_ms=%u\n",
            s_bench.tev_ok ? "on" : "off",
            vertex_ok,
+           s_compiler.copy != NULL,
            s_compiler.vertex_us / 1000u,
            r->tev_draws,
            r->fallback_draws,
@@ -765,7 +766,8 @@ run_with_graphics(vm_machine *machine, bool loaded)
       if (!s_bench.tev_set && s_compiler.initialized) {
          /* The vertex shaders are compiled: draw with TEV shaders. */
          s_bench.tev_set = true;
-         s_bench.tev_ok = vm_display_set_shaders(&display, &shaders, s_compiler.vertex);
+         s_bench.tev_ok = vm_display_set_shaders(&display, &shaders, s_compiler.vertex,
+                                               s_compiler.copy);
          WHBLogPrintf("vm_test: TEV shaders %s", s_bench.tev_ok ? "on" : "unavailable");
       }
       const uint32_t pump_us = (uint32_t)OSTicksToMicroseconds(OSGetSystemTime() - pump_start);

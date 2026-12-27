@@ -965,8 +965,8 @@ GX_TEST(frame_builder_records_efb_copies_in_draw_order)
    GX_CHECK(frame.copies[0].width == 64u && frame.copies[0].height == 32u);
    GX_CHECK(frame.copies[0].dest_address == 0x1000u && frame.copies[0].to_xfb);
 
-   /* A frame holds eight copies; later ones are counted, not recorded. */
-   for (unsigned i = 1; i < 10; i++) {
+   /* Copies a frame has no room for are counted, not recorded. */
+   for (unsigned i = 1; i < GX_FRAME_MAX_COPIES + 2u; i++) {
       gx_frame_builder_on_bp(&builder, GX_BP_COPY_EXECUTE, (uint32_t) i);
    }
    GX_CHECK(frame.copy_count == GX_FRAME_MAX_COPIES);

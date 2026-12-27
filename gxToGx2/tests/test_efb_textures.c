@@ -137,10 +137,14 @@ GX_TEST(efb_texture_needs_a_supported_copy_of_the_same_shape)
    setup();
    gx_efb_copy copy = copy_to(0x9000u);
    GX_CHECK(gx_efb_copy_supported(&copy));
+   GX_CHECK(!gx_efb_copy_converts(&copy));
    copy.half_scale = true;
-   GX_CHECK(!gx_efb_copy_supported(&copy));
+   GX_CHECK(gx_efb_copy_supported(&copy) && gx_efb_copy_converts(&copy));
    copy = copy_to(0x9000u);
    copy.efb_format = 3;
+   GX_CHECK(gx_efb_copy_supported(&copy) && gx_efb_copy_converts(&copy));
+   copy = copy_to(0x9000u);
+   copy.pixel_format = 13; /* 0xE: no such format */
    GX_CHECK(!gx_efb_copy_supported(&copy));
    copy = copy_to(0x9000u);
    copy.src_x = 633;
@@ -157,10 +161,34 @@ GX_TEST(efb_texture_needs_a_supported_copy_of_the_same_shape)
    s_frame.states[0].maps[0].format = 6;
    GX_CHECK(build());
    GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_EFB);
-   s_frame.copies[0].half_scale = true;
+   s_frame.copies[0].pixel_format = 13;
    GX_CHECK(build());
    GX_CHECK(s_textures.copy_slot[0] == GX_FRAME_NO_TEXTURE);
    GX_CHECK(s_textures.textures[0].state != GX_FRAME_TEXTURE_EFB);
+}
+
+/* A greyscale copy at half size, sampled as the I8 image it makes. */
+GX_TEST(efb_texture_has_the_size_and_format_that_the_copy_makes)
+{
+   setup();
+   gx_efb_copy copy = copy_to(0x9000u);
+   copy.width = 16;
+   copy.height = 16;
+   copy.half_scale = true;
+   copy.pixel_format = 2; /* I8 */
+   s_frame.copies[s_frame.copy_count++] = copy;
+   sample(&s_frame, 0x9000u, 1);
+   GX_CHECK(build());
+   GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_EFB);
+
+   /* Z16 is copied as format 0xB and sampled as IA8. */
+   copy = copy_to(0x9000u);
+   copy.efb_format = 3;
+   copy.pixel_format = 7;
+   s_frame.copies[0] = copy;
+   s_frame.states[0].maps[0].format = 3;
+   GX_CHECK(build());
+   GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_EFB);
 }
 
 GX_TEST(efb_textures_keep_one_slot_per_address_and_replace_the_oldest)

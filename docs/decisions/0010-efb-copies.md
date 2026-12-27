@@ -141,3 +141,21 @@ Half-size, intensity and depth copies still sample guest memory.
   formats without a CPU decode.
 - Whether an EFB region copied to a texture should also remain readable from
   guest memory, or whether only the renderer's alias is needed first.
+
+## Update 2026-12-26
+
+Half-size, intensity, single-channel and depth copies are made too. They need the
+pixels changed, which `GX2CopySurfaceEx()` cannot do, so the EFB is drawn into the
+copy's texture with one shader (`gx/copy_glsl.h`). A uniform block says which
+channels or depth bytes go where, so a new kind of copy compiles nothing. Plain
+copies still use `GX2CopySurfaceEx()`.
+
+- The off-screen depth buffer is now `FLOAT_R32`, which holds all of GX's 24 bits
+  and can be sampled.
+- RGB565 and RGB5A3 keep 8 bits per channel. The 4-bit formats lose their low bits
+  as on a Wii.
+- A frame holds 24 copies instead of 8.
+
+Known differences: the vertical copy filter and gamma are ignored, and a copy that
+clears the EFB clears all of it, not only the rectangle it copied. Guest memory is
+still not written.
