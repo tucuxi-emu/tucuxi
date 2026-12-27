@@ -171,6 +171,6 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-mipmaps.
+the missing copies of the picture (16 to 18).
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.

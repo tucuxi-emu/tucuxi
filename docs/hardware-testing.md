@@ -145,6 +145,16 @@ stays empty. Run it as `test.dol` from Tucuxi VM itself.
 
 *On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
 
+### `gx_mipmap`: mipmaps, LOD bias, anisotropic filtering
+
+Each smaller version of the texture has a colour of its own, with a clean white
+quarter. Run it as `test.dol` from Tucuxi VM itself.
+[Its README](../tools/wiiprogs/gx_mipmap/README.md) has the expected picture.
+
+![Two rows of coloured squares above two chequered floors with bands of colour](images/wiiu-gx-mipmap.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and nothing dropped.*
+
 ## Reporting
 
 Open a **Hardware test report** issue and include:

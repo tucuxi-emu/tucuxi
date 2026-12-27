@@ -37,4 +37,6 @@ draws=14 vertices=56 dropped=0`, and states 0 to 5 with `levels=1` to `levels=6`
 ## On a Wii U
 
 Copy the `.dol` to `sd:/wiiu/vm/test.dol` and open Tucuxi VM itself, not the menu,
-so that the picture stays. The program has not been run on a Wii.
+so that the picture stays. It matched on 2026-12-26
+([picture](../../../docs/hardware-testing.md)). The program has not been run on a
+Wii.
