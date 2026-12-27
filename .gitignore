@@ -1,5 +1,6 @@
 # Wii build artifacts
 tools/wiiprogs/*/build/
+tools/wiiprogs/*/tests/build/
 tools/wiiprogs/*/*.dol
 tools/wiiprogs/*/*.elf
 

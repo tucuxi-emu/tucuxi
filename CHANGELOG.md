@@ -41,6 +41,9 @@ semantic versioning.
   Wii's SD card: a program sees its own folder in `apps` and everything outside
   `apps`, and `sd:/wiiu/vm/permissions.yaml` can change that for each program.
   `sd:/sd_changes.txt` lists what a run changed and what was rejected.
+- A small file manager for the Wii's SD card, `tools/wiiprogs/file_manager`: it
+  copies, moves, renames and deletes, and makes folders. It stands in until one of
+  the larger Wii file managers runs (issue #133). The release package holds it.
 
 ### Fixed
 

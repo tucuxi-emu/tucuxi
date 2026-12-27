@@ -98,7 +98,9 @@ fi
 				-DCMAKE_BUILD_TYPE=Release \$extra
 			cmake --build \$dir/build-release -j\$(nproc)
 		done
-		for program in console_demo wpad_test; do
+		for program in console_demo wpad_test file_manager; do
+			# build.sh leaves dependency files with other paths.
+			make -C tools/wiiprogs/\$program clean
 			make -C tools/wiiprogs/\$program
 		done"
 
@@ -117,6 +119,11 @@ cp "$repo/tools/wiiuprogs/launcher/build-release/launcher.wuhb" "$stage/wiiu/app
 cp "$repo/tools/wiiuprogs/vm_test/build-release/vm_test.wuhb" "$stage/wiiu/apps/"
 cp "$repo/tools/wiiprogs/console_demo/console_demo.dol" "$stage/wiiu/vm/"
 cp "$repo/tools/wiiprogs/wpad_test/wpad_test.dol" "$stage/wiiu/vm/"
+
+files="$repo/tools/wiiprogs/file_manager"
+mkdir -p "$stage/wiiu/vm/sd/apps/file_manager"
+cp "$files/file_manager.dol" "$stage/wiiu/vm/sd/apps/file_manager/boot.dol"
+cp "$files/meta.xml" "$stage/wiiu/vm/sd/apps/file_manager/"
 
 unzip -q "$out/downloads/libreshop-$libreshop_version.zip" -d "$stage/wiiu/vm/sd/apps"
 [ -s "$stage/wiiu/vm/sd/apps/libreshop/boot.dol" ] ||

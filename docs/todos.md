@@ -68,6 +68,9 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 ## Open: programs and compatibility (M4)
 
+- [ ] Run a Wii file manager such as WiiXplorer or GodMode Wii (issue #133).
+      Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM,
+      in Dolphin and on a Wii U.
 - [ ] Find why FCE Ultra GX stops on the host VM.
 - [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at 12%
       of a Wii's speed in a level).
