@@ -125,6 +125,13 @@ natively, except what ADR 0009 lists.
 - [ ] More than one Wii Remote: all four channels are read, but only slot 0 has a
       virtual remote the guest can see.
 - [ ] Mixing the GamePad with a real Wii Remote, or switching between them.
+- [ ] Pro Controllers, and what Bloopair makes look like one: the Wii U turns them
+      away, because Tucuxi does not call `WPADEnableURCC()`. After 0.5.0: a first
+      version is on the branch `claude/pro-controller`; with it, pressing HOME
+      froze the Wii U. No program had been started, so look at the menu first.
+- [ ] Later: move the pointer with a stick, for controllers without a touchscreen,
+      and a button that switches the right stick between the Nunchuk and the
+      pointer while a program runs.
 
 ## Open: IOS, storage and disc boot (M4, M5)
 
