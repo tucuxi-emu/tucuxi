@@ -68,6 +68,13 @@ class SessionsTest(unittest.TestCase):
         self.assertAlmostEqual(m["worker_us"], 0.4, places=3)
         self.assertEqual(m["room_waits"], 7)
 
+    def test_a_window_with_the_home_menu_open_does_not_move_the_result(self):
+        line = "window at_s=0 ms=10000 frames={} vertices=7000000 speed={}% publish={}%\n"
+        text = line.format(5, 1, 90) + line.format(35, 6, 0.5) * 5
+        m = sessions.metrics("", text)
+        self.assertAlmostEqual(m["fps"], 3.5)
+        self.assertAlmostEqual(m["p_publish"], 0.5)
+
     def test_reports_without_window_counts_give_no_frame_rate(self):
         m = sessions.metrics(TEST, "window at_s=0 speed=4% mips=9.0 gx=10.0%\n")
         self.assertNotIn("fps", m)

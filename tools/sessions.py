@@ -23,6 +23,7 @@ import pathlib
 import re
 import shutil
 import sqlite3
+import statistics
 import sys
 
 REMOTE = "/fs/vol/external01/wiiu/vm/sessions"
@@ -73,22 +74,21 @@ def busiest(windows):
 
 
 def metrics(test, profile):
-    """Every METRICS value that the two reports give."""
+    """Every METRICS value that the two reports give. Those of the windows are
+    medians: one with the HOME Menu open does not count for much."""
     out = {}
     windows = lines(profile, "window")
     slow = busiest(windows)
     if slow:
-        out["speed"] = sum(w.get("speed", 0) for w in slow) / len(slow)
+        out["speed"] = statistics.median(w.get("speed", 0) for w in slow)
         for phase in PHASES:
-            out["p_" + phase] = sum(w.get(phase, 0) for w in slow) / len(slow)
-        seconds = sum(w.get("ms", 0) for w in slow) / 1000
-        if seconds and all("frames" in w for w in slow):
-            frames = sum(w["frames"] for w in slow)
-            vertices = sum(w["vertices"] for w in slow)
-            out["fps"] = frames / seconds
-            out["vertices_s"] = vertices / seconds
-            if frames:
-                out["vertices_frame"] = vertices / frames
+            out["p_" + phase] = statistics.median(w.get(phase, 0) for w in slow)
+        if all(w.get("ms") and "frames" in w for w in slow):
+            out["fps"] = statistics.median(w["frames"] * 1000 / w["ms"] for w in slow)
+            out["vertices_s"] = statistics.median(w["vertices"] * 1000 / w["ms"] for w in slow)
+            drawn = [w["vertices"] / w["frames"] for w in slow if w["frames"]]
+            if drawn:
+                out["vertices_frame"] = statistics.median(drawn)
     gx = (lines(test, "gx") or [{}])[0]
     worker = (lines(test, "gx_thread") or [{}])[0]
     if gx.get("frames") and "vertices_frame" not in out:
@@ -248,7 +248,7 @@ def print_compare(rows):
         print(f"{heading:26}" + "".join(f"{(r[key] or '-')[:15]:>16}" for r in rows))
     for key, heading, form in METRICS:
         print(f"{heading:26}" + "".join(f"{shown(r[key], form):>16}" for r in rows))
-    print("\nFrames, speed and shares are from the slowest half of each run.")
+    print("\nFrames, speed and shares are medians of the slowest half of each run.")
     if len({r["crc32"] for r in rows if r["crc32"]}) > 1:
         print("These are different programs, or different versions of one.")
 
