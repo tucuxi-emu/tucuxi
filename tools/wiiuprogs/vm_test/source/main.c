@@ -50,6 +50,7 @@
 #include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
+#include "vm/session.h"
 #include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/memory.h"
@@ -71,6 +72,11 @@
 
 #include "shader_bench.h"
 #include "vm/shader_compiler.h"
+#endif
+
+/* The source this was built from (tools/dev-build.sh). */
+#ifndef TUCUXI_COMMIT
+#define TUCUXI_COMMIT "unknown"
 #endif
 
 static void
@@ -188,7 +194,7 @@ write_result(bool mapped,
    }
 
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_test" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
+   vm_session_path("vm_test", path, sizeof(path));
    FILE *file = fopen(path, "w");
    if (file) {
       fprintf(file, "memory=%s\n", mapped ? "mapped" : "flat");
@@ -224,6 +230,9 @@ append_recomp(const vm_machine *machine, char *extra, size_t size)
    }
 }
 
+/* Why the guest stopped, for the session's record. */
+static const char *s_halt = "none";
+
 /* Read the result words, log the halt and write sd:/vm_test.txt. */
 static void
 report(const wii_cpu *cpu,
@@ -233,6 +242,7 @@ report(const wii_cpu *cpu,
        wii_halt_reason reason,
        const char *extra)
 {
+   s_halt = wii_halt_reason_name(reason);
    uint32_t words[4] = {0, 0, 0, 0};
    for (unsigned i = 0; i < 4; i++) {
       wii_mem_read(guest, 0x80001000u + i * 4u, 4, &words[i]);
@@ -303,7 +313,7 @@ log_interval(void *ctx, const char *text)
 static void
 report_profile(const vm_machine *machine)
 {
-   static char text[24u * 1024u];
+   static char text[96u * 1024u];
    if (!s_profiler.started) {
       return;
    }
@@ -311,7 +321,7 @@ report_profile(const vm_machine *machine)
    size_t used = wii_profile_report(&s_profiler.profile, 24, text, sizeof(text));
    used += vm_recomp_hot_blocks(&machine->recomp, 24, text + used, sizeof(text) - used);
    char path[320];
-   snprintf(path, sizeof(path), "%s/vm_profile" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
+   vm_session_path("vm_profile", path, sizeof(path));
    FILE *file = fopen(path, "w");
    if (file) {
       fwrite(text, 1, used, file);
@@ -513,7 +523,7 @@ static void
 bench_append_presenting(void)
 {
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
+   vm_session_path("vm_shaders", path, sizeof(path));
    FILE *file = fopen(path, "a");
    if (!file) {
       return;
@@ -539,7 +549,7 @@ static void
 bench_append_drawing(vm_display *display)
 {
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
+   vm_session_path("vm_shaders", path, sizeof(path));
    FILE *file = fopen(path, s_bench.reported ? "a" : "w");
    if (!file) {
       return;
@@ -594,7 +604,7 @@ bench_report(void)
 {
    const uint64_t wall_ms = OSTicksToMilliseconds(s_bench.done - s_bench.start);
    char path[256];
-   snprintf(path, sizeof(path), "%s/vm_shaders" VM_BUILD_SUFFIX ".txt", WHBGetSdCardMountPath());
+   vm_session_path("vm_shaders", path, sizeof(path));
    FILE *file = fopen(path, "w");
    if (!file) {
       WHBLogPrint("vm_test: cannot write vm_shaders.txt");
@@ -688,13 +698,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
       guest_core = OSGetCodegenCore();
    }
    WHBLogPrintf("vm_test: guest core %u%s", guest_core, machine->recompiler ? " (codegen)" : "");
+   const vm_profiler_counters counters = {
+       .drawing = &display.drawing,
+       .frames = &display.gpu.frames_published,
+       .vertices = &display.gpu.counts.vertices,
+   };
    if (!vm_runner_start(
            &runner, machine, &display, guest_core, VM_MAX_STEPS, log_interval, report_run, &run)) {
       WHBLogPrintf("vm_test: could not start the guest thread on core %u", guest_core);
    } else if (machine->recompiler && guest_core != VM_GUEST_CORE &&
               !vm_profiler_start(&s_profiler,
                                  &machine->cpu,
-                                 &display.drawing,
+                                 &counters,
                                  VM_GUEST_CORE,
                                  OSGetThreadPriority(OSGetCurrentThread()))) {
       WHBLogPrint("vm_test: could not start the profiler");
@@ -828,6 +843,8 @@ main(int argc, char **argv)
          load_config();
          s_launched = vm_launch_take(&s_launch);
          loaded = s_launched ? load_launched(&machine, &entry) : load_test_dol(&machine, &entry);
+         vm_session_begin(s_launched ? s_launch.program : loaded ? "wiiu/vm/test" VM_BUILD_SUFFIX ".dol" : "",
+                          machine.image_size, machine.image_crc32, TUCUXI_COMMIT);
       }
       if (!loaded) {
          fallback_program(&machine.guest);
@@ -855,8 +872,11 @@ main(int argc, char **argv)
       report(&machine.cpu, &machine.guest, machine.memory.mapped, loaded, reason, extra);
 #endif
       /* Close the NAND's files before the card goes away. */
-      vm_machine_destroy(&machine);
-      WHBLogPrint("vm_test: exit: machine destroyed");
+      wii_sd_sync_stats sync;
+      vm_machine_destroy(&machine, &sync);
+      WHBLogPrintf("vm_test: exit: machine destroyed, SD card written=%u failures=%u",
+                   sync.files_written, sync.failures);
+      vm_session_end(s_halt, &sync);
       WHBUnmountSdCard();
       WHBLogPrint("vm_test: exit: SD card unmounted");
    }

@@ -16,6 +16,12 @@ if [ "${TUCUXI_RECOMPILER:-1}" = "0" ]; then
 	recompiler=OFF
 fi
 
+# Named in every session record; the container cannot ask git in a worktree.
+commit="$(git -C "$repo" rev-parse --short HEAD)"
+if ! git -C "$repo" diff --quiet HEAD; then
+	commit="$commit-changed"
+fi
+
 "$ENGINE" run --rm \
 	--volume "$repo:/work" \
 	--workdir /work \
@@ -24,7 +30,7 @@ fi
 		for program in vm_test launcher; do
 			dir=tools/wiiuprogs/\$program
 			extra=''
-			[ \$program = vm_test ] && extra=-DTUCUXI_RECOMPILER=$recompiler
+			[ \$program = vm_test ] && extra='-DTUCUXI_RECOMPILER=$recompiler -DTUCUXI_COMMIT=$commit'
 			cmake -S \$dir -B \$dir/build-dev \
 				-DCMAKE_TOOLCHAIN_FILE=\$DEVKITPRO/wut/share/wut.toolchain.cmake \
 				-DCMAKE_BUILD_TYPE=Release -DTUCUXI_DEV=ON \$extra

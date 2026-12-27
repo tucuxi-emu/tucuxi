@@ -63,12 +63,35 @@ too.
 |---|---|---|
 | Apps | `launcher.wuhb`, `vm_test.wuhb` | `launcher_dev.wuhb`, `vm_test_dev.wuhb` |
 | Test program | `sd:/wiiu/vm/test.dol` | `sd:/wiiu/vm/test_dev.dol` |
-| Reports | `sd:/vm_test.txt`, `sd:/launcher.log`, ... | `sd:/vm_test_dev.txt`, `sd:/launcher_dev.log`, ... |
+| Reports | `sd:/vm_test.txt`, `sd:/launcher.log`, ... | `sd:/vm_test_dev.txt`, `sd:/launcher_dev.log`, ..., and one folder [for each run](#sessions) |
 | Compiled shaders | `sd:/wiiu/vm/shader_store.bin` | `sd:/wiiu/vm/shader_store_dev.bin` |
 
 Both use the same apps, Wii SD card, NAND and `config.ini`. Each menu starts the
 VM it was built with. The dev build compiles its shaders again the first time a
 program runs.
+
+### Sessions
+
+Tucuxi Dev also keeps the reports of every run, so several programs can be
+tested in a row. Each run gets an ID such as `20261226-193512-classicube-3f2a`
+and a folder `sd:/wiiu/vm/sessions/<id>/` with its reports and a `session.txt`:
+the program's name, size and CRC-32, the commit Tucuxi was built from, when it
+ran, how it ended, and whether the Wii SD card's files were all saved. It is
+written at the start, so after a crash it still says `state=running`.
+
+On a computer, `tools/sessions.py` collects them over FTP and compares them:
+
+```sh
+tools/sessions.py pull 192.168.1.20    # the Wii U's address
+tools/sessions.py list
+tools/sessions.py compare 3 last
+```
+
+The files and an SQLite index go into `~/.tucuxi/sessions`. Nothing is uploaded,
+and nothing on the Wii U is changed or deleted: remove old session folders by
+hand. Frame rate, speed and shares come from the slowest half of a run, so that
+menus and loading do not hide how a program runs. Even so, compare runs of the
+same scene.
 
 ## Reference results
 

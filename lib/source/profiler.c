@@ -12,6 +12,12 @@ low_word(const uint64_t *counter)
    return ((const volatile uint32_t *) counter)[1];
 }
 
+static uint32_t
+count(const volatile uint32_t *counter)
+{
+   return counter ? *counter : 0;
+}
+
 static int
 profiler_main(int argc, void *argv)
 {
@@ -21,6 +27,8 @@ profiler_main(int argc, void *argv)
    uint32_t random = 0x2545F491u;
    uint32_t instructions = low_word(&cpu->instructions);
    uint32_t ticks = low_word(&cpu->tb);
+   uint32_t frames = count(profiler->counters.frames);
+   uint32_t vertices = count(profiler->counters.vertices);
    OSTime start = OSGetSystemTime();
    bool running = true;
 
@@ -31,7 +39,7 @@ profiler_main(int argc, void *argv)
       OSSleepTicks(OSMicrosecondsToTicks(700u + random % 601u));
       running = !__atomic_load_n(&profiler->stop, __ATOMIC_ACQUIRE);
       if (running) {
-         if (profiler->drawing && *profiler->drawing) {
+         if (count(profiler->counters.drawing)) {
             wii_profile_add(&profiler->profile, WII_PROFILE_DRAW, 0);
          } else {
             /* A phase that changed between the loads may be paired with the
@@ -49,11 +57,16 @@ profiler_main(int argc, void *argv)
       if (!running || now - start >= (OSTime) OSSecondsToTicks(VM_PROFILER_WINDOW_SECONDS)) {
          const uint32_t next_instructions = low_word(&cpu->instructions);
          const uint32_t next_ticks = low_word(&cpu->tb);
+         const uint32_t next_frames = count(profiler->counters.frames);
+         const uint32_t next_vertices = count(profiler->counters.vertices);
          wii_profile_end_window(&profiler->profile, next_instructions - instructions,
                                 next_ticks - ticks,
-                                (uint32_t) OSTicksToMicroseconds(now - start));
+                                (uint32_t) OSTicksToMicroseconds(now - start),
+                                next_frames - frames, next_vertices - vertices);
          instructions = next_instructions;
          ticks = next_ticks;
+         frames = next_frames;
+         vertices = next_vertices;
          start = now;
       }
    }
@@ -62,15 +75,15 @@ profiler_main(int argc, void *argv)
 
 bool
 vm_profiler_start(vm_profiler *profiler, const wii_cpu *cpu,
-                  const volatile uint32_t *drawing, unsigned core, int priority)
+                  const vm_profiler_counters *counters, unsigned core, int priority)
 {
-   if (!profiler || !cpu || core > 2u) {
+   if (!profiler || !cpu || !counters || core > 2u) {
       return false;
    }
    memset(&profiler->thread, 0, sizeof(profiler->thread));
    wii_profile_init(&profiler->profile);
    profiler->cpu = cpu;
-   profiler->drawing = drawing;
+   profiler->counters = *counters;
    profiler->stop = 0;
    profiler->started = OSCreateThread(
       &profiler->thread, profiler_main, 1, profiler, profiler->stack + sizeof(profiler->stack),

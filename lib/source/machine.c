@@ -10,6 +10,7 @@
 
 #include "vm/audio.h"
 #include "vm/file.h"
+#include "wii/session.h"
 #include "vm/wpad.h"
 #include "wii/boot.h"
 #include "wii/dol.h"
@@ -135,12 +136,15 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
    const bool loaded =
       is_elf ? wii_load_elf(&machine->guest, data, size, &info, reason, sizeof(reason))
              : wii_load_dol(&machine->guest, data, size, &info, reason, sizeof(reason));
+   const uint32_t crc32 = loaded ? wii_session_crc32(data, size) : 0;
    free(data);
    if (!loaded) {
       set_error(error, error_size, reason);
       return VM_LOAD_INVALID;
    }
    machine->image = info;
+   machine->image_size = (uint32_t) size;
+   machine->image_crc32 = crc32;
    *entry = info.entry;
    return VM_LOAD_OK;
 }
@@ -223,8 +227,11 @@ vm_machine_run(vm_machine *machine, uint32_t max_instructions)
 }
 
 void
-vm_machine_destroy(vm_machine *machine)
+vm_machine_destroy(vm_machine *machine, wii_sd_sync_stats *sync)
 {
+   if (sync) {
+      memset(sync, 0, sizeof(*sync));
+   }
    if (!machine->ready) {
       return;
    }
@@ -239,7 +246,7 @@ vm_machine_destroy(vm_machine *machine)
    }
    if (machine->sd) {
       /* The guest has stopped: write its changes back to sd:/wiiu/vm/sd. */
-      (void) wii_sd_sync(machine->sd, NULL);
+      (void) wii_sd_sync(machine->sd, sync);
       wii_sd_close(machine->sd);
       machine->sd = NULL;
    }

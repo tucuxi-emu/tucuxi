@@ -22,6 +22,7 @@ first user.
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/config.h` | `vm_config_load`: the user's settings from `sd:/wiiu/vm/config.ini` (ADR 0017), and a file with the defaults when there is none; `wii/config.h` reads the text |
 | `include/vm/build.h` | Whether this is the release or Tucuxi Dev (`TUCUXI_DEV`, `tools/dev-build.sh`), and the names that differ |
+| `include/vm/session.h` | `vm_session_*`: a folder of reports for each run of the development build, with a `wii/session.h` record of what ran |
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
@@ -77,7 +78,7 @@ if (vm_machine_init(&machine, "TEST", error, sizeof(error))) {
    }
    vm_machine_start(&machine, entry);
    wii_cpu_run(&machine.cpu, 1000000);
-   vm_machine_destroy(&machine);
+   vm_machine_destroy(&machine, NULL);
    WHBUnmountSdCard();
 }
 ```
