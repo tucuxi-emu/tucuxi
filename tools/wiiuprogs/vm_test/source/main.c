@@ -79,6 +79,62 @@
 #define TUCUXI_COMMIT "unknown"
 #endif
 
+/* The steps of starting and closing, with their times: each line is in
+ * sd:/vm_start.log before the next step begins, so the log of a run that
+ * hangs ends at the step it hangs in. Off while the guest runs, because
+ * writing to the card stalls the picture. */
+#define START_LOG_MAX_BYTES (32 * 1024)
+static OSThread *s_start_log_thread; /* the main thread, or NULL for off */
+static OSTime s_start_time;
+
+static void
+start_log_write(const char *message)
+{
+   if (OSGetCurrentThread() != s_start_log_thread) {
+      return;
+   }
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_start" VM_BUILD_SUFFIX ".log", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "a");
+   if (file) {
+      const uint32_t ms = (uint32_t)OSTicksToMilliseconds(OSGetSystemTime() - s_start_time);
+      fprintf(file, "%7u ms  %s\n", ms, message);
+      fclose(file);
+   }
+}
+
+static void
+start_log_on(void)
+{
+   s_start_log_thread = OSGetCurrentThread();
+}
+
+static void
+start_log_off(void)
+{
+   s_start_log_thread = NULL;
+}
+
+/* Begin a run's part of the log; the card must be mounted. */
+static void
+start_log_begin(void)
+{
+   char path[256];
+   snprintf(path, sizeof(path), "%s/vm_start" VM_BUILD_SUFFIX ".log", WHBGetSdCardMountPath());
+   FILE *file = fopen(path, "a");
+   if (file) {
+      fseek(file, 0, SEEK_END);
+      const long size = ftell(file);
+      fclose(file);
+      if (size > START_LOG_MAX_BYTES) {
+         remove(path);
+      }
+   }
+   WHBAddLogHandler(start_log_write);
+   start_log_on();
+   WHBLogPrint("vm_test: ---- started, commit " TUCUXI_COMMIT);
+}
+
 static void
 fallback_program(wii_memory *memory)
 {
@@ -685,6 +741,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
    if (!vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh")) {
       WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
    }
+   WHBLogPrint("vm_test: display ready");
    run.machine = machine;
    run.display = &display;
    run.runner = &runner;
@@ -727,7 +784,13 @@ run_with_graphics(vm_machine *machine, bool loaded)
    VPADSetTVMenuInvalid(VPAD_CHAN_0, TRUE);
 
    bool returning = false;
+   unsigned refreshes = 0;
+   WHBLogPrint("vm_test: guest started; waiting for the first refresh");
    while (WHBProcIsRunning()) {
+      if (++refreshes == 2) {
+         WHBLogPrint("vm_test: running");
+         start_log_off();
+      }
       /* A launched program that stops goes back to the launcher; ProcUI
        * then asks this app to exit, and the card is synced on the way out. */
       if (s_launched && s_launch.return_to[0] != '\0' && !returning &&
@@ -788,6 +851,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
 #endif
    }
 
+   start_log_on();
+   WHBLogPrintf("vm_test: exit: asked to leave after %u refreshes%s", refreshes,
+                returning ? ", returning to the launcher" : "");
    VPADSetTVMenuInvalid(VPAD_CHAN_0, FALSE);
    /* Leaving early stops the guest at its next frame boundary; it still
     * reports, with halt=step-limit. */
@@ -822,6 +888,7 @@ main(int argc, char **argv)
 {
    (void)argc;
    (void)argv;
+   s_start_time = OSGetSystemTime();
    WHBProcInit();
 #ifdef WII_HAVE_GXTOGX2
    WHBLogUdpInit();
@@ -841,12 +908,14 @@ main(int argc, char **argv)
       uint32_t entry = 0x80003100u;
       bool loaded = false;
       if (WHBMountSdCard()) {
+         start_log_begin();
          attach_nand(&machine);
          load_config();
          s_launched = vm_launch_take(&s_launch);
          loaded = s_launched ? load_launched(&machine, &entry) : load_test_dol(&machine, &entry);
          vm_session_begin(s_launched ? s_launch.program : loaded ? "wiiu/vm/test" VM_BUILD_SUFFIX ".dol" : "",
                           machine.image_size, machine.image_crc32, TUCUXI_COMMIT);
+         WHBLogPrint("vm_test: session folder made");
       }
       if (!loaded) {
          fallback_program(&machine.guest);
@@ -879,6 +948,8 @@ main(int argc, char **argv)
       WHBLogPrintf("vm_test: exit: machine destroyed, SD card written=%u failures=%u",
                    sync.files_written, sync.failures);
       vm_session_end(s_halt, &sync);
+      WHBLogPrint("vm_test: exit: session ended");
+      start_log_off();
       WHBUnmountSdCard();
       WHBLogPrint("vm_test: exit: SD card unmounted");
    }

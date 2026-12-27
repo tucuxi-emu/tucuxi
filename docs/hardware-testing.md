@@ -64,6 +64,7 @@ too.
 | Apps | `launcher.wuhb`, `vm_test.wuhb` | `launcher_dev.wuhb`, `vm_test_dev.wuhb` |
 | Test program | `sd:/wiiu/vm/test.dol` | `sd:/wiiu/vm/test_dev.dol` |
 | Reports | `sd:/vm_test.txt`, `sd:/launcher.log`, ... | `sd:/vm_test_dev.txt`, `sd:/launcher_dev.log`, ..., and one folder [for each run](#sessions) |
+| Start log | `sd:/vm_start.log` | `sd:/vm_start_dev.log` |
 | Compiled shaders | `sd:/wiiu/vm/shader_store.bin` | `sd:/wiiu/vm/shader_store_dev.bin` |
 
 Both use the same apps, Wii SD card, NAND and `config.ini`. Each menu starts the

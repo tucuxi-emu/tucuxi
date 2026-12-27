@@ -35,6 +35,8 @@ semantic versioning.
   alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
 - Fog, and depth taken from a texture (features 12 and 13 of the
   [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
+- `sd:/vm_start.log` records each step of starting and closing the VM with its
+  time, so that a hang there can be found.
 
 ### Fixed
 
