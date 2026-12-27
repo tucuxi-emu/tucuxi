@@ -811,7 +811,7 @@ WII_TEST(cpu_fpu_enabled_exception_traps)
       fixture.cpu.fpr[1] = 1.0;
       fixture.cpu.fpr[2] = 0.0;
       fixture.cpu.fpscr = 0x00000010u; /* ZE */
-      fixture.cpu.msr = WII_MSR_FE0;
+      fixture.cpu.msr = WII_MSR_FP | WII_MSR_FE0;
 
       WII_CHECK(wii_cpu_run(&fixture.cpu, 10) == WII_HALT_TRAP);
       WII_CHECK(isinf(fixture.cpu.fpr[3]));
@@ -1228,7 +1228,7 @@ WII_TEST(cpu_fpu_enabled_exception_vector)
    fixture.cpu.fpr[1] = 1.0;
    fixture.cpu.fpr[2] = 0.0;
    fixture.cpu.fpscr = 0x00000010u; /* ZE */
-   fixture.cpu.msr = WII_MSR_FE0 | WII_MSR_FE1;
+   fixture.cpu.msr = WII_MSR_FP | WII_MSR_FE0 | WII_MSR_FE1;
    /* Program exception vector: branch to itself. */
    WII_CHECK(wii_mem_write(&fixture.memory, 0x80000700u, 4, 0x48000000u));
 

@@ -1623,6 +1623,41 @@ WII_TEST(recomp_exec_enabling_fp_exceptions_leaves_the_block)
                 &emitter);
 }
 
+static void
+setup_fp_off(wii_cpu *cpu, wii_memory *memory)
+{
+   setup_inline(cpu, memory);
+   wii_cpu_set_guest_mode(cpu, true);
+   cpu->msr = WII_MSR_EE | WII_MSR_RI;
+}
+
+/* With MSR[FP] clear the block stops at its first floating-point instruction,
+ * whichever kind it is, with the registers written before it stored. */
+WII_TEST(recomp_exec_fp_unavailable_exits_precisely)
+{
+   static const uint32_t fp[] = {
+      0xC0240000u, /* lfs f1, 0(r4) */
+      0xEC21102Au, /* fadds f1, f1, f2 */
+      0x1021102Au, /* ps_add f1, f1, f2 */
+      0xE0240000u, /* psq_l f1, 0(r4), 0, qr0 */
+      0xFC20048Eu, /* mffs f1, through the interpreter */
+   };
+   for (size_t i = 0; i < WII_ARRAY_SIZE(fp); i++) {
+      const uint32_t program[] = {
+         0x38600001u, /* li r3, 1 */
+         0x2C030001u, /* cmpwi r3, 1 */
+         fp[i],
+         0x38600002u, /* li r3, 2 */
+         0xEC21102Au, /* fadds f1, f1, f2 */
+         0x4E800020u, /* blr */
+      };
+      wii_recomp_emitter emitter;
+
+      differential(program, WII_ARRAY_SIZE(program), setup_fp_off, 3, &emitter);
+      WII_CHECK_U32(s_execute_calls, 1u);
+   }
+}
+
 /* --- Register cache --- */
 
 /* Registers written earlier in the block must be in the context when a later

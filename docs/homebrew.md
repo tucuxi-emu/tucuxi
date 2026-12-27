@@ -57,8 +57,9 @@ description and controls.
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
 Sixteen of the 20 meet the bar, one more than 0.4.0 needed, and none of
-those crashed the console. SuperTux Wii, Neverball and FCE Ultra GX have not
-been tried on a Wii U. Speeds are averages over one session.
+those crashed the console. SuperTux Wii and FCE Ultra GX have not been tried on
+a Wii U. Neverball ran there at 7 to 10%, without its ball (fixed since, not yet
+retested). Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any

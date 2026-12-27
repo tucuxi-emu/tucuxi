@@ -55,6 +55,10 @@ semantic versioning.
   holds. SuperTux Wii crashed at the first one; it now reaches its title screen.
 - Copies of the picture that reach past its edge are made instead of refused.
   Neverball masks its shiny floors with them.
+- Programs whose threads both use floating point no longer mix up their numbers:
+  an instruction that needs floating point while it is off now takes the
+  exception that loads the thread's registers. Neverball's ball vanished when its
+  music changed the ball's rotation.
 
 ### Changed
 
