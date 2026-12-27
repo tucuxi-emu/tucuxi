@@ -21,6 +21,12 @@ cmake -S tools/wiiuprogs/launcher/tests -B tools/wiiuprogs/launcher/tests/build 
 cmake --build tools/wiiuprogs/launcher/tests/build
 ctest --test-dir tools/wiiuprogs/launcher/tests/build --output-on-failure
 
+# The file manager's screens and file operations.
+cmake -S tools/wiiprogs/file_manager/tests -B tools/wiiprogs/file_manager/tests/build \
+	-DCMAKE_BUILD_TYPE=Debug >/dev/null
+cmake --build tools/wiiprogs/file_manager/tests/build
+ctest --test-dir tools/wiiprogs/file_manager/tests/build --output-on-failure
+
 python3 tools/progress.py --check
 python3 -m unittest discover -s tools/tests
 

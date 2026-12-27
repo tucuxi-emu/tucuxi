@@ -92,6 +92,11 @@ done
 	make clean
 	make
 )
+(
+	cd tools/wiiprogs/file_manager
+	make clean
+	make
+)
 cmake -S cpu -B cpu/build-ci -DCMAKE_BUILD_TYPE=Debug >/dev/null
 cmake --build cpu/build-ci -j"$(nproc)"
 ctest --test-dir cpu/build-ci --output-on-failure
@@ -152,6 +157,26 @@ test ! -e "$sd_root/old.txt"
 test ! -e "$sd_root/gone.txt"
 test "$(wc -c <"$sd_root/apps/sdprobe/data.bin")" -eq 40000
 rm -rf "$sd_root"
+
+# The file manager, with a Wii Remote's buttons: + and A copy the folder "a",
+# Down and A open "b", + and A paste, HOME leaves.
+files_root="$(mktemp -d)"
+mkdir -p "$files_root/a/inner" "$files_root/b"
+head -c 100000 /dev/urandom >"$files_root/a/inner/data.bin"
+press=""
+at=9000000
+for button in 0010 0800 0004 0800 0010 0800 8000; do
+	press="$press,$button@$at,0@$((at + 50000))"
+	at=$((at + 2500000))
+done
+files_output="$(WII_SD_ROOT="$files_root" WII_IDLE_SKIP=1 WII_WPAD_PRESS="${press#,}" \
+	cpu/build-ci/run_guest tools/wiiprogs/file_manager/file_manager.dol 40000000)"
+printf '%s\n' "$files_output"
+grep -F 'halt: sc ' <<<"$files_output" >/dev/null
+grep -F 'unsupported instructions=0' <<<"$files_output" >/dev/null
+grep -F 'sd: synced written=1 dirs=2 removed=0 failures=0' <<<"$files_output" >/dev/null
+cmp "$files_root/a/inner/data.bin" "$files_root/b/a/inner/data.bin"
+rm -rf "$files_root"
 
 # REL module: the guest-side linker loads the packed module and _prolog()
 # returns the value that proves both data relocations took effect.

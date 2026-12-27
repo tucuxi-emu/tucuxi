@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>File Manager</name>
+  <coder>Tucuxi</coder>
+  <version>1.0</version>
+  <short_description>Copy, move, rename and delete files</short_description>
+  <long_description>A small file manager for the Wii's SD card. In Tucuxi that is the folder sd:/wiiu/vm/sd of the Wii U's card; the rest of that card cannot be reached.
+
+Changes are saved to the Wii U's card when you leave with HOME.</long_description>
+</app>
