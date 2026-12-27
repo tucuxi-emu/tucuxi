@@ -112,6 +112,8 @@ typedef struct gx2_renderer
    uint32_t state_count;
    gx_draw_state states[GX_FRAME_MAX_STATES];
    gx_shader_entry *shaders[GX_FRAME_MAX_STATES];
+   /** The one for the colour, if the alpha is drawn apart (gx/blend.h). */
+   gx_shader_entry *color_shaders[GX_FRAME_MAX_STATES];
    uint8_t texture_of[GX_FRAME_MAX_STATES][GX_TEXMAPS]; /**< Cache slot per map. */
    uint8_t *uniforms;       /**< One 256-byte block per state, then one per copy. */
    const GX2PixelShader *copy_shader; /**< Converts EFB copies (gx/copy_glsl.h), or NULL. */

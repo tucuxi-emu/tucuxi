@@ -34,7 +34,7 @@ feature beside it is written.
 
 ### Left over from 0.4.0
 
-- **Programs.** SuperTux Wii and FCE Ultra GX stop by themselves on the host
+- **Programs.** FCE Ultra GX stops by itself on the host
   VM, for unknown reasons. Neverball runs there, but has not been tried on a
   Wii U. ClassiCube shows a correct picture and is too slow to play.
 - **Input.** The gyroscope as a Wii MotionPlus, and the Classic Controller.

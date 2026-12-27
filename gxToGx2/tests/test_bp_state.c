@@ -354,3 +354,61 @@ GX_TEST(bp_texture_lod_bias_and_anisotropy)
    gx_bp_load(&bp, GX_BP_TEX_MODE0, 127u << 9);
    GX_CHECK(gx_bp_texture_map(&bp, 0, &map) && map.lod_bias == 127 && map.anisotropy == 0u);
 }
+
+GX_TEST(bp_efb_without_alpha_stores_none_and_blends_with_one)
+{
+   gx_bp_state bp;
+   gx_blend_mode blend;
+   gx_dst_alpha alpha;
+   gx_bp_reset(&bp);
+   /* Blend on, colour and alpha written, INVDSTALPHA and DSTALPHA. */
+   gx_bp_load(&bp, GX_BP_BLEND_MODE, 1u | 1u << 3 | 1u << 4 | 6u << 5 | 7u << 8);
+   gx_bp_load(&bp, GX_BP_DST_ALPHA, 1u << 8 | 0x5Au);
+   gx_bp_load(&bp, GX_BP_PE_CONTROL, 1); /* RGBA6_Z24 */
+   GX_CHECK(gx_bp_pixel_output(&bp, &blend, &alpha));
+   GX_CHECK(blend.alpha_update && blend.source == 7u && blend.destination == 6u);
+   GX_CHECK(alpha.enable && alpha.value == 0x5Au);
+   gx_bp_load(&bp, GX_BP_PE_CONTROL, 0); /* RGB8_Z24 */
+   GX_CHECK(gx_bp_pixel_output(&bp, &blend, &alpha));
+   GX_CHECK(!blend.alpha_update && blend.source == 0u && blend.destination == 1u);
+   GX_CHECK(!alpha.enable && alpha.value == 0u);
+}
+
+GX_TEST(bp_fog_registers_are_zero_without_fog)
+{
+   gx_bp_state bp;
+   gx_fog fog;
+   gx_bp_reset(&bp);
+   gx_bp_load(&bp, GX_BP_FOG_A, 0x12345);
+   gx_bp_load(&bp, GX_BP_FOG_COLOR, 0xABCDEF);
+   gx_bp_load(&bp, GX_BP_FOG_RANGE, 1u << 10 | 662u);
+   gx_bp_load(&bp, GX_BP_FOG_RANGE + 1, 0x101100);
+   gx_bp_load(&bp, GX_BP_FOG_C, 0x3F000);
+   GX_CHECK(gx_bp_fog(&bp, &fog));
+   GX_CHECK(gx_fog_type(&fog) == 0u && fog.a == 0 && fog.c == 0 && fog.color == 0);
+   gx_bp_load(&bp, GX_BP_FOG_C, 2u << 21 | 0x3F000);
+   GX_CHECK(gx_bp_fog(&bp, &fog));
+   GX_CHECK(gx_fog_type(&fog) == 2u && fog.a == 0x12345u && fog.color == 0xABCDEFu);
+   GX_CHECK(fog.range[0] == (1u << 10 | 662u) && fog.range[1] == 0x101100u);
+   gx_bp_load(&bp, GX_BP_FOG_RANGE, 662u); /* the adjustment off */
+   GX_CHECK(gx_bp_fog(&bp, &fog));
+   GX_CHECK(fog.range[0] == 0 && fog.range[1] == 0);
+}
+
+GX_TEST(bp_depth_texture_needs_a_late_depth_test_or_fog)
+{
+   gx_bp_state bp;
+   gx_z_texture z;
+   gx_bp_reset(&bp);
+   gx_bp_load(&bp, GX_BP_Z_TEXTURE_BIAS, 0x123456);
+   gx_bp_load(&bp, GX_BP_Z_TEXTURE, 2u << 2 | 1u); /* replace, 16 bits */
+   gx_bp_load(&bp, GX_BP_Z_MODE, 1u);
+   GX_CHECK(gx_bp_z_texture(&bp, &z));
+   GX_CHECK(z.op == 2u && z.type == 1u && z.depth && z.bias == 0x123456u);
+   gx_bp_load(&bp, GX_BP_PE_CONTROL, 1u << 6); /* depth before texturing */
+   GX_CHECK(gx_bp_z_texture(&bp, &z));
+   GX_CHECK(z.op == 0u && z.bias == 0u);
+   gx_bp_load(&bp, GX_BP_FOG_C, 2u << 21);
+   GX_CHECK(gx_bp_z_texture(&bp, &z));
+   GX_CHECK(z.op == 2u && !z.depth);
+}

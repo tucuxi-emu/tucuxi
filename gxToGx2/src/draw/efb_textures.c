@@ -46,7 +46,7 @@ bool
 gx_efb_copy_supported(const gx_efb_copy *copy)
 {
    return !copy->to_xfb && gx_efb_copy_texture_format(copy) < sizeof(k_sampled) &&
-          copy->src_x + copy->width <= 640u && copy->src_y + copy->height <= 528u;
+          copy->src_x < GX_BP_EFB_WIDTH && copy->src_y < GX_BP_EFB_HEIGHT;
 }
 
 bool
@@ -59,7 +59,9 @@ bool
 gx_efb_copy_converts(const gx_efb_copy *copy)
 {
    const uint8_t format = gx_efb_copy_texture_format(copy);
-   return copy->half_scale || gx_efb_copy_is_depth(copy) ||
+   const bool past_edge = copy->src_x + copy->width > GX_BP_EFB_WIDTH ||
+                          copy->src_y + copy->height > GX_BP_EFB_HEIGHT;
+   return copy->half_scale || past_edge || gx_efb_copy_is_depth(copy) ||
           (copy->intensity_fmt && copy->auto_conv) || format < TF_RGB565 || format > TF_RGBA8;
 }
 

@@ -147,7 +147,10 @@ GX_TEST(efb_texture_needs_a_supported_copy_of_the_same_shape)
    copy.pixel_format = 13; /* 0xE: no such format */
    GX_CHECK(!gx_efb_copy_supported(&copy));
    copy = copy_to(0x9000u);
-   copy.src_x = 633;
+   copy.src_x = 640;
+   GX_CHECK(!gx_efb_copy_supported(&copy));
+   copy.src_x = 0;
+   copy.src_y = 528;
    GX_CHECK(!gx_efb_copy_supported(&copy));
    copy = copy_to(0x9000u);
    copy.to_xfb = true;
@@ -165,6 +168,25 @@ GX_TEST(efb_texture_needs_a_supported_copy_of_the_same_shape)
    GX_CHECK(build());
    GX_CHECK(s_textures.copy_slot[0] == GX_FRAME_NO_TEXTURE);
    GX_CHECK(s_textures.textures[0].state != GX_FRAME_TEXTURE_EFB);
+}
+
+/* Neverball saves the picture as 800x600, more than the EFB has. The shader
+ * makes such a copy, because it can repeat the pixels at the edge. */
+GX_TEST(efb_texture_can_reach_past_the_edge_of_the_efb)
+{
+   setup();
+   gx_efb_copy copy = copy_to(0x9000u);
+   copy.width = 800;
+   copy.height = 600;
+   GX_CHECK(gx_efb_copy_supported(&copy) && gx_efb_copy_converts(&copy));
+   gx_efb_image image;
+   gx_efb_copy_image(&copy, &image);
+   GX_CHECK(image.width == 800u && image.height == 600u && image.format == 6u);
+   copy.width = 640;
+   copy.height = 528;
+   GX_CHECK(gx_efb_copy_supported(&copy) && !gx_efb_copy_converts(&copy));
+   copy.src_y = 1;
+   GX_CHECK(gx_efb_copy_supported(&copy) && gx_efb_copy_converts(&copy));
 }
 
 /* A greyscale copy at half size, sampled as the I8 image it makes. */

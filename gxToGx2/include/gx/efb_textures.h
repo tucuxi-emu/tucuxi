@@ -34,8 +34,8 @@ typedef struct gx_efb_image
 } gx_efb_image;
 
 /**
- * Whether the renderer can make a texture of a copy: a known format, from
- * inside the EFB.
+ * Whether the renderer can make a texture of a copy: a known format, from a
+ * place in the EFB. It may reach past the edge, where the last pixels repeat.
  */
 bool
 gx_efb_copy_supported(const gx_efb_copy *copy);
@@ -45,8 +45,9 @@ bool
 gx_efb_copy_is_depth(const gx_efb_copy *copy);
 
 /**
- * Whether a copy changes the pixels (gx/copy_glsl.h). One that does not is a
- * plain copy of a rectangle; the bits RGB565 and RGB5A3 would lose are kept.
+ * Whether a copy changes the pixels, or reaches past the EFB, and so needs a
+ * shader (gx/copy_glsl.h). One that does not is a plain copy of a rectangle;
+ * the bits RGB565 and RGB5A3 would lose are kept.
  */
 bool
 gx_efb_copy_converts(const gx_efb_copy *copy);

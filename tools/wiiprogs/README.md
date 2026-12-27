@@ -11,6 +11,7 @@ expect on the host VM and on a Wii U.
 | [`gx_cull`](gx_cull/README.md) | Which faces GX culls |
 | [`gx_light`](gx_light/README.md) | Register colours, lights and the second colour channel |
 | [`gx_copies`](gx_copies/README.md) | EFB copies at half size, in greyscale, of one channel and of the depth |
+| [`gx_pixel`](gx_pixel/README.md) | Logic operations, fog, depth from a texture, fixed alpha, a framebuffer without alpha |
 | [`gx_mipmap`](gx_mipmap/README.md) | Mipmaps, LOD range and bias, anisotropic filtering |
 | [`gx_scissor`](gx_scissor/README.md) | The scissor box and its offset, line and point sizes |
 | [`gx_efb_copy`](gx_efb_copy/README.md) | EFB copies to a texture and to the XFB |

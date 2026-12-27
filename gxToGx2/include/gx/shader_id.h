@@ -12,7 +12,8 @@
  *   channels;
  * - per active stage: both combiners (inputs, bias, op, clamp, scale,
  *   destination), and the texture, raster colour and konst selections;
- * - the alpha test comparisons and their logic.
+ * - the alpha test comparisons and their logic;
+ * - the kind of fog, of depth texture and whether the alpha is a fixed one.
  *
  * Values a shader reads at run time are left out: TEV register and konst
  * colour values, alpha test reference values, texture addresses, sizes and
@@ -43,6 +44,17 @@
 /** Key bytes: an 8-byte header and 32 bytes per TEV stage. */
 #define GX_SHADER_KEY_SIZE (8u + 32u * GX_TEV_STAGES)
 
+/** Bits of the header's last byte. */
+#define GX_SHADER_FOG_TYPE 0x07u    /**< Fog type (gx_fog_type()). */
+#define GX_SHADER_FOG_ORTHO 0x08u   /**< Its depth is linear. */
+#define GX_SHADER_FOG_RANGE 0x10u   /**< Adjusted to the sides of the picture. */
+#define GX_SHADER_Z_TEXTURE_ADD 0x20u     /**< The texture's depth is added ... */
+#define GX_SHADER_Z_TEXTURE_REPLACE 0x40u /**< ... or used instead. */
+#define GX_SHADER_FIXED_ALPHA 0x80u /**< The alpha is the fixed one (gx_dst_alpha). */
+
+/** Bit of the alpha logic byte: the depth texture sets the pixel's depth. */
+#define GX_SHADER_WRITES_DEPTH 0x80u
+
 /** Colour combiner inputs (libogc GX_CC_*) the normalization looks for. */
 enum {
    GX_CC_TEXC = 8,
@@ -70,7 +82,7 @@ typedef struct gx_shader_id
  * Derive the shader ID of a draw state.
  *
  * Key layout: version, TEV stages, texture coordinates, colour channels,
- * alpha test comp0, comp1, logic, zero; then 16 stages of: colour combiner
+ * alpha test comp0, comp1, logic, GX_SHADER_* bits; then 16 stages of: colour combiner
  * a, b, c, d, bias, subtract, clamp, scale, dest (9 bytes); the alpha
  * combiner likewise (9); sampler slot, texture coordinate, texture enabled,
  * channel, konst colour, konst alpha (6); raster swap R, G, B, A sources

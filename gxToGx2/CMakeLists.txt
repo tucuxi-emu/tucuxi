@@ -27,6 +27,7 @@ add_library(gx_to_gx2 STATIC
 	src/draw/frame_textures.c
 	src/draw/texture_cache.c
 	src/render/arena.c
+	src/render/blend.c
 	src/render/cull.c
 	src/render/screen.c
 	src/shader/shader_id.c
@@ -66,6 +67,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_texture_image.c
 	tests/test_texture_cache.c
 	tests/test_arena.c
+	tests/test_blend.c
 	tests/test_cull.c
 	tests/test_screen.c
 )

@@ -347,6 +347,89 @@ gx_bp_sizes(const gx_bp_state *state, gx_sizes *out)
    return true;
 }
 
+unsigned
+gx_fog_type(const gx_fog *fog)
+{
+   return field(fog->c, 21, 3);
+}
+
+bool
+gx_bp_fog(const gx_bp_state *state, gx_fog *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   memset(out, 0, sizeof(*out));
+   out->c = state->regs[GX_BP_FOG_C];
+   if (gx_fog_type(out) == 0) {
+      out->c = 0;
+      return true;
+   }
+   out->a = state->regs[GX_BP_FOG_A];
+   out->b_magnitude = state->regs[GX_BP_FOG_B_MAGNITUDE];
+   out->b_shift = state->regs[GX_BP_FOG_B_SHIFT] & 0x1Fu;
+   out->color = state->regs[GX_BP_FOG_COLOR];
+   if (field(state->regs[GX_BP_FOG_RANGE], 10, 1)) {
+      memcpy(out->range, &state->regs[GX_BP_FOG_RANGE], sizeof(out->range));
+   }
+   return true;
+}
+
+bool
+gx_bp_z_texture(const gx_bp_state *state, gx_z_texture *out)
+{
+   if (!state || !out) {
+      return false;
+   }
+   memset(out, 0, sizeof(*out));
+   const uint32_t value = state->regs[GX_BP_Z_TEXTURE];
+   const bool early = field(state->regs[GX_BP_PE_CONTROL], 6, 1) != 0;
+   const bool test = field(state->regs[GX_BP_Z_MODE], 0, 1) != 0;
+   const bool fog = field(state->regs[GX_BP_FOG_C], 21, 3) != 0;
+   const uint8_t op = (uint8_t) field(value, 2, 2);
+   if (op != 1u && op != 2u) {
+      return true;
+   }
+   if ((early || !test) && !fog) {
+      return true;
+   }
+   out->op = op;
+   out->type = (uint8_t) field(value, 0, 2);
+   out->depth = test && !early;
+   out->bias = state->regs[GX_BP_Z_TEXTURE_BIAS];
+   return true;
+}
+
+bool
+gx_bp_efb_has_alpha(const gx_bp_state *state)
+{
+   return field(state->regs[GX_BP_PE_CONTROL], 0, 3) == 1u;
+}
+
+/* A blend factor for an EFB whose alpha is always 1. */
+static uint8_t
+opaque_factor(uint8_t factor)
+{
+   return factor == 6u ? 1u /* GX_BL_DSTALPHA */ : factor == 7u ? 0u /* INVDSTALPHA */ : factor;
+}
+
+bool
+gx_bp_pixel_output(const gx_bp_state *state, gx_blend_mode *blend, gx_dst_alpha *dst_alpha)
+{
+   if (!dst_alpha || !gx_bp_blend_mode(state, blend)) {
+      return false;
+   }
+   if (!gx_bp_efb_has_alpha(state)) {
+      blend->alpha_update = false;
+      blend->source = opaque_factor(blend->source);
+      blend->destination = opaque_factor(blend->destination);
+   }
+   const uint32_t value = state->regs[GX_BP_DST_ALPHA];
+   dst_alpha->enable = blend->alpha_update && field(value, 8, 1) != 0;
+   dst_alpha->value = dst_alpha->enable ? (uint8_t) field(value, 0, 8) : 0u;
+   return true;
+}
+
 bool
 gx_bp_z_mode(const gx_bp_state *state, gx_z_mode *out)
 {

@@ -31,6 +31,10 @@ semantic versioning.
 - A frame can make 24 copies of the picture instead of 8.
 - The agent guide documents the Work & Claims project board: statuses, claiming,
   and the `gh` commands to keep it in sync (`AGENTS.md`).
+- Logic operations, a fixed destination alpha, and framebuffer formats without
+  alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
+- Fog, and depth taken from a texture (features 12 and 13 of the
+  [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
 - A small file manager for the Wii's SD card, `tools/wiiprogs/file_manager`: it
   copies, moves, renames and deletes, and makes folders. It stands in until one of
   the larger Wii file managers runs (issue #133). The release package holds it.
@@ -48,6 +52,12 @@ semantic versioning.
   kept, and one that does not fit no longer empties the place of another.
 - Textures drawn smaller than they are look smooth where the program asks for
   it; the filter bits were read in the wrong order, so they looked blocky.
+- Shapes that asked for both blending and a logic operation were drawn without
+  blending.
+- The trap instructions `tw` and `twi` stop a program only when their condition
+  holds. SuperTux Wii crashed at the first one; it now reaches its title screen.
+- Copies of the picture that reach past its edge are made instead of refused.
+  Neverball masks its shiny floors with them.
 
 ### Changed
 

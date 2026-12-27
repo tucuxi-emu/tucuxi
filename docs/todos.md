@@ -52,7 +52,7 @@ The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Check a program that culls, such as Neverball, on a Wii U.
-- [ ] Find why SuperTux Wii stops after a few frames on the host VM.
+- [ ] Try SuperTux Wii on a Wii U. On the host VM it now reaches its title screen.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
       SD card.
@@ -180,6 +180,7 @@ homebrew list has the playable programs.
 ## Recommended next action
 
 Work through the [graphics list](graphics.md), next with
-the pixel shader features (9, 11 to 15).
+indirect textures (9). 16 of its 20 features are done; Neverball and SuperTux Wii
+still have to be checked.
 Speed is not a release of its own: the [known slow spots](performance.md) are
 fixed when other work reaches that part of the code.
