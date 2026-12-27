@@ -341,7 +341,8 @@ gx_frame_builder_tlut(const gx_frame_builder *builder, const gx_texture_map *map
  *
  * @param builder   Builder with a memory accessor (and TMEM for C4/C8/C14X2).
  * @param map       Texture map, e.g. from a gx_draw_state.
- * @param[out] rgba width * height * 4 bytes, row-major, R, G, B, A.
+ * @param[out] rgba gx_texture_image_rgba_size() bytes, row-major, R, G, B, A: the
+ *                  image, then its smaller levels.
  * @param rgba_size Bytes available at @p rgba.
  *
  * @return false if the image is not in readable memory, a palette is
@@ -361,7 +362,7 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
  * combiner likewise; ras swap, tex swap, texmap, texcoord, texture enabled,
  * channel, konst colour, konst alpha); 8 texture maps of 24 bytes (address
  * u32, width u16, height u16, format, wrap s, wrap t, mag filter, min filter,
- * min LOD, max LOD, TLUT format, TLUT offset u32, mip filter and three zeros); TEV registers and konst
+ * min LOD, max LOD, TLUT format, TLUT offset u32, mip filter, LOD bias, anisotropy and a zero); TEV registers and konst
  * colours as 32 s16 values; 16 swap table bytes; blend (blend, logic op,
  * colour update, alpha update, subtract, source, destination, logic); depth
  * (test, func, update, zero); alpha test (ref0, ref1, comp0, comp1, logic,

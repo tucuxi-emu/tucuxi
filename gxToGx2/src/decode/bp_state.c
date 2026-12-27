@@ -213,6 +213,8 @@ gx_bp_texture_map(const gx_bp_state *state, unsigned map, gx_texture_map *out)
    out->mip_filter = (uint8_t) field(mode0, 5, 2);
    out->min_lod = (uint8_t) field(mode1, 0, 8);
    out->max_lod = (uint8_t) field(mode1, 8, 8);
+   out->lod_bias = (int8_t) field(mode0, 9, 8);
+   out->anisotropy = (uint8_t) field(mode0, 19, 2);
    out->tlut_offset = field(tlut, 0, 10) << 9;
    out->tlut_format = (uint8_t) field(tlut, 10, 2);
    return true;

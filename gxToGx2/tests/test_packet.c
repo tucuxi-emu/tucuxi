@@ -407,6 +407,9 @@ fill_round_trip_frame(gx_frame *frame)
    state->maps[1].height = 4;
    state->maps[1].format = 9;
    state->maps[1].tlut_offset = 0x40000u;
+   state->maps[1].mip_filter = 2;
+   state->maps[1].lod_bias = -48;
+   state->maps[1].anisotropy = 1;
    state->tev_registers[2][3] = -1024;
    state->tev_konst[3][0] = 255;
    state->swap_tables[1][0] = 3;
@@ -492,6 +495,8 @@ GX_TEST(frame_serialization_round_trip)
    GX_CHECK(state->maps[1].height == 4u);
    GX_CHECK(state->maps[1].format == 9u);
    GX_CHECK(state->maps[1].tlut_offset == 0x40000u);
+   GX_CHECK(state->maps[1].mip_filter == 2u && state->maps[1].lod_bias == -48);
+   GX_CHECK(state->maps[1].anisotropy == 1u);
    GX_CHECK(state->tev_registers[2][3] == -1024);
    GX_CHECK(state->tev_konst[3][0] == 255);
    GX_CHECK(state->swap_tables[1][0] == 3u);

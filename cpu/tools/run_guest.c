@@ -405,7 +405,7 @@ static void
 print_gx_texels(const gx_frame_builder *builder, uint32_t state, unsigned map_index,
                 const gx_texture_map *map)
 {
-   static uint8_t rgba[GX_TEXTURE_MAX_SIDE * GX_TEXTURE_MAX_SIDE * 4u];
+   static uint8_t rgba[GX_TEXTURE_MAX_SIDE * GX_TEXTURE_MAX_SIDE * 6u]; /* and mipmaps */
    printf("gx state %u map %u texels=", state, map_index);
    if (!gx_frame_builder_decode_texture(builder, map, rgba, sizeof(rgba))) {
       printf("undecodable\n");
@@ -453,9 +453,12 @@ print_gx_draws(const gx_frame *frame, const gx_frame_builder *builder)
          if (state->texmaps & (1u << m)) {
             const gx_texture_map *map = &state->maps[m];
             printf("gx state %u map %u address=0x%08X size=%ux%u format=%u wrap=%u,%u "
-                   "tlut=0x%X/%u\n",
+                   "tlut=0x%X/%u levels=%u lod=%u-%u/16 bias=%d/32 filter=%u,%u,%u "
+                   "aniso=%u\n",
                    i, m, map->address, map->width, map->height, map->format, map->wrap_s,
-                   map->wrap_t, map->tlut_offset, map->tlut_format);
+                   map->wrap_t, map->tlut_offset, map->tlut_format,
+                   gx_texture_image_levels(map), map->min_lod, map->max_lod, map->lod_bias,
+                   map->mag_filter, map->min_filter, map->mip_filter, map->anisotropy);
             print_gx_texels(builder, i, m, map);
          }
       }

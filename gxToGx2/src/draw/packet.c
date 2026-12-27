@@ -6,6 +6,8 @@
 
 #include "gx/draw.h"
 
+#include "gx/texture_image.h"
+
 #include <string.h>
 
 #include "gx/vertex_loop.h"
@@ -364,8 +366,8 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
    if (!builder || !map || !rgba || !builder->memory_read) {
       return false;
    }
-   const uint32_t size = gx_texture_size(map->format, map->width, map->height);
-   if (size == 0) {
+   const uint32_t size = gx_texture_image_size(map);
+   if (size == 0 || rgba_size < gx_texture_image_rgba_size(map)) {
       return false;
    }
    gx_tlut tlut;
@@ -377,8 +379,22 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
       palette = &tlut;
    }
    const uint8_t *image = builder->memory_read(builder->memory_user, map->address, size);
-   return image != NULL && gx_texture_decode(map->format, map->width, map->height, image,
-                                             size, palette, rgba, rgba_size);
+   if (!image) {
+      return false;
+   }
+   const unsigned levels = gx_texture_image_levels(map);
+   for (unsigned level = 0; level < levels; level++) {
+      unsigned width, height;
+      if (!gx_texture_level_size(map->width, map->height, level, &width, &height) ||
+          !gx_texture_decode_level(map->format, map->width, map->height, level, image, size,
+                                   palette, rgba, rgba_size)) {
+         return false;
+      }
+      const size_t bytes = (size_t) width * height * 4u;
+      rgba += bytes;
+      rgba_size -= bytes;
+   }
+   return true;
 }
 
 void
@@ -506,6 +522,8 @@ encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
       p[15] = map->tlut_format;
       write_be32(p + 16, map->tlut_offset);
       p[20] = map->mip_filter;
+      p[21] = (uint8_t) map->lod_bias;
+      p[22] = map->anisotropy;
       p += 24;
    }
    for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
@@ -596,6 +614,8 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
       map->tlut_format = p[15];
       map->tlut_offset = read_be32(p + 16);
       map->mip_filter = p[20];
+      map->lod_bias = (int8_t) p[21];
+      map->anisotropy = p[22];
       p += 24;
    }
    for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {

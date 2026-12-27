@@ -22,6 +22,9 @@ semantic versioning.
   have the size it asks for (features 10 and 5 of the
   [graphics list](docs/graphics.md)). `gx_scissor` tests them.
 - `vm_test.txt` counts shapes that were lost (`dropped_draws`).
+- Mipmaps: a program's own smaller versions of a texture are used in the
+  distance, with its LOD bias and anisotropic filtering (features 6 and 7 of the
+  [graphics list](docs/graphics.md)). `gx_mipmap` tests them.
 
 ### Fixed
 

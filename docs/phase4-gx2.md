@@ -54,8 +54,7 @@ A program that draws no GX shows its XFB instead, converted from YUY2.
 
 ### Not done
 
-Line and point sizes, scissor, the program's own mipmaps, logic operations, fog,
-indirect and Z textures, and half-size, intensity and depth copies are missing.
+Logic operations, fog, indirect and Z textures, and half-size, intensity and depth copies are missing.
 The [graphics list](graphics.md) has all of them with the order of work.
 
 ### Earlier spike notes

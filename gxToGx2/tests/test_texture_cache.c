@@ -169,7 +169,7 @@ GX_TEST(texture_cache_evicts_the_least_recently_used)
    for (uint32_t i = 0; i < GX_TEXTURE_CACHE_SLOTS; i++) {
       m.address = 0x1000u + i * 0x100u;
       GX_CHECK(gx_texture_image_of(&m, &key));
-      GX_CHECK(gx_texture_cache_take(&cache, &key, 1, &slot));
+      GX_CHECK(gx_texture_cache_take(&cache, &key, &slot));
       GX_CHECK(slot == i);
    }
    GX_CHECK(cache.evictions == 0u);
@@ -181,7 +181,7 @@ GX_TEST(texture_cache_evicts_the_least_recently_used)
    /* A new image takes slot 1 (address 0x1100). */
    m.address = 0x99900u;
    GX_CHECK(gx_texture_image_of(&m, &key));
-   GX_CHECK(gx_texture_cache_take(&cache, &key, 1, &slot));
+   GX_CHECK(gx_texture_cache_take(&cache, &key, &slot));
    GX_CHECK(slot == 1u);
    GX_CHECK(cache.evictions == 1u);
    m.address = 0x1100u;
@@ -193,7 +193,7 @@ GX_TEST(texture_cache_evicts_the_least_recently_used)
    GX_CHECK(gx_texture_cache_get(&cache, 0u) == NULL);
 }
 
-GX_TEST(texture_cache_set_levels_and_drop)
+GX_TEST(texture_cache_drops_a_slot)
 {
    gx_texture_cache cache;
    gx_texture_cache_reset(&cache);
@@ -201,48 +201,8 @@ GX_TEST(texture_cache_set_levels_and_drop)
    gx_texture_map m = map(0x9000u, 8, 8, 4);
    GX_CHECK(gx_texture_image_of(&m, &key));
    uint32_t slot = 0;
-   GX_CHECK(gx_texture_cache_take(&cache, &key, 1, &slot));
-   GX_CHECK(gx_texture_cache_get(&cache, slot)->levels == 1u);
-   gx_texture_cache_set_levels(&cache, slot, 4);
-   GX_CHECK(gx_texture_cache_get(&cache, slot)->levels == 4u);
+   GX_CHECK(gx_texture_cache_take(&cache, &key, &slot));
+   GX_CHECK(gx_texture_cache_get(&cache, slot)->key.levels == 1u);
    gx_texture_cache_drop(&cache, slot);
    GX_CHECK(gx_texture_cache_get(&cache, slot) == NULL);
-}
-
-GX_TEST(texture_mip_down_averages_a_2x2_box)
-{
-   /* A 4x4 image: rows 0 and 2 black, rows 1 and 3 white; columns likewise
-    * by halves, so the 2x2 result has a 2x2 pattern under a half shift. */
-   static const uint8_t source[4 * 4 * 4] = {
-      0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255,
-      255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255,
-      0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255,
-      255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255,
-   };
-   uint8_t dest[2 * 2 * 4];
-   GX_CHECK(gx_texture_mip_down(source, 4, 4, dest, 2, 2));
-   /* Each texel averages one black and one white: 127 or 128. */
-   for (unsigned i = 0; i < 4; i++) {
-      GX_CHECK(dest[i * 4u] == 127u || dest[i * 4u] == 128u);
-      GX_CHECK(dest[i * 4u + 3] == 255u);
-   }
-   /* A solid image stays solid. */
-   memset(dest, 0, sizeof(dest));
-   static const uint8_t solid[4] = { 10, 20, 30, 40 };
-   static uint8_t flat[2 * 2 * 4];
-   for (unsigned i = 0; i < 4; i++) {
-      memcpy(flat + i * 4u, solid, 4);
-   }
-   GX_CHECK(gx_texture_mip_down(flat, 2, 2, dest, 1, 1));
-   GX_CHECK(dest[0] == 10u && dest[1] == 20u && dest[2] == 30u && dest[3] == 40u);
-   /* Odd edges repeat the last column: a 1-wide 4-high image to 1x2. */
-   static const uint8_t column[4 * 4] = { 0,   0, 0, 255, 100, 0, 0, 255,
-                                          200, 0, 0, 255, 40,  0, 0, 255 };
-   static uint8_t two[2 * 4];
-   GX_CHECK(gx_texture_mip_down(column, 1, 4, two, 1, 2));
-   /* Rows (0, 1) average to 50; rows (2, 3) to 120. */
-   GX_CHECK(two[0] == 50u && two[1 * 4] == 120u);
-   /* Sizes must halve. */
-   GX_CHECK(!gx_texture_mip_down(source, 4, 4, dest, 4, 2));
-   GX_CHECK(!gx_texture_mip_down(NULL, 4, 4, dest, 2, 2));
 }

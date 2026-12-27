@@ -26,9 +26,8 @@
  * the arena and are not touched, so a frame only uploads what is new. Images
  * are placed in the arena free space and their slots reused, so a frame keeps
  * its images between refreshes; an image that outgrows its slot or no longer
- * fits is uploaded or dropped. Only level 0 is uploaded and sampled: mip
- * levels need the GX2 surface's mip memory and per-level offsets, which are
- * not set up yet.
+ * fits is uploaded or dropped. An image's smaller levels are the program's own
+ * (gx_texture_image_levels()); none are made here.
  *
  * Every draw applies its state's depth test, blending and culling
  * (gx/cull.h). Logic op blending is not translated (drawn unblended).
@@ -143,7 +142,7 @@ typedef struct gx2_renderer
    uint32_t missing_textures; /**< Texture bindings that used the white fallback. */
    uint32_t texture_uploads;   /**< Images given GPU memory. */
    uint32_t texture_reuses;    /**< Images kept from an earlier frame. */
-   uint32_t mip_levels;        /**< Mip levels uploaded; 0 while only level 0 is. */
+   uint32_t mip_levels;        /**< Smaller levels uploaded. */
    uint32_t texture_evictions; /**< Held images dropped for room. */
    uint32_t efb_copies;        /**< Copies of the EFB made into textures. */
    uint32_t efb_copies_failed; /**< Copies not supported, or without memory. */
@@ -173,8 +172,8 @@ gx2_renderer_set_tev(gx2_renderer *renderer, gx_shader_cache *cache,
 /**
  * Copy a frame's vertices, draws and states into the renderer, look up (and
  * request) each state's shader, write its uniforms, and take its textures:
- * images marked cached are kept from earlier frames, new ones uploaded at
- * level 0 (mip upload awaits the GX2 mip arena layout). Textures the frame
+ * images marked cached are kept from earlier frames, new ones uploaded
+ * with their mip levels. Textures the frame
  * does not sample stay held for later frames.
  * NULL clears the frame. `textures` may be NULL (draws then sample white).
  * If the frame starts by copying the picture of the frame before it to a

@@ -69,7 +69,7 @@ digest_word(uint32_t sum, uint32_t word)
 static uint32_t
 digest(const gx_frame_builder *builder, const gx_texture_map *map)
 {
-   const uint32_t size = gx_texture_size(map->format, map->width, map->height);
+   const uint32_t size = gx_texture_image_size(map);
    const uint8_t *texels = size != 0 && builder->memory_read
                               ? builder->memory_read(builder->memory_user, map->address, size)
                               : NULL;
@@ -154,7 +154,7 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
    /* A build without a cache has no slots; the renderer then indexes its
     * textures by the frame's texture index. */
    texture->cache_slot = cache ? GX_FRAME_NO_SLOT : (uint16_t) (out->count - 1u);
-   const size_t bytes = (size_t) map->width * map->height * 4u;
+   const size_t bytes = gx_texture_image_rgba_size(map);
    if (bytes != 0 && bytes <= pool_size - out->pool_used) {
       texture->offset = (uint32_t) out->pool_used;
       /* Before the decode: texels the guest writes meanwhile then differ. */
@@ -163,7 +163,7 @@ texture_for(gx_frame_textures *out, const gx_texture_map *map, const gx_frame_bu
          texture->decoded = true;
          out->pool_used += bytes;
          if (cache && gx_texture_image_of(map, &key) &&
-             gx_texture_cache_take(cache, &key, 1, &slot)) {
+             gx_texture_cache_take(cache, &key, &slot)) {
             texture->cache_slot = (uint16_t) slot;
             gx_texture_cache_set_contents(cache, slot, contents, builder->texture_invalidates);
          }

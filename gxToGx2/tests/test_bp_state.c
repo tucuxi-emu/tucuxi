@@ -341,3 +341,16 @@ GX_TEST(bp_texture_filters_follow_the_hardware_layout)
       GX_CHECK(map.mag_filter == 0u);
    }
 }
+
+GX_TEST(bp_texture_lod_bias_and_anisotropy)
+{
+   gx_bp_state bp;
+   gx_texture_map map;
+   gx_bp_reset(&bp);
+   /* GX_InitTexObjLOD(): a bias of -1.5 in 1/32, GX_ANISO_4. */
+   gx_bp_load(&bp, GX_BP_TEX_MODE0, (uint32_t) (-48 & 0xFF) << 9 | 2u << 19);
+   GX_CHECK(gx_bp_texture_map(&bp, 0, &map));
+   GX_CHECK(map.lod_bias == -48 && map.anisotropy == 2u);
+   gx_bp_load(&bp, GX_BP_TEX_MODE0, 127u << 9);
+   GX_CHECK(gx_bp_texture_map(&bp, 0, &map) && map.lod_bias == 127 && map.anisotropy == 0u);
+}

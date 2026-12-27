@@ -140,6 +140,8 @@ typedef struct gx_texture_map
    uint8_t mip_filter;   /**< Between levels: 0 only the first, 1 nearest, 2 linear. */
    uint8_t min_lod;      /**< Fixed point 4.4. */
    uint8_t max_lod;      /**< Fixed point 4.4. */
+   int8_t lod_bias;      /**< Added to the level, in 1/32. */
+   uint8_t anisotropy;   /**< Most samples along a slope: 0 one, 1 two, 2 four. */
    uint32_t tlut_offset; /**< TLUT byte offset in TMEM (relative to the TLUT region). */
    uint8_t tlut_format;  /**< #gx_tlut_format. */
 } gx_texture_map;
