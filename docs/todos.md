@@ -68,7 +68,7 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 
 - [ ] Run a Wii file manager such as WiiXplorer or GodMode Wii (issue #133).
       Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM
-      and in Dolphin. Try it on a Wii U, and add it to the release package.
+      and in Dolphin. Try it on a Wii U.
 - [ ] Find why FCE Ultra GX stops on the host VM.
 - [ ] Try Neverball on a Wii U.
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).

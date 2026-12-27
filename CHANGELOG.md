@@ -33,7 +33,7 @@ semantic versioning.
   and the `gh` commands to keep it in sync (`AGENTS.md`).
 - A small file manager for the Wii's SD card, `tools/wiiprogs/file_manager`: it
   copies, moves, renames and deletes, and makes folders. It stands in until one of
-  the larger Wii file managers runs (issue #133).
+  the larger Wii file managers runs (issue #133). The release package holds it.
 
 ### Fixed
 

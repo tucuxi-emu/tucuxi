@@ -26,6 +26,7 @@ wiiu/
     wpad_test.dol
     sd/                    the Wii's own SD card, as Wii programs see it
       apps/
+        file_manager/      copies, moves, renames and deletes files
         libreshop/         LibreShop, to download more homebrew
     docs/                  this guide, licences, LibreShop's source
 ```
@@ -114,7 +115,11 @@ would on a Wii:
 
 Some programs expect a folder that they do not make themselves. FCE Ultra RX says
 "Error opening directory!" until there is a `sd:/wiiu/vm/sd/fceugx/roms`. Make
-such a folder by hand, as on a Wii.
+such a folder with **File Manager** in the menu, or by hand.
+
+File Manager also copies, moves, renames and deletes what is on the Wii's SD
+card. It cannot reach the rest of the Wii U's card. Leave it with **TV**, which is
+the Wii Remote's HOME.
 
 What a program writes to its SD card is saved to the folder when it stops,
 so files it changed appear on the real card afterwards.

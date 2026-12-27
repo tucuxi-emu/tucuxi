@@ -58,5 +58,5 @@ Sync with Folder" option makes the card from a folder too.
 To install it, put `file_manager.dol` as `boot.dol`, with `meta.xml`, in
 `apps/file_manager` on the SD card (`sd:/wiiu/vm/sd/apps/file_manager` for Tucuxi).
 
-The `.dol` links libogc and libfat (libdvm and FatFs); a binary distribution must
-include their licences. It is not in the release package yet.
+The release package holds it. The `.dol` links libogc and libfat; a binary
+distribution must include their licences (see `THIRD_PARTY.md`).
