@@ -13,7 +13,7 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.4.1 preview. Tucuxi runs Wii homebrew. It cannot run commercial
+> **Status: 0.5.0 preview. Tucuxi runs Wii homebrew. It cannot run commercial
 > games yet**, and most programs run slower than on a Wii. If you want to play
 > Wii games today, use vWii or Dolphin.
 
@@ -23,6 +23,8 @@ for PCs; this project tries to do something similar on the console itself.
 |---|---|
 | ![OpenHCL's title screen](docs/images/wiiu-openhcl-title.jpg) | ![OpenHCL being played: a stone castle with ladders, spikes and a blue flame](docs/images/wiiu-openhcl-game.jpg) |
 | *[OpenHCL](https://github.com/JeffRuLz/OpenHCL), a Wii homebrew game, running in Tucuxi* | *It plays with sound, at 93% of a Wii's speed* |
+| ![SuperTux Wii being played: Tux on a wooden platform above an icy landscape](docs/images/wiiu-supertux.jpg) | ![Neverball: a grey ball on a green field with coins](docs/images/wiiu-neverball.jpg) |
+| *[SuperTux Wii](https://github.com/DeltaResero/SuperTux-Wii)* | *[Neverball](https://github.com/Neverball/neverball), a 3D game, still slow* |
 | ![The details of ASCII Odyssey in the menu](docs/images/wiiu-menu-details.jpg) | ![The same details on the GamePad's screen](docs/images/wiiu-menu-details-gamepad.jpg) |
 | *Details of an app, with how well it runs* | *The same on the GamePad, where touch works too* |
 
@@ -37,31 +39,31 @@ Nintendo code, firmware, keys or games, and you need none to build or test it.
   the menu when a program exits.
 - **Download more homebrew** with
   [LibreShop](https://github.com/OpenShopChannel/libreshop-client), which is
-  included.
+  included, and manage its files with a small file manager.
 - **Use the GamePad as a Wii Remote** with a Nunchuk: buttons, tilt, and the
   touchscreen as the pointer. A real Wii Remote works as well. The buttons can
   be [changed](docs/configuration.md).
 - **Play sound**, and give programs an SD card and a network connection.
 
 What it cannot do yet: commercial games, USB storage, more than one player, the
-Classic Controller, and [some graphics features](docs/graphics.md), which are
-the focus of 0.5.0. A WiiWare title boots on the PC version of the virtual
+Classic Controller, and [a few graphics features](docs/graphics.md). A WiiWare title boots on the PC version of the virtual
 machine, but has not been run on a Wii U.
 
 ### How well programs run
 
-16 of the 20 programs on the [homebrew list](docs/homebrew.md) are usable on a
-Wii U. Some examples, measured with 0.4.0:
+17 of the 20 programs on the [homebrew list](docs/homebrew.md) are usable on a
+Wii U. Some examples, measured with 0.4.0 or 0.5.0:
 
 | Program | Result | Speed |
 |---|---|---|
 | LibreShop | Downloads and installs apps | |
 | OpenHCL | Plays very well, with sound | 93% |
+| SuperTux Wii | Plays well, with sound | 92% |
 | Tetwiis | Plays, with music | 72% |
 | 240p Test Suite | Correct picture; some parts are slow | 71% |
 | ASCII Odyssey | Plays, with music | 54% |
 | WiiDoom | Plays with a Wii Remote and Nunchuk | 27% |
-| ClassiCube | Correct picture, but too slow to play | 2–16% |
+| Neverball, ClassiCube | Correct picture, but too slow to play | 2–16% |
 
 More results are on the [compatibility site](https://compat.tucuxi-emu.app).
 [What works, in detail](docs/what-works.md) goes through the emulated hardware

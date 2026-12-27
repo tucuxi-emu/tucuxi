@@ -52,14 +52,14 @@ description and controls.
 | **3D** | | | | |
 | ClassiCube | 1.3.9 | 3D worlds, pointer, network | [public](https://github.com/ClassiCube/ClassiCube) | Starts (0.4.0-dev): correct picture, but in a world it runs at 2-16% of full speed, too slow to play |
 | WiiDoom (fork) | 0.5 | Doom's software-drawn 3D, Nunchuk or Classic Controller, saves; needs your own Doom data | [PrBoom, GPL-2.0](https://github.com/smitnich/WiiDoom-Fork) | Usable (0.4.0-dev): plays with a real Wii Remote and Nunchuk, at 27% of full speed on average |
-| Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | - |
+| Neverball | 1.6.0+git20180603 | 3D, tilt control, 120 MB of data | [public](https://github.com/Neverball/neverball) | Starts (0.5.0-dev): correct picture, but at 9-11% of full speed, too slow to play |
 | **Emulators** | | | | |
 | FCE Ultra GX | 4.0.6 | A libwiigui menu with pointer, steady sound and speed | [public](https://github.com/dborth/fceugx) | - |
 
-Sixteen of the 20 meet the bar, one more than 0.4.0 needed, and none of
-those crashed the console. FCE Ultra GX has not been tried on
-a Wii U. Neverball runs there at 8 to 12% and a level looks right; its floor
-reflections have not been looked at. B on its title screen is Exit. Speeds are averages over one session.
+Seventeen of the 20 meet the bar, SuperTux Wii since 0.5.0, and none of those
+crashed the console. FCE Ultra GX has not been tried on a Wii U. Neverball's
+floor reflections have not been looked at; B on its title screen is Exit.
+Speeds are averages over one session.
 
 Test FCE Ultra GX only with freely distributed homebrew, such as the 240p
 Test Suite's NES version. Do not use commercial ROMs, and do not commit any

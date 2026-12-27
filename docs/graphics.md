@@ -1,11 +1,11 @@
-# Graphics list for 0.5.0
+# Graphics list
 
 The parts of the Wii's graphics chip (GX) that Tucuxi does not draw yet, and
-what 0.5.0 is measured against (see the [roadmap](roadmap.md#release-plan)).
+what 0.5.0 was measured against (see the [roadmap](roadmap.md#release-plan)).
 
-**0.5.0 is ready when at least 15 of these 20 are Done, and
-Neverball, SuperTux Wii and ClassiCube show a correct picture on a retail
-Wii U.** The three programs are judged on the picture, not on speed.
+**0.5.0 needed at least 15 of these 20 Done, and a correct picture in Neverball,
+SuperTux Wii and ClassiCube on a retail Wii U.** Both are met: 16 are Done, and
+the three programs, judged on the picture and not on speed, look right.
 
 ## States
 
@@ -70,10 +70,11 @@ follow their condition. On a Wii U it was played for ten minutes on 2026-12-27:
 levels, map and text look right and no draw was dropped. It holds full speed in
 its levels and drops to about 58% for some stretches.
 
-Neverball ran on a Wii U on 2026-12-26 at 7 to 10% of a Wii's speed. The level
-looked right, but the ball was missing: its threads shared floating-point
-registers, because the FP unavailable exception was never raised. That is fixed
-on the host VM, and still has to be checked on a Wii U.
+Neverball ran on a Wii U at 9 to 11% of a Wii's speed. Its ball was missing on
+2026-12-26: its threads shared floating-point registers, because the FP
+unavailable exception was never raised. With that fixed, the levels played on
+2026-12-27 look right, and none of the 444 copies it makes for its shiny
+floors failed. Such a floor has not been looked at itself.
 
 ## How each part is tested
 

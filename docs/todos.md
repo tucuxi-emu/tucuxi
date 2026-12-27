@@ -1,8 +1,7 @@
 # TODO and project status
 
-Updated: 2026-12-26 (0.4.1)
-Baseline commit: `7734a9c` (merge of the new README)
-Latest successful CI run on `main`: 211 (host checks, Wii and Wii U builds)
+Updated: 2026-12-27 (0.5.0)
+Baseline commit: `ce4b283` (merge of the SuperTux fixes)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. Two
@@ -12,11 +11,12 @@ Finished work is in the [changelog](../CHANGELOG.md).
 
 ## Current status
 
-- `tools/check.sh` passes: 442 VM tests, 177 GX tests, 39 launcher tests and
-  39 Python tests. (The launcher count includes the icon tests, which need
-  libpng.)
-- 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
-  retail Wii U (2026-12-22).
+- `tools/check.sh` passes: 466 VM tests, 220 GX tests, 39 launcher tests,
+  12 file manager tests and 46 Python tests. (The launcher count includes the
+  icon tests, which need libpng.)
+- 17 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
+  retail Wii U (2026-12-27).
+- 16 of the 20 features on the [graphics list](graphics.md) are done (0.5.0).
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
@@ -46,7 +46,7 @@ The homebrew list has the speeds of the other programs, and
 [ADR 0009](decisions/0009-same-isa-block-recompiler.md) the history of the
 recompiler.
 
-## Open: graphics (0.5.0, M1)
+## Open: graphics (M1)
 
 The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
@@ -72,7 +72,7 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM,
       in Dolphin and on a Wii U.
 - [ ] Find why FCE Ultra GX stops on the host VM.
-- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at 12%
+- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at about 10%
       of a Wii's speed in a level).
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
 - [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).

@@ -6,6 +6,14 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27 (preview)
+
+Much more complete graphics: 16 of the 20 features on the
+[graphics list](docs/graphics.md) work, SuperTux Wii is playable and Neverball
+shows a correct picture. A file manager, permissions for the Wii's SD card, and
+a faster start. Release notes:
+[docs/releases/0.5.0.md](docs/releases/0.5.0.md).
+
 ### Added
 
 - `tools/dev-build.sh` builds Tucuxi Dev and Tucuxi VM Dev, which are installed
