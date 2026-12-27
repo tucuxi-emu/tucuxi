@@ -331,3 +331,175 @@ WII_TEST(sd_open_creates_a_missing_folder)
    wii_sd_close(sd);
    nand_test_root_destroy(&root);
 }
+
+/* Create a file in the root directory as a FAT driver would. */
+static void
+guest_adds(wii_sd *sd, const volume *v, uint32_t cluster, const char *short_name, const char *text)
+{
+   uint8_t *dir = malloc(v->spc * SECTOR);
+   WII_CHECK(dir != NULL);
+   WII_CHECK(wii_sd_read(sd, cluster_sector(v, v->root), v->spc, dir));
+   uint32_t slot = 0;
+   while (dir[slot] != 0) {
+      slot += 32u;
+   }
+   uint8_t *e = dir + slot;
+   memcpy(e, short_name, 11);
+   e[11] = 0x20;
+   e[20] = (uint8_t) (cluster >> 16);
+   e[26] = (uint8_t) cluster;
+   e[27] = (uint8_t) (cluster >> 8);
+   put_le32(e + 28, (uint32_t) strlen(text));
+   WII_CHECK(wii_sd_write(sd, cluster_sector(v, v->root), v->spc, dir));
+   set_fat(sd, v, cluster, 0x0FFFFFFFu);
+   uint8_t b[SECTOR] = { 0 };
+   memcpy(b, text, strlen(text));
+   WII_CHECK(wii_sd_write(sd, cluster_sector(v, cluster), 1, b));
+   free(dir);
+}
+
+static void
+guest_removes(wii_sd *sd, const volume *v, const char *name)
+{
+   uint8_t *dir = malloc(v->spc * SECTOR);
+   WII_CHECK(dir != NULL);
+   const uint32_t cluster = (wii_sd_file_sector(sd, name) - v->data_start) / v->spc + 2u;
+   const uint32_t off = find_root_entry(sd, v, cluster, dir);
+   WII_CHECK(off != UINT32_MAX);
+   if (off != UINT32_MAX) {
+      dir[off] = 0xE5;
+      WII_CHECK(wii_sd_write(sd, cluster_sector(v, v->root), v->spc, dir));
+      set_fat(sd, v, cluster, 0);
+   }
+   free(dir);
+}
+
+static void
+note_change(void *ctx, wii_sd_change change, const char *path)
+{
+   char *log = ctx;
+   const size_t n = strlen(log);
+   snprintf(log + n, 256u - n, "%u:%s ", (unsigned) change, path);
+}
+
+static wii_sd_rules
+rules_from(const char *text)
+{
+   wii_sd_rules rules;
+   wii_sd_rules_parse(&rules, "me", text, strlen(text), NULL);
+   return rules;
+}
+
+WII_TEST(sd_rules_hide_files_and_never_touch_them)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   make_dir(root.path, "apps");
+   make_dir(root.path, "apps/me");
+   make_dir(root.path, "apps/other");
+   write_text(root.path, "apps/me/boot.dol", "me");
+   write_text(root.path, "apps/other/boot.dol", "other");
+   write_text(root.path, "HIDDEN.TXT", "secret");
+   const wii_sd_rules rules = rules_from("me:\n  hidden.txt: None\n");
+   wii_sd *sd = wii_sd_open_rules(root.path, &rules);
+   WII_CHECK(sd != NULL);
+   WII_CHECK(wii_sd_file_sector(sd, "apps/me/boot.dol") != 0);
+   WII_CHECK(wii_sd_file_sector(sd, "apps/other/boot.dol") == 0);
+   WII_CHECK(wii_sd_file_sector(sd, "HIDDEN.TXT") == 0);
+
+   /* The guest cannot see the name, so it may well use it. */
+   const volume v = read_volume(sd);
+   guest_adds(sd, &v, v.next_free, "HIDDEN  TXT", "mine");
+   char log[256] = "";
+   wii_sd_set_change_fn(sd, note_change, log);
+   wii_sd_sync_stats stats;
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.rejected, 1);
+   WII_CHECK_U32(stats.files_written, 0);
+   WII_CHECK_U32(stats.removed, 0);
+   WII_CHECK(strcmp(log, "3:HIDDEN.TXT ") == 0);
+   char text[16];
+   WII_CHECK(read_text(root.path, "HIDDEN.TXT", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "secret") == 0);
+   WII_CHECK(read_text(root.path, "apps/other/boot.dol", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "other") == 0);
+   wii_sd_close(sd);
+   nand_test_root_destroy(&root);
+}
+
+WII_TEST(sd_rules_read_only_drops_changes)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   write_text(root.path, "CHANGE.TXT", "old");
+   write_text(root.path, "DELETE.TXT", "keep");
+   const wii_sd_rules rules = rules_from("me:\n  Root: ReadOnly\n");
+   wii_sd *sd = wii_sd_open_rules(root.path, &rules);
+   WII_CHECK(sd != NULL);
+   const volume v = read_volume(sd);
+   const uint32_t sector = wii_sd_file_sector(sd, "CHANGE.TXT");
+   WII_CHECK(sector != 0);
+   uint8_t b[SECTOR] = "new";
+   WII_CHECK(wii_sd_write(sd, sector, 1, b));
+   guest_removes(sd, &v, "DELETE.TXT");
+   /* Until it stops, the guest sees its own change. */
+   memset(b, 0, sizeof(b));
+   WII_CHECK(wii_sd_read(sd, sector, 1, b));
+   WII_CHECK(memcmp(b, "new", 3) == 0);
+   wii_sd_sync_stats stats;
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.rejected, 2);
+   char text[16];
+   WII_CHECK(read_text(root.path, "CHANGE.TXT", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "old") == 0);
+   WII_CHECK(exists(root.path, "DELETE.TXT"));
+   wii_sd_close(sd);
+   nand_test_root_destroy(&root);
+}
+
+WII_TEST(sd_rules_write_only_adds_but_does_not_replace)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   write_text(root.path, "TAKEN.TXT", "first");
+   const wii_sd_rules rules = rules_from("me:\n  Root: WriteOnly\n");
+   wii_sd *sd = wii_sd_open_rules(root.path, &rules);
+   WII_CHECK(sd != NULL);
+   WII_CHECK(wii_sd_file_sector(sd, "TAKEN.TXT") == 0);
+   const volume v = read_volume(sd);
+   guest_adds(sd, &v, v.next_free, "TAKEN   TXT", "second");
+   guest_adds(sd, &v, v.next_free + 1u, "ADDED   TXT", "third");
+   wii_sd_sync_stats stats;
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.rejected, 1);
+   WII_CHECK_U32(stats.files_written, 1);
+   char text[16];
+   WII_CHECK(read_text(root.path, "TAKEN.TXT", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "first") == 0);
+   WII_CHECK(read_text(root.path, "ADDED.TXT", text, sizeof(text)));
+   WII_CHECK(strcmp(text, "third") == 0);
+   wii_sd_close(sd);
+   nand_test_root_destroy(&root);
+}
+
+WII_TEST(sd_rules_keep_the_original_when_its_new_place_is_rejected)
+{
+   nand_test_root root;
+   nand_test_root_create(&root);
+   write_text(root.path, "SAVE.TXT", "only");
+   const wii_sd_rules rules = rules_from("me:\n  moved.txt: None\n");
+   wii_sd *sd = wii_sd_open_rules(root.path, &rules);
+   WII_CHECK(sd != NULL);
+   const volume v = read_volume(sd);
+   guest_adds(sd, &v, v.next_free, "MOVED   TXT", "only");
+   guest_removes(sd, &v, "SAVE.TXT");
+   wii_sd_sync_stats stats;
+   WII_CHECK(wii_sd_sync(sd, &stats));
+   WII_CHECK_U32(stats.rejected, 1);
+   WII_CHECK_U32(stats.kept, 1);
+   WII_CHECK_U32(stats.removed, 0);
+   WII_CHECK(exists(root.path, "SAVE.TXT"));
+   WII_CHECK(!exists(root.path, "MOVED.TXT"));
+   wii_sd_close(sd);
+   nand_test_root_destroy(&root);
+}

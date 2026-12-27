@@ -29,6 +29,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "wii/sd_rules.h"
+
 /** @brief Bytes in an SD block. */
 #define WII_SD_SECTOR 512u
 
@@ -48,7 +50,30 @@ typedef struct wii_sd_sync_stats
    uint32_t removed;
    /** Host operations that failed; the folder may be partly synced. */
    uint32_t failures;
+   /** Changes the rules do not allow; the folder keeps what it had. */
+   uint32_t rejected;
+   /** Removals held back because something was rejected (see wii_sd_sync()). */
+   uint32_t kept;
 } wii_sd_sync_stats;
+
+/** @brief What happened to one path during wii_sd_sync(). */
+typedef enum wii_sd_change
+{
+   WII_SD_WROTE,        /**< A new or changed file was written. */
+   WII_SD_MADE_DIR,     /**< A folder was made. */
+   WII_SD_REMOVED,      /**< A file or folder was removed. */
+   WII_SD_REJECTED,     /**< A new or changed file or folder was not allowed. */
+   WII_SD_REJECTED_REMOVAL, /**< A removal was not allowed. */
+   WII_SD_KEPT,         /**< An allowed removal was held back. */
+   WII_SD_FAILED        /**< The host refused the change. */
+} wii_sd_change;
+
+/** @brief Called for each change of a sync; @p path is from the card's root. */
+typedef void (*wii_sd_change_fn)(void *ctx, wii_sd_change change, const char *path);
+
+/** @brief A short name for a change, for logs. */
+const char *
+wii_sd_change_name(wii_sd_change change);
 
 /**
  * @brief Build a card from @p root, creating the folder if it is missing.
@@ -58,6 +83,21 @@ typedef struct wii_sd_sync_stats
  */
 wii_sd *
 wii_sd_open(const char *root);
+
+/**
+ * @brief As wii_sd_open(), with only what @p rules let the program see.
+ *
+ * The guest can still write anywhere: until it stops it reads back what it
+ * wrote, and wii_sd_sync() then leaves out what the rules do not allow.
+ *
+ * @param rules Copied; NULL allows everything.
+ */
+wii_sd *
+wii_sd_open_rules(const char *root, const wii_sd_rules *rules);
+
+/** @brief Have wii_sd_sync() report each change to @p fn; NULL for none. */
+void
+wii_sd_set_change_fn(wii_sd *sd, wii_sd_change_fn fn, void *ctx);
 
 /** @brief Free the card without syncing it. NULL is ignored. */
 void
@@ -90,6 +130,10 @@ wii_sd_dirty(const wii_sd *sd);
  *
  * Call it once, when the guest has stopped. The card is not rebuilt
  * afterwards, so writes after a sync are synced again from the same base.
+ *
+ * A program is not told that a write was rejected, so it may remove the only
+ * other copy, as when it moves a file. If a write was rejected, no file is
+ * removed: a deleted file can come back, but none is lost.
  *
  * @param[out] stats What changed; may be NULL.
  * @return true if every host operation succeeded (also when there was

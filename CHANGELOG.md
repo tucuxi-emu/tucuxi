@@ -37,6 +37,10 @@ semantic versioning.
   [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
 - `sd:/vm_start.log` records each step of starting and closing the VM with its
   time, so that a hang there can be found.
+- [Permissions](docs/configuration.md#permissions-on-the-wiis-sd-card) for the
+  Wii's SD card: a program sees its own folder in `apps` and everything outside
+  `apps`, and `sd:/wiiu/vm/permissions.yaml` can change that for each program.
+  `sd:/sd_changes.txt` lists what a run changed and what was rejected.
 
 ### Fixed
 

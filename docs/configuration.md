@@ -126,3 +126,57 @@ a = 2
 x = A
 y = B
 ```
+
+## Permissions on the Wii's SD card
+
+A second file says which folders of the Wii's SD card (`sd:/wiiu/vm/sd`) each
+program may see and change:
+
+```
+sd:/wiiu/vm/permissions.yaml
+```
+
+It is written the first time a program is started from the menu, and is never
+changed after that. A program it does not list sees its own folder in `apps`
+and everything outside `apps`, and may change both. Other programs' folders are
+hidden from it.
+
+```yaml
+neverball:              # its folder in apps; Default is for all programs
+  music: ReadOnly       # a folder of the card
+  apps:
+    Root: None          # loose files, and folders not named here
+    neverball: ReadWrite
+    neverputt: ReadOnly
+```
+
+- `Root` right below the program stands for the card itself.
+- Indent with spaces, not tabs. Folders go no deeper than in the example.
+- Capital letters do not matter. The most exact line counts, and a program's
+  own lines come before those of `Default`.
+- To let a program see every other program, as LibreShop and the file manager
+  do, give it `apps: ReadWrite`.
+
+| Permission | The program can |
+|---|---|
+| `ReadWrite` | see and change files |
+| `ReadOnly` | see files |
+| `WriteOnly` | add files; those already there are hidden and are not replaced |
+| `None` | neither; the folder is hidden |
+
+A program is not told when a change is not allowed. It sees its change until it
+ends; then the change is dropped. If a program's settings are gone the next
+time, look in `sd:/sd_changes.txt`, which lists what the last run changed:
+
+```
+wrote            apps/neverball/.neverball-dev/neverballrc
+rejected         apps/other/save.dat
+kept             apps/neverball/old.dat
+written=1 dirs=0 removed=0 rejected=1 kept=1 failures=0
+```
+
+`kept` is a file the program deleted. It is kept because something else was
+rejected in the same run, and it could be the only copy left.
+
+Mistakes in this file are named in `sd:/vm_start.log`, and those lines are left
+out.

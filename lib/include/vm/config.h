@@ -6,6 +6,10 @@
 #pragma once
 
 #include "wii/config.h"
+#include "wii/sd_rules.h"
+
+/** @brief What each program may do on the Wii's SD card, below the card's root. */
+#define VM_PERMISSIONS_FILE "/wiiu/vm/permissions.yaml"
 
 /** @brief The settings file, relative to the SD card's mount path. */
 #define VM_CONFIG_FILE "/wiiu/vm/config.ini"
@@ -34,6 +38,19 @@ typedef enum vm_config_status
  */
 vm_config_status
 vm_config_load(wii_config *config, wii_config_warnings *warnings);
+
+/**
+ * @brief Read a program's rules from VM_PERMISSIONS_FILE, or write that file
+ *        if there is none. As vm_config_load() otherwise.
+ *
+ * Makes sd:/wiiu/vm if needed, as it comes before the Wii's SD card is opened.
+ *
+ * @param[out] rules    Receives the rules; the defaults if there is no file.
+ * @param app           The program's folder in `apps`.
+ * @param[out] warnings Receives the file's mistakes.
+ */
+vm_config_status
+vm_config_load_rules(wii_sd_rules *rules, const char *app, wii_config_warnings *warnings);
 
 /**
  * @brief A short name for a status, for logs and reports.

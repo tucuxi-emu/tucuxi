@@ -95,6 +95,10 @@ struct wii_sd
    uint8_t **pages;
    uint32_t page_count;
    uint32_t page_capacity;
+
+   wii_sd_rules *rules; /* NULL allows everything */
+   wii_sd_change_fn change;
+   void *change_ctx;
 };
 
 /* ---- Little-endian helpers ---------------------------------------------- */
@@ -136,6 +140,54 @@ dup_string(const char *s)
       memcpy(copy, s, n);
    }
    return copy;
+}
+
+/* ---- Rules --------------------------------------------------------------- */
+
+static wii_sd_access
+access_to(const wii_sd *sd, const char *rel)
+{
+   return sd->rules ? wii_sd_rules_access(sd->rules, rel) : WII_SD_READ_WRITE;
+}
+
+static bool
+visible(const wii_sd *sd, const char *rel, bool dir)
+{
+   if (!sd->rules) {
+      return true;
+   }
+   return dir ? wii_sd_rules_shows_dir(sd->rules, rel)
+              : (wii_sd_rules_access(sd->rules, rel) & WII_SD_READ) != 0;
+}
+
+const char *
+wii_sd_change_name(wii_sd_change change)
+{
+   switch (change) {
+   case WII_SD_WROTE:
+      return "wrote";
+   case WII_SD_MADE_DIR:
+      return "made-folder";
+   case WII_SD_REMOVED:
+      return "removed";
+   case WII_SD_REJECTED:
+      return "rejected";
+   case WII_SD_REJECTED_REMOVAL:
+      return "rejected-removal";
+   case WII_SD_KEPT:
+      return "kept";
+   case WII_SD_FAILED:
+   default:
+      return "failed";
+   }
+}
+
+static void
+report(const wii_sd *sd, wii_sd_change change, const char *rel)
+{
+   if (sd->change) {
+      sd->change(sd->change_ctx, change, rel);
+   }
 }
 
 /* ---- Folder walk ------------------------------------------------------- */
@@ -256,7 +308,8 @@ walk(wii_sd *sd, uint32_t dir, unsigned depth)
       const name_entry *entry = &list.names[i];
       char child_host[PATH_MAX_BYTES];
       if (!join(rel, sizeof(rel), sd->nodes[dir].rel, entry->name) ||
-          !host_path(sd, rel, child_host, sizeof(child_host))) {
+          !host_path(sd, rel, child_host, sizeof(child_host)) ||
+          !visible(sd, rel, entry->kind == WII_NAND_HOST_DIR)) {
          continue;
       }
       const uint32_t child = add_node(sd, rel, dir, entry->kind == WII_NAND_HOST_DIR, entry->size);
@@ -650,9 +703,32 @@ layout(wii_sd *sd)
 wii_sd *
 wii_sd_open(const char *root)
 {
+   return wii_sd_open_rules(root, NULL);
+}
+
+void
+wii_sd_set_change_fn(wii_sd *sd, wii_sd_change_fn fn, void *ctx)
+{
+   if (sd) {
+      sd->change = fn;
+      sd->change_ctx = ctx;
+   }
+}
+
+wii_sd *
+wii_sd_open_rules(const char *root, const wii_sd_rules *rules)
+{
    wii_sd *sd = calloc(1, sizeof(*sd));
    if (!sd) {
       return NULL;
+   }
+   if (rules) {
+      sd->rules = malloc(sizeof(*sd->rules));
+      if (!sd->rules) {
+         free(sd);
+         return NULL;
+      }
+      *sd->rules = *rules;
    }
    for (unsigned i = 0; i < FILE_CACHE; i++) {
       sd->cache[i].node = NONE;
@@ -707,6 +783,7 @@ wii_sd_close(wii_sd *sd)
    free(sd->by_path);
    free(sd->fat);
    free(sd->root);
+   free(sd->rules);
    free(sd);
 }
 
@@ -1239,6 +1316,34 @@ safe_name(const char *name)
 }
 
 static void
+reject(sd_sync *sync, const char *rel)
+{
+   sync->stats.rejected++;
+   report(sync->sd, WII_SD_REJECTED, rel);
+}
+
+static void
+fail(sd_sync *sync, const char *rel)
+{
+   sync->stats.failures++;
+   report(sync->sd, WII_SD_FAILED, rel);
+}
+
+/* True if the guest may save the new or changed file @p rel. Where it cannot
+ * read, a file it cannot see must not be replaced. */
+static bool
+may_write(const sd_sync *sync, const char *rel)
+{
+   const wii_sd_access access = access_to(sync->sd, rel);
+   char host[PATH_MAX_BYTES];
+   if (!(access & WII_SD_WRITE)) {
+      return false;
+   }
+   return (access & WII_SD_READ) || !host_path(sync->sd, rel, host, sizeof(host)) ||
+          wii_nand_host_stat(host, NULL) == WII_NAND_HOST_MISSING;
+}
+
+static void
 sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
 {
    wii_sd *sd = sync->sd;
@@ -1321,11 +1426,16 @@ sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
       if (e[11] & ATTR_DIR) {
          char host[PATH_MAX_BYTES];
          if (!orig || !orig->dir) {
+            if (!(access_to(sd, child) & WII_SD_WRITE)) {
+               reject(sync, child);
+               continue;
+            }
             if (host_path(sd, child, host, sizeof(host)) && wii_nand_host_mkdir(host)) {
                sync->stats.dirs_created++;
+               report(sd, WII_SD_MADE_DIR, child);
             } else if (!(host_path(sd, child, host, sizeof(host)) &&
                          wii_nand_host_stat(host, NULL) == WII_NAND_HOST_DIR)) {
-               sync->stats.failures++;
+               fail(sync, child);
                continue;
             }
          }
@@ -1342,13 +1452,21 @@ sync_dir(sd_sync *sync, uint32_t first, const char *rel, unsigned depth)
          orig->seen = true;
          continue;
       }
+      if (!may_write(sync, child)) {
+         reject(sync, child);
+         if (orig) {
+            orig->seen = true;
+         }
+         continue;
+      }
       if (export_file(sync, child, cluster, size)) {
          sync->stats.files_written++;
+         report(sd, WII_SD_WROTE, child);
          if (orig && !orig->dir) {
             orig->seen = true; /* replaced, not removed */
          }
       } else {
-         sync->stats.failures++;
+         fail(sync, child);
       }
    }
    free(data);
@@ -1392,11 +1510,23 @@ wii_sd_sync(wii_sd *sd, wii_sd_sync_stats *stats)
    const uint32_t root_cluster = get32(boot + 44);
    sync_dir(&sync, valid_cluster(sd, root_cluster) ? root_cluster : ROOT_CLUSTER, "", 0);
 
-   /* Remove what the guest deleted, children before their directories. */
+   /* Remove what the guest deleted, children before their directories; not
+    * if a write was rejected, which may have been its only other copy. */
+   const bool hold = sync.stats.rejected > 0;
    for (uint32_t i = sd->node_count; i-- > 1u;) {
       const sd_node *node = &sd->nodes[i];
       char host[PATH_MAX_BYTES];
       if (node->seen || !host_path(sd, node->rel, host, sizeof(host))) {
+         continue;
+      }
+      if (!(access_to(sd, node->rel) & WII_SD_WRITE)) {
+         sync.stats.rejected++;
+         report(sd, WII_SD_REJECTED_REMOVAL, node->rel);
+         continue;
+      }
+      if (hold) {
+         sync.stats.kept++;
+         report(sd, WII_SD_KEPT, node->rel);
          continue;
       }
       /* Opened for reading while the guest ran; Windows-like hosts and the
@@ -1410,8 +1540,9 @@ wii_sd_sync(wii_sd *sd, wii_sd_sync_stats *stats)
       }
       if (node->dir ? wii_nand_host_rmdir(host) : wii_nand_host_remove(host)) {
          sync.stats.removed++;
+         report(sd, WII_SD_REMOVED, node->rel);
       } else {
-         sync.stats.failures++;
+         fail(&sync, node->rel);
       }
    }
 
