@@ -76,11 +76,15 @@
 /** The GX embedded framebuffer's size. */
 #define GX2_RENDERER_EFB_WIDTH 640u
 #define GX2_RENDERER_EFB_HEIGHT 528u
-/** Bytes for a frame's uploaded textures (pitch padding included). */
-#define GX2_RENDERER_TEXTURE_ARENA (6u * 1024u * 1024u)
+/** Bytes for the textures held (pitch padding included). As RGBA8, those of
+ *  one menu can take 7 MiB; a Wii U has 1 GiB for a program. */
+#define GX2_RENDERER_TEXTURE_ARENA (32u * 1024u * 1024u)
 /** Textures the renderer can hold across frames: the cache's slots. */
 #define GX2_RENDERER_TEXTURES GX_TEXTURE_CACHE_SLOTS
 _Static_assert(GX_ARENA_BLOCKS >= GX2_RENDERER_TEXTURES, "one arena block per texture");
+_Static_assert(GX2_RENDERER_TEXTURES >= GX_FRAME_MAX_TEXTURES, "a frame fits in the cache");
+_Static_assert(GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES <= GX_FRAME_NO_TEXTURE,
+               "a texture's place fits in a byte");
 
 typedef struct gx2_renderer
 {

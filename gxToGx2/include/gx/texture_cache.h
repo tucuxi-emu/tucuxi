@@ -32,8 +32,9 @@
 
 #include "gx/texture_image.h"
 
-/** Images the cache can hold. */
-#define GX_TEXTURE_CACHE_SLOTS 64u
+/** Images the cache can hold: more than a frame can sample, or a frame would
+ *  push out its own. With #GX_EFB_TEXTURES they are numbered in a byte. */
+#define GX_TEXTURE_CACHE_SLOTS 224u
 
 /** No entry, as a cache index. */
 #define GX_TEXTURE_CACHE_NONE 0xFFFFu

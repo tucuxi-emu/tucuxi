@@ -8,9 +8,9 @@
  * section 17 (block sizes and layouts). See gx/texture.h for the rules.
  *
  * The decoder walks the image block by block and fetches each texel through
- * one per-format function. That is slower than Dolphin's per-format loops but
- * keeps every rule in one small, testable place; an optimized path can be
- * added later and checked against this one.
+ * one function, block_texel(), which keeps every rule in one small, testable
+ * place. For whole blocks the compiler makes a loop per format out of it
+ * (decode_whole_block()).
  */
 
 #include "gx/texture.h"
@@ -154,7 +154,7 @@ cmpr_texel(const uint8_t *block, unsigned x, unsigned y)
 }
 
 /* Texel (x, y) of one block; the format and TLUT were validated already. */
-static texel
+static inline __attribute__((always_inline)) texel
 block_texel(unsigned format, const uint8_t *block, unsigned x, unsigned y, const gx_tlut *tlut)
 {
    switch (format) {
@@ -190,6 +190,61 @@ block_texel(unsigned format, const uint8_t *block, unsigned x, unsigned y, const
       return lookup_tlut(tlut, read_be16(block + (y * 4u + x) * 2u) & 0x3FFFu);
    default:
       return cmpr_texel(block, x, y);
+   }
+}
+
+static inline __attribute__((always_inline)) void
+decode_block_as(unsigned format, unsigned width, unsigned height, const uint8_t *block,
+                const gx_tlut *tlut, uint8_t *out, size_t pitch)
+{
+   for (unsigned y = 0; y < height; y++, out += pitch) {
+      for (unsigned x = 0; x < width; x++) {
+         const texel t = block_texel(format, block, x, y, tlut);
+         memcpy(out + x * 4u, t.c, 4);
+      }
+   }
+}
+
+/* A block with no texel past the image's edge. Naming the format and size in
+ * each call lets the compiler leave out the choice of format per texel. */
+static void
+decode_whole_block(unsigned format, const uint8_t *block, const gx_tlut *tlut, uint8_t *out,
+                   size_t pitch)
+{
+   switch (format) {
+   case GX_TEXFMT_I4:
+      decode_block_as(GX_TEXFMT_I4, 8, 8, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_I8:
+      decode_block_as(GX_TEXFMT_I8, 8, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_IA4:
+      decode_block_as(GX_TEXFMT_IA4, 8, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_IA8:
+      decode_block_as(GX_TEXFMT_IA8, 4, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_RGB565:
+      decode_block_as(GX_TEXFMT_RGB565, 4, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_RGB5A3:
+      decode_block_as(GX_TEXFMT_RGB5A3, 4, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_RGBA8:
+      decode_block_as(GX_TEXFMT_RGBA8, 4, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_C4:
+      decode_block_as(GX_TEXFMT_C4, 8, 8, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_C8:
+      decode_block_as(GX_TEXFMT_C8, 8, 4, block, tlut, out, pitch);
+      break;
+   case GX_TEXFMT_C14X2:
+      decode_block_as(GX_TEXFMT_C14X2, 4, 4, block, tlut, out, pitch);
+      break;
+   default:
+      decode_block_as(GX_TEXFMT_CMPR, 8, 8, block, tlut, out, pitch);
+      break;
    }
 }
 
@@ -351,6 +406,14 @@ gx_texture_decode_level(unsigned format,
    for (unsigned by = 0; by < blocks_y; by++) {
       for (unsigned bx = 0; bx < blocks_x; bx++) {
          const uint8_t *block = source + ((size_t) by * blocks_x + bx) * block_bytes;
+         if ((by + 1u) * block_height <= level_height &&
+             (bx + 1u) * block_width <= level_width) {
+            decode_whole_block(format, block, tlut,
+                               rgba + ((size_t) by * block_height * level_width +
+                                       (size_t) bx * block_width) * 4u,
+                               (size_t) level_width * 4u);
+            continue;
+         }
          for (unsigned y = 0; y < block_height; y++) {
             const unsigned row = by * block_height + y;
             for (unsigned x = 0; x < block_width; x++) {

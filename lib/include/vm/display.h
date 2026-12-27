@@ -87,7 +87,7 @@
 /** @brief With nothing new to show, redraw once in this many refreshes. */
 #define VM_DISPLAY_REDRAW_INTERVAL 8u
 /** @brief Bytes of decoded RGBA8 texels each handoff slot can carry. */
-#define VM_TEXTURE_POOL_SIZE (4u * 1024u * 1024u)
+#define VM_TEXTURE_POOL_SIZE (12u * 1024u * 1024u)
 /** @brief Converted XFB pictures in flight to the presenting thread. */
 #define VM_XFB_SLOTS 2u
 /** @brief Fields without a GX frame before the XFB is shown instead. */

@@ -474,21 +474,29 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
    GX2Texture *texture = prepare_texture(renderer, slot, source->map.width,
                                          source->map.height, wanted);
    while (!texture) {
-      /* Find the oldest held slot that is not this one and free it. */
+      /* Find the oldest held slot that is not this one and free it. One the
+       * cache has dropped is no use to anybody: free that first. */
       const gx_texture_cache_entry *oldest = NULL;
       uint32_t oldest_slot = 0;
+      bool found = false;
       for (uint32_t i = 0; i < GX2_RENDERER_TEXTURES; i++) {
          const gx_texture_cache_entry *entry =
             renderer->texture_cache ? gx_texture_cache_get(renderer->texture_cache, i) : NULL;
-         if (i == slot || !entry) {
+         if (i == slot || (!entry && !renderer->textures[i].surface.image)) {
             continue;
          }
+         if (!entry) {
+            found = true;
+            oldest_slot = i;
+            break;
+         }
          if (!oldest || entry->stamp < oldest->stamp) {
+            found = true;
             oldest = entry;
             oldest_slot = i;
          }
       }
-      if (!oldest) {
+      if (!found) {
          break; /* Nothing else to free: too big for the arena. */
       }
       release_texture(renderer, oldest_slot);

@@ -173,6 +173,40 @@ GX_TEST(texture_cmpr_uses_gx_blend_weights_and_transparent_average)
    GX_CHECK(is_rgba(pixel(8, 5, 4), 0, 0, 0, 255));
 }
 
+/* The texels of whole blocks go through a loop per format; those of blocks
+ * that reach past the edge go one by one. Both must agree: decode an image,
+ * and the same one a texel smaller each way. */
+GX_TEST(texture_whole_and_cut_blocks_decode_alike)
+{
+   static const uint8_t formats[] = {
+      GX_TEXFMT_I4, GX_TEXFMT_I8, GX_TEXFMT_IA4, GX_TEXFMT_IA8, GX_TEXFMT_RGB565,
+      GX_TEXFMT_RGB5A3, GX_TEXFMT_RGBA8, GX_TEXFMT_C4, GX_TEXFMT_C8, GX_TEXFMT_C14X2,
+      GX_TEXFMT_CMPR,
+   };
+   static uint8_t source[16 * 16 * 4];
+   static uint8_t whole[16 * 16 * 4];
+   static uint8_t cut[15 * 15 * 4];
+   uint8_t entries[512];
+   uint32_t random = 1;
+   for (unsigned i = 0; i < sizeof(source); i++) {
+      random = random * 1103515245u + 12345u;
+      source[i] = (uint8_t) (random >> 16);
+      entries[i % sizeof(entries)] = (uint8_t) (random >> 24);
+   }
+   for (unsigned f = 0; f < sizeof(formats); f++) {
+      for (unsigned palette = 0; palette < 3; palette++) {
+         const gx_tlut tlut = { entries, sizeof(entries) / 2u, (uint8_t) palette };
+         GX_CHECK(gx_texture_decode(formats[f], 16, 16, source, sizeof(source), &tlut, whole,
+                                    sizeof(whole)));
+         GX_CHECK(gx_texture_decode(formats[f], 15, 15, source, sizeof(source), &tlut, cut,
+                                    sizeof(cut)));
+         for (unsigned y = 0; y < 15; y++) {
+            GX_CHECK(memcmp(whole + y * 64u, cut + y * 60u, 60) == 0);
+         }
+      }
+   }
+}
+
 GX_TEST(texture_partial_blocks_skip_padding)
 {
    uint8_t block[32];
