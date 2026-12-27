@@ -209,7 +209,8 @@ gx_bp_texture_map(const gx_bp_state *state, unsigned map, gx_texture_map *out)
    out->wrap_s = (uint8_t) field(mode0, 0, 2);
    out->wrap_t = (uint8_t) field(mode0, 2, 2);
    out->mag_filter = (uint8_t) field(mode0, 4, 1);
-   out->min_filter = (uint8_t) field(mode0, 5, 3);
+   out->min_filter = (uint8_t) field(mode0, 7, 1);
+   out->mip_filter = (uint8_t) field(mode0, 5, 2);
    out->min_lod = (uint8_t) field(mode1, 0, 8);
    out->max_lod = (uint8_t) field(mode1, 8, 8);
    out->tlut_offset = field(tlut, 0, 10) << 9;

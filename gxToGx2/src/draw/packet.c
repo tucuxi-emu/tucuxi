@@ -505,7 +505,8 @@ encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
       p[14] = map->max_lod;
       p[15] = map->tlut_format;
       write_be32(p + 16, map->tlut_offset);
-      p += 20;
+      p[20] = map->mip_filter;
+      p += 24;
    }
    for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
       for (unsigned c = 0; c < 4; c++) {
@@ -594,7 +595,8 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
       map->max_lod = p[14];
       map->tlut_format = p[15];
       map->tlut_offset = read_be32(p + 16);
-      p += 20;
+      map->mip_filter = p[20];
+      p += 24;
    }
    for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
       for (unsigned c = 0; c < 4; c++) {

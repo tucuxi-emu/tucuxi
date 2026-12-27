@@ -23,9 +23,9 @@
  * The two colours are XF's colour channels, already lit (gx/lighting.h). Not
  * yet covered: emboss and colour texgens (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
  *
- * The serialized form (packet version 5) is big-endian:
+ * The serialized form (packet version 6) is big-endian:
  *
- *     header   magic 'GXP1', version 5, draw count, vertex count, flags,
+ *     header   magic 'GXP1', version 6, draw count, vertex count, flags,
  *              state count, texture coordinates per vertex  (28 bytes)
  *     draws    primitive, first vertex, vertex count, state   (16 bytes each)
  *     states   one gx_draw_state record each        (GX_PACKET_STATE_SIZE)
@@ -51,13 +51,13 @@
 /** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
 /** Serialized format version. */
-#define GX_PACKET_VERSION 5u
+#define GX_PACKET_VERSION 6u
 /** Serialized header size in bytes. */
 #define GX_PACKET_HEADER_SIZE 28u
 /** Serialized bytes per draw. */
 #define GX_PACKET_DRAW_SIZE 16u
 /** Serialized bytes per draw state. */
-#define GX_PACKET_STATE_SIZE 696u
+#define GX_PACKET_STATE_SIZE 728u
 /** Serialized bytes per vertex before its texture coordinates. */
 #define GX_PACKET_VERTEX_SIZE 24u
 /** Serialized bytes per texture coordinate of a vertex (s, t, q). */
@@ -359,9 +359,9 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
  * texcoords, texmaps and a zero byte; 16 TEV stages of 26 bytes (colour
  * combiner a, b, c, d, bias, subtract, clamp, scale, dest; the alpha
  * combiner likewise; ras swap, tex swap, texmap, texcoord, texture enabled,
- * channel, konst colour, konst alpha); 8 texture maps of 20 bytes (address
+ * channel, konst colour, konst alpha); 8 texture maps of 24 bytes (address
  * u32, width u16, height u16, format, wrap s, wrap t, mag filter, min filter,
- * min LOD, max LOD, TLUT format, TLUT offset u32); TEV registers and konst
+ * min LOD, max LOD, TLUT format, TLUT offset u32, mip filter and three zeros); TEV registers and konst
  * colours as 32 s16 values; 16 swap table bytes; blend (blend, logic op,
  * colour update, alpha update, subtract, source, destination, logic); depth
  * (test, func, update, zero); alpha test (ref0, ref1, comp0, comp1, logic,

@@ -37,7 +37,7 @@ decided differently.
    uses a fixed position and colour shader.
 6. **Wii U.** `vm_test` draws each completed frame with `gxToGx2/src/render` on the
    TV and the GamePad, 4:3. `gx2_replay` draws a frame captured on the host (packet
-   version 5) without running the guest.
+   version 6) without running the guest.
 
 A program that draws no GX shows its XFB instead, converted from YUY2.
 

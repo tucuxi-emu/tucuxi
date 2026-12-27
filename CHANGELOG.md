@@ -34,6 +34,8 @@ semantic versioning.
 - Missing letters and flicker in menus that draw each letter as a texture
   (FCE Ultra RX): a frame can use 160 textures instead of 32, more of them are
   kept, and one that does not fit no longer empties the place of another.
+- Textures drawn smaller than they are look smooth where the program asks for
+  it; the filter bits were read in the wrong order, so they looked blocky.
 
 ### Changed
 
