@@ -434,13 +434,17 @@ print_gx_draws(const gx_frame *frame, const gx_frame_builder *builder)
       const gx_draw_state *state = &frame->states[i];
       printf("gx state %u stages=%u texgens=%u texcoords=%u channels=%u texmaps=0x%02X "
              "cull=%u blend=%u src=%u dst=%u ztest=%u zfunc=%u zupdate=%u "
-             "scissor=%u,%u,%u,%u line=%u point=%u\n",
+             "scissor=%u,%u,%u,%u line=%u point=%u logic_op=%u logic=%u dst_alpha=%u,%u "
+             "fog=%u ztexture=%u,%u,%u,0x%06X\n",
              i, state->gen.tev_stages, state->gen.texgens, state->texcoords,
              state->gen.color_channels, state->texmaps, state->gen.cull_mode,
              state->blend.blend, state->blend.source, state->blend.destination,
              state->depth.test, state->depth.func, state->depth.update,
              state->scissor.x, state->scissor.y, state->scissor.width, state->scissor.height,
-             state->sizes.line, state->sizes.point);
+             state->sizes.line, state->sizes.point, state->blend.logic_op, state->blend.logic,
+             state->dst_alpha.enable, state->dst_alpha.value, gx_fog_type(&state->fog),
+             state->z_texture.op, state->z_texture.type, state->z_texture.depth,
+             state->z_texture.bias);
       for (unsigned n = 0; n < state->gen.tev_stages && n < GX_TEV_STAGES; n++) {
          const gx_tev_stage *stage = &state->stages[n];
          printf("gx state %u stage %u texture=%u texmap=%u texcoord=%u channel=%u "

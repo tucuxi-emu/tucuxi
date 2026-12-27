@@ -396,7 +396,7 @@ GX_TEST(tev_glsl_uniforms_come_from_the_draw_state)
    state.alpha.ref1 = 200;
    gx_tev_uniforms u;
    gx_tev_uniforms_from_state(&state, &u);
-   GX_CHECK(sizeof(u) == 9u * 16u); /* nine std140 ivec4s */
+   GX_CHECK(sizeof(u) == GX_TEV_UNIFORM_BYTES); /* sixteen std140 vectors */
    GX_CHECK(u.registers[0][3] == 255);
    GX_CHECK(u.registers[2][0] == -1024);
    GX_CHECK(u.konst[3][1] == 64);
@@ -427,4 +427,101 @@ GX_TEST(tev_glsl_uniform_block_is_little_endian)
    GX_CHECK(memcmp(block + 16 + 8, negative, 4) == 0);
    GX_CHECK(memcmp(block + 64 + 12, konst, 4) == 0);
    GX_CHECK(memcmp(block + 128, refs, 16) == 0);
+}
+
+/* 0x3F800000 is 1.0f: a register holds the upper 20 bits. */
+static uint32_t
+fog_bits(float value)
+{
+   uint32_t bits;
+   memcpy(&bits, &value, sizeof(bits));
+   return bits >> 12;
+}
+
+GX_TEST(tev_glsl_fog_uniforms_come_from_the_registers)
+{
+   gx_draw_state state;
+   base_state(&state, 1);
+   gx_tev_uniforms u;
+   state.fog.a = fog_bits(1.5f);
+   state.fog.b_magnitude = 0x412345u;
+   state.fog.b_shift = 3;
+   state.fog.c = 2u << 21 | fog_bits(0.25f);
+   state.fog.color = 0x102030u;
+   gx_tev_uniforms_from_state(&state, &u);
+   GX_CHECK(u.fog[0] == 1.5f && u.fog[1] == 0.25f);
+   GX_CHECK(u.depth[1] == 0x412345 && u.fog_color[3] == 3);
+   GX_CHECK(u.fog_color[0] == 0x10 && u.fog_color[1] == 0x20 && u.fog_color[2] == 0x30);
+   GX_CHECK(u.fog_range[0][0] == 0.0f);
+   /* Factors 1.5 at 32 pixels and 2.5 at 64, the centre at 320. */
+   state.fog.range[0] = 1u << 10 | (320u + 342u);
+   state.fog.range[1] = 0x280u << 12 | 0x180u;
+   for (unsigned i = 2; i < 6; i++) {
+      state.fog.range[i] = 0x280u << 12 | 0x280u;
+   }
+   gx_tev_uniforms_from_state(&state, &u);
+   GX_CHECK(u.fog[2] == 320.0f);
+   GX_CHECK(u.fog_range[0][0] == 0.5f && u.fog_range[0][1] == 1.0f);
+   GX_CHECK(u.fog_range[0][2] == 0.0f && u.fog_range[2][1] == 0.0f);
+   /* Both infinite: all fog without signs, none with one. */
+   state.fog.a = 0x7F800u;
+   state.fog.c = 2u << 21 | 0x7F800u;
+   gx_tev_uniforms_from_state(&state, &u);
+   GX_CHECK(u.fog[0] == 0.0f && u.fog[1] <= -1.0f);
+   state.fog.c |= 1u << 19;
+   gx_tev_uniforms_from_state(&state, &u);
+   GX_CHECK(u.fog[0] == 0.0f && u.fog[1] >= 1.0f);
+}
+
+GX_TEST(tev_glsl_writes_fog_after_the_alpha_test)
+{
+   gx_draw_state state;
+   base_state(&state, 1);
+   set_tev_op(&state.stages[0], 0, PASSCLR);
+   state.alpha.comp0 = 4;
+   state.alpha.comp1 = 7;
+   state.fog.c = 2u << 21;
+   pixel(&state);
+   GX_CHECK(contains(s_glsl, "vec4 tev_fog_range[3];"));
+   GX_CHECK(contains(s_glsl, "tev_depth.y - (depth >> tev_fog_color.a)"));
+   GX_CHECK(!contains(s_glsl, "exp2") && !contains(s_glsl, "column"));
+   GX_CHECK(!contains(s_glsl, "gl_FragDepth"));
+   GX_CHECK(strstr(s_glsl, "discard") < strstr(s_glsl, "int mixed"));
+   state.fog.c = 5u << 21 | 1u << 20;
+   state.fog.range[0] = 1u << 10;
+   pixel(&state);
+   GX_CHECK(contains(s_glsl, "tev_fog.x * float(depth)"));
+   GX_CHECK(contains(s_glsl, "1.0 - exp2(-8.0 * fog * fog)") && contains(s_glsl, "column"));
+}
+
+GX_TEST(tev_glsl_takes_depth_from_the_last_texture)
+{
+   gx_draw_state state;
+   base_state(&state, 2);
+   state.texcoords = 1;
+   /* The second stage has a texture that no combiner reads. */
+   set_tev_op(&state.stages[0], 0, PASSCLR);
+   set_tev_op(&state.stages[1], 1, PASSCLR);
+   state.stages[1].texture_enabled = true;
+   state.stages[1].texmap = 3;
+   uint8_t slots[GX_TEXMAPS];
+   GX_CHECK(gx_shader_texmap_slots(&state, slots) == 0u);
+   state.z_texture.op = 2;
+   state.z_texture.type = 2;
+   state.z_texture.depth = true;
+   state.z_texture.bias = 7;
+   GX_CHECK(gx_shader_texmap_slots(&state, slots) == 1u && slots[3] == 0u);
+   pixel(&state);
+   GX_CHECK(contains(s_glsl, "ztexture = textemp;"));
+   GX_CHECK(contains(s_glsl, "depth = (ztexture.r"));
+   GX_CHECK(contains(s_glsl, "gl_FragDepth"));
+   gx_tev_uniforms u;
+   gx_tev_uniforms_from_state(&state, &u);
+   GX_CHECK(u.z_texture[0] == 65536 && u.z_texture[1] == 256 && u.z_texture[2] == 1);
+   GX_CHECK(u.depth[0] == 7);
+   state.z_texture.op = 1;
+   state.z_texture.depth = false;
+   pixel(&state);
+   GX_CHECK(contains(s_glsl, "depth = (depth + ztexture.r"));
+   GX_CHECK(!contains(s_glsl, "gl_FragDepth"));
 }

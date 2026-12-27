@@ -66,7 +66,15 @@ enum {
    GX_BP_TEV_COLOR_ENV0 = 0xC0, /**< 0xC0 + 2n: colour combiner of stage n. */
    GX_BP_TEV_ALPHA_ENV0 = 0xC1, /**< 0xC1 + 2n: alpha combiner of stage n. */
    GX_BP_TEV_REGISTER0 = 0xE0, /**< 0xE0 + 2n: RA, 0xE1 + 2n: BG of register n. */
+   GX_BP_FOG_RANGE = 0xE8,    /**< 0xE8-0xED: centre and on; then two factors each. */
+   GX_BP_FOG_A = 0xEE,        /**< The upper 20 bits of a float. */
+   GX_BP_FOG_B_MAGNITUDE = 0xEF,
+   GX_BP_FOG_B_SHIFT = 0xF0,
+   GX_BP_FOG_C = 0xF1,        /**< Likewise 20 bits; projection, bit 20; type, 21-23. */
+   GX_BP_FOG_COLOR = 0xF2,
    GX_BP_ALPHA_COMPARE = 0xF3,
+   GX_BP_Z_TEXTURE_BIAS = 0xF4,
+   GX_BP_Z_TEXTURE = 0xF5,    /**< Type, bits 0-1; operation, bits 2-3. */
    GX_BP_TEV_KSEL0 = 0xF6,    /**< 0xF6-0xFD: swap tables and konst selects. */
    GX_BP_MASK = 0xFE
 };
@@ -202,6 +210,28 @@ typedef struct gx_dst_alpha
    uint8_t value;       /**< 0 unless enabled. */
 } gx_dst_alpha;
 
+/** The raw fog registers (BP 0xE8-0xF2), all zero without fog. What they mean
+ *  to a shader is worked out in gx_tev_uniforms_from_state(). */
+typedef struct gx_fog
+{
+   uint32_t range[6];    /**< Range adjustment; zero when it is off. */
+   uint32_t a;
+   uint32_t b_magnitude;
+   uint32_t b_shift;
+   uint32_t c;           /**< With the projection and the type. */
+   uint32_t color;
+} gx_fog;
+
+/** Depth from the texture of the last stage that has one (BP 0xF4, 0xF5). All
+ *  zero when it would change nothing. */
+typedef struct gx_z_texture
+{
+   uint8_t op;           /**< 0 none, 1 added to the pixel's depth, 2 instead of it. */
+   uint8_t type;         /**< 0 8 bits, 1 16 bits, 2 24 bits. */
+   bool depth;           /**< The depth test and buffer use it, not only fog. */
+   uint32_t bias;        /**< Added too. */
+} gx_z_texture;
+
 /** The EFB, which the scissor box is limited to. */
 #define GX_BP_EFB_WIDTH 640
 #define GX_BP_EFB_HEIGHT 528
@@ -261,6 +291,23 @@ gx_bp_reset(gx_bp_state *state);
  */
 bool
 gx_bp_load(gx_bp_state *state, uint8_t address, uint32_t value);
+
+/** Decode the fog. @return false for NULL arguments. */
+bool
+gx_bp_fog(const gx_bp_state *state, gx_fog *out);
+
+/** Fog type of a #gx_fog: 0 none, 2 linear, 4-7 exponential ones. */
+unsigned
+gx_fog_type(const gx_fog *fog);
+
+/**
+ * Decode the depth texture. With the depth test before texturing
+ * (GX_SetZCompLoc) or without one, it changes only what fog sees.
+ *
+ * @return false for NULL arguments.
+ */
+bool
+gx_bp_z_texture(const gx_bp_state *state, gx_z_texture *out);
 
 /** Whether the EFB has an alpha channel (BP 0x43): only RGBA6_Z24 has. */
 bool

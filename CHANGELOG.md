@@ -31,6 +31,8 @@ semantic versioning.
 - A frame can make 24 copies of the picture instead of 8.
 - Logic operations, a fixed destination alpha, and framebuffer formats without
   alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
+- Fog, and depth taken from a texture (features 12 and 13 of the
+  [graphics list](docs/graphics.md)). `gx_pixel` tests all five.
 
 ### Fixed
 

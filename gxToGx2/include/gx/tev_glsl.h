@@ -58,6 +58,7 @@
 #define GX_TEV_LOCATION_COLOR0 0u
 #define GX_TEV_LOCATION_COLOR1 1u
 #define GX_TEV_LOCATION_COORD0 2u
+#define GX_TEV_LOCATION_CLIP 10u /**< The clip-space position, for depth and fog. */
 
 /** The TevState uniform block, std140. */
 typedef struct gx_tev_uniforms
@@ -65,6 +66,14 @@ typedef struct gx_tev_uniforms
    int32_t registers[GX_TEV_REGISTERS][4]; /**< PREV, C0, C1, C2 (RGBA, 11-bit signed). */
    int32_t konst[GX_TEV_REGISTERS][4];     /**< K0-K3 (RGBA, 0-255). */
    int32_t alpha_ref[4];                   /**< ref0, ref1, the fixed alpha, 0. */
+   /* From here on only shaders with fog or a depth texture have the block. */
+   int32_t fog_color[4];                   /**< RGB, and how far depth is shifted. */
+   int32_t z_texture[4];                   /**< Weights of the texel's RGBA. */
+   int32_t depth[4];                       /**< Depth texture bias, fog B, 0, 0. */
+   float fog[4];                           /**< A, C, the centre's column, 0. */
+   /** Range adjustment: how much the factor grows in each of ten steps of 32
+    *  pixels from the centre, and two zeros. */
+   float fog_range[3][4];
 } gx_tev_uniforms;
 
 /**
@@ -75,7 +84,7 @@ void
 gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out);
 
 /** Bytes of the uniform block gx_tev_uniforms_write() fills. */
-#define GX_TEV_UNIFORM_BYTES (9u * 16u)
+#define GX_TEV_UNIFORM_BYTES (16u * 16u)
 
 /**
  * Write the uniform block as the GPU reads it: 32-bit words in little-endian

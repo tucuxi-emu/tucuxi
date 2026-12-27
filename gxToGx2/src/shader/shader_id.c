@@ -40,11 +40,25 @@ put_combiner(uint8_t *p, const gx_tev_combiner *c)
    return p + 9;
 }
 
-/* Whether a stage's combiners read its texture sample. */
-static bool
-stage_reads_texture(const gx_tev_stage *stage)
+/* The stage whose texture is the depth texture: the last with one. */
+static unsigned
+z_texture_stage(const gx_draw_state *state, unsigned stages)
 {
-   return color_reads(&stage->color, GX_CC_TEXC) || color_reads(&stage->color, GX_CC_TEXA) ||
+   if (state->z_texture.op != 0) {
+      for (unsigned i = stages; i-- > 0;) {
+         if (state->stages[i].texture_enabled) {
+            return i;
+         }
+      }
+   }
+   return GX_TEV_STAGES;
+}
+
+/* Whether a stage's texture sample is used, by its combiners or for depth. */
+static bool
+stage_reads_texture(const gx_tev_stage *stage, bool depth)
+{
+   return depth || color_reads(&stage->color, GX_CC_TEXC) || color_reads(&stage->color, GX_CC_TEXA) ||
           color_reads(&stage->alpha, GX_CA_TEXA);
 }
 
@@ -57,11 +71,12 @@ gx_shader_texmap_slots(const gx_draw_state *state, uint8_t slots[GX_TEXMAPS])
    }
    const unsigned stages =
       state->gen.tev_stages > GX_TEV_STAGES ? GX_TEV_STAGES : state->gen.tev_stages;
+   const unsigned depth_stage = z_texture_stage(state, stages);
    unsigned used = 0;
    for (unsigned i = 0; i < stages; i++) {
       const gx_tev_stage *stage = &state->stages[i];
       const unsigned map = stage->texmap & (GX_TEXMAPS - 1u);
-      if (stage->texture_enabled && stage_reads_texture(stage) && slots[map] == 0xFF) {
+      if (stage->texture_enabled && stage_reads_texture(stage, i == depth_stage) && slots[map] == 0xFF) {
          slots[map] = (uint8_t) used++;
       }
    }
@@ -72,6 +87,21 @@ static void
 put_swap(uint8_t *p, const gx_draw_state *state, unsigned table)
 {
    memcpy(p, state->swap_tables[table & (GX_TEV_SWAP_TABLES - 1u)], 4);
+}
+
+/* The GX_SHADER_* bits of a state. */
+static uint8_t
+effects(const gx_draw_state *state)
+{
+   uint8_t bits = (uint8_t) gx_fog_type(&state->fog);
+   if (bits) {
+      bits |= state->fog.c & (1u << 20) ? GX_SHADER_FOG_ORTHO : 0u;
+      bits |= state->fog.range[0] ? GX_SHADER_FOG_RANGE : 0u;
+   }
+   bits |= state->z_texture.op == 1u ? GX_SHADER_Z_TEXTURE_ADD : 0u;
+   bits |= state->z_texture.op == 2u ? GX_SHADER_Z_TEXTURE_REPLACE : 0u;
+   bits |= state->dst_alpha.enable ? GX_SHADER_FIXED_ALPHA : 0u;
+   return bits;
 }
 
 bool
@@ -92,14 +122,18 @@ gx_shader_id_from_state(const gx_draw_state *state, gx_shader_id *out)
    p[4] = state->alpha.comp0;
    p[5] = state->alpha.comp1;
    p[6] = state->alpha.logic;
-   p[7] = state->dst_alpha.enable ? GX_SHADER_FIXED_ALPHA : 0;
+   p[7] = effects(state);
+   if (state->z_texture.op != 0 && state->z_texture.depth) {
+      p[6] |= GX_SHADER_WRITES_DEPTH;
+   }
    p += 8;
 
    uint8_t slots[GX_TEXMAPS];
    gx_shader_texmap_slots(state, slots);
+   const unsigned depth_stage = z_texture_stage(state, stages);
    for (unsigned i = 0; i < stages; i++, p += 32) {
       const gx_tev_stage *stage = &state->stages[i];
-      const bool texture = stage_reads_texture(stage);
+      const bool texture = stage_reads_texture(stage, i == depth_stage);
       const bool raster = color_reads(&stage->color, GX_CC_RASC) ||
                           color_reads(&stage->color, GX_CC_RASA) ||
                           color_reads(&stage->alpha, GX_CA_RASA);

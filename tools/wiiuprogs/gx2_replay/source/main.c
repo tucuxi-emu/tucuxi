@@ -23,7 +23,7 @@
  *   header   magic 'GXP1', version 7, draw count, vertex count, flags,
  *            state count, texture coordinates per vertex  (28 bytes)
  *   draws    primitive, first vertex, vertex count, state   (16 bytes each)
- *   states   one draw state record each                    (728 bytes each)
+ *   states   one draw state record each                    (780 bytes each)
  *   vertices clip x, y, z, w as floats, RGBA8, then s, t, q floats for
  *            each texture coordinate          (20 + 12 * coordinates each)
  *
@@ -34,7 +34,7 @@
 #define GX_PACKET_VERSION 7u
 #define GX_PACKET_HEADER_SIZE 28u
 #define GX_PACKET_DRAW_SIZE 16u
-#define GX_PACKET_STATE_SIZE 728u
+#define GX_PACKET_STATE_SIZE 780u
 #define GX_PACKET_VERTEX_SIZE 24u
 #define GX_PACKET_TEXCOORD_SIZE 12u
 #define GX_PACKET_MAX_TEXCOORDS 8u

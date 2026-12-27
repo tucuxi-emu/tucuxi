@@ -36,11 +36,11 @@ formats, which are drawn with 8 bits (feature 15).
 | 9 | Indirect textures (water, heat haze) | Missing | Ignored | - |
 | | **Pixels** | | | |
 | 10 | Scissor box and offset | Done | Cut off and moved; as feature 5 | 240p Test Suite, Wii-Tac-Toe |
-| 11 | Logic operations | Missing | Drawn without blending | - |
-| 12 | Fog | Missing | Ignored | - |
-| 13 | Depth from a texture (Z textures) | Missing | Ignored | Neverball |
-| 14 | Fixed destination alpha | Missing | Ignored | - |
-| 15 | Framebuffer formats without alpha, or with less colour | Missing | Always 8 bits each of red, green, blue and alpha | - |
+| 11 | Logic operations | Written | Drawn; `gx_pixel` tests them, not checked on a Wii U yet | - |
+| 12 | Fog | Written | Drawn, with range adjustment; as feature 11 | - |
+| 13 | Depth from a texture (Z textures) | Written | Used for the depth test and fog; as feature 11. Not known: the byte order of 16-bit ones | Neverball |
+| 14 | Fixed destination alpha | Written | Stored, with a second pass where the colour is blended by alpha; as feature 11 | - |
+| 15 | Framebuffer formats without alpha, or with less colour | Written | Without alpha it reads as 1; as feature 11. Colours keep 8 bits on purpose | - |
 | | **Copies of the picture** | | | |
 | 16 | Half-size copies | Done | Made; `gx_copies` showed the expected picture (2026-12-26) | ASCII Odyssey |
 | 17 | Greyscale (intensity) copies | Done | As feature 16 | - |
@@ -59,7 +59,7 @@ formats, which are drawn with 8 bits (feature 15).
 3. **Scissor** (10): done. **Mipmaps** (6, with 7): done.
 4. **Copies** (16, 17, 18): done. The
    [texture slow spots](performance.md#textures) next to them are still open.
-5. **Pixel shader features** (9, 11, 12, 13, 14, 15). No listed program was
+5. **Pixel shader features**: 11 to 15 are written, 9 is missing. No listed program was
    seen to use most of them, but retail games do.
 
 `dropped_draws` in `vm_test.txt` counts the shapes lost, for example because a

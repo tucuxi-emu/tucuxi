@@ -57,7 +57,7 @@
 /** Serialized bytes per draw. */
 #define GX_PACKET_DRAW_SIZE 16u
 /** Serialized bytes per draw state. */
-#define GX_PACKET_STATE_SIZE 728u
+#define GX_PACKET_STATE_SIZE 780u
 /** Serialized bytes per vertex before its texture coordinates. */
 #define GX_PACKET_VERTEX_SIZE 24u
 /** Serialized bytes per texture coordinate of a vertex (s, t, q). */
@@ -121,6 +121,8 @@ typedef struct gx_draw_state
    gx_scissor scissor;     /**< The scissor offset is in the vertices already. */
    gx_sizes sizes;
    gx_dst_alpha dst_alpha;
+   gx_fog fog;
+   gx_z_texture z_texture;
 } gx_draw_state;
 
 /** One GX primitive. */
@@ -368,7 +370,8 @@ gx_frame_builder_decode_texture(const gx_frame_builder *builder, const gx_textur
  * colour update, alpha update, subtract, source, destination, logic); depth
  * (test, func, update, zero); alpha test (ref0, ref1, comp0, comp1, logic,
  * three zeros); scissor box (x, y, width, height, each u16); line and point
- * size and two zeros.
+ * size; fixed alpha (on, value); the 11 fog registers from BP 0xE8, u32 each;
+ * depth texture (operation, type, depth and a zero, bias u32).
  *
  * @return true on success, false for invalid arguments or too small a buffer.
  */
