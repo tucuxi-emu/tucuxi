@@ -847,6 +847,24 @@ general_loop(gx_frame_builder *builder, const gx_primitive_command *command,
    return true;
 }
 
+/* Whether a triangle or quad has all its corners in one place. GX draws
+ * nothing then, but its texture would still have to be found. Only the draws of
+ * one shape are looked at: that is how text is drawn. */
+static bool
+has_no_size(const gx_frame *frame, uint32_t first, const gx_primitive_command *command)
+{
+   if (command->primitive > GX_PRIMITIVE_TRIANGLE_FAN || command->count > 4u) {
+      return false;
+   }
+   const gx_frame_vertex *corner = &frame->vertices[first];
+   for (uint32_t i = 1; i < command->count; i++) {
+      if (memcmp(corner[i].position, corner[0].position, sizeof(corner[0].position)) != 0) {
+         return false;
+      }
+   }
+   return true;
+}
+
 void
 gx_frame_builder_on_primitive(void *user,
                               const gx_primitive_command *command,
@@ -904,6 +922,13 @@ gx_frame_builder_on_primitive(void *user,
       frame->vertex_count = first;
       frame->texcoord_count = texcoord_first;
       frame->dropped_draws++;
+      return;
+   }
+
+   /* The first shape stays all the same: a frame without a draw is not shown. */
+   if (frame->draw_count != 0u && flags == 0u && has_no_size(frame, first, command)) {
+      frame->vertex_count = first;
+      frame->texcoord_count = texcoord_first;
       return;
    }
 

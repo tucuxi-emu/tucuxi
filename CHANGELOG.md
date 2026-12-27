@@ -85,6 +85,8 @@ semantic versioning.
 - Drawing many textured or coloured vertices is faster: common formats take a
   direct path.
 - A finished frame is handed to the screen without copying it.
+- Shapes without a size are left out. FCE Ultra RX draws each space as one, with a
+  texture that looked 4 MB large.
 
 ## [0.4.1] - 2026-12-26 (preview)
 

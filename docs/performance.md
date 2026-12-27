@@ -59,6 +59,9 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
       is waiting for memory: 65 ms a frame on a Wii U, where reading ahead did
       not help as it did on a computer. Do not read it at all: hash only what
       the guest flushed from its cache (`dcbf`, `dcbst`) or a device wrote.
+- [x] **A quad without a size** still had its texture read: FCE Ultra RX draws a
+      space with a 0 x 0 texture, which the registers describe as 1024 x 1024
+      (4 MB). Such shapes are left out (`has_no_size()`).
 - [ ] A changed image is decoded by a loop per format. Upload simple formats as
       they are instead.
 
