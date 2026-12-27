@@ -45,4 +45,5 @@ Expected: `halt: sc` after about 990,000 instructions, `gx copies=4 dropped=0` a
 ## On a Wii U
 
 Copy the `.dol` to `sd:/wiiu/vm/test.dol` and open Tucuxi VM itself, not the menu,
-so that the picture stays.
+so that the picture stays. It matched on 2026-12-26
+([picture](../../../docs/hardware-testing.md)).

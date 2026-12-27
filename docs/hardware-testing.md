@@ -167,6 +167,17 @@ from Tucuxi VM itself.
 *On a retail Wii U, 2026-12-26: as expected, every colour equal in the screenshot,
 with `halt=sc`, `efb_copies=15` and `efb_failed=0`.*
 
+### `gx_pixel`: logic operations, fog, depth from a texture, alpha
+
+Each effect is above the same picture drawn from plain colours, so the upper and
+lower half of all 38 must look the same. Run it as `test.dol` from Tucuxi VM itself.
+[Its README](../tools/wiiprogs/gx_pixel/README.md) says what each one is.
+
+![Five rows of small coloured pictures, each drawn twice](images/wiiu-gx-pixel.jpg)
+
+*On a retail Wii U, 2026-12-26: as expected, with `halt=sc` and `efb_copies=3`. 36
+are equal in the screenshot; the two with a gradient differ by at most 5 of 255.*
+
 ## Reporting
 
 Open a **Hardware test report** issue and include:
