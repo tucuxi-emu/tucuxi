@@ -42,6 +42,7 @@ enum {
    GX_BP_TEV_ORDER0 = 0x28,   /**< 0x28-0x2F: two stages each. */
    GX_BP_Z_MODE = 0x40,
    GX_BP_BLEND_MODE = 0x41,
+   GX_BP_DST_ALPHA = 0x42,    /**< Fixed destination alpha: value, bits 0-7; on, bit 8. */
    GX_BP_PE_CONTROL = 0x43,   /**< EFB pixel format (bits 0-2), early depth. */
    GX_BP_EFB_TOP_LEFT = 0x49, /**< Copy source x/y, 10 bits each. */
    GX_BP_EFB_SIZE = 0x4A,     /**< Copy source width-1/height-1, 10 bits each. */
@@ -194,6 +195,13 @@ typedef struct gx_blend_mode
    uint8_t logic;       /**< GX_LO_* operation. */
 } gx_blend_mode;
 
+/** The alpha stored instead of a pixel's own (BP 0x42, GX_SetDstAlpha). */
+typedef struct gx_dst_alpha
+{
+   bool enable;
+   uint8_t value;       /**< 0 unless enabled. */
+} gx_dst_alpha;
+
 /** The EFB, which the scissor box is limited to. */
 #define GX_BP_EFB_WIDTH 640
 #define GX_BP_EFB_HEIGHT 528
@@ -253,6 +261,20 @@ gx_bp_reset(gx_bp_state *state);
  */
 bool
 gx_bp_load(gx_bp_state *state, uint8_t address, uint32_t value);
+
+/** Whether the EFB has an alpha channel (BP 0x43): only RGBA6_Z24 has. */
+bool
+gx_bp_efb_has_alpha(const gx_bp_state *state);
+
+/**
+ * Decode how pixels are mixed into the EFB as it is set up: gx_bp_blend_mode()
+ * and the fixed alpha. Without an alpha channel nothing is stored there and
+ * blending finds 1 in it.
+ *
+ * @return false for NULL arguments.
+ */
+bool
+gx_bp_pixel_output(const gx_bp_state *state, gx_blend_mode *blend, gx_dst_alpha *dst_alpha);
 
 /** Decode GEN_MODE. @return false for NULL arguments. */
 bool

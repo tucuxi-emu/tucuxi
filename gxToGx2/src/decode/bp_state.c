@@ -348,6 +348,36 @@ gx_bp_sizes(const gx_bp_state *state, gx_sizes *out)
 }
 
 bool
+gx_bp_efb_has_alpha(const gx_bp_state *state)
+{
+   return field(state->regs[GX_BP_PE_CONTROL], 0, 3) == 1u;
+}
+
+/* A blend factor for an EFB whose alpha is always 1. */
+static uint8_t
+opaque_factor(uint8_t factor)
+{
+   return factor == 6u ? 1u /* GX_BL_DSTALPHA */ : factor == 7u ? 0u /* INVDSTALPHA */ : factor;
+}
+
+bool
+gx_bp_pixel_output(const gx_bp_state *state, gx_blend_mode *blend, gx_dst_alpha *dst_alpha)
+{
+   if (!dst_alpha || !gx_bp_blend_mode(state, blend)) {
+      return false;
+   }
+   if (!gx_bp_efb_has_alpha(state)) {
+      blend->alpha_update = false;
+      blend->source = opaque_factor(blend->source);
+      blend->destination = opaque_factor(blend->destination);
+   }
+   const uint32_t value = state->regs[GX_BP_DST_ALPHA];
+   dst_alpha->enable = blend->alpha_update && field(value, 8, 1) != 0;
+   dst_alpha->value = dst_alpha->enable ? (uint8_t) field(value, 0, 8) : 0u;
+   return true;
+}
+
+bool
 gx_bp_z_mode(const gx_bp_state *state, gx_z_mode *out)
 {
    if (!state || !out) {

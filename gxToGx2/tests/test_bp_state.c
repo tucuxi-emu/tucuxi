@@ -354,3 +354,22 @@ GX_TEST(bp_texture_lod_bias_and_anisotropy)
    gx_bp_load(&bp, GX_BP_TEX_MODE0, 127u << 9);
    GX_CHECK(gx_bp_texture_map(&bp, 0, &map) && map.lod_bias == 127 && map.anisotropy == 0u);
 }
+
+GX_TEST(bp_efb_without_alpha_stores_none_and_blends_with_one)
+{
+   gx_bp_state bp;
+   gx_blend_mode blend;
+   gx_dst_alpha alpha;
+   gx_bp_reset(&bp);
+   /* Blend on, colour and alpha written, INVDSTALPHA and DSTALPHA. */
+   gx_bp_load(&bp, GX_BP_BLEND_MODE, 1u | 1u << 3 | 1u << 4 | 6u << 5 | 7u << 8);
+   gx_bp_load(&bp, GX_BP_DST_ALPHA, 1u << 8 | 0x5Au);
+   gx_bp_load(&bp, GX_BP_PE_CONTROL, 1); /* RGBA6_Z24 */
+   GX_CHECK(gx_bp_pixel_output(&bp, &blend, &alpha));
+   GX_CHECK(blend.alpha_update && blend.source == 7u && blend.destination == 6u);
+   GX_CHECK(alpha.enable && alpha.value == 0x5Au);
+   gx_bp_load(&bp, GX_BP_PE_CONTROL, 0); /* RGB8_Z24 */
+   GX_CHECK(gx_bp_pixel_output(&bp, &blend, &alpha));
+   GX_CHECK(!blend.alpha_update && blend.source == 0u && blend.destination == 1u);
+   GX_CHECK(!alpha.enable && alpha.value == 0u);
+}

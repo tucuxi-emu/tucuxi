@@ -23,9 +23,9 @@
  * The two colours are XF's colour channels, already lit (gx/lighting.h). Not
  * yet covered: emboss and colour texgens (#GX_FRAME_FLAG_TEXGEN_UNSUPPORTED).
  *
- * The serialized form (packet version 6) is big-endian:
+ * The serialized form (packet version 7) is big-endian:
  *
- *     header   magic 'GXP1', version 6, draw count, vertex count, flags,
+ *     header   magic 'GXP1', version 7, draw count, vertex count, flags,
  *              state count, texture coordinates per vertex  (28 bytes)
  *     draws    primitive, first vertex, vertex count, state   (16 bytes each)
  *     states   one gx_draw_state record each        (GX_PACKET_STATE_SIZE)
@@ -51,7 +51,7 @@
 /** Serialized magic, big-endian ('GXP1'). */
 #define GX_PACKET_MAGIC 0x47585031u
 /** Serialized format version. */
-#define GX_PACKET_VERSION 6u
+#define GX_PACKET_VERSION 7u
 /** Serialized header size in bytes. */
 #define GX_PACKET_HEADER_SIZE 28u
 /** Serialized bytes per draw. */
@@ -120,6 +120,7 @@ typedef struct gx_draw_state
    gx_alpha_compare alpha;
    gx_scissor scissor;     /**< The scissor offset is in the vertices already. */
    gx_sizes sizes;
+   gx_dst_alpha dst_alpha;
 } gx_draw_state;
 
 /** One GX primitive. */

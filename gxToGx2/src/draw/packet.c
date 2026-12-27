@@ -440,7 +440,7 @@ gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out)
    for (unsigned table = 0; table < GX_TEV_SWAP_TABLES; table++) {
       gx_bp_swap_table(&builder->bp, table, out->swap_tables[table]);
    }
-   gx_bp_blend_mode(&builder->bp, &out->blend);
+   gx_bp_pixel_output(&builder->bp, &out->blend, &out->dst_alpha);
    gx_bp_z_mode(&builder->bp, &out->depth);
    gx_bp_alpha_compare(&builder->bp, &out->alpha);
    gx_bp_scissor(&builder->bp, &out->scissor);
@@ -561,6 +561,8 @@ encode_state(const gx_draw_state *state, uint8_t record[GX_PACKET_STATE_SIZE])
    write_be16(p + 6, state->scissor.height);
    p[8] = state->sizes.line;
    p[9] = state->sizes.point;
+   p[10] = state->dst_alpha.enable;
+   p[11] = state->dst_alpha.value;
 }
 
 /* Decode a record, rejecting values no builder produces. */
@@ -660,6 +662,8 @@ decode_state(const uint8_t record[GX_PACKET_STATE_SIZE], gx_draw_state *state)
    state->scissor.height = read_be16(p + 6);
    state->sizes.line = p[8];
    state->sizes.point = p[9];
+   state->dst_alpha.enable = p[10] != 0;
+   state->dst_alpha.value = p[11];
    return state->scissor.x + state->scissor.width <= GX_BP_EFB_WIDTH &&
           state->scissor.y + state->scissor.height <= GX_BP_EFB_HEIGHT;
 }

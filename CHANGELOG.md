@@ -29,6 +29,8 @@ semantic versioning.
   depth, which many effects are made with (features 16 to 18 of the
   [graphics list](docs/graphics.md)). `gx_copies` tests them.
 - A frame can make 24 copies of the picture instead of 8.
+- Logic operations, a fixed destination alpha, and framebuffer formats without
+  alpha (features 11, 14 and 15 of the [graphics list](docs/graphics.md)).
 
 ### Fixed
 
@@ -43,6 +45,8 @@ semantic versioning.
   kept, and one that does not fit no longer empties the place of another.
 - Textures drawn smaller than they are look smooth where the program asks for
   it; the filter bits were read in the wrong order, so they looked blocky.
+- Shapes that asked for both blending and a logic operation were drawn without
+  blending.
 
 ### Changed
 

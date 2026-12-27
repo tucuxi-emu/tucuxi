@@ -20,7 +20,7 @@
  * the gxToGx2 library. The wire format
  * (packet version 3) is kept in sync with gxToGx2/include/gx/draw.h:
  *
- *   header   magic 'GXP1', version 6, draw count, vertex count, flags,
+ *   header   magic 'GXP1', version 7, draw count, vertex count, flags,
  *            state count, texture coordinates per vertex  (28 bytes)
  *   draws    primitive, first vertex, vertex count, state   (16 bytes each)
  *   states   one draw state record each                    (728 bytes each)
@@ -31,7 +31,7 @@
  * and the texture coordinates.
  */
 #define GX_PACKET_MAGIC 0x47585031u
-#define GX_PACKET_VERSION 6u
+#define GX_PACKET_VERSION 7u
 #define GX_PACKET_HEADER_SIZE 28u
 #define GX_PACKET_DRAW_SIZE 16u
 #define GX_PACKET_STATE_SIZE 728u

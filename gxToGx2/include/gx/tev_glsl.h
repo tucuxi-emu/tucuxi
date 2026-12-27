@@ -64,7 +64,7 @@ typedef struct gx_tev_uniforms
 {
    int32_t registers[GX_TEV_REGISTERS][4]; /**< PREV, C0, C1, C2 (RGBA, 11-bit signed). */
    int32_t konst[GX_TEV_REGISTERS][4];     /**< K0-K3 (RGBA, 0-255). */
-   int32_t alpha_ref[4];                   /**< ref0, ref1, 0, 0. */
+   int32_t alpha_ref[4];                   /**< ref0, ref1, the fixed alpha, 0. */
 } gx_tev_uniforms;
 
 /**

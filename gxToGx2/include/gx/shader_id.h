@@ -43,6 +43,9 @@
 /** Key bytes: an 8-byte header and 32 bytes per TEV stage. */
 #define GX_SHADER_KEY_SIZE (8u + 32u * GX_TEV_STAGES)
 
+/** Bits of the header's last byte. */
+#define GX_SHADER_FIXED_ALPHA 0x80u /**< The alpha is the fixed one (gx_dst_alpha). */
+
 /** Colour combiner inputs (libogc GX_CC_*) the normalization looks for. */
 enum {
    GX_CC_TEXC = 8,
@@ -70,7 +73,7 @@ typedef struct gx_shader_id
  * Derive the shader ID of a draw state.
  *
  * Key layout: version, TEV stages, texture coordinates, colour channels,
- * alpha test comp0, comp1, logic, zero; then 16 stages of: colour combiner
+ * alpha test comp0, comp1, logic, GX_SHADER_* bits; then 16 stages of: colour combiner
  * a, b, c, d, bias, subtract, clamp, scale, dest (9 bytes); the alpha
  * combiner likewise (9); sampler slot, texture coordinate, texture enabled,
  * channel, konst colour, konst alpha (6); raster swap R, G, B, A sources

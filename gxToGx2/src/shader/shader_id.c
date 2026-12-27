@@ -92,6 +92,7 @@ gx_shader_id_from_state(const gx_draw_state *state, gx_shader_id *out)
    p[4] = state->alpha.comp0;
    p[5] = state->alpha.comp1;
    p[6] = state->alpha.logic;
+   p[7] = state->dst_alpha.enable ? GX_SHADER_FIXED_ALPHA : 0;
    p += 8;
 
    uint8_t slots[GX_TEXMAPS];

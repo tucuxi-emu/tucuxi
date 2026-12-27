@@ -23,6 +23,7 @@ enum {
    KEY_COMP0 = 4,
    KEY_COMP1 = 5,
    KEY_LOGIC = 6,
+   KEY_EFFECTS = 7,
    KEY_STAGE0 = 8,
    STAGE_SIZE = 32,
    ST_COLOR = 0,  /* a, b, c, d, bias, subtract, clamp, scale, dest */
@@ -331,6 +332,9 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
            "   if (prev.a == 1) {\n"
            "      prev.a = 0;\n"
            "   }\n");
+   if (id->key[KEY_EFFECTS] & GX_SHADER_FIXED_ALPHA) {
+      put(&t, "   prev.a = tev_alpha_ref.z;\n");
+   }
    put(&t, "   frag_color = vec4(prev) / 255.0;\n"
            "}\n");
 
@@ -397,6 +401,7 @@ gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out)
    }
    out->alpha_ref[0] = state->alpha.ref0;
    out->alpha_ref[1] = state->alpha.ref1;
+   out->alpha_ref[2] = state->dst_alpha.value;
 }
 
 void
