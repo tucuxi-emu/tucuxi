@@ -63,6 +63,8 @@ semantic versioning.
   music changed the ball's rotation.
 - Programs start much sooner on a Wii U when the Wii's SD card holds many files:
   the VM no longer looks up every file by its path (22 seconds for 2,800 files).
+- Closing the VM with HOME while it is still starting no longer starts the shader
+  compiler first, which could hang the console.
 
 ### Changed
 

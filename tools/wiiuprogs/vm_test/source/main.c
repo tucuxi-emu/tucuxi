@@ -738,6 +738,15 @@ run_with_graphics(vm_machine *machine, bool loaded)
    static vm_display display;
    static vm_runner runner;
    static graphics_run run;
+   /* Asked to leave while the card was being read (HOME during the black
+    * screen)? Go now: closing while the shader compiler starts can hang. */
+   for (unsigned i = 0; i < 3; i++) {
+      if (!WHBProcIsRunning()) {
+         WHBLogPrint("vm_test: exit: asked to leave before the guest started");
+         return;
+      }
+      OSSleepTicks(OSMillisecondsToTicks(16));
+   }
    if (!vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh")) {
       WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
    }
