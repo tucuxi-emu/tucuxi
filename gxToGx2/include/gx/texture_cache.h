@@ -14,7 +14,8 @@
  * palette. It does not see the guest write new texels to an address it
  * holds. A guest that does so invalidates TMEM before it draws with them, so
  * the frame's build compares the texels of an image with those it decoded
- * the first time it is sampled after an invalidate. The frame builder is
+ * the first time it is sampled after an invalidate, unless the builder knows
+ * that nothing wrote to them (gx_frame_builder_set_writes()). The builder is
  * told when a TLUT load changed a palette, which invalidates every image that
  * reads it.
  *
@@ -39,13 +40,19 @@
 /** No entry, as a cache index. */
 #define GX_TEXTURE_CACHE_NONE 0xFFFFu
 
+/** Checks in a row that an image passes because nobody noted a write to it. The
+ *  next one reads its texels all the same, in case a write went unnoticed. */
+#define GX_TEXTURE_TRUSTED_CHECKS 15u
+
 /** One cached image. */
 typedef struct gx_texture_cache_entry
 {
    gx_texture_image_key key;
    uint32_t stamp;      /**< Last use (a generation counter). */
    uint32_t contents;   /**< Digest of the texels it was decoded from. */
-   uint32_t checked;    /**< The builder's invalidates when they were last compared. */
+   uint32_t checked;    /**< The builder's invalidates when they were last checked. */
+   uint32_t epoch;      /**< The epoch of guest memory when its texels were read. */
+   uint32_t trusted;    /**< Checks passed since without reading them. */
    bool used;           /**< false: the slot is free. */
 } gx_texture_cache_entry;
 
@@ -74,6 +81,7 @@ typedef struct gx_texture_cache
    uint32_t misses;     /**< Lookups that did not. */
    uint32_t evictions;  /**< Entries replaced for room. */
    uint32_t invalidated; /**< Entries dropped as stale. */
+   uint32_t compared;   /**< Times the texels of an image it holds were read. */
 } gx_texture_cache;
 
 /** Reset the cache to empty and its counters to zero. */
@@ -105,10 +113,22 @@ gx_texture_cache_lookup(gx_texture_cache *cache, const gx_texture_image_key *key
 bool
 gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, uint32_t *out);
 
-/** Record the texels a slot's image has, and when they were looked at. */
+/**
+ * Record the texels a slot's image has, and when they were read.
+ *
+ * @param cache    The cache.
+ * @param slot     The image's slot.
+ * @param contents Digest of the texels.
+ * @param checked  The builder's invalidates.
+ * @param epoch    The epoch of guest memory that ended before they were read.
+ */
 void
 gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
-                              uint32_t checked);
+                              uint32_t checked, uint32_t epoch);
+
+/** Record that a slot's image passed a check without its texels being read. */
+void
+gx_texture_cache_trust(gx_texture_cache *cache, uint32_t slot, uint32_t checked);
 
 /** The record for a slot, or NULL: for the renderer to compare images. */
 const gx_texture_cache_entry *

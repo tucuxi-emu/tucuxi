@@ -41,12 +41,12 @@ description and controls.
 | Wii Static | 1.0.0 | Very many small draws | not found | Usable (0.4.0-dev): correct picture, at 34% of full speed (21 frames per second) |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Usable (0.4.0-dev): plays well |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | Usable (0.4.0-dev): plays and saves; 70% of full speed on average, and it dropped some sound |
-| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.4.0-dev): plays with music, at 72% of full speed |
-| GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | Usable (0.4.0-dev): at 61% of full speed |
+| Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.5.0-dev): plays with music, at 55% of full speed on average; slows down as the field fills |
+| GRRLIB Examples Collection | 0.1.2 | 19 small 2D and 3D cases of a common library | [GRRLIB, MIT](https://github.com/GRRLIB/GRRLIB) | Usable (0.5.0-dev): at 37-77% of full speed, depending on the example |
 | 240p Test Suite | 1.20 | Video modes, scaling, patterns with known results | [public](https://github.com/ArtemioUrbina/240pTestSuite) | Usable (0.4.0-dev): correct picture, at 71% of full speed; some parts are slow |
 | **Sound and complete 2D games** | | | | |
-| ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.4.0-dev): plays with music, at 54% of full speed |
-| Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.4.0-dev): plays with sound, at 57% of full speed (30 frames per second) |
+| ASCII Odyssey | 1.1.0 | Generated music, text graphics | [GPL-3.0](https://github.com/cmyksoda/ASCII-Odyssey) | Usable (0.5.0-dev): plays with music, at 63% of full speed |
+| Terri-Fried | 1.0 | Pointer or buttons, sound effects | [no licence given](https://github.com/PolyMarsDev/Terri-Fried) | Usable (0.5.0-dev): plays with sound, at 70% of full speed (42 frames per second) |
 | OpenHCL | 2023.09.08 | A full game with data files and saves | [GPL-3.0](https://github.com/JeffRuLz/OpenHCL) | Usable (0.4.0-dev): plays very well with sound, at 93% of full speed |
 | SuperTux Wii | 0.1.4-wii-d.08 | A larger port, many data files, music | [GPL-3.0](https://github.com/DeltaResero/SuperTux-Wii) | Usable (0.5.0-dev): two levels played, correct picture, 92% of full speed on average; loads for 10 to 20 seconds |
 | **3D** | | | | |

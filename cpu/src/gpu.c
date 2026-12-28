@@ -53,6 +53,21 @@ read_guest(void *user, uint32_t address, uint32_t size)
    return guest_span(gpu->memory, address, size);
 }
 
+/* For the builder: which texels may have changed. */
+static uint32_t
+next_epoch(void *user)
+{
+   const wii_gpu *gpu = user;
+   return wii_mem_next_epoch(gpu->memory);
+}
+
+static bool
+written_since(void *user, uint32_t address, uint32_t size, uint32_t epoch)
+{
+   const wii_gpu *gpu = user;
+   return wii_mem_written_since(gpu->memory, address, size, epoch);
+}
+
 static void
 count(uint32_t *counter)
 {
@@ -348,6 +363,7 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
       return false;
    }
    gx_frame_builder_set_memory(&gpu->builder, read_guest, gpu);
+   gx_frame_builder_set_writes(&gpu->builder, next_epoch, written_since);
    gx_frame_builder_set_tmem(&gpu->builder, gpu->tmem);
    return true;
 }

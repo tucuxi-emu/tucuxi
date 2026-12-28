@@ -42,6 +42,10 @@ extern "C" {
 #define WII_MEM2_SIZE        (64u * 1024u * 1024u)
 /** @brief Guest base of the uncached MEM2 alias. */
 #define WII_MEM2_UNC_BASE    0xD0000000u
+/** @brief Pages in which writes are noted: 4 KiB, a few small textures. */
+#define WII_MEM_PAGE_SHIFT   12u
+/** @brief Number of those pages in MEM1 and MEM2. */
+#define WII_MEM_PAGES        ((WII_MEM1_SIZE + WII_MEM2_SIZE) >> WII_MEM_PAGE_SHIFT)
 /** @brief Address of Broadway's locked cache while HID2[LCE] is set. */
 #define WII_LOCKED_CACHE_BASE 0xE0000000u
 /** @brief Size of the locked cache: half the 32 KB L1 data cache. */
@@ -116,7 +120,70 @@ struct wii_memory
    /** Locked cache contents. It belongs to the CPU, but every guest access
     *  (interpreted or recompiled) reaches memory through this map. */
    uint8_t locked_cache[WII_LOCKED_CACHE_SIZE];
+   /** The epoch now (wii_mem_next_epoch()). */
+   uint32_t epoch;
+   /** For each page of MEM1 and then MEM2, the epoch of its last noted write. */
+   uint32_t written[WII_MEM_PAGES];
 };
+
+/**
+ * @brief The entry of ::wii_memory::written for an address of RAM.
+ *
+ * @return The page, or #WII_MEM_PAGES for an address outside MEM1 and MEM2.
+ */
+static inline uint32_t
+wii_mem_page(uint32_t address)
+{
+   /* The cached, uncached and physical addresses differ in the top two bits. */
+   const uint32_t physical = address & 0x3FFFFFFFu;
+   if (physical < WII_MEM1_SIZE) {
+      return physical >> WII_MEM_PAGE_SHIFT;
+   }
+   const uint32_t offset = physical - (WII_MEM2_BASE & 0x3FFFFFFFu);
+   return offset < WII_MEM2_SIZE ? (WII_MEM1_SIZE + offset) >> WII_MEM_PAGE_SHIFT
+                                 : WII_MEM_PAGES;
+}
+
+/**
+ * @brief Note that a range of RAM has new contents.
+ *
+ * Called for what the guest flushes from its cache (`dcbf`, `dcbst`), which it
+ * must do before GX can see it, and for what devices write. A plain store is
+ * not noted: that would slow every store down. So a page without a note is
+ * very likely, but not certainly, unchanged.
+ *
+ * @param memory  Guest address space.
+ * @param address Start of the range, at any alias.
+ * @param size    Bytes; the range must not cross from one bank to another.
+ */
+static inline void
+wii_mem_note_write(wii_memory *memory, uint32_t address, uint32_t size)
+{
+   const uint32_t last = size ? wii_mem_page(address + size - 1u) : WII_MEM_PAGES;
+   if (last == WII_MEM_PAGES) {
+      return;
+   }
+   for (uint32_t page = wii_mem_page(address); page <= last; page++) {
+      memory->written[page] = memory->epoch;
+   }
+}
+
+/**
+ * @brief End the current epoch.
+ *
+ * @return Its number: writes noted from now on are after it.
+ */
+uint32_t
+wii_mem_next_epoch(wii_memory *memory);
+
+/**
+ * @brief Whether a write to a range was noted after an epoch.
+ *
+ * @return true also when the range is not all in MEM1 or all in MEM2: nothing
+ *         is known about it then.
+ */
+bool
+wii_mem_written_since(const wii_memory *memory, uint32_t address, uint32_t size, uint32_t epoch);
 
 /**
  * @brief Host address of guest RAM, for the addresses programs use.

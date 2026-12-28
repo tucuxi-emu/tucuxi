@@ -97,7 +97,9 @@ parse_number(const char *text, uint64_t maximum, uint64_t *result)
 #ifdef WII_HAVE_GXTOGX2
 /*
  * WII_GX_TEXTURES=1: find and decode the textures of every completed frame as
- * vm_display does on a Wii U, and count what that takes.
+ * vm_display does on a Wii U, and count what that takes. WII_GX_TEXTURES=full
+ * reads every texture after each invalidate, noted writes or not: a program that
+ * then decodes more of them writes texels that nobody notes.
  */
 typedef struct texture_stats
 {
@@ -107,6 +109,7 @@ typedef struct texture_stats
    uint32_t most;      /* Images in the frame that has the most. */
    uint64_t images;
    uint64_t decoded;
+   uint64_t compared;  /* Read to see whether they changed. */
    uint64_t bytes;     /* Decoded, as RGBA8. */
    uint64_t failed;
    uint64_t dropped;
@@ -137,6 +140,7 @@ count_textures(const wii_gpu *gpu)
    struct timespec end;
    clock_gettime(CLOCK_MONOTONIC, &start);
    gx_frame_textures_build_cached(&textures, frame, &gpu->builder, pool, sizeof(pool), &cache);
+   s_textures.compared = cache.compared;
    clock_gettime(CLOCK_MONOTONIC, &end);
    s_textures.ns += (uint64_t) ((end.tv_sec - start.tv_sec) * 1000000000ll + end.tv_nsec -
                                 start.tv_nsec);
@@ -891,7 +895,11 @@ main(int argc, char **argv)
    wii_gpu_init(&gpu, &memory, &irq, gx_capture_bytes, sizeof(gx_capture_bytes), gx_frames);
    wii_ios_attach_broadway(&ios, wii_gpu_mmio, &gpu);
    wii_gpu_attach_pipe(&gpu);
-   s_textures.enabled = getenv("WII_GX_TEXTURES") != NULL;
+   const char *texture_mode = getenv("WII_GX_TEXTURES");
+   s_textures.enabled = texture_mode != NULL;
+   if (texture_mode && strcmp(texture_mode, "full") == 0) {
+      gx_frame_builder_set_writes(&gpu.builder, NULL, NULL);
+   }
 #endif
 
    wii_image_info info;
@@ -1293,10 +1301,11 @@ main(int argc, char **argv)
              gx_efb_copy_is_depth(copy), !copy->to_xfb && gx_efb_copy_supported(copy));
    }
    if (s_textures.enabled) {
-      printf("gx textures frames=%u images=%llu most=%u decoded=%llu kb=%llu failed=%llu "
-             "dropped=%llu ms=%llu\n",
+      printf("gx textures frames=%u images=%llu most=%u decoded=%llu compared=%llu kb=%llu "
+             "failed=%llu dropped=%llu ms=%llu\n",
              s_textures.frames, (unsigned long long) s_textures.images, s_textures.most,
              (unsigned long long) s_textures.decoded,
+             (unsigned long long) s_textures.compared,
              (unsigned long long) (s_textures.bytes / 1024u),
              (unsigned long long) s_textures.failed, (unsigned long long) s_textures.dropped,
              (unsigned long long) (s_textures.ns / 1000000u));

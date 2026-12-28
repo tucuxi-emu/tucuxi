@@ -2860,6 +2860,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
          break;
       case 54:   /* dcbst */
       case 86:   /* dcbf */
+         /* Memory is always up to date here, but GX looks for new texels only
+          * where the guest flushed some. */
+         wii_mem_note_write(cpu->memory, (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb], 1);
+         break;
       case 470:  /* dcbi */
       case 278:  /* dcbt */
       case 246:  /* dcbtst */

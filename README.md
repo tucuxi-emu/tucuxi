@@ -59,9 +59,9 @@ Wii U. Some examples, measured with 0.4.0 or 0.5.0:
 | LibreShop | Downloads and installs apps | |
 | OpenHCL | Plays very well, with sound | 93% |
 | SuperTux Wii | Plays well, with sound | 92% |
-| Tetwiis | Plays, with music | 72% |
+| Tetwiis | Plays, with music | 55% |
 | 240p Test Suite | Correct picture; some parts are slow | 71% |
-| ASCII Odyssey | Plays, with music | 54% |
+| ASCII Odyssey | Plays, with music | 63% |
 | WiiDoom | Plays with a Wii Remote and Nunchuk | 27% |
 | Neverball, ClassiCube | Correct picture, but too slow to play | 2–16% |
 
