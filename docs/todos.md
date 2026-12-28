@@ -125,6 +125,8 @@ natively, except what ADR 0009 lists.
       came, so libogc's handler faulted on its first store, over and over
       (`pc=80000300`). Not seen on the host in four runs of 700 million
       instructions, which got no further than its first screens. Unknown cause.
+- [ ] Hexaswiiper lost 24 shapes in 733 frames (`dropped_draws`, 2026-12-27),
+      probably at the limit of 512 draws a frame (`GX_FRAME_MAX_DRAWS`).
 - [ ] YahtzWii's buttons show parts of other labels (2026-12-27). Likely cause:
       it writes several labels to one texture in a frame, and each texture is
       read once, when the frame is complete.

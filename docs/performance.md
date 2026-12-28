@@ -59,7 +59,9 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
       (`wii_mem_note_write()`), and only images on a noted page are hashed. Plain
       stores are not noted, so each image is still hashed at every 16th check, in
       case a program does not flush. On the host FCE Ultra RX's menu went from
-      1.5 ms to 0.07 ms a frame. Not measured on a Wii U yet.
+      1.5 ms to 0.07 ms a frame. On a Wii U (2026-12-27) the time in this step
+      fell to 2 ms a frame there, 5 in Tetwiis and 8 in Hexaswiiper, and their
+      speeds rose from 12 to 74%, 49 to 55% and 45 to 58%.
       `WII_GX_TEXTURES=full` hashes them all, to compare how many are decoded.
 - [x] **A quad without a size** still had its texture read: FCE Ultra RX draws a
       space with a 0 x 0 texture, which the registers describe as 1024 x 1024
