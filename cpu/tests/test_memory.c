@@ -289,3 +289,38 @@ WII_TEST(memory_unaligned_values_are_big_endian)
 
    test_memory_teardown(&setup);
 }
+
+WII_TEST(memory_knows_which_pages_were_written)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   const uint8_t bytes[2] = { 1, 2 };
+
+   uint32_t epoch = wii_mem_next_epoch(&setup.memory);
+   WII_CHECK(!wii_mem_written_since(&setup.memory, 0x00004000u, 0x3000u, epoch));
+
+   /* A device's bytes over a page boundary mark both pages, through any alias. */
+   WII_CHECK(wii_mem_write_bytes(&setup.memory, 0x80004FFFu, bytes, 2));
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x00004000u, 32u, epoch));
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0xC0005000u, 32u, epoch));
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x00003000u, 0x4000u, epoch));
+   WII_CHECK(!wii_mem_written_since(&setup.memory, 0x00003000u, 0x1000u, epoch));
+   WII_CHECK(!wii_mem_written_since(&setup.memory, 0x00006000u, 0x1000u, epoch));
+
+   /* The next epoch starts clean. */
+   epoch = wii_mem_next_epoch(&setup.memory);
+   WII_CHECK(!wii_mem_written_since(&setup.memory, 0x00004000u, 0x2000u, epoch));
+
+   /* MEM2 has pages of its own. */
+   wii_mem_note_write(&setup.memory, 0x90004000u, 32u);
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x10004000u, 32u, epoch));
+   WII_CHECK(!wii_mem_written_since(&setup.memory, 0x00004000u, 32u, epoch));
+
+   /* Nothing is known about other addresses, nor past the end of a bank. */
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x0D000000u, 32u, epoch));
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x017FFFE0u, 64u, epoch));
+   WII_CHECK(wii_mem_written_since(&setup.memory, 0x13FFFFE0u, 64u, epoch));
+   wii_mem_note_write(&setup.memory, 0x0D000000u, 32u);
+
+   test_memory_teardown(&setup);
+}

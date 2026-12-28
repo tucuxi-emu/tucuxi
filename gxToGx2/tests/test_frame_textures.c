@@ -377,3 +377,87 @@ GX_TEST(frame_textures_decode_the_programs_own_levels)
                                            sizeof(s_pool), &cache));
    GX_CHECK(s_textures.cached == 0u && s_textures.textures[0].decoded);
 }
+
+/* Guest memory that knows which of its bytes were written, and when. */
+static uint32_t s_epoch;
+static uint32_t s_written; /* The epoch of the last known write to the red image. */
+
+static uint32_t
+next_epoch(void *user)
+{
+   (void) user;
+   return s_epoch++;
+}
+
+static bool
+written_since(void *user, uint32_t address, uint32_t size, uint32_t epoch)
+{
+   (void) user;
+   return address <= 0x901Fu && address + size > 0x9000u && s_written > epoch;
+}
+
+static void
+turn_blue(void)
+{
+   s_memory[30] = 0x00;
+   s_memory[31] = 0x1F;
+}
+
+GX_TEST(frame_textures_read_only_written_texels_again)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   s_epoch = 1;
+   s_written = 0;
+   gx_frame_builder_set_writes(&builder, next_epoch, written_since);
+   fill_frame();
+   gx_texture_cache_reset(&cache);
+   GX_CHECK(red_image_is_new(&builder, &cache));
+
+   /* Invalidated, but nothing written: the texels are not looked at. */
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+   GX_CHECK(cache.compared == 0u);
+
+   /* Written with what was there: looked at once, and still the same. */
+   s_written = s_epoch;
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+   GX_CHECK(cache.compared == 1u);
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+   GX_CHECK(cache.compared == 1u);
+
+   /* Written before the invalidate, in an earlier frame: not forgotten. */
+   turn_blue();
+   s_written = s_epoch;
+   GX_CHECK(!red_image_is_new(&builder, &cache));
+   gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+   GX_CHECK(red_image_is_new(&builder, &cache));
+}
+
+GX_TEST(frame_textures_find_a_write_nobody_noted)
+{
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   gx_texture_cache cache;
+
+   setup(&builder, &decoder);
+   s_epoch = 1;
+   s_written = 0;
+   gx_frame_builder_set_writes(&builder, next_epoch, written_since);
+   fill_frame();
+   gx_texture_cache_reset(&cache);
+   GX_CHECK(red_image_is_new(&builder, &cache));
+
+   turn_blue();
+   bool found = false;
+   for (unsigned i = 0; i < GX_TEXTURE_TRUSTED_CHECKS + 1u && !found; i++) {
+      gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+      found = red_image_is_new(&builder, &cache);
+   }
+   GX_CHECK(found);
+}

@@ -164,6 +164,13 @@ typedef struct gx_frame
    float texcoords[GX_FRAME_MAX_TEXCOORD_SETS][3];
 } gx_frame;
 
+/** Ends the current epoch of guest memory writes; returns its number. */
+typedef uint32_t (*gx_memory_epoch)(void *user);
+
+/** Whether guest memory may have been written after an epoch ended. A write may
+ *  go unnoticed, as long as that is rare. */
+typedef bool (*gx_memory_written)(void *user, uint32_t address, uint32_t size, uint32_t epoch);
+
 /** Builder state; pass it as the decoder callbacks' user pointer. */
 typedef struct gx_frame_builder
 {
@@ -173,7 +180,9 @@ typedef struct gx_frame_builder
    gx_frame *frame;          /**< Frame being filled. */
    gx_vertex_status last_error; /**< Why the last dropped draw was dropped. */
    gx_memory_read memory_read; /**< Guest memory for indexed attributes, or NULL. */
-   void *memory_user;        /**< Passed to memory_read. */
+   void *memory_user;        /**< Passed to memory_read and the two below. */
+   gx_memory_epoch memory_epoch; /**< Set with memory_written, or NULL. */
+   gx_memory_written memory_written; /**< Which texels may be new, or NULL. */
    uint8_t *tmem;            /**< Palette half of TMEM (#GX_TMEM_TLUT_SIZE), or NULL. */
    uint32_t tlut_copies;     /**< TLUT loads copied into `tmem`. */
    uint32_t tlut_failures;   /**< TLUT loads that could not be copied. */
@@ -267,6 +276,19 @@ gx_frame_builder_init(gx_frame_builder *builder,
  */
 void
 gx_frame_builder_set_memory(gx_frame_builder *builder, gx_memory_read read, void *user);
+
+/**
+ * Tell the builder how to ask which guest memory was written, so that only
+ * textures that may have changed are read again. Without it every texture in
+ * use is read after each invalidate.
+ *
+ * @param builder Builder; its memory callback's user pointer is passed on.
+ * @param epoch   Ends an epoch and returns its number.
+ * @param written Whether a range was written after an epoch.
+ */
+void
+gx_frame_builder_set_writes(gx_frame_builder *builder, gx_memory_epoch epoch,
+                            gx_memory_written written);
 
 /**
  * Give the builder TMEM to copy palettes into. On every TLUT load (BP 0x65)

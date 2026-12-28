@@ -98,7 +98,32 @@ wii_memory_init(wii_memory *memory,
    memory->permissive_mmio = false;
    memory->locked_cache_enabled = false;
    memset(memory->locked_cache, 0, sizeof(memory->locked_cache));
+   memory->epoch = 1;
+   memset(memory->written, 0, sizeof(memory->written));
    return true;
+}
+
+uint32_t
+wii_mem_next_epoch(wii_memory *memory)
+{
+   return memory->epoch++;
+}
+
+bool
+wii_mem_written_since(const wii_memory *memory, uint32_t address, uint32_t size, uint32_t epoch)
+{
+   const uint32_t first = wii_mem_page(address);
+   const uint32_t last = size ? wii_mem_page(address + size - 1u) : first;
+   if (first == WII_MEM_PAGES || last == WII_MEM_PAGES || last < first) {
+      return true;
+   }
+   for (uint32_t page = first; page <= last; page++) {
+      /* The difference, so that the count may wrap. */
+      if ((int32_t) (memory->written[page] - epoch) > 0) {
+         return true;
+      }
+   }
+   return false;
 }
 
 bool
@@ -193,6 +218,7 @@ wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_
          return false;
       }
    }
+   wii_mem_note_write(memory, address, (uint32_t) size);
    return true;
 }
 
@@ -208,6 +234,7 @@ wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
          return false;
       }
    }
+   wii_mem_note_write(memory, address, (uint32_t) size);
    return true;
 }
 

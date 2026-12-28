@@ -322,6 +322,27 @@ WII_TEST(cpu_linked_bclr_uses_previous_lr)
    fixture_free(&fixture);
 }
 
+/* Flushing a line is how a program shows its texels to GX. */
+WII_TEST(cpu_dcbf_and_dcbst_note_the_line_as_written)
+{
+   const uint32_t code[] = {
+      0x3C608000u, /* lis r3, 0x8000 */
+      0x60632107u, /* ori r3, r3, 0x2107 */
+      0x38801000u, /* li r4, 0x1000 */
+      0x7C0018ACu, /* dcbf 0, r3 */
+      0x7C03206Cu, /* dcbst r3, r4 */
+      0x44000002u, /* sc */
+   };
+   cpu_fixture fixture;
+   fixture_init(&fixture, code, WII_ARRAY_SIZE(code));
+   const uint32_t epoch = wii_mem_next_epoch(&fixture.memory);
+   WII_CHECK(wii_cpu_run(&fixture.cpu, 20) == WII_HALT_SC);
+   WII_CHECK(wii_mem_written_since(&fixture.memory, 0x2100u, 32u, epoch));
+   WII_CHECK(wii_mem_written_since(&fixture.memory, 0x3100u, 32u, epoch));
+   WII_CHECK(!wii_mem_written_since(&fixture.memory, 0x4000u, 32u, epoch));
+   fixture_free(&fixture);
+}
+
 WII_TEST(cpu_dcbz_zeros_aligned_cache_block)
 {
    const uint32_t code[] = {

@@ -326,6 +326,48 @@ GX_TEST(frame_maps_partial_viewport_into_efb)
    GX_CHECK(near(s_frame.vertices[2].position[0], 0.5f));
 }
 
+/* FCE Ultra RX draws a space as a quad with no size, and a texture with none
+ * either, which the registers can only describe as 1024 x 1024. */
+GX_TEST(frame_leaves_out_shapes_without_a_size)
+{
+   stream s = { .length = 0 };
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 0, 480, 0, 640, 0, 1);
+   put_viewport(&s, 0, 0, 640, 480);
+   const float point[3][3] = { { 5, 6, 0 }, { 5, 6, 0 }, { 5, 6, 0 } };
+   const float line[3][3] = { { 5, 6, 0 }, { 5, 6, 0 }, { 9, 6, 0 } };
+   put_triangle(&s, line);
+   put_triangle(&s, point);
+
+   decode(&builder, &decoder, &s);
+   GX_CHECK(s_frame.draw_count == 1u);
+   GX_CHECK(s_frame.vertex_count == 3u);
+   GX_CHECK(s_frame.state_count == 1u);
+   GX_CHECK(s_frame.dropped_draws == 0u);
+}
+
+/* A program may clear the screen and have nothing to show yet. The device takes
+ * a frame without draws for no frame at all, and keeps the last picture. */
+GX_TEST(frame_keeps_a_lone_shape_without_a_size)
+{
+   stream s = { .length = 0 };
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 0, 480, 0, 640, 0, 1);
+   const float point[3][3] = { { 5, 6, 0 }, { 5, 6, 0 }, { 5, 6, 0 } };
+   put_triangle(&s, point);
+
+   decode(&builder, &decoder, &s);
+   GX_CHECK(s_frame.draw_count == 1u);
+}
+
 GX_TEST(frame_flags_draws_without_projection)
 {
    stream s = { .length = 0 };

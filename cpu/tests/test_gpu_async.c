@@ -155,14 +155,18 @@ pipe_triangle(async_fixture *f)
    }
 }
 
-/* The guest rewrites its vertex array, x = @p value. */
+/* The guest rewrites its vertex array: x = @p value, y = 0 to 2, so that the
+ * triangle is not a single point, which would be left out. */
 static void
 write_array(async_fixture *f, float value)
 {
    for (unsigned i = 0; i < 3; i++) {
-      uint32_t bits;
-      memcpy(&bits, &value, sizeof(bits));
-      WII_CHECK(wii_mem_write(&f->memory, 0x80000000u + ARRAY + i * 12u, 4, bits));
+      const float place[2] = { value, (float) i };
+      for (unsigned c = 0; c < 2; c++) {
+         uint32_t bits;
+         memcpy(&bits, &place[c], sizeof(bits));
+         WII_CHECK(wii_mem_write(&f->memory, 0x80000000u + ARRAY + i * 12u + c * 4u, 4, bits));
+      }
    }
 }
 

@@ -21,7 +21,7 @@ written twice.
 |---|---|---|
 | 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | Released 2026-12-22: 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U; 15 were needed |
 | 0.4.1 | The graphical menu and fixes for Aroma's plugins, ahead of 0.5.0 | Released 2026-12-26 |
-| 0.5.0 | Graphics (M1): the GX features still missing | 15 of the 20 features on the [graphics list](graphics.md) are done, and Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
+| 0.5.0 | Graphics (M1): the GX features still missing | Released 2026-12-27: 16 of the 20 features on the [graphics list](graphics.md) are done; 15 were needed. Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
 | Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
 
 ### Work for 0.5.0
@@ -54,7 +54,7 @@ Two rules keep the releases apart without blocking either:
 | Milestone | Goal | State |
 |---|---|---|
 | [M0 Foundations](#m0-foundations) | Unmodified libogc homebrew runs and draws on a Wii U | done |
-| [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started; the focus of 0.5.0 |
+| [M1 Textured graphics](#m1-textured-graphics) | Textures, TEV and raster state reach the screen | started; 16 of 20 features done in 0.5.0 |
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | done |
 | [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; three issues and some faults open |

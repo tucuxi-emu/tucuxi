@@ -6,6 +6,14 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-27 (preview)
+
+Much more complete graphics: 16 of the 20 features on the
+[graphics list](docs/graphics.md) work, SuperTux Wii is playable and Neverball
+shows a correct picture. A file manager, permissions for the Wii's SD card, and
+a faster start. Release notes:
+[docs/releases/0.5.0.md](docs/releases/0.5.0.md).
+
 ### Added
 
 - `tools/dev-build.sh` builds Tucuxi Dev and Tucuxi VM Dev, which are installed
@@ -85,6 +93,11 @@ semantic versioning.
 - Drawing many textured or coloured vertices is faster: common formats take a
   direct path.
 - A finished frame is handed to the screen without copying it.
+- Textures are read again only where the program or a device wrote to memory, not
+  after every texture invalidate. That check took 41% of the time in Tetwiis, 50%
+  in Hexaswiiper and 66% in FCE Ultra RX on a Wii U.
+- Shapes without a size are left out. FCE Ultra RX draws each space as one, with a
+  texture that looked 4 MB large.
 
 ## [0.4.1] - 2026-12-26 (preview)
 

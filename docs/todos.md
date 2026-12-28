@@ -1,8 +1,7 @@
 # TODO and project status
 
-Updated: 2026-12-26 (0.4.1)
-Baseline commit: `7734a9c` (merge of the new README)
-Latest successful CI run on `main`: 211 (host checks, Wii and Wii U builds)
+Updated: 2026-12-27 (0.5.0)
+Baseline commit: `ce4b283` (merge of the SuperTux fixes)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. Two
@@ -12,11 +11,12 @@ Finished work is in the [changelog](../CHANGELOG.md).
 
 ## Current status
 
-- `tools/check.sh` passes: 442 VM tests, 177 GX tests, 39 launcher tests and
-  39 Python tests. (The launcher count includes the icon tests, which need
-  libpng.)
-- 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
-  retail Wii U (2026-12-22).
+- `tools/check.sh` passes: 466 VM tests, 220 GX tests, 39 launcher tests,
+  12 file manager tests and 46 Python tests. (The launcher count includes the
+  icon tests, which need libpng.)
+- 17 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
+  retail Wii U (2026-12-27).
+- 16 of the 20 features on the [graphics list](graphics.md) are done (0.5.0).
 - LibreShop 0.2 installs an app on a retail Wii U, and the app starts from
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
@@ -46,7 +46,7 @@ The homebrew list has the speeds of the other programs, and
 [ADR 0009](decisions/0009-same-isa-block-recompiler.md) the history of the
 recompiler.
 
-## Open: graphics (0.5.0, M1)
+## Open: graphics (M1)
 
 The [graphics list](graphics.md) has the 20 features to finish and the order of
 work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
@@ -54,7 +54,8 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
 - [x] Check a program that culls, such as Neverball, on a Wii U.
 - [x] Try SuperTux Wii on a Wii U: played on 2026-12-27, after a lost PE finish
       interrupt and a loading picture that turned black were fixed.
-- [ ] Recheck the ASCII Odyssey hang: it may be the same lost interrupt.
+- [x] Recheck the ASCII Odyssey hang: it ran for 350 seconds on 2026-12-27, after
+      the lost interrupt was fixed.
 - [ ] Compare `gx_libogc_textured` with Dolphin, for M1's exit criterion.
 - [ ] Load stored shaders before the compiler's own start-up, to hide a cold
       SD card.
@@ -72,7 +73,7 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       Until then `tools/wiiprogs/file_manager` stands in; it works on the host VM,
       in Dolphin and on a Wii U.
 - [ ] Find why FCE Ultra GX stops on the host VM.
-- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at 12%
+- [x] Check on a Wii U that Neverball shows its ball (2026-12-27: it does, at about 10%
       of a Wii's speed in a level).
 - [ ] Find what makes some parts of 240p Test Suite slow (44-96% of a Wii).
 - [ ] SnakeWii drops sound on a Wii U (`audio dropped=8298` in 24 s).
@@ -120,11 +121,11 @@ natively, except what ADR 0009 lists.
 
 ## Open: input and settings
 
-- [ ] ASCII Odyssey hung in one of three runs on a Wii U (2026-12-26, commit
-      8a88a20), about ten seconds in. Its stack pointer was 0 when an exception
-      came, so libogc's handler faulted on its first store, over and over
-      (`pc=80000300`). Not seen on the host in four runs of 700 million
-      instructions, which got no further than its first screens. Unknown cause.
+- [ ] Hexaswiiper lost 24 shapes in 733 frames (`dropped_draws`, 2026-12-27),
+      probably at the limit of 512 draws a frame (`GX_FRAME_MAX_DRAWS`).
+- [ ] YahtzWii's buttons show parts of other labels (2026-12-27). Likely cause:
+      it writes several labels to one texture in a frame, and each texture is
+      read once, when the frame is complete.
 - [ ] A copy that clears the EFB clears all of it, not only what it copied.
 - [ ] Check a real Wii Remote's acceleration and infrared dots on a Wii U
       with `wpad_test`; the GamePad's touch and tilt work.

@@ -2,7 +2,7 @@
 
 Release notes, one file per version: [0.1.0](0.1.0.md), [0.2.0](0.2.0.md),
 [0.2.1](0.2.1.md), [0.3.0](0.3.0.md), [0.4.0](0.4.0.md),
-[0.4.1](0.4.1.md). 0.1.1 only repaired
+[0.4.1](0.4.1.md), [0.5.0](0.5.0.md). 0.1.1 only repaired
 0.1.0's source code and has no file of its own.
 
 ## The release package
@@ -25,6 +25,7 @@ wiiu/apps/launcher.wuhb                  "Tucuxi", the menu (ADR 0013)
 wiiu/apps/vm_test.wuhb                   "Tucuxi VM", the VM host
 wiiu/vm/console_demo.dol                 sample programs
 wiiu/vm/wpad_test.dol
+wiiu/vm/sd/apps/file_manager/            File Manager
 wiiu/vm/sd/apps/libreshop/               LibreShop (official release)
 wiiu/vm/docs/README.md                   docs/install.md
 wiiu/vm/docs/configuration.md            docs/configuration.md
@@ -47,7 +48,7 @@ The two `.wuhb` files must keep their names: the launcher starts
 ## Building it
 
 ```sh
-tools/release/package.sh 0.4.1
+tools/release/package.sh 0.5.0
 ```
 
 The script builds `vm_test` (with the recompiler, as in every
