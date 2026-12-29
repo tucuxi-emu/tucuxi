@@ -38,7 +38,7 @@ description and controls.
 | **2D graphics** | | | | |
 | BounceWii | 1.0.0 | Simple textured drawing | [GPL-3.0](https://github.com/Greeg0/BounceWii) | Works (0.4.0-dev) |
 | Wii-Tac-Toe | 1.1.0 | GRRLIB menus and text | not found | Usable (0.4.0-dev): correct picture, slow with much text |
-| Wii Static | 1.0.0 | Very many small draws | not found | Usable (0.4.0-dev): correct picture, at 34% of full speed (21 frames per second) |
+| Wii Static | 1.0.0 | Very many small draws | not found | Usable (0.4.0-dev): correct picture, at 34% of full speed (21 frames per second) with large grains; 7% with fine ones (0.5.0) |
 | Flapwii Bird | 1.2.1 | Timers, sprites | [GPL-3.0](https://github.com/TheBlueOompaLoompa/flapwii-bird) | Usable (0.4.0-dev): plays well |
 | SnakeWii | 1.8.5 | A small complete game, settings | [MIT](https://github.com/abdelali221/SnakeWii) | Usable (0.4.0-dev): plays and saves; 70% of full speed on average, and it dropped some sound |
 | Tetwiis | 1.1 | A larger game with music | [no licence given](https://github.com/dpembo/tetwiis) | Usable (0.5.0-dev): plays with music, at 55% of full speed on average; slows down as the field fills |
