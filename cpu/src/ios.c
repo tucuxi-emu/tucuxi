@@ -1591,9 +1591,12 @@ net_kd_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_leng
 /* ---- /dev/sdio/slot0 --------------------------------------------------- *
  *
  * The layout follows libogc's wiisd.c (the caller) and WiiBrew's
- * "/dev/sdio". IOS reports a card it already brought up, so the guest only
- * reads the CSD, selects the card, sets the block length and bus width and
- * then moves sectors with CMD18/CMD25. Command responses are four words;
+ * "/dev/sdio". The status says that a card is in the slot but not set up, so
+ * the guest sets it up and learns from ACMD41 that it is an SDHC card.
+ * libogc 1.7.0 takes a card that is already set up for a small one, which is
+ * addressed in bytes, and never looks at the SDHC bit. The guest then selects
+ * the card, sets the block length and bus width and moves sectors with
+ * CMD18/CMD25. Command responses are four words;
  * R2 (CID, CSD) is the 128-bit register without its CRC byte, low word
  * first, which is how libogc's TRAN_SPEED and CCC macros index it. */
 
@@ -1606,9 +1609,8 @@ net_kd_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t output, uint32_t output_leng
 #define SDIO_IOCTL_GETSTATUS  0x0Bu
 #define SDIO_IOCTL_GETOCR     0x0Cu
 
-#define SDIO_STATUS_INSERTED    0x00000001u
-#define SDIO_STATUS_INITIALIZED 0x00010000u
-#define SDIO_STATUS_SDHC        0x00100000u
+/* Real IOS also has 0x00010000 (set up) and 0x00100000 (SDHC). */
+#define SDIO_STATUS_INSERTED 0x00000001u
 
 #define SDIO_RCA 0x0001u
 /* R1 card status: ready for data, in the transfer state. */
@@ -1793,8 +1795,7 @@ sdio_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
    const uint32_t out = physical_to_guest(output);
    switch (ioctl) {
    case SDIO_IOCTL_GETSTATUS: {
-      const uint32_t status =
-         ios->sd ? SDIO_STATUS_INSERTED | SDIO_STATUS_INITIALIZED | SDIO_STATUS_SDHC : 0u;
+      const uint32_t status = ios->sd ? SDIO_STATUS_INSERTED : 0u;
       const uint32_t guest = fs_buffer(ios, output, output_length, 4);
       return guest && wii_mem_write(ios->memory, guest, 4, status) ? 0
                                                                     : (int32_t) IPC_RESULT_INVALID;

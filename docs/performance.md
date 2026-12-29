@@ -31,6 +31,10 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       (`gx/vertex_loop.h`), 8 times as fast on a PC. Before, ClassiCube took 1.16 us
       a vertex on a Wii U. Other formats and lit draws still take the general path;
       add those that programs turn out to use.
+- [ ] **Wii Static misses the direct loop**: it has a texture coordinate generator
+      whose source is not in the vertex, so `gx_vertex_loop_prepare()` turns it
+      down. Take the missing coordinate as 0. It draws up to 84,000 quads a frame,
+      1.2 us a vertex on a Wii U.
 - [x] **The ring to the worker** stays at 256 KiB (`VM_GX_RING_SIZE`). With the
       direct vertex loop the guest no longer waits for room in ClassiCube's world
       (79,993 waits before, none now), and 1 MiB made no difference.
