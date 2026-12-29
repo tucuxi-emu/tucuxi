@@ -40,9 +40,23 @@ enum
    MENU_ACCEPT = 1u << 4, /**< A. */
    MENU_CANCEL = 1u << 5, /**< B. */
    MENU_QUICK = 1u << 6,  /**< + (or X): start without the details. */
+   MENU_PAGE_UP = 1u << 7,   /**< ZL: several rows at once. */
+   MENU_PAGE_DOWN = 1u << 8, /**< ZR. */
+   MENU_TAB_LEFT = 1u << 9,  /**< L: as left in the list. */
+   MENU_TAB_RIGHT = 1u << 10, /**< R. */
 };
 /** @brief The buttons that repeat while held. */
-#define MENU_DIRECTIONS (MENU_UP | MENU_DOWN | MENU_LEFT | MENU_RIGHT)
+#define MENU_DIRECTIONS                                                                    \
+   (MENU_UP | MENU_DOWN | MENU_LEFT | MENU_RIGHT | MENU_PAGE_UP | MENU_PAGE_DOWN)
+
+/** @brief The tabs, from left to right. */
+typedef enum menu_tab
+{
+   MENU_TAB_APPS = 0, /**< Homebrew apps on the guest's SD card. */
+   MENU_TAB_TITLES,   /**< Titles installed in the NAND. */
+   MENU_TAB_PROGRAMS, /**< Loose .dol files. */
+   MENU_TABS
+} menu_tab;
 
 /** @brief What the controllers did since the last frame. */
 typedef struct menu_input
@@ -64,7 +78,8 @@ typedef struct menu_item
    const char *description; /**< Several lines, for the details. */
    const char *location;    /**< Path shown in the details; tells items apart. */
    const compat_entry *rating; /**< How well it runs, or NULL for not shown. */
-   bool app;                /**< An app folder, not a loose .dol file. */
+   menu_tab tab;            /**< Where it is listed. */
+   bool app;                /**< An app folder, whose icon can be loaded. */
    bool has_icon;           /**< `icon_uv` holds its icon. */
    float icon_uv[4];        /**< In the image texture (vm_canvas_image()). */
 } menu_item;
@@ -90,6 +105,7 @@ typedef enum menu_target_kind
 {
    MENU_TARGET_NONE = 0,
    MENU_TARGET_ROW,    /**< Row `index` of the list. */
+   MENU_TARGET_TAB,    /**< Tab `index`. */
    MENU_TARGET_START,  /**< The details' Start button. */
    MENU_TARGET_BACK,   /**< The details' Back button. */
    MENU_TARGET_OUTSIDE,/**< Beside the details. */
@@ -103,12 +119,27 @@ typedef struct menu_target
    uint32_t index;
 } menu_target;
 
+/** @brief One tab's part of the items, and where it was left. */
+typedef struct menu_tab_state
+{
+   uint32_t first; /**< Its first item, in the whole list. */
+   uint32_t count;
+   uint32_t selected; /**< Counted from `first`. */
+   float scroll;
+} menu_tab_state;
+
 /** @brief The menu's state. Set up with menu_init(). */
 typedef struct menu
 {
+   const menu_item *all; /**< Every tab's items. */
+   uint32_t total;
+   menu_tab_state tabs[MENU_TABS];
+   menu_tab tab;         /**< The tab shown; the list below is its part. */
+   float tab_highlight;  /**< Left edge of its mark, moving. */
+
    const menu_item *items;
    uint32_t count;
-   uint32_t selected;
+   uint32_t selected; /**< In `items`; see menu_selected(). */
    menu_view view;
    bool back_focused;       /**< In the details: Back, not Start. */
 
@@ -131,7 +162,7 @@ typedef struct menu
 
    double time;             /**< Seconds since the start, for the water. */
    const char *version;     /**< Shown beside the title, or NULL. */
-   char status[MENU_MESSAGE_SIZE];  /**< What the last scan found. */
+   char status[MENU_MESSAGE_SIZE];  /**< What went wrong in the last scan. */
    char message[MENU_MESSAGE_SIZE]; /**< Last result; empty for none. */
 
    vm_text_line lines[MENU_DESCRIPTION_LINES]; /**< Wrapped description. */
@@ -147,13 +178,19 @@ menu_init(menu *menu);
  * @brief Give the menu its list. Closes the details.
  *
  * @param menu      The menu.
- * @param items     The programs; must stay until the next call.
+ * @param items     The programs, those of a tab together and in the order of
+ *                  the tabs; must stay until the next call.
  * @param count     How many.
- * @param location  `location` of the item to select, or NULL. The selection
- *                  otherwise stays at the same place in the list.
+ * @param location  `location` of the item to select, in whichever tab, or
+ *                  NULL. The tab and the selection otherwise stay as they
+ *                  are; the first list opens at the first tab with anything.
  */
 void
 menu_set_items(menu *menu, const menu_item *items, uint32_t count, const char *location);
+
+/** @brief The selected item's place in the whole list, or `total` for none. */
+uint32_t
+menu_selected(const menu *menu);
 
 /** @brief Say that the items' texts or ratings changed, but not the list. */
 void
@@ -201,12 +238,15 @@ void
 menu_visible_rows(const menu *menu, uint32_t *first, uint32_t *end);
 
 /**
- * @brief Which icon to load next: the rows on the screen first, then the rest.
+ * @brief Which icon to load next: the rows on the screen first, then the rest,
+ *        with those of the other tabs.
  *
  * @param menu   The menu.
- * @param tried  For each item, whether its icon was asked for already.
+ * @param tried  For each item of the whole list, whether its icon was asked
+ *               for already.
  *
- * @return An app without a tried icon, or `count` when there is none.
+ * @return An app without a tried icon, in the whole list, or `total` when
+ *         there is none.
  */
 uint32_t
 menu_next_icon(const menu *menu, const bool *tried);

@@ -11,6 +11,11 @@
 
 #include "vm/canvas.h"
 
+/** The tabs, in the header at the right. */
+#define MENU_TAB_STEP 206.0f
+#define MENU_TAB_WIDTH 196.0f
+static const vm_area menu_tab_bar = { 584.0f, 28.0f, 608.0f, 48.0f };
+
 /** The part of the picture the rows scroll in. */
 static const vm_area menu_list_area = { 0.0f, 118.0f, 1280.0f, 494.0f };
 /** From one row's top to the next, and a row's height. */

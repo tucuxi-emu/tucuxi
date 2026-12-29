@@ -267,9 +267,17 @@ static menu_item s_items[] = {
      .location = "sd:/apps/riverchess" },
    { .name = "Tile Sketch", .version = "0.3", .author = "Example Author", .app = true,
      .summary = "Pixel art on the TV", .description = "", .location = "sd:/apps/tilesketch" },
+   { .name = "Harbor Lights", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_TITLES, .summary = "Installed title (WiiWare)",
+     .location = "NAND title WXAE" },
+   { .name = "Paper Boats", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_TITLES, .summary = "Installed title (WiiWare)",
+     .location = "NAND title WXBE" },
    { .name = "console_demo.dol", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_PROGRAMS,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/console_demo.dol" },
    { .name = "wpad_test.dol", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_PROGRAMS,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/wpad_test.dol" },
 };
 #define ITEM_COUNT (sizeof(s_items) / sizeof(s_items[0]))
@@ -326,13 +334,14 @@ main(int argc, char **argv)
    run(0, 7.0f);
    save_all(folder, "empty");
 
-   snprintf(s_menu.status, sizeof(s_menu.status), "7 apps, 2 programs");
    menu_set_items(&s_menu, s_items, ITEM_COUNT, NULL);
    run(MENU_DOWN, 1.0f);
    save_all(folder, "list");
    run(MENU_DOWN, 0.5f);
    run(MENU_DOWN, 0.5f);
    save_all(folder, "list_long_names");
+   run(MENU_RIGHT, 1.0f);
+   save_all(folder, "list_titles");
    run(MENU_RIGHT, 1.0f);
    menu_failed(&s_menu, "console_demo.dol: Aroma's RPX loader is not available");
    save_all(folder, "list_end_message");
