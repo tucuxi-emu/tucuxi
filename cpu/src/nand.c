@@ -343,6 +343,33 @@ install_file(wii_nand *nand, const char *path, const uint8_t *data, size_t size)
    return fclose(file) == 0 && written ? WII_FS_OK : WII_FS_EUNKNOWN;
 }
 
+/* Turn IPL.E60 off in the NAND's SYSCONF, in place. A SYSCONF that cannot be
+ * read or has no such item is left as it is. */
+static void
+turn_off_eurgb60(wii_nand *nand)
+{
+   uint8_t image[WII_SYSCONF_SIZE];
+   char host[HOST_PATH_MAX];
+   wii_sysconf_type type;
+   const uint8_t *data = NULL;
+   size_t length = 0;
+
+   if (!host_path(nand, WII_SYSCONF_PATH, host, sizeof(host))) {
+      return;
+   }
+   FILE *file = fopen(host, "r+b");
+   if (!file) {
+      return;
+   }
+   if (fread(image, 1, sizeof(image), file) == sizeof(image) &&
+       wii_sysconf_find(image, sizeof(image), "IPL.E60", &type, &data, &length) &&
+       type == WII_SYSCONF_BYTE && length == 1u && data[0] != 0 &&
+       fseek(file, (long) (data - image), SEEK_SET) == 0) {
+      fputc(0, file);
+   }
+   fclose(file);
+}
+
 int32_t
 wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
 {
@@ -372,6 +399,7 @@ wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
    if (result != WII_FS_OK) {
       return result;
    }
+   turn_off_eurgb60(nand);
    return install_file(nand, WII_SETTING_TXT_PATH, setting, sizeof(setting));
 }
 

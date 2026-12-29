@@ -174,7 +174,10 @@ wii_nand_close_all(wii_nand *nand);
 /**
  * @brief Create SYSCONF and setting.txt (and their directories) if missing.
  *
- * Existing files are left alone, so a NAND root can carry real settings.
+ * Existing files are left alone, so a NAND root can carry real settings, with
+ * one exception: a SYSCONF that allows EuRGB60 (`IPL.E60`) has that turned
+ * off. The guest's video is NTSC, and the SDK stops a program that changes
+ * from NTSC to EuRGB60.
  *
  * @param nand    NAND state.
  * @param options SYSCONF choices, or NULL for the defaults.

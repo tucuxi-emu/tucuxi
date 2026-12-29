@@ -32,6 +32,9 @@ semantic versioning.
 - The viewport's depth range is applied. A program that puts the depth back with
   a rectangle drawn at the far end lost what it drew next: a WiiWare title's
   message text was missing.
+- The Wii settings no longer allow EuRGB60, which only a PAL console has. A
+  WiiWare title changed to it and the Wii's own video library stopped it before
+  its first picture. A settings file already on the SD card is corrected.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

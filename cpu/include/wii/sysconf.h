@@ -81,7 +81,8 @@ typedef struct wii_sysconf_options
    uint8_t widescreen;
    /** `IPL.PGS`: 1 to prefer progressive scan. */
    uint8_t progressive;
-   /** `IPL.E60`: 1 to allow PAL60 (EuRGB60). */
+   /** `IPL.E60`: 1 to allow PAL60 (EuRGB60). Only for a PAL console: the SDK
+    *  stops a program that changes to it from NTSC. */
    uint8_t eurgb60;
    /** `BT.BAR`: 0 sensor bar below the screen, 1 above. */
    uint8_t sensor_bar_top;
@@ -92,8 +93,8 @@ typedef struct wii_sysconf_options
 } wii_sysconf_options;
 
 /**
- * @brief Fill options with the defaults: English, 4:3, interlaced, EuRGB60
- *        allowed, sensor bar on top, no registered remote.
+ * @brief Fill options with the defaults: English, 4:3, interlaced, no
+ *        EuRGB60, sensor bar on top, no registered remote.
  */
 void
 wii_sysconf_default_options(wii_sysconf_options *options);

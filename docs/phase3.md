@@ -152,7 +152,8 @@ Missing system files are generated into the root (`cpu/src/sysconf.c`):
   (0x461; the hosts register the virtual remote in it), `BT.CDIF` (0x205), `BT.SENS`, `BT.BAR`,
   `BT.SPKV`, `BT.MOT`, `IPL.CB`, `IPL.AR` (4:3), `IPL.SSV`, `IPL.LNG`
   (English), `IPL.SADR` (0x1007, USA), `IPL.CD`, `IPL.CD2`, `IPL.EULA`,
-  `IPL.PGS` (interlaced), `IPL.E60`, `IPL.DH`, `IPL.SND`, `IPL.IDL`,
+  `IPL.PGS` (interlaced), `IPL.E60` (off, also in a SYSCONF that is already
+  there: the video is NTSC), `IPL.DH`, `IPL.SND`, `IPL.IDL`,
   `IPL.NIK`, `IPL.PC`, `NET.WCFG`. Sources: WiiBrew, libogc `conf.c`,
   Dolphin `SysConf.cpp`.
 - `/title/00000001/00000002/data/setting.txt`: `AREA=USA`, `VIDEO=NTSC`,
