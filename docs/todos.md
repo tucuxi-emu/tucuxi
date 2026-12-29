@@ -21,7 +21,8 @@ Finished work is in the [changelog](../CHANGELOG.md).
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
   screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
-- A WiiWare title boots on the host VM, not yet on a Wii U.
+- A WiiWare title boots on the host VM, with the recompiler as well
+  (`WII_RECOMP_SIM=1`), not yet on a Wii U.
 
 ### Milestones
 
@@ -107,9 +108,6 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       type, or the GX pipe).
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009, issue #21).
-- [ ] Drop recompiled blocks when the guest overwrites their code and runs
-      `icbi` (ADR 0009, point 9). Today a program that loads code over code that
-      has already run would keep running the old blocks.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] `divw`, the MSR and less common SPR moves, and the rest of the

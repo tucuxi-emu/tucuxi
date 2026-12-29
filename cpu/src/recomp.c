@@ -338,8 +338,23 @@ branch_end(uint32_t instruction)
    return WII_RECOMP_END_INDIRECT;
 }
 
-bool
-wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
+/* Reads one instruction for discovery; false if there is none. */
+typedef bool (*read_fn)(void *ctx, uint32_t pc, uint32_t *instruction);
+
+static bool
+read_memory(void *ctx, uint32_t pc, uint32_t *instruction)
+{
+   return wii_mem_read(ctx, pc, 4, instruction);
+}
+
+static bool
+read_cpu(void *ctx, uint32_t pc, uint32_t *instruction)
+{
+   return wii_cpu_peek_instruction(ctx, pc, instruction);
+}
+
+static bool
+discover(read_fn read, void *ctx, uint32_t pc, wii_recomp_block *block)
 {
    unsigned count = 0;
 
@@ -352,7 +367,7 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
    block->next_pc = pc;
    block->end = WII_RECOMP_END_NONE;
 
-   if (!memory) {
+   if (!ctx) {
       block->end = WII_RECOMP_END_UNREADABLE;
       return false;
    }
@@ -365,7 +380,7 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       uint32_t instruction = 0;
       wii_recomp_kind kind;
 
-      if (!wii_mem_read(memory, pc + count * 4u, 4, &instruction)) {
+      if (!read(ctx, pc + count * 4u, &instruction)) {
          block->end = WII_RECOMP_END_UNREADABLE;
          break;
       }
@@ -377,8 +392,8 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       /* mtmsr; isync; b -12: libogc's idle thread napping (MSR[POW]). */
       if ((instruction & 0xFC1FFFFFu) == 0x7C000124u) {
          uint32_t after[2] = {0, 0};
-         if (wii_mem_read(memory, pc + count * 4u + 4u, 4, &after[0]) &&
-             wii_mem_read(memory, pc + count * 4u + 8u, 4, &after[1]) &&
+         if (read(ctx, pc + count * 4u + 4u, &after[0]) &&
+             read(ctx, pc + count * 4u + 8u, &after[1]) &&
              after[0] == 0x4C00012Cu && after[1] == 0x4BFFFFF4u) {
             block->end = WII_RECOMP_END_IDLE;
             break;
@@ -388,8 +403,8 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       const unsigned op = instruction >> 26;
       if (op == 32u || op == 34u || op == 40u) {
          uint32_t loop[3] = {instruction, 0, 0};
-         if (wii_mem_read(memory, pc + count * 4u + 4u, 4, &loop[1]) &&
-             wii_mem_read(memory, pc + count * 4u + 8u, 4, &loop[2]) &&
+         if (read(ctx, pc + count * 4u + 4u, &loop[1]) &&
+             read(ctx, pc + count * 4u + 8u, &loop[2]) &&
              wii_cpu_idle_poll_loop(loop)) {
             block->end = WII_RECOMP_END_IDLE;
             break;
@@ -429,6 +444,35 @@ wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
       block->end = WII_RECOMP_END_LIMIT;
    }
    return count > 0;
+}
+
+bool
+wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block)
+{
+   return discover(read_memory, memory, pc, block);
+}
+
+bool
+wii_recomp_discover_cached(wii_cpu *cpu, uint32_t pc, wii_recomp_block *block)
+{
+   if (!discover(read_cpu, cpu, pc, block)) {
+      return false;
+   }
+   wii_cpu_cache_instructions(cpu, pc, block->count);
+   return true;
+}
+
+uint32_t
+wii_recomp_code_hash(const wii_cpu *cpu, uint32_t pc, unsigned count)
+{
+   uint32_t hash = 2166136261u; /* FNV-1a, a word at a time */
+   for (unsigned i = 0; i < count; i++) {
+      uint32_t word = 0;
+      (void) wii_cpu_peek_instruction(cpu, pc + i * 4u, &word);
+      hash = (hash ^ word) * 16777619u;
+      hash ^= hash >> 15; /* the product alone never moves bits down */
+   }
+   return hash;
 }
 
 const char *

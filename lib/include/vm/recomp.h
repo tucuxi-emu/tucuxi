@@ -29,8 +29,10 @@
  * interpreter helper inside a block, or the dispatcher's own interpreter
  * step) and the operations that most often ran outside native code.
  *
- * Not in this slice: decrementer accounting finer than a block and
- * self-modifying-code invalidation.
+ * When the guest invalidates its instruction cache over code that has blocks
+ * (wii/code_map.h) and that code has changed, every block is dropped.
+ *
+ * Not in this slice: decrementer accounting finer than a block.
  */
 
 #pragma once
@@ -83,6 +85,8 @@ typedef struct vm_recomp_entry
    /** Times the block ran, counted by its own code; wraps at 2^32. For an
     *  entry without code, the interpreter steps taken there. */
    uint32_t runs;
+   /** wii_recomp_code_hash() of the guest code it was made from. */
+   uint32_t source;
 } vm_recomp_entry;
 
 /** @brief A chain slot waiting for the block at ::target to be compiled. */
@@ -125,6 +129,8 @@ typedef struct vm_recomp_stats
    uint64_t interp_full;
    /** Times the full cache was emptied to compile again. */
    uint32_t flushes;
+   /** Of those: the guest replaced code that had blocks. */
+   uint32_t code_changes;
    /** Native, helper and block-run counts of the blocks a flush dropped. */
    uint64_t flushed_native;
    uint64_t flushed_helper;
@@ -180,6 +186,8 @@ typedef struct vm_recomp
    /** Blocks that indirect branches find without the dispatcher; emptied
     *  with the cache. */
    wii_recomp_jump jumps[WII_RECOMP_JUMP_SLOTS];
+   /** Guest lines the blocks came from; the CPU points at it. */
+   wii_code_map code_map;
 } vm_recomp;
 
 /**

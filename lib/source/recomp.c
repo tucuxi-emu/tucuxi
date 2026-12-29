@@ -90,6 +90,7 @@ vm_recomp_init(vm_recomp *recomp, wii_cpu *cpu, vm_codegen *codegen)
    wii_recomp_ram_table_init(recomp->ram_table, cpu->memory,
                              (uint32_t) (uintptr_t) cpu->memory->mem1,
                              (uint32_t) (uintptr_t) cpu->memory->mem2);
+   cpu->code_map = &recomp->code_map;
    return true;
 }
 
@@ -226,7 +227,29 @@ flush(vm_recomp *recomp)
    recomp->pending_count = 0;
    recomp->full = false;
    vm_codegen_reset(recomp->codegen);
+   wii_code_map_clear(&recomp->code_map);
    stats->flushes++;
+}
+
+/**
+ * @brief The guest invalidated lines that have blocks: drop every block if
+ *        the code there is no longer what they were made from.
+ */
+static void
+check_code(vm_recomp *recomp)
+{
+   for (unsigned i = 0; i < recomp->count; i++) {
+      const vm_recomp_entry *entry = &recomp->entries[i];
+      const unsigned span = entry->instructions + WII_CODE_MAP_LOOKAHEAD;
+
+      if (wii_code_map_is_stale(&recomp->code_map, entry->pc, span) &&
+          wii_recomp_code_hash(recomp->cpu, entry->pc, span) != entry->source) {
+         flush(recomp);
+         recomp->stats.code_changes++;
+         return;
+      }
+   }
+   recomp->code_map.stale = false;
 }
 
 /** @brief The FPSCR that C code on this thread runs with. */
@@ -262,7 +285,7 @@ compile(vm_recomp *recomp, uint32_t pc)
    memset(entry, 0, sizeof(*entry));
    entry->pc = pc;
 
-   if (wii_recomp_discover(cpu->memory, pc, &block) &&
+   if (wii_recomp_discover_cached(cpu, pc, &block) &&
        emit_prefix(recomp, &block, &emitter, &entry->runs)) {
       bytes = emitter.count * sizeof(recomp->scratch[0]);
       if (!vm_codegen_open(recomp->codegen)) {
@@ -297,6 +320,8 @@ compile(vm_recomp *recomp, uint32_t pc)
       drop_pending(recomp, pc);
    }
 
+   entry->source = wii_recomp_code_hash(cpu, pc, entry->instructions + WII_CODE_MAP_LOOKAHEAD);
+   wii_code_map_add(&recomp->code_map, pc, entry->instructions + WII_CODE_MAP_LOOKAHEAD);
    if (!insert_entry(recomp, entry)) {
       recomp->full = true;
       return NULL;
@@ -343,6 +368,9 @@ vm_recomp_step(vm_recomp *recomp)
        * drop the native arithmetic for the rest of the run. */
       recomp->fp_traps = true;
       flush(recomp);
+   }
+   if (recomp->code_map.stale) {
+      check_code(recomp);
    }
    entry = find_entry(recomp, cpu->pc);
    if (!entry) {
@@ -492,7 +520,7 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       "recomp native=%llu helper=%llu interpreted=%llu "
                       "native_pct=%u.%02u dispatches=%llu chain=%u.%u "
                       "links=%u no_block=%llu events=%llu full=%llu "
-                      "flushes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u "
+                      "flushes=%u code_changes=%u blocks=%u truncated=%u uncompilable=%u code_kb=%u "
                       "compile_ms=%llu fp_traps=%u\n",
                       (unsigned long long) native,
                       (unsigned long long) helper,
@@ -503,7 +531,7 @@ vm_recomp_summary(const vm_recomp *recomp, unsigned top, char *out, size_t size)
                       (unsigned long long) stats->interp_no_block,
                       (unsigned long long) stats->interp_event,
                       (unsigned long long) stats->interp_full,
-                      stats->flushes, stats->compiled, stats->truncated, stats->uncompilable,
+                      stats->flushes, stats->code_changes, stats->compiled, stats->truncated, stats->uncompilable,
                       stats->code_bytes / 1024u,
                       (unsigned long long) OSTicksToMilliseconds(stats->compile_time),
                       recomp->fp_traps ? 1u : 0u);

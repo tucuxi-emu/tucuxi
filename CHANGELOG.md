@@ -16,6 +16,9 @@ semantic versioning.
 - Old homebrew such as WiiXL finds its files on the SD card. Our card said that
   it was already set up, and libogc 1.7.0 then takes it for a small, old card
   and reads the wrong places.
+- A program that replaces code in memory runs the new code with the recompiler,
+  too. Blocks made from the old code were kept, and a loader that erases itself
+  while it runs, as WiiWare's does, crashed.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

@@ -1047,6 +1047,33 @@ fetch_instruction(wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
    return wii_mem_read(cpu->memory, pc, 4, instruction);
 }
 
+bool
+wii_cpu_peek_instruction(const wii_cpu *cpu, uint32_t pc, uint32_t *instruction)
+{
+   if ((cpu->spr_high[HID0_SLOT] & WII_HID0_ICE) && pc < 0xC0000000u) {
+      const wii_icache *ic = &cpu->icache;
+      const uint32_t tag = (pc & ICACHE_PHYSICAL) | 1u;
+      const unsigned set = (pc >> 5) & (WII_ICACHE_SETS - 1u);
+      for (unsigned way = 0; way < WII_ICACHE_WAYS; way++) {
+         if (ic->tag[set][way] == tag) {
+            *instruction = ic->data[set][way][(pc >> 2) & (WII_ICACHE_LINE_WORDS - 1u)];
+            return true;
+         }
+      }
+   }
+   return wii_mem_read(cpu->memory, pc, 4, instruction);
+}
+
+void
+wii_cpu_cache_instructions(wii_cpu *cpu, uint32_t pc, unsigned count)
+{
+   const uint32_t end = pc + count * 4u;
+   uint32_t instruction;
+   for (uint32_t at = pc; at < end; at = (at & ~31u) + 32u) {
+      (void) fetch_instruction(cpu, at, &instruction);
+   }
+}
+
 static uint32_t *
 high_spr_slot(wii_cpu *cpu, unsigned spr)
 {
@@ -2841,6 +2868,9 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
             *slot = cpu->gpr[rd];
             if (spr == SPR_HID0 && (*slot & WII_HID0_ICFI)) {
                icache_invalidate_all(&cpu->icache);
+               if (cpu->code_map) {
+                  wii_code_map_invalidate_all(cpu->code_map);
+               }
                *slot &= ~WII_HID0_ICFI;
             } else if (spr == SPR_HID2) {
                cpu->memory->locked_cache_enabled = (*slot & HID2_LCE) != 0;
@@ -2857,6 +2887,10 @@ wii_cpu_execute(wii_cpu *cpu, uint32_t instruction)
       case 982: /* icbi */
          icache_invalidate_line(&cpu->icache,
                                 (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]);
+         if (cpu->code_map) {
+            wii_code_map_invalidate(cpu->code_map,
+                                    (ra ? cpu->gpr[ra] : 0u) + cpu->gpr[rb]);
+         }
          break;
       case 54:   /* dcbst */
       case 86:   /* dcbf */

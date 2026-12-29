@@ -96,8 +96,11 @@ dropped when it is full.
    raises an exception sets `halt`, `srr0`, `dar`/`dsisr` and returns a status
    word; the block returns immediately and the dispatcher resumes at the
    guest vector. No guest fault may escape as a host fault.
-9. **Self-modifying code.** *(Not implemented: blocks are dropped only when the
-   cache is full or the guest enables FP exceptions.)* A translated block records its guest range. Every
+9. **Self-modifying code.** *(Built differently: stores are not checked. As on a
+   Wii, new code counts from `icbi` or a flash invalidate. The CPU reports
+   invalidated lines that have blocks (`wii/code_map.h`), and if the code there
+   changed, every block is dropped. Blocks are read through the instruction
+   cache, since a loader may erase itself while it runs.)* A translated block records its guest range. Every
    translated store checks whether the target range overlaps a cached block;
    if it does, the overlapping blocks are invalidated before the store
    retires. `dcbi` and `icbi` invalidate conservatively, and the code cache is

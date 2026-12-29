@@ -58,6 +58,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/fpu_estimate.c
 	${CPU_DIR}/src/cpu.c
+	${CPU_DIR}/src/code_map.c
 	${CPU_DIR}/src/recomp.c
 	${CPU_DIR}/src/recomp_emit.c
 	${CPU_DIR}/src/recomp_mem.c

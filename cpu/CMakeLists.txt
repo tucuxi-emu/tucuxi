@@ -38,6 +38,7 @@ add_library(wii_cpu STATIC
 	src/boot.c
 	src/fpu_estimate.c
 	src/cpu.c
+	src/code_map.c
 	src/recomp.c
 	src/recomp_emit.c
 	src/recomp_mem.c
