@@ -70,6 +70,7 @@ tools/wiiprogs/rel_probe/source/module_rel.c
 /build-release/
 tools/wiiuprogs/*/build-release/
 
-# Tucuxi Dev (tools/dev-build.sh)
+# Tucuxi Dev (tools/dev-build.sh, tools/nightly.sh)
 /build-dev/
+/build-nightly/
 tools/wiiuprogs/*/build-dev/

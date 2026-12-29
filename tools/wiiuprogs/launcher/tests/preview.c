@@ -322,6 +322,7 @@ main(int argc, char **argv)
 
    const char *folder = argv[3];
    menu_init(&s_menu);
+   s_menu.version = "nightly-3fa91c2b";
    run(0, 7.0f);
    save_all(folder, "empty");
 

@@ -5,7 +5,8 @@
 #
 #   tools/dev-build.sh
 #
-# TUCUXI_RECOMPILER=0 builds the VM without the recompiler.
+# TUCUXI_RECOMPILER=0 builds the VM without the recompiler. TUCUXI_VERSION
+# sets the version the menu shows (default: the commit).
 set -euo pipefail
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -21,6 +22,10 @@ commit="$(git -C "$repo" rev-parse --short HEAD)"
 if ! git -C "$repo" diff --quiet HEAD; then
 	commit="$commit-changed"
 fi
+version="${TUCUXI_VERSION:-$commit}"
+case "$version" in
+*[!A-Za-z0-9._-]*) echo "dev-build.sh: bad version '$version'" >&2; exit 1 ;;
+esac
 
 "$ENGINE" run --rm \
 	--volume "$repo:/work" \
@@ -29,8 +34,8 @@ fi
 	bash -lc "set -e
 		for program in vm_test launcher; do
 			dir=tools/wiiuprogs/\$program
-			extra=''
-			[ \$program = vm_test ] && extra='-DTUCUXI_RECOMPILER=$recompiler -DTUCUXI_COMMIT=$commit'
+			extra='-DTUCUXI_VERSION=$version'
+			[ \$program = vm_test ] && extra=\"\$extra -DTUCUXI_RECOMPILER=$recompiler -DTUCUXI_COMMIT=$commit\"
 			cmake -S \$dir -B \$dir/build-dev \
 				-DCMAKE_TOOLCHAIN_FILE=\$DEVKITPRO/wut/share/wut.toolchain.cmake \
 				-DCMAKE_BUILD_TYPE=Release -DTUCUXI_DEV=ON \$extra

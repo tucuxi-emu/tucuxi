@@ -132,7 +132,7 @@ start_log_begin(void)
    }
    WHBAddLogHandler(start_log_write);
    start_log_on();
-   WHBLogPrint("vm_test: ---- started, commit " TUCUXI_COMMIT);
+   WHBLogPrint("vm_test: ---- started, version " VM_BUILD_VERSION ", commit " TUCUXI_COMMIT);
 }
 
 static void

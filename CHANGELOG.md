@@ -6,6 +6,12 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- The menu shows Tucuxi's version beside its title.
+- Nightly builds of Tucuxi Dev on GitHub, named after their commit
+  ([how to get one](docs/ci.md)).
+
 ## [0.5.0] - 2026-12-27 (preview)
 
 Much more complete graphics: 16 of the 20 features on the

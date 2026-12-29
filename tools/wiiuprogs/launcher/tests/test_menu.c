@@ -337,6 +337,7 @@ WII_TEST(menu_draws_the_longest_texts_within_the_picture)
       s_items[i].rating = &rating;
    }
    memset(s_menu.status, 'W', sizeof(s_menu.status) - 1u);
+   s_menu.version = wide;
    const menu_images images = { .has_logo = true };
    static const uint32_t sizes[3][2] = { { 854, 480 }, { 1280, 720 }, { 1920, 1080 } };
    vm_canvas canvas;
@@ -370,4 +371,35 @@ WII_TEST(menu_draws_the_longest_texts_within_the_picture)
       }
    }
    WII_CHECK_U32(s_menu.line_count, 28); /* 2047 characters, 75 on a line */
+}
+
+/* The characters drawn for a menu with this version, status and message. */
+static uint32_t
+drawn_characters(const char *version, const char *status, const char *message)
+{
+   static vm_canvas_vertex vertices[48000];
+   open_menu(0);
+   s_menu.version = version;
+   snprintf(s_menu.status, sizeof(s_menu.status), "%s", status);
+   snprintf(s_menu.message, sizeof(s_menu.message), "%s", message);
+   const menu_images images = { .has_logo = false };
+   vm_canvas canvas;
+   vm_canvas_init(&canvas, vertices, 48000);
+   vm_canvas_begin(&canvas, &s_font, 1280, 720, MENU_WIDTH, MENU_HEIGHT);
+   menu_draw(&s_menu, &canvas, &images);
+   uint32_t count = 0;
+   for (uint32_t i = 0; i < canvas.used; i++) {
+      count += canvas.vertices[i].u >= 0.5f;
+   }
+   return count / 6u;
+}
+
+WII_TEST(menu_shows_the_version_beside_the_title)
+{
+   const uint32_t without = drawn_characters(NULL, "", "");
+   WII_CHECK_U32(drawn_characters("0.5.0", "", ""), without + 5u);
+   WII_CHECK_U32(drawn_characters("nightly-3fa91c2b", "", ""), without + 16u);
+   WII_CHECK_U32(drawn_characters("0.5.0", "27 apps", ""), without + 5u + 6u);
+   /* A message needs the room. */
+   WII_CHECK_U32(drawn_characters("0.5.0", "", "Failed"), drawn_characters(NULL, "", "Failed"));
 }

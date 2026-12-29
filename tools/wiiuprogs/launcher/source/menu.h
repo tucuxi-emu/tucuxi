@@ -130,6 +130,7 @@ typedef struct menu
    menu_target touched;     /**< What it started on. */
 
    double time;             /**< Seconds since the start, for the water. */
+   const char *version;     /**< Shown beside the title, or NULL. */
    char status[MENU_MESSAGE_SIZE];  /**< What the last scan found. */
    char message[MENU_MESSAGE_SIZE]; /**< Last result; empty for none. */
 

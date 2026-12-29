@@ -709,6 +709,7 @@ main(void)
 {
    WHBProcInit();
    menu_init(&s_menu);
+   s_menu.version = VM_BUILD_VERSION;
 
    bool mounted = false;
    if (!WHBMountSdCard()) {
@@ -717,7 +718,7 @@ main(void)
       mounted = true;
       log_open();
    }
-   log_line("boot: mounted=%d", mounted ? 1 : 0);
+   log_line("boot: version=%s mounted=%d", VM_BUILD_VERSION, mounted ? 1 : 0);
 
    if (!screen_setup()) {
       log_line("boot: screen setup failed");

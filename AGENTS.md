@@ -190,6 +190,7 @@ cpu/build/run_guest <file.dol> [max-steps]    # run a guest on the host VM
 tools/wiiprogs/<name>/build.sh                # build a Wii fixture (build container)
 tools/wiiuprogs/<name>/build.sh               # build a Wii U target
 tools/dev-build.sh                            # Tucuxi Dev, installed beside a release
+tools/nightly.sh                              # the same, named and laid out as a nightly
 ```
 
 The build scripts find a container engine (Apple `container`, `podman` or

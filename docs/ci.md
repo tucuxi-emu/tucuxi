@@ -1,7 +1,7 @@
 # Continuous integration
 
-The same two jobs are defined twice (a third, for the build image, runs only on
-GitHub):
+The same two jobs are defined twice (two more, for the build image and the
+nightly builds, run only on GitHub):
 
 - `.github/workflows/ci.yml` for GitHub Actions, the public CI;
 - `.forgejo/workflows/ci.yml` for the maintainer's self-hosted Forgejo mirror
@@ -37,6 +37,21 @@ CafeGLSL version and the commit. It runs when `tools/container/` or the
 workflow changes on `main`, or by hand, and reports the digest to pin in the
 job summary; pull requests build without publishing. See
 `tools/container/README.md`.
+
+### `Nightly` — Tucuxi Dev every night
+
+`.github/workflows/nightly.yml` runs `tools/nightly.sh` on `main` at 07:23 UTC and
+keeps the result for 30 days as an artifact, `tucuxi-nightly-<date>-<hash>`, with
+the date and the first 8 digits of the commit. If that commit has one already,
+nothing is built. It can be started by hand on any branch, and pull requests that
+change it try it.
+
+To install one, open a run on the repository's
+[Actions page](https://github.com/tucuxi-emu/tucuxi/actions/workflows/nightly.yml)
+(GitHub asks you to sign in to download) and extract the artifact onto the root of
+the SD card. It is [Tucuxi Dev](hardware-testing.md#beside-a-release-tucuxi-dev), so
+a release stays as it is, and its menu shows `nightly-<hash>`. Nightlies are not
+tested on a Wii U.
 
 ### `devkitpro` — Wii and Wii U builds
 

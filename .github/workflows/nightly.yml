@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# Build Tucuxi Dev from main every night and keep it as an artifact, named
+# after the commit (tools/nightly.sh). A commit that has one is not built
+# again. Pull requests that change the nightly build try it.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "23 7 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/nightly.yml
+      - tools/nightly.sh
+      - tools/dev-build.sh
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  nightly:
+    name: Tucuxi Dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The pull request's own commit, not GitHub's trial merge.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Name it, and see if it exists
+        id: nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="$(tools/nightly.sh name)"
+          found="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name" \
+            --jq '[.artifacts[] | select(.expired | not)] | length')"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          if [ "$found" != 0 ]; then
+            echo "$name exists already." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Build
+        if: steps.nightly.outputs.found == '0'
+        run: tools/nightly.sh
+
+      - name: Keep it
+        if: steps.nightly.outputs.found == '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.nightly.outputs.name }}
+          path: build-nightly/${{ steps.nightly.outputs.name }}
+          if-no-files-found: error
+          retention-days: 30

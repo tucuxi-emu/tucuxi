@@ -65,6 +65,11 @@ if(TUCUXI_COMMIT)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_COMMIT="${TUCUXI_COMMIT}")
 endif()
 
+# For the start log (lib/include/vm/build.h).
+if(TUCUXI_VERSION)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_VERSION="${TUCUXI_VERSION}")
+endif()
+
 option(TUCUXI_RECOMPILER "Run guest code through the block recompiler" OFF)
 if(TUCUXI_RECOMPILER)
 	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_RECOMPILER=1)

@@ -57,7 +57,8 @@ run. Delete the folder to start fresh.
 `tools/dev-build.sh` builds the menu and the VM as **Tucuxi Dev** and **Tucuxi VM
 Dev**. Copy the contents of `build-dev/` onto the SD card: the release stays
 installed, so when something is wrong you can check whether the release does it
-too.
+too. The menu shows the version beside its title: the commit, `nightly-<hash>` for
+a [nightly build](ci.md), or a release's number.
 
 | | Release | Dev |
 |---|---|---|
