@@ -59,6 +59,17 @@ GX_TEST(texture_image_key_ignores_the_sampler_but_not_the_palette)
    GX_CHECK(gx_texture_image_of(&other, &b));
    GX_CHECK(!gx_texture_image_of_equal(&a, &b));
 
+   /* A known palette is the same one wherever it is in TMEM. */
+   c8.palette = other.palette = 7;
+   other.tlut_format = c8.tlut_format;
+   other.tlut_offset = 0x40200u;
+   GX_CHECK(gx_texture_image_of(&c8, &a));
+   GX_CHECK(gx_texture_image_of(&other, &b));
+   GX_CHECK(gx_texture_image_of_equal(&a, &b));
+   other.palette = 8;
+   GX_CHECK(gx_texture_image_of(&other, &b));
+   GX_CHECK(!gx_texture_image_of_equal(&a, &b));
+
    /* A direct-colour image's stale palette fields are ignored. */
    gx_texture_map rgb565 = map(0x9200u, 4, 4, 4);
    rgb565.tlut_offset = 0x40000u;

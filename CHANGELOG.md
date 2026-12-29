@@ -26,6 +26,9 @@ semantic versioning.
   longer stops for good on a blue screen, as a WiiWare title did.
 - The recompiler skips the time a program spends in the Nintendo SDK's waiting
   loop, as the interpreter did. A WiiWare title ran at 1% of full speed.
+- Pictures have the palette they were drawn with when a program loads several
+  into the same place in one frame. All had the last one, so a WiiWare title's
+  pictures were green. They also stay decoded when another palette is loaded.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

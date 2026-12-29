@@ -26,6 +26,7 @@ gx_texture_cache_lookup(gx_texture_cache *cache, const gx_texture_image_key *key
       gx_texture_cache_entry *entry = &cache->entries[i];
       if (entry->used && gx_texture_image_of_equal(&entry->key, key)) {
          entry->stamp = ++cache->stamp;
+         entry->frame = cache->frames;
          cache->hits++;
          if (out) {
             *out = i;
@@ -50,6 +51,28 @@ free_slot(const gx_texture_cache *cache, uint32_t *out)
    return false;
 }
 
+/* The slot of the same image in a palette that has not been drawn for a while. */
+static bool
+old_palette_slot(const gx_texture_cache *cache, const gx_texture_image_key *key, uint32_t *out)
+{
+   bool found = false;
+   if (key->palette == 0) {
+      return false;
+   }
+   for (uint32_t i = 0; i < GX_TEXTURE_CACHE_SLOTS; i++) {
+      const gx_texture_cache_entry *entry = &cache->entries[i];
+      if (entry->used && entry->key.palette != 0 && entry->key.address == key->address &&
+          entry->key.width == key->width && entry->key.height == key->height &&
+          entry->key.format == key->format && entry->key.levels == key->levels &&
+          cache->frames - entry->frame >= GX_TEXTURE_PALETTE_AGE &&
+          (!found || entry->stamp < cache->entries[*out].stamp)) {
+         *out = i;
+         found = true;
+      }
+   }
+   return found;
+}
+
 /* The least recently used slot. */
 static uint32_t
 oldest_slot(const gx_texture_cache *cache)
@@ -70,7 +93,7 @@ gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, 
       return false;
    }
    uint32_t slot;
-   if (!free_slot(cache, &slot)) {
+   if (!old_palette_slot(cache, key, &slot) && !free_slot(cache, &slot)) {
       slot = oldest_slot(cache);
       if (cache->evictions != UINT32_MAX) {
          cache->evictions++;
@@ -80,6 +103,7 @@ gx_texture_cache_take(gx_texture_cache *cache, const gx_texture_image_key *key, 
    memset(entry, 0, sizeof(*entry));
    entry->key = *key;
    entry->stamp = ++cache->stamp;
+   entry->frame = cache->frames;
    entry->used = true;
    if (out) {
       *out = slot;
@@ -137,25 +161,6 @@ gx_texture_cache_invalidate(gx_texture_cache *cache, uint32_t address)
    for (uint32_t i = 0; i < GX_TEXTURE_CACHE_SLOTS; i++) {
       gx_texture_cache_entry *entry = &cache->entries[i];
       if (entry->used && entry->key.address == address) {
-         memset(entry, 0, sizeof(*entry));
-         dropped++;
-      }
-   }
-   cache->invalidated += dropped;
-   return dropped;
-}
-
-uint32_t
-gx_texture_cache_invalidate_tlut(gx_texture_cache *cache, uint32_t tlut_offset)
-{
-   if (!cache) {
-      return 0;
-   }
-   uint32_t dropped = 0;
-   for (uint32_t i = 0; i < GX_TEXTURE_CACHE_SLOTS; i++) {
-      gx_texture_cache_entry *entry = &cache->entries[i];
-      if (entry->used && gx_texture_uses_tlut(entry->key.format) &&
-          entry->key.tlut_offset == tlut_offset) {
          memset(entry, 0, sizeof(*entry));
          dropped++;
       }

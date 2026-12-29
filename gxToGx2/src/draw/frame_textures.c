@@ -56,14 +56,6 @@ entry_for(gx_frame_textures *out, const gx_texture_map *map)
    return texture;
 }
 
-/* One step of the digest. For a given sum every word gives another result. */
-static inline uint32_t
-digest_word(uint32_t sum, uint32_t word)
-{
-   sum = (sum ^ word) * 16777619u;
-   return sum << 13 | sum >> 19;
-}
-
 /* A digest of all of an image's texels in guest memory; 0 if they are not
  * readable. Every word counts: a guest may redraw one letter of a screen. */
 static uint32_t
@@ -76,19 +68,7 @@ digest(const gx_frame_builder *builder, const gx_texture_map *map)
    if (!texels) {
       return 0;
    }
-   /* Texels come in blocks of 32 bytes, a cache line. A frame may sample
-    * megabytes, most of the time spent waiting for memory: ask for the lines
-    * ahead, and keep four sums so that none waits for the one before. */
-   uint32_t sum[4] = { 2166136261u, 0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du };
-   for (uint32_t i = 0; i + 32u <= size; i += 32u) {
-      uint32_t words[8];
-      __builtin_prefetch(texels + i + 128u);
-      memcpy(words, texels + i, sizeof(words));
-      for (unsigned n = 0; n < 4; n++) {
-         sum[n] = digest_word(digest_word(sum[n], words[n]), words[n + 4u]);
-      }
-   }
-   return digest_word(digest_word(digest_word(sum[0], sum[1]), sum[2]), sum[3]);
+   return gx_texture_digest(texels, size);
 }
 
 /* Whether the image in a slot still has the texels it was decoded from. They
@@ -203,6 +183,9 @@ build(gx_frame_textures *out, const gx_frame *frame, const gx_frame_builder *bui
    if (cache) {
       /* Before the lookups: a draw may sample a copy made in its own frame. */
       gx_efb_textures_take(cache, frame, builder, out->copy_slot);
+   }
+   if (cache) {
+      cache->frames++;
    }
    /* Ended before any texel is read: a write from now on is a later one. */
    const uint32_t epoch =

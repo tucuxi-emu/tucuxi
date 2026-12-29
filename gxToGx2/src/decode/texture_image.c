@@ -21,7 +21,9 @@ gx_texture_image_of(const gx_texture_map *map, gx_texture_image_key *out)
    out->format = map->format;
    out->levels = (uint8_t) gx_texture_image_levels(map);
    if (gx_texture_uses_tlut(map->format)) {
-      out->tlut_offset = map->tlut_offset;
+      /* Which palette it is, if that is known, and not where. */
+      out->palette = map->palette;
+      out->tlut_offset = map->palette ? 0 : map->tlut_offset;
       out->tlut_format = map->tlut_format;
    }
    return true;
@@ -36,7 +38,8 @@ gx_texture_image_of_equal(const gx_texture_image_key *a, const gx_texture_image_
    return a->address == b->address && a->width == b->width && a->height == b->height &&
           a->format == b->format && a->levels == b->levels &&
           (!gx_texture_uses_tlut(a->format) ||
-           (a->tlut_offset == b->tlut_offset && a->tlut_format == b->tlut_format));
+           (a->tlut_offset == b->tlut_offset && a->palette == b->palette &&
+            a->tlut_format == b->tlut_format));
 }
 
 static bool
@@ -83,4 +86,30 @@ gx_texture_image_rgba_size(const gx_texture_map *map)
       size += (size_t) width * height * 4u;
    }
    return size;
+}
+
+/* One step of the digest. For a given sum every word gives another result. */
+static inline uint32_t
+digest_word(uint32_t sum, uint32_t word)
+{
+   sum = (sum ^ word) * 16777619u;
+   return sum << 13 | sum >> 19;
+}
+
+uint32_t
+gx_texture_digest(const uint8_t *texels, uint32_t size)
+{
+   /* Texels come in blocks of 32 bytes, a cache line. A frame may sample
+    * megabytes, most of the time spent waiting for memory: ask for the lines
+    * ahead, and keep four sums so that none waits for the one before. */
+   uint32_t sum[4] = { 2166136261u, 0x9E3779B1u, 0x85EBCA77u, 0xC2B2AE3Du };
+   for (uint32_t i = 0; i + 32u <= size; i += 32u) {
+      uint32_t words[8];
+      __builtin_prefetch(texels + i + 128u);
+      memcpy(words, texels + i, sizeof(words));
+      for (unsigned n = 0; n < 4; n++) {
+         sum[n] = digest_word(digest_word(sum[n], words[n]), words[n + 4u]);
+      }
+   }
+   return digest_word(digest_word(digest_word(sum[0], sum[1]), sum[2]), sum[3]);
 }

@@ -44,6 +44,7 @@
 #include "gx/bp_state.h"
 #include "gx/fifo.h"
 #include "gx/lighting.h"
+#include "gx/palettes.h"
 #include "gx/texture.h"
 #include "gx/vertex.h"
 #include "gx/xf_state.h"
@@ -186,9 +187,7 @@ typedef struct gx_frame_builder
    uint8_t *tmem;            /**< Palette half of TMEM (#GX_TMEM_TLUT_SIZE), or NULL. */
    uint32_t tlut_copies;     /**< TLUT loads copied into `tmem`. */
    uint32_t tlut_failures;   /**< TLUT loads that could not be copied. */
-   /** TMEM byte offset of the most recent TLUT load: the images that read
-    *  it are stale after it (gx_texture_cache_invalidate_tlut()). */
-   uint32_t last_tlut_offset;
+   gx_palettes palettes;     /**< The palettes that draws saw. */
    /** Texture invalidates seen: after one, an image drawn before may have new
     *  texels in guest memory. */
    uint32_t texture_invalidates;
@@ -345,14 +344,14 @@ bool
 gx_frame_builder_state(const gx_frame_builder *builder, gx_draw_state *out);
 
 /**
- * The palette a colour-indexed texture map reads: TMEM from the map's TLUT
- * offset, in the map's TLUT format.
+ * The palette a colour-indexed texture map reads: the one its draw saw
+ * (gx_texture_map.palette), or if that is not known or not kept any more, TMEM
+ * from the map's TLUT offset. In the map's TLUT format.
  *
  * @param builder  Builder with TMEM.
  * @param map      Texture map, e.g. from a gx_draw_state.
- * @param[out] out Palette pointing into the builder's TMEM; its entries run
- *                 to the end of TMEM, so any index the format can hold is in
- *                 bounds.
+ * @param[out] out Palette pointing into the builder; it has an entry for any
+ *                 index the format can hold, unless TMEM ends before.
  *
  * @return false without TMEM, for NULL arguments or an offset outside TMEM.
  */

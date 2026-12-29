@@ -126,17 +126,12 @@ count_textures(const wii_gpu *gpu)
    static uint8_t pool[12u * 1024u * 1024u];
    static gx_frame_textures textures;
    static gx_texture_cache cache;
-   static uint32_t tlut_copies;
    const gx_frame *frame = wii_gpu_last_frame(gpu);
 
    if (!s_textures.enabled || !frame || s_textures.completed == gpu->frames_completed) {
       return;
    }
    s_textures.completed = gpu->frames_completed;
-   if (gpu->builder.tlut_copies != tlut_copies) {
-      tlut_copies = gpu->builder.tlut_copies;
-      gx_texture_cache_invalidate_tlut(&cache, gpu->builder.last_tlut_offset);
-   }
    struct timespec start;
    struct timespec end;
    clock_gettime(CLOCK_MONOTONIC, &start);
@@ -396,8 +391,7 @@ nand_setup_close(nand_setup *setup)
 }
 
 /* Decode a texture map with the GPU's palettes and print its first row (at
- * most 8 texels) as RRGGBBAA. Decoding uses TMEM as it is at the end of the
- * run, which is the palette the draw saw unless the program reloaded it. */
+ * most 8 texels) as RRGGBBAA. */
 static void
 print_gx_texels(const gx_frame_builder *builder, uint32_t state, unsigned map_index,
                 const gx_texture_map *map)
