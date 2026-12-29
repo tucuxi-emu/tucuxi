@@ -53,7 +53,8 @@ wii_session_crc32(const uint8_t *bytes, size_t size);
 
 /**
  * @brief The name to know a program by: the folder of a `boot.dol` or
- *        `boot.elf`, otherwise the file's name without its extension.
+ *        `boot.elf`, the code of an installed title (wii/title.h), otherwise
+ *        the file's name without its extension.
  *
  * Bytes that would break a line are replaced. "none" if @p path is empty.
  */

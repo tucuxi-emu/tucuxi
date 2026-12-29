@@ -49,6 +49,7 @@
 #include "vm/png.h"
 #include "vm/ttf.h"
 #include "wii/homebrew.h"
+#include "wii/title.h"
 
 /** Folder under the SD mount path that is searched for programs. */
 #define LAUNCHER_DIR "/wiiu/vm"
@@ -94,11 +95,14 @@ static vm_canvas s_tv;
 static vm_canvas s_drc;
 static menu_images s_images;
 
-/** One menu entry: a homebrew app or a loose DOL in sd:/wiiu/vm. */
+/** One menu entry: a homebrew app, a title in the NAND or a loose DOL in
+ *  sd:/wiiu/vm. */
 typedef struct launcher_entry
 {
-   /** Index into s_apps, or -1 for a DOL in LAUNCHER_DIR. */
+   /** Index into s_apps, or -1. */
    int app;
+   /** Index into s_titles, or -1. With `app` also -1: a DOL in LAUNCHER_DIR. */
+   int title;
    /** DOL file name in LAUNCHER_DIR when `app` is -1. */
    char file[LAUNCHER_NAME_SIZE];
    /** Path as the menu shows it. */
@@ -108,12 +112,15 @@ typedef struct launcher_entry
 /** Apps on the guest's SD card, sorted by name. */
 static wii_homebrew_app s_apps[LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_app_count;
-/** Apps first, then the DOLs in LAUNCHER_DIR sorted by name. */
-static launcher_entry s_programs[2u * LAUNCHER_MAX_PROGRAMS];
+/** Installed titles (WiiWare), sorted by name. */
+static wii_title s_titles[LAUNCHER_MAX_PROGRAMS];
+static uint32_t s_title_count;
+/** Apps first, then titles, then the DOLs in LAUNCHER_DIR sorted by name. */
+static launcher_entry s_programs[3u * LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_program_count;
 /** The same programs as the menu shows them, and whose icons were read. */
-static menu_item s_items[2u * LAUNCHER_MAX_PROGRAMS];
-static bool s_icon_tried[2u * LAUNCHER_MAX_PROGRAMS];
+static menu_item s_items[3u * LAUNCHER_MAX_PROGRAMS];
+static bool s_icon_tried[3u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
@@ -266,7 +273,7 @@ screen_setup(void)
 
 /* Describe one entry for the menu. */
 static void
-add_program(int app, const char *file)
+add_program(int app, int title, const char *file)
 {
    launcher_entry *entry = &s_programs[s_program_count];
    menu_item *item = &s_items[s_program_count];
@@ -274,6 +281,7 @@ add_program(int app, const char *file)
    s_program_count++;
    memset(item, 0, sizeof(*item));
    entry->app = app;
+   entry->title = title;
    snprintf(entry->file, sizeof(entry->file), "%s", file);
    if (app >= 0) {
       const wii_homebrew_app *found = &s_apps[app];
@@ -284,6 +292,14 @@ add_program(int app, const char *file)
       item->author = found->meta.coder;
       item->summary = found->meta.short_description;
       item->description = found->meta.long_description;
+   } else if (title >= 0) {
+      const wii_title *found = &s_titles[title];
+      snprintf(entry->location, sizeof(entry->location), "NAND title %s", found->code);
+      item->name = found->name;
+      item->version = "";
+      item->author = "";
+      item->summary = "Installed title (WiiWare)";
+      item->description = "";
    } else {
       snprintf(entry->location, sizeof(entry->location), "sd:%s/%s", LAUNCHER_DIR, file);
       item->name = entry->file;
@@ -295,7 +311,8 @@ add_program(int app, const char *file)
    item->location = entry->location;
 }
 
-/* List the apps on the guest's card, then the DOL files in sd:/wiiu/vm. */
+/* List the apps on the guest's card, the titles in its NAND, then the DOL
+ * files in sd:/wiiu/vm. */
 static void
 scan_programs(void)
 {
@@ -307,7 +324,13 @@ scan_programs(void)
    snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
    s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
    for (uint32_t i = 0; i < s_app_count; i++) {
-      add_program((int) i, "");
+      add_program((int) i, -1, "");
+   }
+   char nand[LAUNCHER_PATH_SIZE];
+   snprintf(nand, sizeof(nand), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
+   s_title_count = wii_title_scan(nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+   for (uint32_t i = 0; i < s_title_count; i++) {
+      add_program(-1, (int) i, "");
    }
    uint32_t file_count = 0;
 
@@ -358,12 +381,18 @@ scan_programs(void)
 
    qsort(s_files, file_count, sizeof(s_files[0]), compare_names);
    for (uint32_t i = 0; i < file_count; i++) {
-      add_program(-1, s_files[i]);
+      add_program(-1, -1, s_files[i]);
    }
-   snprintf(s_menu.status, sizeof(s_menu.status), "%u app%s, %u program%s%s",
-            (unsigned) s_app_count, s_app_count == 1u ? "" : "s", (unsigned) file_count,
+   char titles[32] = "";
+   if (s_title_count > 0) {
+      snprintf(titles, sizeof(titles), "%u title%s, ", (unsigned) s_title_count,
+               s_title_count == 1u ? "" : "s");
+   }
+   snprintf(s_menu.status, sizeof(s_menu.status), "%u app%s, %s%u program%s%s",
+            (unsigned) s_app_count, s_app_count == 1u ? "" : "s", titles, (unsigned) file_count,
             file_count == 1u ? "" : "s", truncated ? " (more not listed)" : "");
-   log_line("scan: apps=%u files=%u truncated=%d", s_app_count, file_count, truncated ? 1 : 0);
+   log_line("scan: apps=%u titles=%u files=%u truncated=%d", s_app_count, s_title_count,
+            file_count, truncated ? 1 : 0);
 }
 
 /* Give each app its rating, once there is a list. Loose DOLs get none: only
@@ -490,7 +519,8 @@ launch_program(const launcher_entry *program)
    static wii_launch_request request;
    memset(&request, 0, sizeof(request));
    const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
-   const char *name = app ? app->meta.name : program->file;
+   const wii_title *title = program->title >= 0 ? &s_titles[program->title] : NULL;
+   const char *name = app ? app->meta.name : title ? title->name : program->file;
    if (app) {
       snprintf(request.program, sizeof(request.program), "%s%s/apps/%s/%s",
                WHBGetSdCardMountPath(), VM_SD_CARD_DIR, app->folder, app->program);
@@ -503,6 +533,9 @@ launch_program(const launcher_entry *program)
          snprintf(request.args[i], sizeof(request.args[i]), "%s", args[i]);
       }
       request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
+   } else if (title) {
+      snprintf(request.program, sizeof(request.program), "%s%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_DIR, title->program);
    } else {
       snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
                LAUNCHER_DIR, program->file);

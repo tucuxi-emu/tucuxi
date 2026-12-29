@@ -37,6 +37,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/sd.c
 	${CPU_DIR}/src/sd_rules.c
 	${CPU_DIR}/src/homebrew.c
+	${CPU_DIR}/src/title.c
 	${CPU_DIR}/src/session.c
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c

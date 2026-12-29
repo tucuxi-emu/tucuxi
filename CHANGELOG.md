@@ -10,6 +10,9 @@ semantic versioning.
 
 - `tools/sd_style.py` tells, without running a program, whether it can be
   misled about the type of the SD card.
+- The menu lists the WiiWare titles installed in the Wii's NAND
+  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. This
+  has run on the host only so far.
 
 ### Fixed
 

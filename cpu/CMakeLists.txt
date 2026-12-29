@@ -17,6 +17,7 @@ add_library(wii_cpu STATIC
 	src/sd.c
 	src/sd_rules.c
 	src/homebrew.c
+	src/title.c
 	src/session.c
 	src/di.c
 	src/sysconf.c
@@ -82,6 +83,7 @@ add_executable(wii_cpu_tests
 	tests/test_sd.c
 	tests/test_sd_rules.c
 	tests/test_homebrew.c
+	tests/test_title.c
 	tests/test_session.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c

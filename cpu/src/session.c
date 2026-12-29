@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "wii/title.h"
+
 /* Letters of the program's name in an ID. */
 #define ID_NAME 24u
 
@@ -29,6 +31,11 @@ wii_session_crc32(const uint8_t *bytes, size_t size)
 void
 wii_session_program_name(const char *path, char name[WII_SESSION_NAME])
 {
+   uint64_t title;
+   if (wii_title_from_path(path, &title)) {
+      wii_title_code(title, name);
+      return;
+   }
    const char *start = path;
    const char *folder = NULL;
    size_t folder_length = 0;

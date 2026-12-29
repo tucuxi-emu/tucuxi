@@ -22,7 +22,7 @@ Finished work is in the [changelog](../CHANGELOG.md).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
   screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
 - A WiiWare title boots on the host VM, with the recompiler as well
-  (`WII_RECOMP_SIM=1`), not yet on a Wii U.
+  (`WII_RECOMP_SIM=1`). The menu can start it, not yet tried on a Wii U.
 
 ### Milestones
 
@@ -160,7 +160,10 @@ natively, except what ADR 0009 lists.
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name
       lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
-- [ ] Run a WiiWare title on a Wii U.
+- [ ] Run a WiiWare title on a Wii U from the menu, and use its profile for the
+      recompiler.
+- [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the
+      run. The call is not supported.
 
 ## Open: platform and tooling
 

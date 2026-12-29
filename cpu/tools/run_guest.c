@@ -24,6 +24,7 @@
 #include "wii/memory.h"
 #include "wii/net.h"
 #include "wii/nand.h"
+#include "wii/title.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include "wii/gpu.h"
@@ -316,16 +317,7 @@ guest_title_id(const char *program, uint64_t *title_id)
          }
       }
    } else {
-      const char *at = strstr(program, "/title/");
-      unsigned high = 0;
-      unsigned low = 0;
-      int used = 0;
-      if (!at || sscanf(at, "/title/%8x/%8x/content/%n", &high, &low, &used) != 2 ||
-          used == 0) {
-         return false;
-      }
-      *title_id = ((uint64_t) high << 32) | low;
-      return true;
+      return wii_title_from_path(program, title_id);
    }
    digits[count] = '\0';
    char *end = NULL;

@@ -80,7 +80,8 @@ Implemented:
 
 - ES: `GetTitleId` (0x20), `GetDeviceId` (0x07), the data directory (0x1D), and
   opening, reading, seeking and closing the contents of an installed title
-  (0x09, 0x0A, 0x0B, 0x23). `tools/wad.py` installs a WAD into the NAND folder.
+  (0x09, 0x0A, 0x0B, 0x23). `tools/wad.py` installs a WAD into the NAND folder,
+  and the menu lists what is there (`wii/title.h`).
 - `/dev/fs` with NAND files, and `/dev/di` over a raw disc image (both below).
 - `/dev/sdio/slot0`: an SD card made from a host folder
   ([ADR 0012](decisions/0012-folder-synced-sd-card.md)).

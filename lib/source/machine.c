@@ -15,6 +15,7 @@
 #include "wii/boot.h"
 #include "wii/dol.h"
 #include "wii/net.h"
+#include "wii/title.h"
 
 static void
 set_error(char *error, size_t error_size, const char *message)
@@ -147,6 +148,22 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
    machine->image_crc32 = crc32;
    *entry = info.entry;
    return VM_LOAD_OK;
+}
+
+bool
+vm_machine_set_title(vm_machine *machine, const char *path)
+{
+   uint64_t title;
+   if (!wii_title_from_path(path, &title)) {
+      return false;
+   }
+   wii_ios_set_title(&machine->ios, title);
+   uint32_t number;
+   uint16_t revision;
+   if (wii_ios_title_ios(&machine->ios, &number, &revision)) {
+      (void) wii_boot_set_ios(&machine->guest, number, revision);
+   }
+   return true;
 }
 
 bool
