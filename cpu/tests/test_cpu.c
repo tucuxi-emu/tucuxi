@@ -2246,6 +2246,36 @@ WII_TEST(cpu_idle_poll_loop_skips_to_the_next_event)
    fixture_free(&fixture);
 }
 
+/* The recompiler has no block for the loop, but may have one for its second
+ * instruction, which would run the branch natively and never skip. */
+WII_TEST(cpu_step_unblocked_runs_a_whole_poll_loop)
+{
+   cpu_fixture fixture;
+   s_idle_event = 5000u;
+
+   poll_fixture(&fixture, s_poll_beq, 0x80004000u, 0);
+   WII_CHECK_U32(wii_cpu_step_unblocked(&fixture.cpu), 3u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003100u);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   /* The word is set: the loop ends, without a skip. */
+   WII_CHECK(wii_mem_write(&fixture.memory, 0x80004000u, 4, 1u));
+   WII_CHECK_U32(wii_cpu_step_unblocked(&fixture.cpu), 3u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x8000310Cu);
+   WII_CHECK_U32((uint32_t) fixture.cpu.idle_skips, 1u);
+   fixture_free(&fixture);
+
+   /* Anything else is one step, and so is a fault in the loop. */
+   const uint32_t other[3] = {0x80850000u, 0x2C040001u /* cmpwi r4, 1 */, 0x4182FFF8u};
+   poll_fixture(&fixture, other, 0x80004000u, 0);
+   WII_CHECK_U32(wii_cpu_step_unblocked(&fixture.cpu), 1u);
+   WII_CHECK_U32(fixture.cpu.pc, 0x80003104u);
+   fixture_free(&fixture);
+   poll_fixture(&fixture, s_poll_beq, 0x80004000u, 0);
+   fixture.cpu.gpr[5] = 0x70000000u;
+   WII_CHECK_U32(wii_cpu_step_unblocked(&fixture.cpu), 1u);
+   fixture_free(&fixture);
+}
+
 /* Only the loop that will go round again, unchanged, is idle. */
 WII_TEST(cpu_idle_poll_loop_needs_the_exact_loop)
 {

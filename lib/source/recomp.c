@@ -330,7 +330,7 @@ compile(vm_recomp *recomp, uint32_t pc)
    return entry;
 }
 
-/** @brief Run one interpreter step and count it. */
+/** @brief Run one interpreter step, or a polling idle loop once, and count it. */
 static void
 interpret_one(vm_recomp *recomp, uint64_t *reason)
 {
@@ -339,10 +339,10 @@ interpret_one(vm_recomp *recomp, uint64_t *reason)
 
    wii_profile_enter(&cpu->mark, WII_PROFILE_INTERPRET);
    (void) wii_mem_read(cpu->memory, cpu->pc, 4, &word);
-   (void) wii_cpu_step(cpu);
-   recomp->instructions++;
-   recomp->stats.interpreted++;
-   (*reason)++;
+   const unsigned steps = wii_cpu_step_unblocked(cpu);
+   recomp->instructions += steps;
+   recomp->stats.interpreted += steps;
+   *reason += steps;
    if (!count_op(recomp->stats.interp_ops, VM_RECOMP_OP_SLOTS, word, 1)) {
       recomp->stats.interp_ops_dropped++;
    }

@@ -470,8 +470,7 @@ recomp_sim_step(recomp_sim *sim)
       sim_note_source(sim, entry);
    }
    if (entry->code == 0) {
-      wii_cpu_step(cpu);
-      sim->interp_steps++;
+      sim->interp_steps += wii_cpu_step_unblocked(cpu);
       return true;
    }
 

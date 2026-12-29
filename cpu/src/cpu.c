@@ -1387,6 +1387,24 @@ wii_cpu_fp_memory(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address)
    return fp_memory_access(cpu, kind, fr, address);
 }
 
+unsigned
+wii_cpu_step_unblocked(wii_cpu *cpu)
+{
+   const uint32_t start = cpu->pc;
+   uint32_t loop[3];
+   const bool poll = wii_cpu_peek_instruction(cpu, start, &loop[0]) &&
+                     wii_cpu_peek_instruction(cpu, start + 4u, &loop[1]) &&
+                     wii_cpu_peek_instruction(cpu, start + 8u, &loop[2]) &&
+                     wii_cpu_idle_poll_loop(loop);
+   unsigned steps = 1;
+
+   while (wii_cpu_step(cpu) == WII_HALT_NONE && poll && steps < 3u &&
+          cpu->pc == start + steps * 4u) {
+      steps++;
+   }
+   return steps;
+}
+
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu)
 {

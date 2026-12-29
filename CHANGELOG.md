@@ -11,8 +11,8 @@ semantic versioning.
 - `tools/sd_style.py` tells, without running a program, whether it can be
   misled about the type of the SD card.
 - The menu lists the WiiWare titles installed in the Wii's NAND
-  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. This
-  has run on the host only so far.
+  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. One has
+  reached its safety screen on a Wii U.
 
 ### Fixed
 
@@ -24,6 +24,8 @@ semantic versioning.
   while it runs, as WiiWare's does, crashed.
 - A program that sets its clock back after the VM has started to pace it no
   longer stops for good on a blue screen, as a WiiWare title did.
+- The recompiler skips the time a program spends in the Nintendo SDK's waiting
+  loop, as the interpreter did. A WiiWare title ran at 1% of full speed.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

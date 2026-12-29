@@ -431,6 +431,19 @@ wii_halt_reason
 wii_cpu_step(wii_cpu *cpu);
 
 /**
+ * @brief wii_cpu_step() for a recompiler at an address without a block.
+ *
+ * At a polling idle loop (wii_cpu_idle_poll_loop()) this runs the whole loop
+ * once, so that its branch can skip the idle time. With blocks for the rest
+ * of the loop, the interpreter would never see that branch.
+ *
+ * @return Instructions run: 3 at such a loop unless something interrupts it,
+ *         otherwise 1. ::wii_cpu::halt says whether the guest stopped.
+ */
+unsigned
+wii_cpu_step_unblocked(wii_cpu *cpu);
+
+/**
  * @brief Execute one already-fetched instruction at `cpu->pc`.
  *
  * This is the decode and execute half of @ref wii_cpu_step, without the
