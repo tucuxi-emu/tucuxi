@@ -20,3 +20,16 @@
 #define VM_BUILD_TITLE "Tucuxi"
 #define VM_BUILD_SUFFIX ""
 #endif
+
+/**
+ * @brief The version, shown in the menu: "0.5.0" for a release,
+ *        "nightly-<hash>" for a nightly build (tools/nightly.sh), the commit
+ *        for tools/dev-build.sh.
+ *
+ * A program's CMakeLists.txt passes it on (CMake variable TUCUXI_VERSION).
+ */
+#ifdef TUCUXI_VERSION
+#define VM_BUILD_VERSION TUCUXI_VERSION
+#else
+#define VM_BUILD_VERSION "local build"
+#endif

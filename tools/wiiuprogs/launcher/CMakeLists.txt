@@ -61,6 +61,11 @@ wut_create_wuhb(${PROJECT_NAME}
 	CONTENT    ${PROJECT_NAME}_content
 )
 
+# Shown in the menu (lib/include/vm/build.h).
+if(TUCUXI_VERSION)
+	target_compile_definitions(${PROJECT_NAME} PRIVATE TUCUXI_VERSION="${TUCUXI_VERSION}")
+endif()
+
 target_compile_options(${PROJECT_NAME} PRIVATE
 	-Wall
 )

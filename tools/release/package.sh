@@ -22,7 +22,7 @@ repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 
 version="${1:-dev-$(git -C "$repo" rev-parse --short HEAD)}"
 case "$version" in
-*/* | "" ) echo "package.sh: bad version '$version'" >&2; exit 1 ;;
+*[!A-Za-z0-9._-]* | "" ) echo "package.sh: bad version '$version'" >&2; exit 1 ;;
 esac
 out="${TUCUXI_RELEASE_OUT:-$repo/build-release}"
 recompiler="${TUCUXI_RECOMPILER:-1}"
@@ -91,8 +91,8 @@ fi
 	bash -lc "set -e
 		for program in vm_test launcher; do
 			dir=tools/wiiuprogs/\$program
-			extra=''
-			[ \$program = vm_test ] && extra='$extra'
+			extra='-DTUCUXI_VERSION=$version'
+			[ \$program = vm_test ] && extra=\"\$extra $extra\"
 			cmake -S \$dir -B \$dir/build-release \
 				-DCMAKE_TOOLCHAIN_FILE=\$DEVKITPRO/wut/share/wut.toolchain.cmake \
 				-DCMAKE_BUILD_TYPE=Release \$extra

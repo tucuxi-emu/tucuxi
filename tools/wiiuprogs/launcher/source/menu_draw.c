@@ -33,6 +33,8 @@
 /* Vertical pieces of the waves across the picture. */
 #define WAVE_PIECES 48u
 #define BUBBLES 22u
+/* Most of the header that the version takes. */
+#define VERSION_WIDTH 260.0f
 
 static const vm_text_style s_title = { 38.0f, true };
 static const vm_text_style s_heading = { 40.0f, true };
@@ -187,11 +189,19 @@ draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
    }
    vm_canvas_text(canvas, x, centred(middle, s_title), s_title, VM_TEXT_LEFT,
                   vm_color_hex(0xFFFFFFu, 1.0f), VM_BUILD_TITLE, SIZE_MAX);
+   x += vm_text_width(canvas->font, s_title, VM_BUILD_TITLE, SIZE_MAX) + 16.0f;
    /* The last result takes the place of what the scan found. */
    const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH;
    if (menu->message[0] == '\0') {
+      if (menu->version) {
+         /* On the title's baseline. */
+         vm_canvas_text_fit(canvas, x, centred(middle, s_title), s_small, VM_TEXT_LEFT,
+                            vm_color_hex(SOFT_TEXT, 1.0f), menu->version, VERSION_WIDTH);
+         const float width = vm_text_width(canvas->font, s_small, menu->version, SIZE_MAX);
+         x += (width < VERSION_WIDTH ? width : VERSION_WIDTH) + 24.0f;
+      }
       vm_canvas_text_fit(canvas, right, centred(middle, s_small), s_small, VM_TEXT_RIGHT,
-                         vm_color_hex(FOAM, 0.95f), menu->status, 800.0f);
+                         vm_color_hex(FOAM, 0.95f), menu->status, right - x);
       return;
    }
    const float most = 780.0f;
