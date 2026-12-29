@@ -65,6 +65,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/recomp_mem.c
 	${CPU_DIR}/src/recomp_names.c
 	${CPU_DIR}/src/profile.c
+	${CPU_DIR}/src/pace.c
 )
 target_include_directories(tucuxi_wii PUBLIC ${CPU_DIR}/include)
 target_compile_options(tucuxi_wii PRIVATE -Wall)

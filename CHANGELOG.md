@@ -22,6 +22,8 @@ semantic versioning.
 - A program that replaces code in memory runs the new code with the recompiler,
   too. Blocks made from the old code were kept, and a loader that erases itself
   while it runs, as WiiWare's does, crashed.
+- A program that sets its clock back after the VM has started to pace it no
+  longer stops for good on a blue screen, as a WiiWare title did.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

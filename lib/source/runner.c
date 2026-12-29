@@ -5,28 +5,16 @@
 
 #include <coreinit/time.h>
 
-/* Never let the guest's clock run ahead of real time. Idle skipping
- * (wii_cpu_set_idle) can move it a whole field at once, so a guest with
- * little to do would otherwise run its frames, timers and input polling
- * faster than the wall clock. A guest that falls more than this far behind
- * (it has more work than the CPU can run in real time) is not made to catch
- * up: the anchor moves, so a later idle stretch does not sprint. */
-#define PACE_MAX_BEHIND_US 50000
-
+/* Never let the guest's clock run ahead of real time (wii/pace.h). */
 static void
 pace(vm_runner *runner, const wii_cpu *cpu)
 {
    const OSTime now = OSGetSystemTime();
-   /* The 60.75 MHz timebase: µs = ticks / 60.75 = ticks * 4 / 243. */
-   const int64_t guest_us = (int64_t) ((cpu->tb - runner->pace_tb) * 4u / 243u);
-   const int64_t wall_us = (int64_t) OSTicksToMicroseconds(now - runner->pace_time);
-   const int64_t ahead_us = guest_us - wall_us;
+   const int64_t ahead_us =
+      wii_pace_ahead(&runner->pace, cpu->tb, (int64_t) OSTicksToMicroseconds(now));
    if (ahead_us > 1000) {
       OSSleepTicks(OSMicrosecondsToTicks(ahead_us));
       runner->pace_sleep += OSGetSystemTime() - now;
-   } else if (ahead_us < -PACE_MAX_BEHIND_US) {
-      runner->pace_time = now - OSMicrosecondsToTicks(PACE_MAX_BEHIND_US);
-      runner->pace_tb = cpu->tb;
    }
 }
 
@@ -43,8 +31,8 @@ guest_main(int argc, void *argv)
 
    vm_perf perf;
    vm_perf_start(&perf, &machine->cpu);
-   runner->pace_time = OSGetSystemTime();
-   runner->pace_tb = machine->cpu.tb;
+   wii_pace_start(&runner->pace, machine->cpu.tb,
+                  (int64_t) OSTicksToMicroseconds(OSGetSystemTime()));
    wii_halt_reason reason;
    do {
       const OSTime frame_start = OSGetSystemTime();

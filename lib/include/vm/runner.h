@@ -29,6 +29,7 @@
 
 #include "vm/display.h"
 #include "vm/machine.h"
+#include "wii/pace.h"
 #include "vm/perf.h"
 
 /** @brief Bytes of stack for the guest thread. */
@@ -77,8 +78,7 @@ typedef struct vm_runner
    bool started;                        /**< The thread was created. */
    OSTime callback_time;                /**< Time in the interval callback (guest thread). */
    OSTime frame_time;                   /**< Time in vm_display_run_frame (guest thread). */
-   OSTime pace_time;                    /**< Wall time of the pacing anchor. */
-   uint64_t pace_tb;                    /**< Guest timebase at the pacing anchor. */
+   wii_pace pace;                       /**< Keeps the guest to real time. */
    OSTime pace_sleep;                   /**< Time slept to keep to real time. */
    uint8_t stack[VM_RUNNER_STACK_SIZE] __attribute__((aligned(16)));
 } vm_runner;
