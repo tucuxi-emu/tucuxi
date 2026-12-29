@@ -162,6 +162,12 @@ natively, except what ADR 0009 lists.
       lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
 - [ ] Use the profile of a WiiWare title on a Wii U for the recompiler.
+- [ ] Provide the system font. Two WiiWare titles draw their save prompts with
+  the font in the Wii's boot ROM, read over EXI, which is not emulated: they
+  get a font header of garbage and the prompts are empty boxes. It needs an EXI
+  ROM device and a font of our own in the ROM's format, not Nintendo's.
+- [ ] Find what a WiiWare title (WPCE) waits for after its video setup: on the
+  host VM it reads the remote and sends almost nothing to GX, with no picture.
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the
