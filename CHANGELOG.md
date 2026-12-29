@@ -29,6 +29,9 @@ semantic versioning.
 - Pictures have the palette they were drawn with when a program loads several
   into the same place in one frame. All had the last one, so a WiiWare title's
   pictures were green. They also stay decoded when another palette is loaded.
+- The viewport's depth range is applied. A program that puts the depth back with
+  a rectangle drawn at the far end lost what it drew next: a WiiWare title's
+  message text was missing.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

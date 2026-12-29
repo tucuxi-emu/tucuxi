@@ -129,6 +129,23 @@ gx_xf_view_normal(const gx_xf_state *state, uint32_t matrix_index, const float n
    }
 }
 
+/* The viewport's depth range: a depth is offset + scale * ndc, with GX's ndc
+ * from -1 (near) to 0 (far) and 1 as the farthest depth. Kept inside 0 to 1,
+ * so that rounding does not put the far plane outside what GX2 draws. */
+static void
+viewport_depth(const gx_xf_state *state, float *scale, float *offset)
+{
+   if (!state->viewport_loaded) {
+      return;
+   }
+   const float z_scale = gx_xf_float(state, GX_XF_VIEWPORT + 2) / GX_XF_DEPTH_MAX;
+   const float z_offset = gx_xf_float(state, GX_XF_VIEWPORT + 5) / GX_XF_DEPTH_MAX;
+   const float far_depth = fminf(fmaxf(z_offset, 0.0f), 1.0f);
+   const float near_depth = fminf(fmaxf(z_offset - z_scale, 0.0f), 1.0f);
+   *scale = far_depth - near_depth;
+   *offset = far_depth;
+}
+
 bool
 gx_xf_clip_matrix(const gx_xf_state *state, uint32_t matrix_index, float clip[4][4])
 {
@@ -152,6 +169,9 @@ gx_xf_clip_matrix(const gx_xf_state *state, uint32_t matrix_index, float clip[4]
    const bool orthographic =
       state->registers[GX_XF_PROJECTION_TYPE - GX_XF_REGISTER_BASE] != 0;
    static const float one[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   float depth_scale = 1.0f;
+   float depth_offset = 1.0f;
+   viewport_depth(state, &depth_scale, &depth_offset);
    for (unsigned c = 0; c < 4; c++) {
       /* What the second x and y parameters multiply, and w. */
       const float depth = orthographic ? one[c] : view[2][c];
@@ -159,7 +179,8 @@ gx_xf_clip_matrix(const gx_xf_state *state, uint32_t matrix_index, float clip[4]
       const float z = p[4] * view[2][c] + p[5] * one[c];
       clip[0][c] = p[0] * view[0][c] + p[1] * depth;
       clip[1][c] = p[2] * view[1][c] + p[3] * depth;
-      clip[2][c] = 2.0f * z + w; /* GX [-w, 0] -> GX2 [-w, w] */
+      /* GX [-w, 0] -> GX2 [-w, w], or the viewport's part of it. */
+      clip[2][c] = 2.0f * depth_scale * z + (2.0f * depth_offset - 1.0f) * w;
       clip[3][c] = w;
    }
 
