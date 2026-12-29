@@ -17,7 +17,7 @@ semantic versioning.
   it was already set up, and libogc 1.7.0 then takes it for a small, old card
   and reads the wrong places.
 
-## [0.5.0] - 2026-12-27 (preview)
+## [0.5.0] - 2026-12-28 (preview)
 
 Much more complete graphics: 16 of the 20 features on the
 [graphics list](docs/graphics.md) work, SuperTux Wii is playable and Neverball
