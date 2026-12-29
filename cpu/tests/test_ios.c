@@ -791,11 +791,11 @@ WII_TEST(ios_sdio_slot_reads_and_writes_sectors)
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &fd));
    WII_CHECK((int32_t) fd >= 0);
 
-   /* GETSTATUS: inserted, already initialised, high capacity. */
+   /* GETSTATUS: inserted, and for the guest to set up. */
    uint32_t value = 0;
    make_ioctl_request(&fixture, fd, 0x0Bu, 0x10003000u, 4u);
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90003000u, 4, &value));
-   WII_CHECK_U32(value, 0x00110001u);
+   WII_CHECK_U32(value, 0x00000001u);
    /* RESETCARD returns the RCA in the top half. */
    make_ioctl_request(&fixture, fd, 0x04u, 0x10003000u, 4u);
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90003000u, 4, &value));
@@ -840,6 +840,79 @@ WII_TEST(ios_sdio_slot_reads_and_writes_sectors)
    uint32_t word = 0;
    WII_CHECK(wii_mem_read(&fixture.memory, 0x90010000u + 599u * 512u, 4, &word));
    WII_CHECK_U32(word, expected);
+
+   wii_sd_close(sd);
+   fixture_free(&fixture);
+}
+
+/* SENDCMD as a plain ioctl, without data; response at 0x90005200. */
+static uint32_t
+sdio_plain_cmd(ios_fixture *fixture, uint32_t fd, uint32_t cmd, uint32_t type, uint32_t arg)
+{
+   const uint32_t words[9] = { cmd, 0u, type, arg, 0u, 0u, 0u, 0u, 0u };
+   for (unsigned i = 0; i < 9; i++) {
+      WII_CHECK(wii_mem_write(&fixture->memory, 0x90005000u + 4u * i, 4, words[i]));
+   }
+   const uint32_t request[8] = { 6u, 0u, fd, 7u, 0x10005000u, 36u, 0x10005200u, 16u };
+   for (unsigned i = 0; i < 8; i++) {
+      WII_CHECK(wii_mem_write(&fixture->memory, 0x90001000u + 4u * i, 4, request[i]));
+   }
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 0u, 4, 0x10001000u));
+   WII_CHECK(wii_mem_write(&fixture->memory, WII_IPC_BASE + 4u, 4, 1u));
+   uint32_t result = 0;
+   WII_CHECK(wii_mem_read(&fixture->memory, 0x90001004u, 4, &result));
+   return result;
+}
+
+/* The start-up of libogc 1.7.0 (WiiXL): a card that is already set up is taken
+ * for one addressed in bytes, whatever the SDHC bit says. Otherwise it sets
+ * the card up itself and believes the capacity bit of ACMD41's answer. */
+WII_TEST(ios_sdio_old_libogc_finds_an_sdhc_card)
+{
+   ios_fixture fixture;
+   fixture_init(&fixture);
+   wii_sd *sd = wii_sd_open(NULL);
+   WII_CHECK(sd != NULL);
+   const char path[] = "/dev/sdio/slot0";
+   WII_CHECK(wii_mem_write_bytes(&fixture.memory, 0x90002000u, path, sizeof(path)));
+   wii_ios_attach_sd(&fixture.ios, sd);
+   make_request(&fixture, 1u, 0x10002000u);
+   uint32_t fd = 0;
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90001004u, 4, &fd));
+
+   uint32_t status = 0;
+   make_ioctl_request(&fixture, fd, 0x0Bu, 0x10003000u, 4u);
+   WII_CHECK(wii_mem_read(&fixture.memory, 0x90003000u, 4, &status));
+   WII_CHECK(status & 0x00000001u);
+   bool sdhc = false;
+   if (!(status & 0x00010000u)) {
+      uint32_t answer = 0;
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 0u, 0u, 0u), 0u);
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 8u, 7u, 0x1AAu), 0u);
+      WII_CHECK(wii_mem_read(&fixture.memory, 0x90005200u, 4, &answer));
+      WII_CHECK_U32(answer & 0xFFu, 0xAAu);
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 55u, 1u, 0u), 0u);
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 41u, 4u, 0x40300000u), 0u);
+      WII_CHECK(wii_mem_read(&fixture.memory, 0x90005200u, 4, &answer));
+      WII_CHECK(answer & 0x80000000u); /* powered up */
+      sdhc = (answer & 0x40000000u) != 0u;
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 2u, 3u, 1u << 16), 0u);
+      WII_CHECK_U32(sdio_plain_cmd(&fixture, fd, 3u, 6u, 0u), 0u);
+      WII_CHECK(wii_mem_read(&fixture.memory, 0x90005200u, 4, &answer));
+      WII_CHECK_U32(answer >> 16, 1u);
+   }
+   WII_CHECK(sdhc);
+
+   /* The partition's first sector, asked for as this library would. */
+   uint8_t sector[512];
+   WII_CHECK(wii_sd_read(sd, 0u, 1u, sector));
+   const uint32_t lba = (uint32_t) sector[454] | (uint32_t) sector[455] << 8 |
+                        (uint32_t) sector[456] << 16 | (uint32_t) sector[457] << 24;
+   WII_CHECK_U32(sdio_sendcmd(&fixture, fd, 18u, sdhc ? lba : lba * 512u, 1u, 0x10006000u), 0u);
+   uint8_t expected[512];
+   WII_CHECK(wii_sd_read(sd, lba, 1u, expected));
+   WII_CHECK(wii_mem_read_bytes(&fixture.memory, 0x90006000u, sector, sizeof(sector)));
+   WII_CHECK(memcmp(sector, expected, sizeof(sector)) == 0);
 
    wii_sd_close(sd);
    fixture_free(&fixture);
