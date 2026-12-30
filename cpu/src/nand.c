@@ -602,6 +602,18 @@ turn_off_eurgb60(wii_nand *nand)
    }
 }
 
+/* Items that a NAND made by an older version lacks. */
+static void
+add_new_settings(wii_nand *nand)
+{
+   uint8_t image[WII_SYSCONF_SIZE];
+
+   if (read_whole(nand, WII_SYSCONF_PATH, image, sizeof(image)) &&
+       wii_sysconf_add_bool(image, sizeof(image), WII_SYSCONF_MOTIONPLUS_MOVIE, true)) {
+      (void) write_start(nand, WII_SYSCONF_PATH, image, sizeof(image));
+   }
+}
+
 int32_t
 wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
 {
@@ -636,6 +648,7 @@ wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
       return result;
    }
    turn_off_eurgb60(nand);
+   add_new_settings(nand);
    return install_file(nand, WII_SETTING_TXT_PATH, setting, sizeof(setting));
 }
 

@@ -72,6 +72,9 @@ typedef enum wii_sysconf_type
 /** @brief Size of `BT.CDIF`: a count and 6 (address, name, link key) records. */
 #define WII_SYSCONF_BT_CDIF_SIZE 0x205u
 
+/** @brief Whether the Wii MotionPlus video was seen on this console. */
+#define WII_SYSCONF_MOTIONPLUS_MOVIE "MPLS.MOVIE"
+
 /** @brief Choices for the generated default settings. */
 typedef struct wii_sysconf_options
 {
@@ -105,7 +108,7 @@ wii_sysconf_default_options(wii_sysconf_options *options);
  * Items: `BT.DINF`, `BT.CDIF`, `BT.SENS`, `BT.BAR`, `BT.SPKV`, `BT.MOT`,
  * `IPL.CB`, `IPL.AR`, `IPL.SSV`, `IPL.LNG`, `IPL.SADR`, `IPL.CD`,
  * `IPL.CD2`, `IPL.EULA`, `IPL.PGS`, `IPL.E60`, `IPL.DH`, `IPL.SND`,
- * `IPL.IDL`, `IPL.NIK`, `IPL.PC`, `NET.WCFG`.
+ * `IPL.IDL`, `IPL.NIK`, `IPL.PC`, `NET.WCFG`, `MPLS.MOVIE`.
  *
  * @param options      Settings to encode, or NULL for the defaults.
  * @param[out] image   Receives the image.
@@ -131,6 +134,15 @@ wii_sysconf_build(const wii_sysconf_options *options, uint8_t *image, size_t ima
 bool
 wii_sysconf_find(const uint8_t *image, size_t image_size, const char *name,
                  wii_sysconf_type *type, const uint8_t **data, size_t *length);
+
+/**
+ * @brief Add a yes or no item to a SYSCONF image that lacks it.
+ *
+ * @return true if the image changed; false if it has the item, is malformed
+ *         or is full.
+ */
+bool
+wii_sysconf_add_bool(uint8_t *image, size_t image_size, const char *name, bool value);
 
 /**
  * @brief Register a Wii Remote as paired, as the System Menu does after

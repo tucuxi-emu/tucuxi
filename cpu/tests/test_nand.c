@@ -474,7 +474,7 @@ WII_TEST(sysconf_default_image_matches_libogc_reader)
    WII_CHECK(wii_sysconf_build(NULL, image, sizeof(image)));
    WII_CHECK(memcmp(image, "SCv0", 4) == 0);
    WII_CHECK(memcmp(image + WII_SYSCONF_SIZE - 4u, "SCed", 4) == 0);
-   WII_CHECK_U32((uint32_t) ((image[4] << 8) | image[5]), 22u);
+   WII_CHECK_U32((uint32_t) ((image[4] << 8) | image[5]), 23u);
 
    data = libogc_find(image, "BT.DINF", &length, &type);
    WII_CHECK(data != NULL && type == 1 && length == 0x461u && data[0] == 0);
@@ -546,6 +546,35 @@ WII_TEST(sysconf_find_and_options)
 
    image[0] = 'X';
    WII_CHECK(!wii_sysconf_find(image, sizeof(image), "IPL.LNG", NULL, NULL, NULL));
+}
+
+WII_TEST(sysconf_add_bool_keeps_the_other_items)
+{
+   static uint8_t before[WII_SYSCONF_SIZE], after[WII_SYSCONF_SIZE];
+   static const char *const names[] = { "BT.DINF", "IPL.LNG", "IPL.NIK", "MPLS.MOVIE" };
+   wii_sysconf_type type;
+   const uint8_t *data;
+   size_t length;
+
+   WII_CHECK(wii_sysconf_build(NULL, before, sizeof(before)));
+   memcpy(after, before, sizeof(after));
+   WII_CHECK(!wii_sysconf_add_bool(after, sizeof(after), "MPLS.MOVIE", false)); /* has it */
+   WII_CHECK(wii_sysconf_add_bool(after, sizeof(after), "TEST.NEW", true));
+   WII_CHECK(wii_sysconf_find(after, sizeof(after), "TEST.NEW", &type, &data, &length));
+   WII_CHECK(type == WII_SYSCONF_BOOL && length == 1 && data[0] == 1);
+   for (unsigned i = 0; i < 4; i++) {
+      const uint8_t *old = NULL;
+      size_t old_length = 0;
+      WII_CHECK(wii_sysconf_find(before, sizeof(before), names[i], NULL, &old, &old_length));
+      WII_CHECK(wii_sysconf_find(after, sizeof(after), names[i], &type, &data, &length));
+      WII_CHECK(length == old_length && memcmp(data, old, length) == 0);
+   }
+   WII_CHECK(type == WII_SYSCONF_BOOL && data[0] == 1); /* the video was seen */
+   WII_CHECK(memcmp(after + WII_SYSCONF_SIZE - 4, "SCed", 4) == 0);
+   /* The table ends with where the items do. */
+   const unsigned count = (unsigned) after[4] << 8 | after[5];
+   const unsigned end = (unsigned) after[6 + 2 * count] << 8 | after[7 + 2 * count];
+   WII_CHECK(after[end - 1u] == 1 && after[end - 2u] == 'W' && after[end] == 0);
 }
 
 WII_TEST(setting_txt_decrypts_to_usa_ntsc)
