@@ -183,6 +183,8 @@ typedef struct vm_display
    uint32_t phase_max_us[4];
    OSTime draw_time;                 /**< Time drawing, waits excluded (presenting thread). */
    uint32_t phase_max_at[4];
+   volatile uint32_t gpu_us;         /**< Waiting for the GPU, all refreshes together. */
+   volatile uint32_t drawn;          /**< Refreshes something was drawn in. */
    OSTime copy_start;                /**< When the frame that copies the EFB arrived. */
    uint32_t copy_wait_ms;            /**< Waiting for shaders before copying the EFB. */
    uint32_t first_tev_refresh;       /**< Refresh of the first TEV draw, or 0. */

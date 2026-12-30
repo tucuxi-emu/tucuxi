@@ -30,6 +30,8 @@ semantic versioning.
   copy of a game has the same ones. The menu renames the files of earlier versions,
   which then no longer find them.
 - The **Discs** tab says whether an image is on the SD card or the USB drive.
+- Textures of 64x64 and more are stored in tiles, as the Wii U's graphics chip reads
+  them best, instead of rows. Reports have the time it takes to draw (`gpu_ms`).
 - The sound mixer for software that uses Nintendo's sound library is 6 to 40 times
   faster on a PC, with the same output: it passes over the voices that are not
   playing and copies its blocks straight from memory. On a Wii U it took 16% of the

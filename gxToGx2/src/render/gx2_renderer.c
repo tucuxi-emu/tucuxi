@@ -83,8 +83,29 @@ create_buffer(GX2RBuffer *buffer, uint32_t element_size, uint32_t elements)
    return GX2RCreateBuffer(buffer);
 }
 
-/* Describe a `width` x `height` RGBA8 linear texture with `levels` mip
- * levels (no image yet). */
+static uint32_t
+align_up(uint32_t value, uint32_t alignment)
+{
+   return (value + alignment - 1u) / alignment * alignment;
+}
+
+/* Texels in a row of a linear image. */
+#define LINEAR_PITCH_ALIGN 64u
+
+/* The GPU reads memory in blocks. A block of rows holds a few texels of one
+ * line, a block of tiles a square, so a large picture in rows costs several
+ * times as much to draw. Smaller ones fit its texture cache either way. */
+#define TILED_FROM (64u * 64u)
+
+static bool
+is_tiled(uint32_t width, uint32_t height, uint32_t levels)
+{
+   return levels == 1u && width * height >= TILED_FROM &&
+          align_up(width, LINEAR_PITCH_ALIGN) * height * 4u <= GX2_RENDERER_STAGING;
+}
+
+/* Describe a `width` x `height` RGBA8 texture with `levels` mip levels (no
+ * image yet): in rows, or in tiles if is_tiled(). */
 static void
 describe_texture(GX2Texture *texture, uint32_t width, uint32_t height, uint32_t levels)
 {
@@ -98,6 +119,12 @@ describe_texture(GX2Texture *texture, uint32_t width, uint32_t height, uint32_t 
    texture->surface.aa = GX2_AA_MODE1X;
    texture->surface.use = GX2_SURFACE_USE_TEXTURE;
    texture->surface.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+   if (is_tiled(width, height, levels)) {
+      /* The GPU itself writes the tiles (tile_texture()). */
+      texture->surface.use =
+         (GX2SurfaceUse) (GX2_SURFACE_USE_COLOR_BUFFER | GX2_SURFACE_USE_TEXTURE);
+      texture->surface.tileMode = GX2_TILE_MODE_DEFAULT;
+   }
    texture->viewNumMips = levels;
    texture->viewNumSlices = 1;
    texture->compMap = 0x00010203u; /* R, G, B, A */
@@ -191,12 +218,6 @@ efb_init(gx2_renderer *renderer)
    return true;
 }
 
-static uint32_t
-align_up(uint32_t value, uint32_t alignment)
-{
-   return (value + alignment - 1u) / alignment * alignment;
-}
-
 /* Copy linear RGBA8 rows into the texture's pitched image. */
 static void
 fill_rows(uint8_t *image, uint32_t pitch_bytes, uint32_t width, uint32_t height,
@@ -207,9 +228,6 @@ fill_rows(uint8_t *image, uint32_t pitch_bytes, uint32_t width, uint32_t height,
       memcpy(image + y * pitch_bytes, rgba + y * row, row);
    }
 }
-
-/* Texels in a row of a linear level behind the first. */
-#define MIP_PITCH_ALIGN 64u
 
 /* Fill a texture's levels from linear RGBA8, one level after another. GX2 has
  * the second at `mipmaps` and gives the offsets of the others from there. */
@@ -222,7 +240,7 @@ fill_texture(GX2Texture *texture, const uint8_t *rgba)
    for (uint32_t level = 1; level < surface->mipLevels; level++) {
       const uint32_t width = surface->width >> level ? surface->width >> level : 1u;
       const uint32_t height = surface->height >> level ? surface->height >> level : 1u;
-      const uint32_t pitch = align_up(width, MIP_PITCH_ALIGN) * 4u;
+      const uint32_t pitch = align_up(width, LINEAR_PITCH_ALIGN) * 4u;
       const uint32_t offset = level == 1u ? 0u : surface->mipLevelOffset[level - 1u];
       if (offset + pitch * height > surface->mipmapSize) {
          return; /* Not laid out as thought: write nothing outside. */
@@ -230,6 +248,50 @@ fill_texture(GX2Texture *texture, const uint8_t *rgba)
       fill_rows((uint8_t *) surface->mipmaps + offset, pitch, width, height, rgba);
       rgba += (size_t) width * height * 4u;
    }
+}
+
+/* Wait until the GPU has read all staged rows. */
+static void
+finish_staging(gx2_renderer *renderer)
+{
+   if (renderer->staged != 0) {
+      GX2DrawDone();
+      renderer->staged = 0;
+   }
+}
+
+/* Fill a tiled texture from linear RGBA8: the GPU copies the rows from the
+ * staging memory. It changes the GPU state, so not inside a render block. */
+static void
+tile_texture(gx2_renderer *renderer, GX2Texture *texture, const uint8_t *rgba)
+{
+   GX2Surface rows;
+   memset(&rows, 0, sizeof(rows));
+   rows.dim = GX2_SURFACE_DIM_TEXTURE_2D;
+   rows.width = texture->surface.width;
+   rows.height = texture->surface.height;
+   rows.depth = 1;
+   rows.mipLevels = 1;
+   rows.format = texture->surface.format;
+   rows.aa = GX2_AA_MODE1X;
+   rows.use = GX2_SURFACE_USE_TEXTURE;
+   rows.tileMode = GX2_TILE_MODE_LINEAR_ALIGNED;
+   GX2CalcSurfaceSizeAndAlignment(&rows);
+   uint32_t offset = align_up(renderer->staged, rows.alignment);
+   if (offset + rows.imageSize > GX2_RENDERER_STAGING) {
+      finish_staging(renderer);
+      offset = 0;
+   }
+   rows.image = renderer->staging + offset;
+   renderer->staged = offset + rows.imageSize;
+   fill_rows(rows.image, rows.pitch * 4u, rows.width, rows.height, rgba);
+   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, rows.image, rows.imageSize);
+   GX2SetContextState(renderer->efb_context);
+   GX2CopySurface(&rows, 0, 0, &texture->surface, 0, 0);
+   GX2Invalidate((GX2InvalidateMode) (GX2_INVALIDATE_MODE_COLOR_BUFFER |
+                                      GX2_INVALIDATE_MODE_TEXTURE),
+                 texture->surface.image, texture->surface.imageSize);
+   renderer->tiled_textures++;
 }
 
 /* A square over the whole target, its coordinates from 0 to 1. */
@@ -283,6 +345,7 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
                                  (GX_FRAME_MAX_STATES + GX_FRAME_MAX_COPIES) * UNIFORM_STRIDE);
    renderer->quad = memalign(GX2_VERTEX_BUFFER_ALIGNMENT, sizeof(gx2_renderer_quad));
    renderer->texture_arena = memalign(0x1000, GX2_RENDERER_TEXTURE_ARENA);
+   renderer->staging = memalign(0x1000, GX2_RENDERER_STAGING);
    gx_arena_init(&renderer->arena, GX2_RENDERER_TEXTURE_ARENA);
    bool fetch_ok = true;
    for (unsigned n = 0; n < GX2_RENDERER_VERTEX_SHADERS; n++) {
@@ -292,7 +355,8 @@ gx2_renderer_init(gx2_renderer *renderer, const void *gsh)
          memalign(GX2_SHADER_PROGRAM_ALIGNMENT, renderer->fetch_sizes[n]);
       fetch_ok = fetch_ok && renderer->fetch_programs[n];
    }
-   if (!renderer->uniforms || !renderer->quad || !renderer->texture_arena || !fetch_ok ||
+   if (!renderer->uniforms || !renderer->quad || !renderer->texture_arena || !renderer->staging ||
+       !fetch_ok ||
        !efb_init(renderer)) {
       gx2_renderer_free(renderer);
       return false;
@@ -442,6 +506,7 @@ release_texture(gx2_renderer *renderer, uint32_t slot)
 {
    GX2Texture *texture = &renderer->textures[slot];
    if (texture->surface.image) {
+      finish_staging(renderer); /* a copy into it may be on its way */
       arena_release(renderer, texture->surface.image);
    }
    memset(texture, 0, sizeof(*texture));
@@ -470,6 +535,7 @@ prepare_texture(gx2_renderer *renderer, uint32_t slot, uint32_t width, uint32_t 
       return texture;
    }
    if (image) {
+      finish_staging(renderer);
       arena_release(renderer, image);
    }
    const uint32_t alignment = align_up(
@@ -532,9 +598,13 @@ upload_new_texture(gx2_renderer *renderer, uint32_t slot, const gx_frame_texture
    if (!texture) {
       return NULL;
    }
-   fill_texture(texture, texels);
-   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, texture->surface.image,
-                 texture->surface.imageSize);
+   if (is_tiled(source->map.width, source->map.height, wanted)) {
+      tile_texture(renderer, texture, texels);
+   } else {
+      fill_texture(texture, texels);
+      GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, texture->surface.image,
+                    texture->surface.imageSize);
+   }
    if (wanted > 1u) {
       GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, texture->surface.mipmaps,
                     texture->surface.mipmapSize);
@@ -913,6 +983,7 @@ gx2_renderer_upload(gx2_renderer *renderer, const gx_frame *frame,
    renderer->texture_cache = texture_cache;
    /* The GPU may still read last frame's buffers and textures. */
    GX2DrawDone();
+   renderer->staged = 0;
    take_copies(renderer, frame, textures);
    renderer->draw_count = 0;
    renderer->state_count = 0;
@@ -1224,6 +1295,7 @@ gx2_renderer_free(gx2_renderer *renderer)
       free(renderer->fetch_programs[n]);
    }
    free(renderer->texture_arena);
+   free(renderer->staging);
    free(renderer->white.surface.image);
    free(renderer->uniforms);
    free(renderer->quad);

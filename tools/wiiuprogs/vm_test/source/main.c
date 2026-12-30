@@ -717,7 +717,7 @@ bench_append_drawing(vm_display *display)
            "draw tev=%s vertex_shaders=%u/9 copy_shader=%u vertex_ms=%u tev_draws=%u fallback_draws=%u "
            "missing_textures=%u texture_failures=%u textures_ms=%llu "
            "set_shaders_us=%u max_upload_us=%u texture_hits=%u uploads=%u reuses=%u "
-           "mips=%u evictions=%u efb_copies=%u efb_failed=%u efb_wait_ms=%u "
+           "tiled=%u mips=%u evictions=%u efb_copies=%u efb_failed=%u efb_wait_ms=%u "
            "textures_compared=%u\n",
            s_bench.tev_ok ? "on" : "off",
            vertex_ok,
@@ -733,6 +733,7 @@ bench_append_drawing(vm_display *display)
            display->texture_hits,
            r->texture_uploads,
            r->texture_reuses,
+           r->tiled_textures,
            r->mip_levels,
            r->texture_evictions,
            r->efb_copies,
@@ -871,6 +872,8 @@ run_with_graphics(vm_machine *machine, bool loaded)
        .drawing = &display.drawing,
        .pictures = &display.pictures,
        .vertices = &display.gpu.counts.vertices,
+       .gpu_us = &display.gpu_us,
+       .drawn = &display.drawn,
    };
    if (!vm_runner_start(
            &runner, machine, &display, guest_core, VM_MAX_STEPS, log_interval, report_run, &run)) {

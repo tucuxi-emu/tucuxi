@@ -80,6 +80,8 @@
 #define GX2_RENDERER_TEXTURE_ARENA (32u * 1024u * 1024u)
 /** Textures the renderer can hold across frames: the cache's slots. */
 #define GX2_RENDERER_TEXTURES GX_TEXTURE_CACHE_SLOTS
+/** @brief Rows on their way into tiled textures: one of GX's largest. */
+#define GX2_RENDERER_STAGING (1024u * 1024u * 4u)
 _Static_assert(GX_ARENA_BLOCKS >= GX2_RENDERER_TEXTURES, "one arena block per texture");
 _Static_assert(GX2_RENDERER_TEXTURES >= GX_FRAME_MAX_TEXTURES, "a frame fits in the cache");
 _Static_assert(GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES <= GX_FRAME_NO_TEXTURE,
@@ -123,6 +125,9 @@ typedef struct gx2_renderer
     *  the GPU may read it. */
    gx_arena arena;
    uint8_t *texture_arena;  /**< GX2_RENDERER_TEXTURE_ARENA bytes. */
+   uint8_t *staging;        /**< GX2_RENDERER_STAGING bytes the GPU copies from. */
+   uint32_t staged;         /**< Bytes of it that copies may still read. */
+   uint32_t tiled_textures; /**< Images uploaded as tiles. */
    GX2Texture white;        /**< 1x1 opaque white, for textures that did not decode. */
    GX2ColorBuffer efb;      /**< 640x528 offscreen colour target. */
    GX2DepthBuffer efb_depth;/**< Its depth buffer. */
