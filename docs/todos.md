@@ -174,6 +174,9 @@ natively, except what ADR 0009 lists.
       card (about 13 MB/s). Next: show in the list which drive an image is on, and keep a
       disc's settings by its ID, not its file's name, so that they hold for both copies.
       Later: drives formatted as WBFS, NTFS, and the drive as the guest's own.
+- [ ] Discs over the network (idea, not planned yet): read an image from a computer, over
+      FTP or a protocol made for reading at any offset, such as HTTP with ranges. It needs
+      reads in the background and a cache first.
 - Playing from the console's own disc drive: set aside. Wii U mode knows a Wii disc
       but gives none of its data (`disc_probe`, 2026-12-30).
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name
