@@ -9,7 +9,10 @@ place programs come from:
   Each shows its picture from the Wii Menu, read from the channel itself;
 - **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
   their icons and the names from their `meta.xml`, then the `.dol` files in
-  `sd:/wiiu/vm`.
+  `sd:/wiiu/vm`;
+- **Discs**: the ISO and WBFS images in `sd:/wiiu/vm/discs`, or in folders there,
+  by the name of the file or its folder. Before one is started the menu checks
+  that it can be decrypted, and says so if not.
 
 It opens at the program that was started last, which it notes in
 `sd:/wiiu/vm/menu.txt`.
@@ -114,4 +117,4 @@ and open Tucuxi from the Wii U Menu.
 ## Not yet
 
 Subfolders, ELF and REL files outside app folders, recent programs,
-per-program settings, disc images, and pointing with a Wii Remote.
+and pointing with a Wii Remote.

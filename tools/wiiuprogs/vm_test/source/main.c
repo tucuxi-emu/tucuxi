@@ -53,6 +53,7 @@
 #include "vm/session.h"
 #include "vm/wpad.h"
 #include "wii/cpu.h"
+#include "wii/disc.h"
 #include "wii/memory.h"
 #include "wii/nand.h"
 
@@ -259,6 +260,18 @@ static bool
 load_launched(vm_machine *machine, uint32_t *entry)
 {
    char error[128] = {0};
+   if (wii_disc_is_image_name(s_launch.program)) {
+      const OSTime start = OSGetSystemTime();
+      if (vm_machine_load_disc(machine, s_launch.program, entry, error, sizeof(error)) !=
+          VM_LOAD_OK) {
+         WHBLogPrintf("vm_test: cannot start %s: %s", s_launch.program, error);
+         return false;
+      }
+      WHBLogPrintf("vm_test: disc %s, title %08X-%08X, loaded in %u ms", machine->di.info.id,
+                   (unsigned)(machine->ios.title_id >> 32), (unsigned)machine->ios.title_id,
+                   (unsigned)OSTicksToMilliseconds(OSGetSystemTime() - start));
+      return true;
+   }
    if (vm_machine_load_dol(machine, s_launch.program, entry, error, sizeof(error)) !=
        VM_LOAD_OK) {
       WHBLogPrintf("vm_test: cannot load %s: %s", s_launch.program, error);
@@ -336,6 +349,19 @@ write_result(bool mapped,
       fclose(file);
    }
    /* main() unmounts the card: the guest NAND may still be on it. */
+}
+
+/* Append what reading the disc cost the guest's thread. */
+static void
+append_disc(const vm_machine *machine, char *extra, size_t size)
+{
+   const wii_disc_partition *disc = &machine->di.partition;
+   const size_t used = strlen(extra);
+   if (machine->di.open) {
+      snprintf(extra + used, size - used, "disc id=%s loads=%u kb=%u read_ms=%u decrypt_ms=%u\n",
+               machine->di.info.id, (unsigned)disc->loads, (unsigned)(disc->loaded >> 10),
+               (unsigned)(disc->read_us / 1000u), (unsigned)(disc->decrypt_us / 1000u));
+   }
 }
 
 /* Append the recompiler's counters (where instructions ran, and the
@@ -493,6 +519,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
             (unsigned)audio_starts,
             (unsigned)audio_dropped,
             (unsigned)audio_jumps);
+   append_disc(run->machine, extra, sizeof(extra));
    append_recomp(run->machine, extra, sizeof(extra));
    report(&run->machine->cpu,
           &run->machine->guest,

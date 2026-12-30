@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <time.h>
 #include <sys/types.h>
 
 #define WII_MAGIC 0x5D1C9EA3u
@@ -486,6 +487,14 @@ wii_disc_partition_close(wii_disc_partition *partition)
    }
 }
 
+static uint64_t
+microseconds(void)
+{
+   struct timespec now = { 0, 0 };
+   (void) clock_gettime(CLOCK_MONOTONIC, &now);
+   return (uint64_t) now.tv_sec * 1000000u + (uint64_t) now.tv_nsec / 1000u;
+}
+
 /* Have `count` clusters from `first` at the start of p->clusters, only their
  * data and one after the other. */
 static bool
@@ -494,10 +503,12 @@ load_clusters(wii_disc_partition *p, uint32_t first, uint32_t count)
    static const uint8_t zeros[16] = { 0 };
    const uint32_t data_size = p->hashed ? HASHED_DATA : CLUSTER;
    p->count = 0;
+   const uint64_t start = microseconds();
    if (!wii_disc_read(p->disc, p->data + (uint64_t) first * CLUSTER, p->clusters,
                       (size_t) count * CLUSTER)) {
       return false;
    }
+   const uint64_t read = microseconds();
    for (uint32_t i = 0; i < count; i++) {
       uint8_t *cluster = p->clusters + i * CLUSTER;
       uint8_t *data = cluster + (CLUSTER - data_size);
@@ -511,6 +522,10 @@ load_clusters(wii_disc_partition *p, uint32_t first, uint32_t count)
    }
    p->first = first;
    p->count = count;
+   p->loads++;
+   p->loaded += (uint64_t) count * CLUSTER;
+   p->read_us += read - start;
+   p->decrypt_us += microseconds() - read;
    return true;
 }
 

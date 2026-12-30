@@ -268,7 +268,12 @@ data. The guest never performs AES itself.
   It writes IOS `0x00090204` (IOS 9) and a fixed game ID
   (`WII_GAME_ID`, default `TEST`); `wii_boot_set_ios()` can override both
   version words from an installed title's TMD.
-- `lib/source/machine.c`: the Wii U side has no disc path yet.
+- `cpu/include/wii/disc_scan.h`, `cpu/src/disc_scan.c`: the images in a folder,
+  for a menu.
+- `lib/source/machine.c`: `vm_machine_load_disc()` starts a game on the Wii U, with
+  the console's own keys (`vm/console_keys.h`). The menu lists the images in
+  `sd:/wiiu/vm/discs`. `vm_test`'s report has what reading and decrypting cost
+  (`disc ... read_ms= decrypt_ms=`).
 - `tools/wad.py`: AES-128-CBC, ticket/TMD parsing, title-key decryption and
   key-file loading. `tools/wbfs.py` reuses those pieces.
 
@@ -392,6 +397,9 @@ What it needed on the way, all of it general:
   `ES_LaunchTitle`, which is not emulated.
 - Display lists recorded at run time, through the PI FIFO registers.
 - Error 7 for the registers of a MotionPlus that is not there.
+
+A second game, for America, reaches its title and the menu for its save files,
+with sound and the pointer. It needed a drive that takes its time (ADR 0022).
 
 ### 4.5 What the title needs
 

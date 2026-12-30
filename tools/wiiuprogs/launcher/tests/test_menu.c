@@ -125,7 +125,11 @@ WII_TEST(menu_tabs_list_their_own_items)
 
    /* Round, and each tab is where it was left. */
    press(MENU_TAB_RIGHT);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_DISCS);
+   WII_CHECK_U32(s_menu.count, 0);
+   press(MENU_TAB_RIGHT);
    WII_CHECK_U32(menu_selected(&s_menu), 1);
+   press(MENU_LEFT);
    press(MENU_LEFT);
    WII_CHECK_U32(menu_selected(&s_menu), 14);
    press(MENU_TAB_LEFT);
@@ -135,6 +139,25 @@ WII_TEST(menu_tabs_list_their_own_items)
    press(MENU_TAB_RIGHT);
    WII_CHECK_U32(menu_selected(&s_menu), 1);
    WII_CHECK(s_menu.view == MENU_DETAILS);
+}
+
+WII_TEST(menu_starts_and_configures_discs)
+{
+   open_tabs(2, 6, NULL);
+   s_items[4].tab = s_items[5].tab = MENU_TAB_DISCS;
+   s_items[4].app = s_items[5].app = false;
+   menu_init(&s_menu);
+   menu_set_items(&s_menu, s_items, 6, s_locations[5]); /* started last */
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_DISCS);
+   WII_CHECK_U32(s_menu.count, 2);
+   WII_CHECK_U32(menu_selected(&s_menu), 5);
+   WII_CHECK_U32(press(MENU_ADD), MENU_NONE); /* channels are added, not discs */
+   WII_CHECK_U32(press(MENU_QUICK), MENU_START);
+   bool tried[6] = { false }; /* no picture is asked for */
+   WII_CHECK(menu_next_icon(&s_menu, tried) < 4u);
+   press(MENU_ACCEPT);
+   press(MENU_RIGHT);
+   WII_CHECK_U32(press(MENU_ACCEPT), MENU_CONFIGURE);
 }
 
 WII_TEST(menu_held_direction_changes_one_tab)
@@ -188,6 +211,8 @@ WII_TEST(menu_tap_changes_the_tab)
    const float y = menu_tab_bar.y + 20.0f;
    touch(menu_tab_bar.x + MENU_TAB_STEP + 30.0f, y, y);
    WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   touch(menu_tab_bar.x + 2.0f * MENU_TAB_STEP + 30.0f, y, y);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_DISCS);
    touch(menu_tab_bar.x + 30.0f, y, y);
    WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
    /* Between them. */
@@ -538,6 +563,7 @@ WII_TEST(menu_adds_channels_from_the_nand_tab_only)
    press(MENU_TAB_RIGHT);
    WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
    WII_CHECK_U32(press(MENU_ADD), MENU_NONE);
+   press(MENU_TAB_RIGHT);
    press(MENU_TAB_RIGHT); /* the WADs have no tab */
    WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
    WII_CHECK_U32(press(MENU_ADD), MENU_LIST_WADS);

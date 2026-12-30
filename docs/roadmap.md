@@ -146,9 +146,9 @@ screen. (The image is never part of the project or its tests.)
 
 Done so far: ISO and WBFS images with their encrypted partitions, the disc's
 loader ([the process](disc-images.md)), an installed title's contents through
-ES, and self-contained REL modules. Remaining work: a real disc, discs on the
-Wii U and in its menu, ES tickets and title lists, and REL modules that import
-from others.
+ES, and self-contained REL modules. A real disc reaches its title screen on a PC, and
+the Wii U's menu lists images. Remaining work: running them on the Wii U, ES tickets
+and title lists, and REL modules that import from others.
 
 ## M6 First release
 

@@ -148,6 +148,10 @@ typedef struct wii_disc_partition
    uint8_t *clusters;   /**< The last ones read, decrypted. */
    uint32_t first;      /**< Which. */
    uint32_t count;
+   uint32_t loads;      /**< Times clusters were read, */
+   uint64_t loaded;     /**< their bytes, */
+   uint64_t read_us;    /**< the host's time for the file, */
+   uint64_t decrypt_us; /**< and for the rest. */
 } wii_disc_partition;
 
 /**

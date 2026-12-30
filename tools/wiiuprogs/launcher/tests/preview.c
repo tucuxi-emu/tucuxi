@@ -299,6 +299,12 @@ static menu_item s_items[] = {
    { .name = "wpad_test.dol", .version = "", .author = "", .description = "",
      .tab = MENU_TAB_SD,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/wpad_test.dol" },
+   { .name = "Paper Lighthouse (Europe)", .version = "", .author = "", .tab = MENU_TAB_DISCS,
+     .summary = "RPLP01, Europe, 1874 MB", .location = "sd:/wiiu/vm/discs/Paper Lighthouse (Europe).wbfs",
+     .description = "On the disc: PAPER LIGHTHOUSE\nDisc 1, version 0" },
+   { .name = "half_a_disc", .version = "", .author = "", .tab = MENU_TAB_DISCS,
+     .summary = "Cannot be started: part of the image is missing", .description = "",
+     .location = "sd:/wiiu/vm/discs/half_a_disc.wbfs" },
    { .name = "Harbor Lights", .version = "", .author = "", .tab = MENU_PAGE_WADS, .channel = true,
      .summary = "Installed, version 1; the WAD has another", .action = "Change version",
      .location = "sd:/wiiu/vm/wads/harbor.wad",
@@ -393,8 +399,8 @@ main(int argc, char **argv)
    make_icon(&s_items[8], 4, "TILES", 0x444B55u, 0x20242Bu);
 
    make_picture(&s_items[0], 0, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
-   make_picture(&s_items[11], 1, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
-   make_picture(&s_items[12], 2, "KITES", 0x4AA3D9u, 0xBFE4F2u);
+   make_picture(&s_items[13], 1, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
+   make_picture(&s_items[14], 2, "KITES", 0x4AA3D9u, 0xBFE4F2u);
 
    const char *folder = argv[3];
    save_overlay(folder);
@@ -409,12 +415,14 @@ main(int argc, char **argv)
    run(MENU_DOWN, 0.5f);
    run(MENU_DOWN, 0.5f);
    save_all(folder, "list_long_names");
-   run(MENU_RIGHT, 1.0f);
+   run(MENU_LEFT, 1.0f);
    save_all(folder, "list_titles");
    run(MENU_ACCEPT, 1.0f);
    save_all(folder, "details_channel");
    run(MENU_CANCEL, 0.5f);
-   run(MENU_RIGHT, 1.0f);
+   run(MENU_LEFT, 1.0f);
+   save_all(folder, "list_discs");
+   run(MENU_LEFT, 1.0f);
    run(MENU_PAGE_DOWN, 1.0f);
    menu_failed(&s_menu, "console_demo.dol: Aroma's RPX loader is not available");
    save_all(folder, "list_end_message");

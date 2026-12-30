@@ -40,8 +40,9 @@ semantic versioning.
   are settings (`[overlay]`), for every title or for one.
 - Disc images: ISO and WBFS files, in one file or several, with their encrypted
   partitions. `/dev/di` opens a partition and reads decrypted data, and
-  `run_guest` starts the game on an image by running the disc's own loader. A
-  retail game reaches its first screens on a PC; not yet on the Wii U.
+  `run_guest` starts the game on an image by running the disc's own loader.
+- The menu has a **Discs** tab for the images in `sd:/wiiu/vm/discs`, and the VM
+  starts them. The keys are the console's own, read when needed and wiped.
 - ES answers for ticket views, the running title's TMD and time limits, which
   games on a disc ask for when they start.
 - `WII_IPC_TRACE` in `run_guest` lists a program's requests to IOS.

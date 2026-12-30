@@ -9,12 +9,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "disc_test.h"
 #include "wii/cpu.h"
 #include "wii/disc.h"
 #include "wii/disc_boot.h"
+#include "wii/disc_scan.h"
 #include "wii/wad.h"
 
 #define BLOCK 0x40000u /* 256 KiB, so that this disc has several */
@@ -381,4 +383,65 @@ WII_TEST(disc_boot_runs_the_loader_and_then_the_game)
              WII_DISC_BAD_LOADER);
    fixture_close(&f);
    free(ram);
+}
+
+static void
+make_file(const char *folder, const char *name, const uint8_t *data, size_t size)
+{
+   char path[600];
+   snprintf(path, sizeof(path), "%s/%s", folder, name);
+   test_disc_write(path, data, size);
+}
+
+WII_TEST(disc_scan_names_images_by_file_folder_or_disc)
+{
+   static const char *const inside[] = {
+      "Kite Season [TDSE01]/TDSE01.iso", "TDSE01/tdse01.iso", "Anchor (Europe) [tdse01].iso",
+      "zebra.part0.iso", "zebra.part1.iso", "broken.wbfs", "notes.txt", "._zebra.iso",
+      "Kite Season [TDSE01]/cover.png",
+   };
+   static wii_disc_file files[8];
+   char root[256];
+   char path[600];
+   uint8_t *disc = test_disc_make();
+   test_disc_path(root, sizeof(root), "");
+   WII_CHECK(mkdir(root, 0755) == 0);
+   snprintf(path, sizeof(path), "%s/Kite Season [TDSE01]", root);
+   WII_CHECK(mkdir(path, 0755) == 0);
+   snprintf(path, sizeof(path), "%s/TDSE01", root);
+   WII_CHECK(mkdir(path, 0755) == 0);
+   const size_t count = sizeof(inside) / sizeof(inside[0]);
+   for (size_t i = 0; i < count; i++) {
+      const bool split = strncmp(inside[i], "zebra", 5) == 0;
+      const bool second = strstr(inside[i], "part1") != NULL;
+      const bool image = strstr(inside[i], ".iso") != NULL;
+      make_file(root, inside[i], disc + (second ? 0x60000 : 0),
+                !image ? 5u : second ? TEST_DISC_SIZE - 0x60000 : split ? 0x60000 : TEST_DISC_SIZE);
+   }
+
+   WII_CHECK_U32(wii_disc_scan(root, files, 8), 5);
+   static const char *const names[] = { "A made-up disc", "Anchor (Europe)", "broken",
+                                        "Kite Season", "zebra" };
+   for (unsigned i = 0; i < 5u; i++) {
+      WII_CHECK(strcmp(files[i].name, names[i]) == 0);
+      WII_CHECK(files[i].result == (i == 2u ? WII_DISC_NOT_A_DISC : WII_DISC_OK));
+   }
+   WII_CHECK(strcmp(files[3].path, inside[0]) == 0);
+   WII_CHECK(strcmp(files[3].info.id, "TDSE01") == 0);
+   WII_CHECK(files[4].bytes == TEST_DISC_SIZE);
+   WII_CHECK_U32(wii_disc_scan(root, files, 2), 2);
+   WII_CHECK_U32(wii_disc_scan("/nowhere/at/all", files, 8), 0);
+   WII_CHECK(strcmp(wii_disc_region_name(1), "America") == 0);
+   WII_CHECK(strcmp(wii_disc_region_name(9), "") == 0);
+
+   for (size_t i = 0; i < count; i++) {
+      snprintf(path, sizeof(path), "%s/%s", root, inside[i]);
+      unlink(path);
+   }
+   snprintf(path, sizeof(path), "%s/Kite Season [TDSE01]", root);
+   rmdir(path);
+   snprintf(path, sizeof(path), "%s/TDSE01", root);
+   rmdir(path);
+   WII_CHECK(rmdir(root) == 0);
+   free(disc);
 }

@@ -153,7 +153,7 @@ draw_strip(vm_canvas *canvas, const float *top, const float *bottom, vm_color to
 static void
 draw_tabs(vm_canvas *canvas, const menu *menu)
 {
-   static const char *const names[MENU_TABS] = { "NAND", "SD" };
+   static const char *const names[MENU_TABS] = { "NAND", "SD", "Discs" };
    const float radius = menu_tab_bar.height * 0.5f;
    for (unsigned i = 0; i < MENU_TABS; i++) {
       const vm_area shape = { menu_tab_bar.x + (float) i * MENU_TAB_STEP, menu_tab_bar.y,
@@ -317,11 +317,14 @@ draw_picture(vm_canvas *canvas, const menu_item *item, float cx, float cy, float
       vm_canvas_image(canvas, &area, item->icon_uv, vm_color_hex(0xFFFFFFu, 1.0f));
       return;
    }
+   const char *kind = item->tab == MENU_PAGE_WADS   ? "WAD"
+                      : item->tab == MENU_TAB_DISCS ? "Disc"
+                                                    : "WiiWare";
    const vm_text_style style = { 26.0f * scale, true };
    vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x4C8FA3u, 1.0f),
                         vm_color_hex(0x2A6276u, 1.0f));
    vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER,
-                  vm_color_hex(0xFFFFFFu, 0.96f), item->tab == MENU_PAGE_WADS ? "WAD" : "WiiWare", SIZE_MAX);
+                  vm_color_hex(0xFFFFFFu, 0.96f), kind, SIZE_MAX);
 }
 
 /* How well an app runs: a coloured label with its middle at (x, y). The word
@@ -455,6 +458,8 @@ draw_empty(vm_canvas *canvas, const menu *menu)
    } texts[MENU_LISTS] = {
       { "No channels yet", "To install one from a WAD, press Y,", "or - on a Wii Remote.", "" },
       { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol",
+        "Then press B to look again." },
+      { "No discs yet", "Copy ISO or WBFS images of your own discs to", "sd:/wiiu/vm/discs",
         "Then press B to look again." },
       { "No WADs here", "Copy WADs of your own channels to", "sd:/wiiu/vm/wads",
         "Then open this page again." },

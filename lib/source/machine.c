@@ -9,10 +9,13 @@
 #include <whb/sdcard.h>
 
 #include "vm/audio.h"
+#include "vm/console_keys.h"
 #include "vm/file.h"
 #include "wii/session.h"
 #include "vm/wpad.h"
 #include "wii/boot.h"
+#include "wii/crypto.h"
+#include "wii/disc_boot.h"
 #include "wii/dol.h"
 #include "wii/net.h"
 #include "wii/title.h"
@@ -161,6 +164,55 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
    return VM_LOAD_OK;
 }
 
+/* The keys the disc in the drive needs, if it needs any. */
+static void
+load_disc_keys(wii_di *di)
+{
+   static uint8_t otp[WII_OTP_SIZE] __attribute__((aligned(0x40)));
+   char dump[256];
+   snprintf(dump, sizeof(dump), "%s%s", WHBGetSdCardMountPath(), VM_SD_OTP_FILE);
+   if (di->info.encrypted && console_keys_read(otp, dump)) {
+      wii_disc_keys keys;
+      wii_disc_keys_from_otp(&keys, otp);
+      wii_di_set_keys(di, &keys);
+      wii_wipe(&keys, sizeof(keys));
+   }
+   wii_wipe(otp, sizeof(otp));
+}
+
+vm_load_result
+vm_machine_load_disc(vm_machine *machine, const char *path, uint32_t *entry, char *error,
+                     size_t error_size)
+{
+   wii_di *di = &machine->di;
+   wii_di_close(di);
+   if (!wii_di_init(di, path)) {
+      set_error(error, error_size, "the disc image cannot be opened, or part of it is missing");
+      return VM_LOAD_MISSING;
+   }
+   load_disc_keys(di);
+   wii_disc_result result = wii_di_open_partition(di, di->info.game);
+   wii_di_set_keys(di, NULL);
+   if (result == WII_DISC_OK) {
+      result = wii_disc_boot(&machine->guest, &di->disc, &di->info, &di->partition, entry);
+   }
+   if (result != WII_DISC_OK) {
+      set_error(error, error_size, wii_disc_result_text(result));
+      wii_di_close(di);
+      return VM_LOAD_INVALID;
+   }
+   wii_ios_attach_di(&machine->ios, di);
+   (void) wii_ios_set_disc_title(&machine->ios); /* without room in the NAND: no saves */
+   uint32_t number;
+   uint16_t revision;
+   if (wii_ios_disc_ios(&machine->ios, &number, &revision)) {
+      (void) wii_boot_set_ios(&machine->guest, number, revision);
+   }
+   machine->image_size = di->partition.tmd_size;
+   machine->image_crc32 = wii_session_crc32(di->partition.tmd, di->partition.tmd_size);
+   return VM_LOAD_OK;
+}
+
 bool
 vm_machine_set_title(vm_machine *machine, const char *path)
 {
@@ -278,6 +330,7 @@ vm_machine_destroy(vm_machine *machine, wii_sd_sync_stats *sync)
       wii_sd_close(machine->sd);
       machine->sd = NULL;
    }
+   wii_di_close(&machine->di);
    wii_net_shutdown(&machine->net);
    vm_memory_destroy(&machine->memory);
    memset(machine, 0, sizeof(*machine));
