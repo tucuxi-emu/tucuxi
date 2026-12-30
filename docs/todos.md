@@ -161,9 +161,10 @@ natively, except what ADR 0009 lists.
 - [x] Discs on the Wii U (2026-12-30): a game started from the menu's tab saves and
       plays into its first game with correct pictures, at 50 to 79% of full speed.
       Reading and decrypting 16 MB took 2 of 382 seconds.
-- [ ] Speed of disc titles: polling the DSP's mailbox (`CC005002`, 16% of the time),
-      and scenes held at 30 frames a second, where the guest waits for a free frame
-      (`publish_wait_ms`). Two pictures failed to decode in one session: find out why.
+- [ ] Speed of disc titles: scenes held at 30 or 15 frames a second, where the guest
+      waits for a free frame (`publish_wait_ms`: 126 of 797 seconds in one session, and
+      half of the time in its talking scenes). Decoding textures at publish took
+      another 100 (`textures_ms`). Two pictures failed to decode in one session: find out why.
 - [ ] ES: title lists and TMD views (issue #25). The title ID and device ID, the
       data directory, ticket views and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and
