@@ -18,6 +18,8 @@ or Cemu.
   recompiled code and compares them with the interpreter.
 - `fp_probe` — runs every natively emitted FP operation over a set of operands
   and rounding modes and compares results and FPSCR with the interpreter.
+- `vwii_probe` — reads the channels in the console's Wii mode and checks whether
+  its Wii keys can be read; for installing channels without a PC (ADR 0020).
 - `vm_test` — the VM host, "Tucuxi VM": runs a Wii program from the SD card with
   graphics, sound and input, and writes a report.
 - `launcher` — the Tucuxi menu: lists apps and DOLs on the SD card and hands the

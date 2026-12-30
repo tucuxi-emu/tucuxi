@@ -16,6 +16,9 @@ semantic versioning.
 - The menu has a tab for the channels in the Wii's NAND and one for the homebrew
   on the SD card. Left and right change the tab, ZL and ZR move five rows, and
   it opens at what was started last.
+- `vwii_probe`, a Wii U program that finds out whether channels can be installed
+  without a PC: it reads the channels in the console's Wii mode and says whether
+  the console's Wii keys can be read, without showing them.
 
 ### Fixed
 

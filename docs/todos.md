@@ -162,6 +162,10 @@ natively, except what ADR 0009 lists.
       lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
 - [ ] Use the profile of a WiiWare title on a Wii U for the recompiler.
+- [ ] Install channels from the menu, into a NAND kept in one checked file
+  ([ADR 0020](decisions/0020-nand-file-and-installer.md)). Next: the results of
+  `vwii_probe` on a Wii U, then the file format. `tools/wad.py` should also use
+  the key that the ticket names; it always uses the normal one.
 - [ ] Provide the system font. Two WiiWare titles draw their save prompts with
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI
