@@ -151,7 +151,8 @@ find_entries(gx_batch_attribute *a, const gx_cp_state *cp, gx_attr attribute, ui
    }
    a->first = low;
    a->stride = gx_cp_array_stride(cp, attribute);
-   const uint64_t start = (uint64_t) gx_cp_array_base(cp, attribute) + low * a->stride;
+   const uint64_t start =
+      gx_cp_array_base(cp, attribute) + (uint64_t) low * a->stride;
    const uint32_t length = (high - low) * a->stride + size;
    if (start + length > UINT32_MAX) {
       return false;
