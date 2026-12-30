@@ -13,6 +13,7 @@
 #include <stdint.h>
 
 #include <coreinit/messagequeue.h>
+#include <coreinit/mutex.h>
 #include <coreinit/thread.h>
 
 #include "menu.h"
@@ -71,6 +72,7 @@ typedef struct wad_installer
    char folder[512];
    char dump[512];
    char nand_file[512];
+   OSMutex *nand_mutex; /**< Held while the NAND is open. */
    uint8_t stack[WAD_INSTALLER_STACK] __attribute__((aligned(16)));
 } wad_installer;
 
@@ -81,10 +83,11 @@ typedef struct wad_installer
  * @param dump       The user's own OTP dump, for when the console's keys
  *                   cannot be read.
  * @param nand_file  The NAND.
+ * @param nand_mutex Everything that opens the NAND holds it meanwhile.
  */
 bool
 wad_installer_start(wad_installer *installer, const char *folder, const char *dump,
-                    const char *nand_file);
+                    const char *nand_file, OSMutex *nand_mutex);
 
 /** @brief Whether it can take a job. */
 bool
@@ -93,8 +96,7 @@ wad_installer_idle(const wad_installer *installer);
 /**
  * @brief Give it a job.
  *
- * Nothing else may have the NAND open for changes. While a WAD is installed,
- * nothing else may read it either.
+ * The NAND's mutex is held as long as an install takes.
  *
  * @return false if it has one, or its result was not yet taken.
  */

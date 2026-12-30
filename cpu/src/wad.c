@@ -87,6 +87,8 @@ wii_wad_result_text(wii_wad_result result)
       return "the WAD could not be read";
    case WII_WAD_WRITE_ERROR:
       return "the Wii's NAND could not be written; is the SD card full?";
+   case WII_WAD_NAND_ERROR:
+      return "the Wii's NAND could not be opened";
    case WII_WAD_NO_MEMORY:
       return "not enough memory";
    case WII_WAD_STOPPED:

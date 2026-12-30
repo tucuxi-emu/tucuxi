@@ -29,6 +29,7 @@
 
 #include <coreinit/filesystem_fsa.h>
 #include <coreinit/memory.h>
+#include <coreinit/mutex.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <padscore/kpad.h>
@@ -149,6 +150,8 @@ static char s_nand_folder[LAUNCHER_PATH_SIZE];
 /** Whether the NAND is still in a folder, and what moves it into its file. */
 static bool s_nand_in_folder;
 static nand_mover s_mover;
+/** Held by whoever has the NAND open: the Wii U opens it only once. */
+static OSMutex s_nand_mutex;
 /** The WADs that can be installed; whether they are in the list; and whether
  *  one waits for the icon thread to let go of the NAND. */
 static wad_installer s_installer;
@@ -401,16 +404,19 @@ scan_nand(void)
 {
    static wii_nand nand;
    const OSTime start = OSGetSystemTime();
+   OSLockMutex(&s_nand_mutex);
    const wii_nand_store store = wii_nand_open_store(&nand, s_nand_file, s_nand_folder);
    s_nand_in_folder = store == WII_NAND_STORE_FOLDER;
    s_title_count = 0;
    if (store > WII_NAND_STORE_DAMAGED) {
       s_title_count = wii_title_scan(&nand, s_titles, LAUNCHER_MAX_PROGRAMS);
       wii_nand_close_all(&nand);
-   } else if (store == WII_NAND_STORE_DAMAGED) {
-      snprintf(s_menu.status, sizeof(s_menu.status), "The Wii's NAND is damaged: sd:%s",
+   } else if (store != WII_NAND_STORE_NONE) {
+      snprintf(s_menu.status, sizeof(s_menu.status), "The Wii's NAND %s: sd:%s",
+               store == WII_NAND_STORE_BUSY ? "could not be opened" : "is damaged",
                VM_SD_NAND_FILE);
    }
+   OSUnlockMutex(&s_nand_mutex);
    log_line("scan: nand store=%d ms=%u", (int) store,
             (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
 }
@@ -662,8 +668,7 @@ load_icons(void)
          return;
       }
       if (s_programs[next].title >= 0) {
-         if (icon_loader_request_channel(&s_loader, s_titles[s_programs[next].title].id, s_scan,
-                                         mark)) {
+         if (icon_loader_request_channel(&s_loader, s_titles[s_programs[next].title].id, mark)) {
             s_icon_tried[next] = true;
          }
          return;
@@ -724,7 +729,7 @@ list_wads(void)
       s_wads_listed = false;
       rescan();
    }
-   if (!wad_installer_start(&s_installer, folder, dump, s_nand_file)) {
+   if (!wad_installer_start(&s_installer, folder, dump, s_nand_file, &s_nand_mutex)) {
       log_line("wads: no thread");
       menu_failed(&s_menu, "The WADs cannot be read: no memory for it");
       return;
@@ -1090,6 +1095,7 @@ int
 main(void)
 {
    WHBProcInit();
+   OSInitMutex(&s_nand_mutex);
    menu_init(&s_menu);
    s_menu.version = VM_BUILD_VERSION;
 
@@ -1118,7 +1124,7 @@ main(void)
       snprintf(s_nand_folder, sizeof(s_nand_folder), "%s%s", WHBGetSdCardMountPath(),
                VM_SD_NAND_DIR);
       rescan();
-      if (!icon_loader_start(&s_loader, s_nand_file, s_nand_folder)) {
+      if (!icon_loader_start(&s_loader, s_nand_file, s_nand_folder, &s_nand_mutex)) {
          log_line("boot: no icon thread"); /* the menu shows its own tiles */
       }
       char path[LAUNCHER_PATH_SIZE];

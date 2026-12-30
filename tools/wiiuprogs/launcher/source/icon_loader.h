@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include <coreinit/messagequeue.h>
+#include <coreinit/mutex.h>
 #include <coreinit/thread.h>
 
 #include "menu.h"
@@ -34,13 +35,10 @@ typedef struct icon_loader
    uint64_t title;      /**< Read this channel's picture, not `path`; or 0. */
    bool loaded;         /**< `pixels` holds the icon. */
    uint8_t pixels[MENU_PICTURE_WIDTH * MENU_PICTURE_HEIGHT * 4u];
-   /* The NAND stays open from one picture to the next. */
    char nand_file[512];
    char nand_folder[512];
    wii_nand nand;       /**< The thread's. */
-   bool nand_open;
-   uint32_t nand_list;  /**< The list it was opened for. */
-   uint32_t list;
+   OSMutex *nand_mutex; /**< Held while the NAND is open. */
    bool started;
    uint8_t stack[ICON_LOADER_STACK] __attribute__((aligned(16)));
 } icon_loader;
@@ -50,9 +48,11 @@ typedef struct icon_loader
  *
  * @param nand_file    Where the NAND is (wii_nand_open_store()).
  * @param nand_folder  Or, before it was moved into a file.
+ * @param nand_mutex   Everything that opens the NAND holds it meanwhile.
  */
 bool
-icon_loader_start(icon_loader *loader, const char *nand_file, const char *nand_folder);
+icon_loader_start(icon_loader *loader, const char *nand_file, const char *nand_folder,
+                  OSMutex *nand_mutex);
 
 /**
  * @brief Ask for an icon.
@@ -72,10 +72,9 @@ icon_loader_request(icon_loader *loader, const char *path, uint32_t ticket);
  * Do not change the NAND while one is being read.
  *
  * @param title  Its title ID.
- * @param list   Changes when the NAND may have: it is then opened again.
  */
 bool
-icon_loader_request_channel(icon_loader *loader, uint64_t title, uint32_t list, uint32_t ticket);
+icon_loader_request_channel(icon_loader *loader, uint64_t title, uint32_t ticket);
 
 /** @brief Whether nothing is being read. */
 bool

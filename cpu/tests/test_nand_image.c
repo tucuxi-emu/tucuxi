@@ -1076,6 +1076,8 @@ WII_TEST(nand_moves_from_the_folder_to_the_file)
    WII_CHECK(wii_nand_open_store(&nand, file, root.path) == WII_NAND_STORE_NEW);
    wii_nand_close_all(&nand);
    WII_CHECK(wii_nand_open_store(&nand, file, root.path) == WII_NAND_STORE_FILE);
+   /* Open already: that does not make it a damaged one. */
+   WII_CHECK(wii_nand_open_store(&moved, file, root.path) == WII_NAND_STORE_BUSY);
    wii_nand_close_all(&nand);
    WII_CHECK(remove(file) == 0);
 

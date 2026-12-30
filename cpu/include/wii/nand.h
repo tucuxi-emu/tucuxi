@@ -260,7 +260,9 @@ wii_nand_copy(wii_nand *from, wii_nand *to, wii_nand_copy_fn fn, void *ctx);
 typedef enum wii_nand_store
 {
    WII_NAND_STORE_NONE = 0, /**< Neither can be used. */
-   WII_NAND_STORE_DAMAGED,  /**< There is a NAND file, but it does not open. */
+   WII_NAND_STORE_BUSY,     /**< There is a NAND file, but the system does not
+                             *   open it, as when it is open already. */
+   WII_NAND_STORE_DAMAGED,  /**< There is a file, but no NAND can be read in it. */
    WII_NAND_STORE_FOLDER,   /**< In the folder: it is not in a file yet. */
    WII_NAND_STORE_FILE,
    WII_NAND_STORE_NEW       /**< There was none: a new, empty file. */

@@ -48,6 +48,7 @@ typedef enum wii_wad_result
    WII_WAD_NO_SPACE,    /**< The NAND is full. */
    WII_WAD_READ_ERROR,  /**< The WAD could not be read. */
    WII_WAD_WRITE_ERROR, /**< The NAND could not be written, as with a full card. */
+   WII_WAD_NAND_ERROR,  /**< For callers: the NAND could not be opened. */
    WII_WAD_NO_MEMORY,
    WII_WAD_STOPPED      /**< The caller stopped it. */
 } wii_wad_result;

@@ -77,7 +77,7 @@ compare_files(const void *a, const void *b)
 
 /* What a WAD holds, and its channel's name if there is a key for it. */
 static void
-inspect(const wad_installer *installer, wad_file *entry, bool nand_open)
+inspect(const wad_installer *installer, wad_file *entry)
 {
    FILE *file;
    wii_wad wad;
@@ -91,8 +91,6 @@ inspect(const wad_installer *installer, wad_file *entry, bool nand_open)
       entry->version = wad.version;
       entry->bytes = wad.bytes;
       wii_title_code(wad.title, entry->code);
-      entry->installed = nand_open && wii_wad_installed_version(&s_nand, wad.title,
-                                                                &entry->installed_version);
       entry->result =
          installer->keys ? wii_wad_find_key(&wad, s_otp, key) : WII_WAD_NO_KEY;
       if (entry->result == WII_WAD_OK &&
@@ -103,6 +101,24 @@ inspect(const wad_installer *installer, wad_file *entry, bool nand_open)
       wii_wipe(key, sizeof(key));
    }
    close_wad(file, &wad);
+}
+
+static bool
+open_nand(const wad_installer *installer)
+{
+   OSLockMutex(installer->nand_mutex);
+   if (wii_nand_open_image(&s_nand, installer->nand_file, false, NULL)) {
+      return true;
+   }
+   OSUnlockMutex(installer->nand_mutex);
+   return false;
+}
+
+static void
+close_nand(const wad_installer *installer)
+{
+   wii_nand_close_all(&s_nand);
+   OSUnlockMutex(installer->nand_mutex);
 }
 
 static void
@@ -134,18 +150,24 @@ list_wads(wad_installer *installer)
    closedir(folder);
 
    installer->keys = installer->count > 0 && console_keys_read(s_otp, installer->dump);
-   const bool nand_open = wii_nand_open_image(&s_nand, installer->nand_file, false, NULL);
    for (uint32_t i = 0; i < installer->count; i++) {
       if (__atomic_load_n(&installer->stop, __ATOMIC_RELAXED) != 0) {
          installer->count = i;
          break;
       }
-      inspect(installer, &installer->files[i], nand_open);
-   }
-   if (nand_open) {
-      wii_nand_close_all(&s_nand);
+      inspect(installer, &installer->files[i]);
    }
    wii_wipe(s_otp, sizeof(s_otp));
+   /* Only now, and not for long: the menu waits for it to look again. */
+   if (installer->count > 0 && open_nand(installer)) {
+      for (uint32_t i = 0; i < installer->count; i++) {
+         wad_file *entry = &installer->files[i];
+         entry->installed = entry->title != 0 &&
+                            wii_wad_installed_version(&s_nand, entry->title,
+                                                      &entry->installed_version);
+      }
+      close_nand(installer);
+   }
    qsort(installer->files, installer->count, sizeof(installer->files[0]), compare_files);
 }
 
@@ -201,11 +223,11 @@ install(wad_installer *installer)
    uint8_t key[16];
    wii_wad_result result = prepare(installer, &file, &wad, key);
    if (result == WII_WAD_OK) {
-      if (wii_nand_open_image(&s_nand, installer->nand_file, false, NULL)) {
+      if (open_nand(installer)) {
          result = wii_wad_install(&wad, key, &s_nand, progress, installer);
-         wii_nand_close_all(&s_nand);
+         close_nand(installer);
       } else {
-         result = WII_WAD_WRITE_ERROR;
+         result = WII_WAD_NAND_ERROR;
       }
    }
    wii_wipe(key, sizeof(key));
@@ -241,7 +263,7 @@ installer_main(int argc, void *argv)
 
 bool
 wad_installer_start(wad_installer *installer, const char *folder, const char *dump,
-                    const char *nand_file)
+                    const char *nand_file, OSMutex *nand_mutex)
 {
    if (installer->started) {
       return true;
@@ -250,6 +272,7 @@ wad_installer_start(wad_installer *installer, const char *folder, const char *du
    snprintf(installer->folder, sizeof(installer->folder), "%s", folder);
    snprintf(installer->dump, sizeof(installer->dump), "%s", dump);
    snprintf(installer->nand_file, sizeof(installer->nand_file), "%s", nand_file);
+   installer->nand_mutex = nand_mutex;
    OSInitMessageQueue(&installer->requests, &installer->request_message, 1);
    if (!OSCreateThread(&installer->thread, installer_main, 1, (char *) installer,
                        installer->stack + sizeof(installer->stack), sizeof(installer->stack),

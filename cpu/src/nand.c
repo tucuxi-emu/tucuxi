@@ -403,9 +403,12 @@ close_io(struct wii_nand_file_io *io)
    free(io);
 }
 
-bool
-wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_image_report *report)
+/* wii_nand_open_image(), and whether the system refused the file itself. */
+static bool
+open_image(wii_nand *nand, const char *path, bool create, wii_nand_image_report *report,
+           bool *refused)
 {
+   *refused = false;
    if (!nand || !path) {
       return false;
    }
@@ -420,6 +423,7 @@ wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_imag
       io->file = fopen(path, "w+b");
    }
    if (!io->file || !wii_nand_host_lock(io->file)) {
+      *refused = true;
       close_io(io);
       return false;
    }
@@ -442,6 +446,13 @@ wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_imag
    }
    nand->image_io = io;
    return true;
+}
+
+bool
+wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_image_report *report)
+{
+   bool refused;
+   return open_image(nand, path, create, report, &refused);
 }
 
 /* Back to the last permanent state. Open files are gone with it. */
@@ -1439,8 +1450,10 @@ wii_nand_open_store(wii_nand *nand, const char *file, const char *folder)
       return WII_NAND_STORE_NONE;
    }
    if (wii_nand_host_stat(file, NULL) != WII_NAND_HOST_MISSING) {
-      return wii_nand_open_image(nand, file, false, NULL) ? WII_NAND_STORE_FILE
-                                                          : WII_NAND_STORE_DAMAGED;
+      bool refused;
+      return open_image(nand, file, false, NULL, &refused) ? WII_NAND_STORE_FILE
+             : refused                                     ? WII_NAND_STORE_BUSY
+                                                           : WII_NAND_STORE_DAMAGED;
    }
    if (wii_nand_init(nand, folder) &&
        wii_nand_list_dir(nand, "/", 0, NULL, NULL, &entries) == WII_FS_OK && entries > 0) {

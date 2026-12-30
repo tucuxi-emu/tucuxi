@@ -41,27 +41,20 @@ load_icon(const char *path, uint8_t *pixels)
 _Static_assert(sizeof(((icon_loader *) 0)->pixels) == WII_CHANNEL_ICON_BYTES,
                "a channel's picture is as large as the menu shows it");
 
-static void
-close_nand(icon_loader *loader)
-{
-   if (loader->nand_open) {
-      wii_nand_close_all(&loader->nand);
-      loader->nand_open = false;
-   }
-}
-
+/* The NAND is opened for each picture: the Wii U refuses to open a file that is
+ * open for writing already, so the menu must find it closed. */
 static bool
 load_picture(icon_loader *loader)
 {
-   if (loader->nand_open && loader->nand_list != loader->list) {
-      close_nand(loader);
+   bool loaded = false;
+   OSLockMutex(loader->nand_mutex);
+   if (wii_nand_open_store(&loader->nand, loader->nand_file, loader->nand_folder) >
+       WII_NAND_STORE_DAMAGED) {
+      loaded = wii_title_picture(&loader->nand, loader->title, loader->pixels);
+      wii_nand_close_all(&loader->nand);
    }
-   if (!loader->nand_open) {
-      loader->nand_open = wii_nand_open_store(&loader->nand, loader->nand_file,
-                                              loader->nand_folder) > WII_NAND_STORE_DAMAGED;
-      loader->nand_list = loader->list;
-   }
-   return loader->nand_open && wii_title_picture(&loader->nand, loader->title, loader->pixels);
+   OSUnlockMutex(loader->nand_mutex);
+   return loaded;
 }
 
 static int
@@ -73,7 +66,6 @@ loader_main(int argc, void *argv)
       OSMessage message;
       OSReceiveMessage(&loader->requests, &message, OS_MESSAGE_FLAGS_BLOCKING);
       if (!message.message) {
-         close_nand(loader);
          return 0;
       }
       loader->loaded = loader->title != 0 ? load_picture(loader)
@@ -83,9 +75,11 @@ loader_main(int argc, void *argv)
 }
 
 bool
-icon_loader_start(icon_loader *loader, const char *nand_file, const char *nand_folder)
+icon_loader_start(icon_loader *loader, const char *nand_file, const char *nand_folder,
+                  OSMutex *nand_mutex)
 {
    memset(loader, 0, sizeof(*loader));
+   loader->nand_mutex = nand_mutex;
    snprintf(loader->nand_file, sizeof(loader->nand_file), "%s", nand_file);
    snprintf(loader->nand_folder, sizeof(loader->nand_folder), "%s", nand_folder);
    OSInitMessageQueue(&loader->requests, &loader->request_message, 1);
@@ -108,7 +102,7 @@ icon_loader_idle(const icon_loader *loader)
 }
 
 static bool
-request(icon_loader *loader, const char *path, uint64_t title, uint32_t list, uint32_t ticket)
+request(icon_loader *loader, const char *path, uint64_t title, uint32_t ticket)
 {
    if (!loader->started || !icon_loader_idle(loader)) {
       return false;
@@ -116,7 +110,6 @@ request(icon_loader *loader, const char *path, uint64_t title, uint32_t list, ui
    loader->ticket = ticket;
    snprintf(loader->path, sizeof(loader->path), "%s", path);
    loader->title = title;
-   loader->list = list;
    __atomic_store_n(&loader->state, LOADER_WORKING, __ATOMIC_RELEASE);
    OSMessage message = { .message = loader };
    OSSendMessage(&loader->requests, &message, OS_MESSAGE_FLAGS_BLOCKING);
@@ -126,13 +119,13 @@ request(icon_loader *loader, const char *path, uint64_t title, uint32_t list, ui
 bool
 icon_loader_request(icon_loader *loader, const char *path, uint32_t ticket)
 {
-   return request(loader, path, 0, 0, ticket);
+   return request(loader, path, 0, ticket);
 }
 
 bool
-icon_loader_request_channel(icon_loader *loader, uint64_t title, uint32_t list, uint32_t ticket)
+icon_loader_request_channel(icon_loader *loader, uint64_t title, uint32_t ticket)
 {
-   return request(loader, "", title, list, ticket);
+   return request(loader, "", title, ticket);
 }
 
 bool
