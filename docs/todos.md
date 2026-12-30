@@ -176,8 +176,11 @@ natively, except what ADR 0009 lists.
 - [ ] Make a WiiWare title (WPCE) faster: on a Wii U its title screen went from
   1.3 to about 1.75 frames a second with the cheaper locked-cache DMA and
   `psq_l`, and helpers from 63% of the time to about 15%. The guest now waits for
-  the GX core: about 127,000 vertices a frame at 2.8 us each. Next: a direct
-  vertex loop for its draws (`gx/vertex_loop.h`).
+  the GX core: about 127,000 vertices a frame at 2.8 us each. They take a path
+  5 times as fast on a Mac now (`gx/vertex_batch.h`): measure it on the console.
+- [ ] `run_guest`: a WiiWare title (WPCE) waits forever before its first picture
+  unless GX is decoded on a thread (`WII_GX_THREAD=1`). Find what a draw done that
+  is raised at once breaks.
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the

@@ -197,6 +197,31 @@ bool
 gx_xf_texgen_matrix(const gx_xf_state *state, unsigned texgen, unsigned *texcoord,
                     float m[3][3]);
 
+/** What a texture coordinate generator starts from. */
+typedef struct gx_xf_texgen_source
+{
+   gx_attr attribute; /**< Position, normal or a texture coordinate. */
+   bool third;        /**< Its third number counts; else 1 stands there. */
+   bool dual;         /**< There is a second matrix. */
+   bool normalize;    /**< The vector is normalized before it. */
+} gx_xf_texgen_source;
+
+/**
+ * gx_xf_texgen() for many vertices: its matrices, for (a, b, c, 1).
+ *
+ * @param state  XF state.
+ * @param texgen Generator, below gx_xf_texgen_count().
+ * @param[out] source What the matrices take.
+ * @param[out] first  To s, t, q.
+ * @param[out] post   From (s, t, q, 1) to the coordinate; only with `dual`.
+ *
+ * @return false if gx_xf_texgen() is needed: not a regular generator, or one
+ *         that starts from a tangent.
+ */
+bool
+gx_xf_texgen_describe(const gx_xf_state *state, unsigned texgen, gx_xf_texgen_source *source,
+                      float first[3][4], float post[3][4]);
+
 /**
  * Generate texture coordinate `texgen` for a decoded vertex, as XF does for a
  * regular texgen.

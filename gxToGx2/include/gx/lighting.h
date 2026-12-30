@@ -84,6 +84,16 @@ void
 gx_lighting_from_xf(const gx_xf_state *state, gx_lighting *out);
 
 /**
+ * Whether the colours need no light: channel 0 passes on a register or the
+ * vertex's colour, and channel 1 is not in use.
+ *
+ * @param[out] vertex_mask    Bits the vertex's colour gives, 0xRRGGBBAA.
+ * @param[out] register_color The other bits.
+ */
+bool
+gx_lighting_unlit(const gx_lighting *lighting, uint32_t *vertex_mask, uint32_t *register_color);
+
+/**
  * The colours of one vertex.
  *
  * @param lighting From gx_lighting_from_xf().

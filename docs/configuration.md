@@ -71,7 +71,7 @@ takes away what is drawn last: text, or the whole picture when a title puts it
 together at the end. `sd:/vm_test.txt` says what a title needed:
 
 ```
-gx_draws limit=2048 peak=812
+gx_draws limit=2048 peak=812 general_vertices=0
 ```
 
 Raise the limit for a title whose `peak` is above it. A higher limit costs

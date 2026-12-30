@@ -226,3 +226,23 @@ gx_lighting_vertex(const gx_lighting *lighting, const float view[3], const float
       shade(lighting, &lighting->alpha[c], c, 3, 3, view, normal, vertex[c], out[c]);
    }
 }
+
+bool
+gx_lighting_unlit(const gx_lighting *lighting, uint32_t *vertex_mask, uint32_t *register_color)
+{
+   *vertex_mask = 0;
+   *register_color = 0;
+   if (lighting->channels == 0) {
+      return true;
+   }
+   if (lighting->channels > 1u || lighting->color[0].lit || lighting->alpha[0].lit) {
+      return false;
+   }
+   *vertex_mask = (lighting->color[0].vertex_material ? 0xFFFFFF00u : 0u) |
+                  (lighting->alpha[0].vertex_material ? 0x000000FFu : 0u);
+   const uint8_t *material = lighting->material[0];
+   *register_color = (((uint32_t) material[0] << 24) | ((uint32_t) material[1] << 16) |
+                      ((uint32_t) material[2] << 8) | material[3]) &
+                     ~*vertex_mask;
+   return true;
+}

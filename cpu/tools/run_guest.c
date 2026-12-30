@@ -1298,7 +1298,8 @@ main(int argc, char **argv)
           gpu.frames_completed, frame_completed ? "last" : "pending",
           frame->draw_count, frame->vertex_count, frame->dropped_draws, frame->flags,
           gpu.lists_missing);
-   printf("gx draws limit=%u peak=%u\n", gpu.builder.draw_limit, gpu.builder.peak_draws);
+   printf("gx draws limit=%u peak=%u general_vertices=%llu\n", gpu.builder.draw_limit,
+          gpu.builder.peak_draws, (unsigned long long) gpu.builder.general_vertices);
    for (uint32_t i = 0; i < frame->vertex_count && i < 3; i++) {
       const gx_frame_vertex *v = &frame->vertices[i];
       printf("gx frame v%u clip=(%.3f,%.3f,%.3f,%.3f) rgba=%u,%u,%u,%u", i,

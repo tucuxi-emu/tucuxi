@@ -29,12 +29,15 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
 - [x] **The worker's path for a vertex**: draws with float positions and texture
       coordinates and RGBA8 colours, unlit, take one direct loop
       (`gx/vertex_loop.h`), 8 times as fast on a PC. Before, ClassiCube took 1.16 us
-      a vertex on a Wii U. Other formats and lit draws still take the general path;
-      add those that programs turn out to use.
-- [ ] **Wii Static misses the direct loop**: it has a texture coordinate generator
-      whose source is not in the vertex, so `gx_vertex_loop_prepare()` turns it
-      down. Take the missing coordinate as 0. It draws up to 84,000 quads a frame,
-      1.2 us a vertex on a Wii U.
+      a vertex on a Wii U.
+- [x] **Arrays, integers and generated coordinates** (`gx/vertex_batch.h`): WiiWare
+      titles index arrays of floats and 16-bit integers, and one makes up to eight
+      coordinates a vertex, most from the normal and normalized. 2.8 us a vertex on
+      a Wii U before. On a Mac 117 ns became 23 with six coordinates, and 48 became
+      12 with one. Measure on a Wii U. It also takes Wii Static's coordinate whose
+      source is not in the vertex. Lit draws, a second colour, tangents and texture
+      matrices for each vertex still take the general path: `general_vertices` in a
+      report counts them.
 - [x] **The ring to the worker** stays at 256 KiB (`VM_GX_RING_SIZE`). With the
       direct vertex loop the guest no longer waits for room in ClassiCube's world
       (79,993 waits before, none now), and 1 MiB made no difference.

@@ -62,37 +62,12 @@ is_identity(const float m[3][3])
    return true;
 }
 
-/* Channel 0 passes on a register or the vertex colour, and channel 1 is
- * not in use. */
-static bool
-prepare_color(gx_vertex_loop *loop, const gx_lighting *lighting)
-{
-   if (lighting->channels > 1u) {
-      return false;
-   }
-   loop->vertex_mask = 0;
-   loop->register_color = 0;
-   if (lighting->channels == 0) {
-      return true;
-   }
-   if (lighting->color[0].lit || lighting->alpha[0].lit) {
-      return false;
-   }
-   loop->vertex_mask = (lighting->color[0].vertex_material ? 0xFFFFFF00u : 0u) |
-                       (lighting->alpha[0].vertex_material ? 0x000000FFu : 0u);
-   const uint8_t *material = lighting->material[0];
-   loop->register_color = (((uint32_t) material[0] << 24) | ((uint32_t) material[1] << 16) |
-                           ((uint32_t) material[2] << 8) | material[3]) &
-                          ~loop->vertex_mask;
-   return true;
-}
-
 bool
 gx_vertex_loop_prepare(gx_vertex_loop *loop, const gx_vertex_format *format,
                        const gx_xf_state *xf, const gx_lighting *lighting,
                        const float clip[4][4])
 {
-   if (!prepare_color(loop, lighting)) {
+   if (!gx_lighting_unlit(lighting, &loop->vertex_mask, &loop->register_color)) {
       return false;
    }
    bool has_position = false;

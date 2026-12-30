@@ -23,6 +23,7 @@ add_library(gx_to_gx2 STATIC
 	src/capture/capture.c
 	src/capture/ring.c
 	src/draw/packet.c
+	src/draw/vertex_batch.c
 	src/draw/vertex_loop.c
 	src/draw/efb_textures.c
 	src/draw/frame_textures.c
@@ -53,6 +54,7 @@ add_executable(gx_to_gx2_tests
 	tests/test_capture.c
 	tests/test_ring.c
 	tests/test_packet.c
+	tests/test_vertex_batch.c
 	tests/test_vertex_loop.c
 	tests/test_texture.c
 	tests/test_bp_state.c
