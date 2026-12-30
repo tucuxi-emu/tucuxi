@@ -117,6 +117,13 @@ vm_display_run_frame(vm_display *display, vm_machine *machine, vm_perf *perf)
    return reason;
 }
 
+/* Only the guest thread writes the count; the overlay and the profiler read it. */
+static void
+count_picture(vm_display *display)
+{
+   __atomic_store_n(&display->pictures, display->pictures + 1u, __ATOMIC_RELEASE);
+}
+
 /* Hand the VI's picture over when the guest draws no GX frames: once per
  * retrace, never waiting for a free image. */
 static bool
@@ -157,6 +164,7 @@ publish_xfb(vm_display *display)
                   (size_t) picture.width * 4u);
    OSSendMessage(&display->xfb_ready, &message, OS_MESSAGE_FLAGS_BLOCKING);
    display->xfb_published++;
+   count_picture(display);
    return true;
 }
 
@@ -205,6 +213,7 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    OSUnlockMutex(&display->texture_lock);
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    display->published++;
+   count_picture(display);
    return true;
 }
 

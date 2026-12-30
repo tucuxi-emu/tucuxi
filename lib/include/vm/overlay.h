@@ -35,7 +35,7 @@ typedef struct vm_overlay_sample
 {
    uint32_t time_us;   /**< Real time. */
    uint32_t ticks;     /**< Guest timebase (60.75 MHz). */
-   uint32_t pictures;  /**< Pictures the guest completed. */
+   uint32_t pictures;  /**< Pictures the guest showed. */
    uint32_t vertices;  /**< Vertices it drew. */
    uint32_t dropped;   /**< Draws left out, over the limit. */
    uint32_t decode_us; /**< Time the graphics core was decoding. */

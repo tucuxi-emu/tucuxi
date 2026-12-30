@@ -35,10 +35,10 @@ PHASES = ("native", "helper", "gx", "publish", "wait", "draw", "devices")
 
 # Column, heading, format. All are numbers, or NULL when a report lacks them.
 METRICS = (
-    ("fps", "frames per second", "{:.2f}"),
+    ("fps", "pictures per second", "{:.2f}"),
     ("speed", "speed, % of a Wii", "{:.1f}"),
     ("vertices_s", "vertices per second", "{:,.0f}"),
-    ("vertices_frame", "vertices per frame", "{:,.0f}"),
+    ("vertices_frame", "vertices per picture", "{:,.0f}"),
     ("draws_peak", "most draws in a frame", "{:,.0f}"),
     ("draws_limit", "draw limit", "{:,.0f}"),
     ("draws_dropped", "draws dropped", "{:,.0f}"),
@@ -46,6 +46,9 @@ METRICS = (
     ("gx_ms_mb", "GX hand-over, ms per MB", "{:.2f}"),
     ("room_waits", "waits for ring room", "{:,.0f}"),
 ) + tuple(("p_" + p, f"{p}, % of the time", "{:.1f}") for p in PHASES)
+
+# Raise it when a metric is worked out in another way: the index is made again.
+RULES = 1
 
 SCHEMA = (
     "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, name TEXT, "
@@ -76,26 +79,38 @@ def busiest(windows):
     return sorted(whole, key=lambda w: w.get("speed", 0))[: (len(whole) + 1) // 2]
 
 
+def shown_part(test):
+    """Pictures shown for each frame finished. Reports up to 0.6.0 counted in
+    each window the frames, also those that only made a texture."""
+    frames = (lines(test, "gx") or [{}])[0].get("frames")
+    published = (lines(test, "threads") or [{}])[0].get("published")
+    return min(published / frames, 1) if frames and published else 1
+
+
 def metrics(test, profile):
     """Every METRICS value that the two reports give. Those of the windows are
     medians: one with the HOME Menu open does not count for much."""
     out = {}
     windows = lines(profile, "window")
+    part = shown_part(test)
+    for w in windows:
+        if "frames" in w:
+            w["pictures"] = w["frames"] * part
     slow = busiest(windows)
     if slow:
         out["speed"] = statistics.median(w.get("speed", 0) for w in slow)
         for phase in PHASES:
             out["p_" + phase] = statistics.median(w.get(phase, 0) for w in slow)
-        if all(w.get("ms") and "frames" in w for w in slow):
-            out["fps"] = statistics.median(w["frames"] * 1000 / w["ms"] for w in slow)
+        if all(w.get("ms") and "pictures" in w for w in slow):
+            out["fps"] = statistics.median(w["pictures"] * 1000 / w["ms"] for w in slow)
             out["vertices_s"] = statistics.median(w["vertices"] * 1000 / w["ms"] for w in slow)
-            drawn = [w["vertices"] / w["frames"] for w in slow if w["frames"]]
+            drawn = [w["vertices"] / w["pictures"] for w in slow if w["pictures"]]
             if drawn:
                 out["vertices_frame"] = statistics.median(drawn)
     gx = (lines(test, "gx") or [{}])[0]
     worker = (lines(test, "gx_thread") or [{}])[0]
     if gx.get("frames") and "vertices_frame" not in out:
-        out["vertices_frame"] = gx["vertices"] / gx["frames"]
+        out["vertices_frame"] = gx["vertices"] / (gx["frames"] * part)
     if "dropped_draws" in gx:
         out["draws_dropped"] = gx["dropped_draws"]
     draws = (lines(test, "gx_draws") or [{}])[0]
@@ -121,7 +136,8 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute(SCHEMA)
         columns = {c["name"] for c in self.db.execute("PRAGMA table_info(sessions)")}
-        if not {m[0] for m in METRICS} <= columns:
+        rules = self.db.execute("PRAGMA user_version").fetchone()[0]
+        if not {m[0] for m in METRICS} <= columns or rules != RULES:
             self.reindex()  # the index of an earlier version of this script
 
     def read(self, session, name):
@@ -154,6 +170,7 @@ class Store:
         with self.db:
             self.db.execute("DROP TABLE sessions")
             self.db.execute(SCHEMA)
+            self.db.execute(f"PRAGMA user_version = {RULES}")
         for path in self.root.iterdir():
             if path.is_dir() and ID.fullmatch(path.name):
                 self.add(path.name)

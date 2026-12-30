@@ -39,7 +39,7 @@
  * @brief Called on the guest thread with a two-second throughput report.
  *
  * @param ctx  The context given to vm_runner_start().
- * @param text `mips=... guest_fps=... frames=...` (vm_perf_interval()).
+ * @param text `mips=... guest_fps=... pictures=...` (vm_perf_interval()).
  */
 typedef void (*vm_runner_interval_fn)(void *ctx, const char *text);
 

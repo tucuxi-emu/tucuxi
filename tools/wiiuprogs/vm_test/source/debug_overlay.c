@@ -53,7 +53,7 @@ take_sample(vm_overlay_sample *sample)
    memset(sample, 0, sizeof(*sample));
    sample->time_us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime());
    sample->ticks = (uint32_t) display->machine->cpu.tb;
-   sample->pictures = display->gpu.frames_published + display->xfb_published;
+   sample->pictures = display->pictures;
    sample->vertices = display->gpu.counts.vertices;
    sample->dropped = display->gpu.dropped_draws;
    const uint32_t busy = (uint32_t) display->gx.busy;
