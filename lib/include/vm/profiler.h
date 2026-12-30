@@ -30,7 +30,7 @@
 typedef struct vm_profiler_counters
 {
    const volatile uint32_t *drawing;  /**< Nonzero while drawing. */
-   const volatile uint32_t *frames;   /**< Pictures the guest completed. */
+   const volatile uint32_t *pictures; /**< Pictures the guest showed. */
    const volatile uint32_t *vertices; /**< Vertices it drew. */
 } vm_profiler_counters;
 

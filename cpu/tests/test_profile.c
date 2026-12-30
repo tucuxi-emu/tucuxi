@@ -39,7 +39,7 @@ WII_TEST(profile_reports_shares_and_groups_operations)
    WII_CHECK(strstr(text, "profile_helper ps_mul=30.00%\n") != NULL);
    WII_CHECK(strstr(text, "profile_memory CC008000=15.00%\n") != NULL);
    WII_CHECK(strstr(text, "profile_native 80003100=40.00% 80004000=10.00%\n") != NULL);
-   WII_CHECK(strstr(text, "window at_s=0 ms=1000 frames=25 vertices=70000 speed=50% mips=20.0 other=1.0%") != NULL);
+   WII_CHECK(strstr(text, "window at_s=0 ms=1000 pictures=25 vertices=70000 speed=50% mips=20.0 other=1.0%") != NULL);
 }
 
 WII_TEST(profile_keeps_equal_counts_apart_and_windows_in_order)
@@ -55,8 +55,8 @@ WII_TEST(profile_keeps_equal_counts_apart_and_windows_in_order)
    (void) wii_profile_report(&s_profile, 8, text, sizeof(text));
    WII_CHECK(strstr(text, "80003100=25.00%") != NULL);
    WII_CHECK(strstr(text, "80003200=25.00%") != NULL);
-   WII_CHECK(strstr(text, "window at_s=0 ms=10000 frames=0 vertices=0 speed=0% mips=0.0 native=100.0%\n") != NULL);
-   WII_CHECK(strstr(text, "window at_s=10 ms=10000 frames=0 vertices=0 speed=0% mips=0.0 wait=100.0%\n") != NULL);
+   WII_CHECK(strstr(text, "window at_s=0 ms=10000 pictures=0 vertices=0 speed=0% mips=0.0 native=100.0%\n") != NULL);
+   WII_CHECK(strstr(text, "window at_s=10 ms=10000 pictures=0 vertices=0 speed=0% mips=0.0 wait=100.0%\n") != NULL);
 }
 
 WII_TEST(profile_survives_many_details_and_a_small_buffer)

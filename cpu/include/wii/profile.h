@@ -81,7 +81,7 @@ typedef struct wii_profile_window
    uint32_t instructions;                /**< Guest instructions run. */
    uint32_t ticks;                       /**< Guest timebase ticks passed. */
    uint32_t wall_us;                     /**< Real time passed. */
-   uint32_t frames;                      /**< Pictures the guest completed. */
+   uint32_t pictures;                    /**< Pictures the guest showed. */
    uint32_t vertices;                    /**< Vertices it drew. */
 } wii_profile_window;
 
@@ -119,12 +119,12 @@ wii_profile_add(wii_profile *profile, uint32_t phase, uint32_t detail);
  * @param instructions Guest instructions run in the window.
  * @param ticks        Guest timebase ticks (60.75 MHz) that passed in it.
  * @param wall_us      Real time it took.
- * @param frames       Pictures the guest completed in it.
+ * @param pictures     Pictures the guest showed in it.
  * @param vertices     Vertices it drew.
  */
 void
 wii_profile_end_window(wii_profile *profile, uint32_t instructions,
-                       uint32_t ticks, uint32_t wall_us, uint32_t frames,
+                       uint32_t ticks, uint32_t wall_us, uint32_t pictures,
                        uint32_t vertices);
 
 /**

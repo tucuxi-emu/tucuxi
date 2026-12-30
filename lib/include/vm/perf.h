@@ -32,7 +32,7 @@ typedef struct vm_perf
    OSTime log_at;              /**< When the next interval report is due. */
    uint64_t log_instructions;  /**< cpu->instructions at the last report. */
    OSTime log_guest;           /**< `guest` at the last report. */
-   uint32_t log_frames;        /**< Guest frames at the last report. */
+   uint32_t log_pictures;      /**< Guest pictures at the last report. */
    OSTime log_wall;            /**< Wall clock at the last report. */
    uint64_t log_tb;            /**< Guest timebase at the last report. */
    uint32_t log_refreshes;     /**< Display refreshes at the last report. */
@@ -55,18 +55,18 @@ vm_perf_start(vm_perf *perf, const wii_cpu *cpu);
 /**
  * @brief Summarize the whole run in one line ending in a newline.
  *
- * Interpreter MIPS (instructions over guest time), guest frames per second
- * over wall time, instructions per frame and how busy the interpreter kept
+ * Interpreter MIPS (instructions over guest time), guest pictures per
+ * second over wall time, instructions per picture and how busy the interpreter kept
  * the core, for the result file and the log.
  *
  * @param perf   Counters since vm_perf_start().
  * @param cpu    The guest CPU.
- * @param frames Guest frames completed (0 without graphics).
+ * @param pictures Pictures the guest showed (0 without graphics).
  * @param[out] out Receives the line, truncated to `size`.
  * @param size   Size of `out`.
  */
 void
-vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
+vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t pictures, char *out,
                 size_t size);
 
 /**
@@ -88,13 +88,13 @@ vm_perf_speed(const vm_perf *perf, char *out, size_t size);
  *
  * @param perf   Counters; the interval baseline moves on when a report is due.
  * @param cpu    The guest CPU.
- * @param frames Guest frames completed so far.
+ * @param pictures Pictures the guest showed so far.
  * @param refreshes Display refreshes so far.
- * @param[out] out Receives `mips=... guest_fps=... frames=...` (no newline).
+ * @param[out] out Receives `mips=... guest_fps=... pictures=...` (no newline).
  * @param size   Size of `out`.
  *
  * @return true if an interval ended and `out` holds a report to log.
  */
 bool
-vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames,
+vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t pictures,
                  uint32_t refreshes, char *out, size_t size);

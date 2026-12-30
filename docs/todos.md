@@ -161,10 +161,6 @@ natively, except what ADR 0009 lists.
 - [x] Discs on the Wii U (2026-12-30): a game started from the menu's tab saves and
       plays into its first game with correct pictures, at 50 to 79% of full speed.
       Reading and decrypting 16 MB took 2 of 382 seconds.
-- [ ] The frame rate counts every finished frame, also one that ends in a copy to a
-      texture and is never shown: 5,478 for the 2,739 pictures of a WiiWare title
-      (WR9E). Count `published` instead, in the overlay (`lib/source/overlay.c`), in
-      `guest_fps` and in `tools/sessions.py`.
 - [ ] Speed of disc titles: polling the DSP's mailbox (`CC005002`, 16% of the time),
       and scenes held at 30 frames a second, where the guest waits for a free frame
       (`publish_wait_ms`). Two pictures failed to decode in one session: find out why.

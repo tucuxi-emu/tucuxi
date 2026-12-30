@@ -161,6 +161,10 @@ typedef struct vm_display
    OSMessage free_messages[VM_DISPLAY_SLOTS];
    OSMessage ready_messages[VM_DISPLAY_SLOTS];
    uint32_t published;               /**< Frames handed over (guest thread). */
+   /** Pictures handed over, drawn by GX or read from the XFB: what a frame
+    *  rate counts. A frame that only makes a texture, or that another replaces
+    *  before a retrace, is not one. The guest thread writes it, others read. */
+   uint32_t pictures;
    OSTime publish_wait;              /**< Time waiting for a free slot (guest thread). */
    OSTime publish_copy;              /**< Time exchanging frames (guest thread). */
    OSTime publish_textures;          /**< Time decoding their textures (guest thread). */

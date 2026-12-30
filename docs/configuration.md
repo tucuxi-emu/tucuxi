@@ -84,7 +84,7 @@ then cost nothing.
 
 | Key | Default | Shows |
 |---|---|---|
-| `fps` | `off` | pictures that the title finishes each second; twice as many for a title that draws each picture in two steps (a known fault) |
+| `fps` | `off` | pictures that the title shows each second (up to 0.6.0 also those it only makes a texture from: up to twice as many) |
 | `speed` | `off` | how fast it runs, compared with a Wii |
 | `draws` | `off` | draws in this picture, the limit, the most so far, and `DROPPED` ones |
 | `vertices` | `off` | vertices a picture and a second |

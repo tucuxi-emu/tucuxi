@@ -6,6 +6,13 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Fixed
+
+- The frame rate in the debug overlay, the reports and `tools/sessions.py` counts
+  the pictures that were shown. It also counted frames that only make a texture:
+  twice as many for one WiiWare title. The profile's windows say `pictures=`
+  instead of `frames=`, and `tools/sessions.py` corrects older reports.
+
 ## [0.6.0] - 2026-12-30 (preview)
 
 The first commercial software: channels installed from WADs and games on disc

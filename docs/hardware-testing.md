@@ -120,7 +120,7 @@ value on your console is worth reporting.
 | `gx_cpu_bench` | `halt=sc`, `mem80001000=00000258`, `mem80001004=B5FEFF78`; on the `perf` line, about 22 MIPS with the recompiler (0.1.0 to 0.2.1; not measured since) or 4 with the interpreter | a spinning triangle above a filling progress bar, about 42 fps with the recompiler or 7.5 with the interpreter |
 
 The `perf` line reports the guest's speed (`mips`), its frame rate
-(`guest_fps`) and how much of the time its CPU was busy.
+(`guest_fps`, pictures shown) and how much of the time its CPU was busy.
 
 ### `gx_cull`: which winding is GX's front face
 

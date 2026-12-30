@@ -25,7 +25,7 @@ mips_x100(uint64_t instructions, OSTime ticks)
 }
 
 void
-vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *out,
+vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t pictures, char *out,
                 size_t size)
 {
    const OSTime wall = OSGetSystemTime() - perf->start;
@@ -33,9 +33,9 @@ vm_perf_summary(const vm_perf *perf, const wii_cpu *cpu, uint32_t frames, char *
    const uint64_t wall_us = (uint64_t) OSTicksToMicroseconds(wall);
    const uint64_t guest_us = (uint64_t) OSTicksToMicroseconds(perf->guest);
    const uint32_t mips = mips_x100(instructions, perf->guest);
-   const uint32_t fps = wall_us ? (uint32_t) ((uint64_t) frames * 100000000u / wall_us) : 0;
+   const uint32_t fps = wall_us ? (uint32_t) ((uint64_t) pictures * 100000000u / wall_us) : 0;
    const uint32_t busy = wall_us ? (uint32_t) (guest_us * 10000u / wall_us) : 0;
-   const uint32_t per_frame = frames ? (uint32_t) (instructions / frames) : 0;
+   const uint32_t per_frame = pictures ? (uint32_t) (instructions / pictures) : 0;
    snprintf(out, size,
             "perf instructions=%llu guest_ms=%llu wall_ms=%llu mips=%u.%02u "
             "guest_fps=%u.%02u instructions_per_frame=%u interpreter_busy=%u.%02u%% "
@@ -77,7 +77,7 @@ vm_perf_speed(const vm_perf *perf, char *out, size_t size)
 }
 
 bool
-vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames,
+vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t pictures,
                  uint32_t refreshes, char *out, size_t size)
 {
    const OSTime now = OSGetSystemTime();
@@ -88,16 +88,16 @@ vm_perf_interval(vm_perf *perf, const wii_cpu *cpu, uint32_t frames,
                                    perf->guest - perf->log_guest);
    const uint64_t wall_us = (uint64_t) OSTicksToMicroseconds(now - perf->log_wall);
    const uint32_t fps =
-      wall_us ? (uint32_t) ((uint64_t) (frames - perf->log_frames) * 100000000u / wall_us) : 0;
-   snprintf(out, size, "mips=%u.%02u guest_fps=%u.%02u frames=%u", mips / 100u, mips % 100u,
-            fps / 100u, fps % 100u, frames);
+      wall_us ? (uint32_t) ((uint64_t) (pictures - perf->log_pictures) * 100000000u / wall_us) : 0;
+   snprintf(out, size, "mips=%u.%02u guest_fps=%u.%02u pictures=%u", mips / 100u, mips % 100u,
+            fps / 100u, fps % 100u, pictures);
    if (wall_us) {
       count_speed(perf, cpu, wall_us, refreshes);
    }
    perf->log_at = now + OSSecondsToTicks(2);
    perf->log_instructions = cpu->instructions;
    perf->log_guest = perf->guest;
-   perf->log_frames = frames;
+   perf->log_pictures = pictures;
    perf->log_wall = now;
    return true;
 }

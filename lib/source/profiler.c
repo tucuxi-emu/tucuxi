@@ -27,7 +27,7 @@ profiler_main(int argc, void *argv)
    uint32_t random = 0x2545F491u;
    uint32_t instructions = low_word(&cpu->instructions);
    uint32_t ticks = low_word(&cpu->tb);
-   uint32_t frames = count(profiler->counters.frames);
+   uint32_t pictures = count(profiler->counters.pictures);
    uint32_t vertices = count(profiler->counters.vertices);
    OSTime start = OSGetSystemTime();
    bool running = true;
@@ -57,15 +57,15 @@ profiler_main(int argc, void *argv)
       if (!running || now - start >= (OSTime) OSSecondsToTicks(VM_PROFILER_WINDOW_SECONDS)) {
          const uint32_t next_instructions = low_word(&cpu->instructions);
          const uint32_t next_ticks = low_word(&cpu->tb);
-         const uint32_t next_frames = count(profiler->counters.frames);
+         const uint32_t next_pictures = count(profiler->counters.pictures);
          const uint32_t next_vertices = count(profiler->counters.vertices);
          wii_profile_end_window(&profiler->profile, next_instructions - instructions,
                                 next_ticks - ticks,
                                 (uint32_t) OSTicksToMicroseconds(now - start),
-                                next_frames - frames, next_vertices - vertices);
+                                next_pictures - pictures, next_vertices - vertices);
          instructions = next_instructions;
          ticks = next_ticks;
-         frames = next_frames;
+         pictures = next_pictures;
          vertices = next_vertices;
          start = now;
       }

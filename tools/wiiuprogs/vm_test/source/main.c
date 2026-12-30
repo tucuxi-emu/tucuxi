@@ -486,7 +486,7 @@ report_run(void *ctx, wii_halt_reason reason, vm_perf *perf)
    const int used = vm_display_summary(run->display, extra, sizeof(extra));
    vm_perf_summary(perf,
                    &run->machine->cpu,
-                   run->display->gpu.frames_completed,
+                   run->display->pictures,
                    extra + used,
                    sizeof(extra) - (size_t)used);
    const size_t speed_used = strlen(extra);
@@ -862,7 +862,7 @@ run_with_graphics(vm_machine *machine, bool loaded)
    WHBLogPrintf("vm_test: guest core %u%s", guest_core, machine->recompiler ? " (codegen)" : "");
    const vm_profiler_counters counters = {
        .drawing = &display.drawing,
-       .frames = &display.gpu.frames_published,
+       .pictures = &display.pictures,
        .vertices = &display.gpu.counts.vertices,
    };
    if (!vm_runner_start(
