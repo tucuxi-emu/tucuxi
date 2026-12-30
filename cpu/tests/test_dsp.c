@@ -401,6 +401,88 @@ WII_TEST(dsp_axwii_runs_a_pcm16_voice)
    dsp_memory_teardown(&setup);
 }
 
+/* The AX library sends its whole pool of voices in every list, and most are
+ * stopped. They are passed over, and the voices after them still play. The
+ * addresses are physical, as the library sends them. */
+WII_TEST(dsp_axwii_passes_over_stopped_voices)
+{
+   dsp_memory setup;
+   WII_CHECK(dsp_memory_setup(&setup));
+
+   uint16_t command_list[16];
+   uint16_t guest_pb[WII_AX_WII_PB_WORDS];
+   unsigned command_words = 0;
+   const uint32_t sample_word = 0x10013000u >> 1;
+   for (unsigned i = 0; i < 96; i++) {
+      guest_write16(&setup.memory, 0x90013000u + i * 2u, 0x1000);
+   }
+   build_voice_frame(&setup.memory, command_list, &command_words, guest_pb,
+                     0x000au, sample_word, sample_word + 95u, 0x1000u);
+
+   /* Two stopped voices go before the one build_voice_frame() made. */
+   for (unsigned voice = 0; voice < 2; voice++) {
+      const uint32_t address = 0x90016000u + voice * 0x200u;
+      const uint32_t next = voice == 0 ? 0x10016200u : 0x10012000u;
+      for (unsigned i = 0; i < 142; i++) {
+         guest_write16(&setup.memory, address + i * 2u, (uint16_t) (0xA500u + i));
+      }
+      guest_write16(&setup.memory, address, (uint16_t) (next >> 16));
+      guest_write16(&setup.memory, address + 2u, (uint16_t) next);
+      guest_write16(&setup.memory, address + WII_AX_WII_PB_RUNNING * 2u, 0);
+   }
+   guest_write16(&setup.memory, 0x90010000u + 4u * 2u, 0x1001u);
+   guest_write16(&setup.memory, 0x90010000u + 5u * 2u, 0x6000u);
+
+   wii_ax ax;
+   wii_ax_init(&ax);
+   WII_CHECK(wii_ax_run(&ax, &setup.memory, 0x10010000u, command_words));
+   WII_CHECK_U32(ax.voices, 3u);
+   WII_CHECK_U32(ax.running_voices, 1u);
+   WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 40u), 0x1000u);
+
+   /* A stopped voice's block is left as the guest wrote it. */
+   for (unsigned i = 2; i < 142; i++) {
+      WII_CHECK_U32(guest_read16(&setup.memory, 0x90016000u + i * 2u),
+                    i == WII_AX_WII_PB_RUNNING ? 0u : 0xA500u + i);
+   }
+
+   dsp_memory_teardown(&setup);
+}
+
+/* Loud samples stop at the ends of the 16-bit range in each voice, at the
+ * largest volume there is. */
+WII_TEST(dsp_axwii_mix_saturates)
+{
+   static const struct
+   {
+      uint16_t input, output;
+   } cases[] = { { 0x7FFFu, 0x7FFFu }, { 0x8000u, 0x8000u } };
+
+   for (size_t c = 0; c < WII_ARRAY_SIZE(cases); c++) {
+      dsp_memory setup;
+      WII_CHECK(dsp_memory_setup(&setup));
+      uint16_t command_list[16];
+      uint16_t guest_pb[WII_AX_WII_PB_WORDS];
+      unsigned command_words = 0;
+      const uint32_t sample_word = 0x90013000u >> 1;
+      for (unsigned i = 0; i < 96; i++) {
+         guest_write16(&setup.memory, 0x90013000u + i * 2u, cases[c].input);
+      }
+      build_voice_frame(&setup.memory, command_list, &command_words, guest_pb,
+                        0x000au, sample_word, sample_word + 95u, cases[c].input);
+      guest_write16(&setup.memory, 0x90012000u + WII_AX_WII_PB_MIXER * 2u, 0xFFFFu);
+
+      wii_ax ax;
+      wii_ax_init(&ax);
+      WII_CHECK(wii_ax_run(&ax, &setup.memory, 0x90010000u, command_words));
+      /* Right, then left. */
+      WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 42u), cases[c].output);
+      WII_CHECK_U32((uint32_t) ax.main_left[20],
+                    cases[c].input == 0x7FFFu ? 32767u : (uint32_t) -32768);
+      dsp_memory_teardown(&setup);
+   }
+}
+
 WII_TEST(dsp_axwii_decodes_adpcm)
 {
    dsp_memory setup;
@@ -535,6 +617,26 @@ WII_TEST(dsp_axwii_old_layout_runs_pb_addr_and_process)
    mail_to_dsp(&dsp, 0x90010000u);
    WII_CHECK_U32(mail_from_dsp(&dsp), 0xDCD10004u);
    WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 40u), 0x1000u);
+
+   /* The voice stopped at its end. A stopped voice stays silent, unless one of
+    * its update records starts it: here in the second millisecond. */
+   mail_to_dsp(&dsp, 0xBABE000Du);
+   mail_to_dsp(&dsp, 0x90010000u);
+   WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 40u), 0u);
+   WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 60u * 4u), 0u);
+
+   const uint32_t update_address = 0x90017000u;
+   guest_write16(&setup.memory, update_address, WII_AX_WII_PB_RUNNING);
+   guest_write16(&setup.memory, update_address + 2u, 1);
+   guest_write16(&setup.memory, pb_address + (WII_AX_WII_PB_UPDATES + 1u) * 2u, 1);
+   guest_write16(&setup.memory, pb_address + (WII_AX_WII_PB_UPDATES + 3u) * 2u,
+                 (uint16_t) (update_address >> 16));
+   guest_write16(&setup.memory, pb_address + (WII_AX_WII_PB_UPDATES + 4u) * 2u,
+                 (uint16_t) update_address);
+   mail_to_dsp(&dsp, 0xBABE000Du);
+   mail_to_dsp(&dsp, 0x90010000u);
+   WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 20u * 4u), 0u);
+   WII_CHECK_U32(guest_read16(&setup.memory, 0x90015000u + 60u * 4u), 0x1000u);
 
    dsp_memory_teardown(&setup);
 }

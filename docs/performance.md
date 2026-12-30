@@ -147,6 +147,13 @@ Files: `cpu/src/ios.c`, `cpu/src/net.c`, `lib/include/vm/machine.h`,
 
 - [ ] `net_retry_waits` calls `recv` on every open stream each guest
       millisecond, even when no request waits. ClassiCube about 5%.
+- [x] A write to the DSP's mailbox (`CC005002` in a profile) runs the AX mixer for
+      3 ms of sound. The library sends all 96 of its voices each time, with 0 to 5
+      playing, and every block was read and written back a halfword at a time
+      through `wii_mem_read` and `wii_mem_write`: 16% of a disc title, 10% of a
+      WiiWare title. Stopped voices are now passed over and the rest is copied
+      straight from RAM: 58 to 10 us and 52 to 1.3 us for a list on a Mac. If it
+      still shows, the mixer could run on another core.
 - [ ] Any MMIO access or change of MSR[RI] forces a full device tick. Reads of
       CP, PE and PI cannot give it work. 240p Test Suite 3%.
 - [ ] The Wii Remote is polled every 256 dispatches, up to 1,400 times a second.

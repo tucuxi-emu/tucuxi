@@ -122,9 +122,27 @@ clamp_s16(int64_t value)
    return (int16_t) value;
 }
 
+/* RAM behind an address in a command list or a voice. The AX library sends
+ * physical addresses, which wii_mem_ram() leaves to the slower lookup. */
+static uint8_t *
+ax_ram(const wii_memory *memory, uint32_t address, uint32_t size)
+{
+   return wii_mem_ram(memory, address < 0x20000000u ? address | 0x80000000u : address, size);
+}
+
+/* The four copies below go straight to RAM when the whole range is there. The
+ * mixer moves thousands of words for each 3 ms frame, so looking up every one
+ * costs more than the mixing. */
 static bool
 read_words(wii_memory *memory, uint32_t address, uint16_t *words, unsigned count)
 {
+   const uint8_t *ram = ax_ram(memory, address, count * 2u);
+   if (ram) {
+      for (unsigned i = 0; i < count; i++) {
+         words[i] = (uint16_t) wii_mem_load_be(ram + i * 2u, 2);
+      }
+      return true;
+   }
    for (unsigned i = 0; i < count; i++) {
       uint32_t value = 0;
       if (!wii_mem_read(memory, address + i * 2u, 2, &value)) {
@@ -138,6 +156,13 @@ read_words(wii_memory *memory, uint32_t address, uint16_t *words, unsigned count
 static bool
 write_words(wii_memory *memory, uint32_t address, const uint16_t *words, unsigned count)
 {
+   uint8_t *ram = ax_ram(memory, address, count * 2u);
+   if (ram) {
+      for (unsigned i = 0; i < count; i++) {
+         wii_mem_store_be(ram + i * 2u, 2, words[i]);
+      }
+      return true;
+   }
    for (unsigned i = 0; i < count; i++) {
       if (!wii_mem_write(memory, address + i * 2u, 2, words[i])) {
          return false;
@@ -149,6 +174,13 @@ write_words(wii_memory *memory, uint32_t address, const uint16_t *words, unsigne
 static bool
 read_i32_block(wii_memory *memory, uint32_t address, int32_t *out, unsigned count)
 {
+   const uint8_t *ram = ax_ram(memory, address, count * 4u);
+   if (ram) {
+      for (unsigned i = 0; i < count; i++) {
+         out[i] = (int32_t) wii_mem_load_be(ram + i * 4u, 4);
+      }
+      return true;
+   }
    for (unsigned i = 0; i < count; i++) {
       uint32_t value = 0;
       if (!wii_mem_read(memory, address + i * 4u, 4, &value)) {
@@ -162,6 +194,13 @@ read_i32_block(wii_memory *memory, uint32_t address, int32_t *out, unsigned coun
 static bool
 write_i32_block(wii_memory *memory, uint32_t address, const int32_t *in, unsigned count)
 {
+   uint8_t *ram = ax_ram(memory, address, count * 4u);
+   if (ram) {
+      for (unsigned i = 0; i < count; i++) {
+         wii_mem_store_be(ram + i * 4u, 4, (uint32_t) in[i]);
+      }
+      return true;
+   }
    for (unsigned i = 0; i < count; i++) {
       if (!wii_mem_write(memory, address + i * 4u, 4, (uint32_t) in[i])) {
          return false;
@@ -234,6 +273,36 @@ pb_write(wii_memory *memory, uint32_t address, const wii_ax *ax, const uint16_t 
    }
    guest += filter;
    return write_words(memory, address + guest * 2u, &pb[PB_REMOTE], 35);
+}
+
+/* Whether a voice does nothing this frame: it is stopped and no update record
+ * can start it. Its block would be written back as it was read, so the caller
+ * goes on to `next`. The AX library sends its whole pool of voices in every
+ * list, and most are stopped. False also when the block is not all in RAM. */
+static bool
+pb_is_idle(wii_memory *memory, uint32_t address, const wii_ax *ax, uint32_t *next)
+{
+   if (ax->variant != WII_AX_VARIANT_WII) {
+      return false;
+   }
+
+   const unsigned words = PB_WORDS - (ax->wii_updates ? 0u : 5u) -
+                          (ax->wii_small_filter ? 6u : 0u);
+   const uint8_t *pb = ax_ram(memory, address, words * 2u);
+   if (!pb || wii_mem_load_be(pb + PB_RUNNING * 2u, 2) == 1) {
+      return false;
+   }
+   if (ax->wii_updates) {
+      for (unsigned millisecond = 0; millisecond < 3; millisecond++) {
+         if (wii_mem_load_be(pb + (PB_UPDATES + millisecond) * 2u, 2) != 0) {
+            return false;
+         }
+      }
+   }
+   /* The address is only 16-bit aligned. */
+   *next = (wii_mem_load_be(pb + PB_NEXT * 2u, 2) << 16) |
+           wii_mem_load_be(pb + (PB_NEXT + 1u) * 2u, 2);
+   return true;
 }
 
 static void
@@ -336,15 +405,17 @@ mix_add(int32_t *out,
    if (!ramp) {
       delta = 0;
    }
+   uint16_t level = *volume;
+   int32_t mixed = *dpop;
    for (unsigned i = 0; i < count; i++) {
-      int64_t sample = input[i];
-      sample *= *volume;
-      sample >>= 15;
-      const int16_t mixed = clamp_s16(sample);
+      /* A signed times an unsigned 16-bit value fits in 32 bits. */
+      mixed = (input[i] * (int32_t) level) >> 15;
+      mixed = mixed < -32768 ? -32768 : mixed > 32767 ? 32767 : mixed;
       out[i] += mixed;
-      *volume = (uint16_t) (*volume + delta);
-      *dpop = mixed;
+      level = (uint16_t) (level + delta);
    }
+   *volume = level;
+   *dpop = (int16_t) mixed;
 }
 
 static void
@@ -399,6 +470,18 @@ biquad_filter(int16_t *samples, unsigned count, uint16_t *filter)
    filter[4] = (uint16_t) yn2;
 }
 
+/* A sample's bytes, or 0 where there is no memory. */
+static uint32_t
+accel_load(const ax_accel *accel, uint32_t address, unsigned size)
+{
+   const uint8_t *ram = ax_ram(accel->memory, address, size);
+   if (ram) {
+      return wii_mem_load_be(ram, size);
+   }
+   uint32_t value = 0;
+   return wii_mem_read(accel->memory, address, size, &value) ? value : 0;
+}
+
 /* Decode one sample from the parameter block's audio stream. */
 static int16_t
 accel_read(ax_accel *accel)
@@ -420,10 +503,7 @@ accel_read(ax_accel *accel)
    int16_t value = 0;
    if (decode == 0) {
       /* 4-bit ADPCM, two samples per byte. */
-      uint32_t byte = 0;
-      if (!wii_mem_read(accel->memory, accel->current >> 1, 1, &byte)) {
-         byte = 0;
-      }
+      const uint32_t byte = accel_load(accel, accel->current >> 1, 1);
       unsigned raw = (accel->current & 1u) ? (byte & 0x0fu) : (byte >> 4);
       const int scale = 1 << (accel->pred_scale & 0x0fu);
       if (raw >= 8u) {
@@ -443,12 +523,7 @@ accel_read(ax_accel *accel)
       } else if ((accel->end & 0xfu) == 1u && accel->current == accel->end - 1u) {
          accel->current = accel->start;
       } else if ((accel->current & 15u) == 0u) {
-         uint32_t scale_value = 0;
-         if (!wii_mem_read(accel->memory, (accel->current & ~15u) >> 1, 2,
-                           &scale_value)) {
-            scale_value = 0;
-         }
-         accel->pred_scale = (uint16_t) scale_value;
+         accel->pred_scale = (uint16_t) accel_load(accel, (accel->current & ~15u) >> 1, 2);
          accel->current += 2u;
          step += 2u;
       }
@@ -456,16 +531,9 @@ accel_read(ax_accel *accel)
       /* 8- or 16-bit PCM. The format's gain scale selects the shift. */
       const unsigned gain_scale = (accel->format >> 4) & 3u;
       const unsigned shift = gain_scale == 1u ? 0u : gain_scale == 2u ? 16u : 11u;
-      uint32_t raw = 0;
-      if ((accel->format & 3u) == 1u) {
-         if (!wii_mem_read(accel->memory, accel->current, 1, &raw)) {
-            raw = 0;
-         }
-      } else {
-         if (!wii_mem_read(accel->memory, accel->current * 2u, 2, &raw)) {
-            raw = 0;
-         }
-      }
+      const uint32_t raw = (accel->format & 3u) == 1u
+                              ? accel_load(accel, accel->current, 1)
+                              : accel_load(accel, accel->current * 2u, 2);
       const int32_t value32 = ((int32_t) accel->gain * (int32_t) (int16_t) raw >> shift) +
                               ((coef1 * accel->yn1) >> shift) +
                               ((coef2 * accel->yn2) >> shift);
@@ -802,6 +870,12 @@ process_pb_list(wii_ax *ax, wii_memory *memory, uint32_t address)
 
    for (unsigned guard = 0; address && guard < 256; guard++) {
       uint16_t pb[PB_WORDS];
+      uint32_t next = 0;
+      if (pb_is_idle(memory, address, ax, &next)) {
+         ax->voices++;
+         address = next;
+         continue;
+      }
       if (!pb_read(memory, address, ax, pb)) {
          return;
       }
