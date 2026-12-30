@@ -737,16 +737,27 @@ hidp_handshake(wii_bt *bt, wii_bt_remote *remote)
  * when the report's acknowledge bit (bit 1 of its first byte) is set, and
  * always after a memory write. */
 static bool
-hidp_ack(wii_bt *bt, wii_bt_remote *remote, uint8_t report_id)
+hidp_ack(wii_bt *bt, wii_bt_remote *remote, uint8_t report_id, uint8_t error)
 {
    const wii_bt_remote_channel *intr = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
    uint8_t report[5];
    report[0] = 0x22;
    core_buttons(report + 1, remote->last_buttons);
    report[3] = report_id;
-   report[4] = 0x00; /* success */
+   report[4] = error; /* 0 for success */
    return send_hidp(bt, remote, intr, HIDP_TRANS_DATA | HIDP_PARAM_INPUT, report,
                     sizeof(report));
+}
+
+/* Whether a memory address, as reports 0x16 and 0x17 give it, is a register of
+ * something that is not there: an extension (0xA4xxxx) while none is plugged
+ * in, or a MotionPlus (0xA6xxxx), which this remote does not have. */
+static bool
+register_absent(const wii_bt_remote *remote, uint32_t address)
+{
+   const uint32_t device = (address >> 16) & 0xFFu;
+   return (address & 0x04000000u) != 0 &&
+          (device == 0xA6u || (device == 0xA4u && !remote->nunchuk));
 }
 
 /* An accelerometer value as the remote sends it: ten bits, with 0 g where
@@ -920,6 +931,13 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
       return;
    }
    const uint8_t id = data[0];
+   if (bt_trace()) {
+      fprintf(stderr, "bt: report");
+      for (size_t i = 0; i < length; i++) {
+         fprintf(stderr, " %02x", data[i]);
+      }
+      fprintf(stderr, "\n");
+   }
    const bool ack = length >= 2 && (data[1] & 0x02u) != 0;
 
    switch (id) {
@@ -928,7 +946,7 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
          remote->leds = (uint8_t) ((data[1] >> 4) & 0x0Fu);
       }
       if (ack) {
-         hidp_ack(bt, remote, id);
+         hidp_ack(bt, remote, id, 0);
       }
       break;
    case 0x12: /* report mode */
@@ -943,7 +961,7 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
          }
       }
       if (ack) {
-         hidp_ack(bt, remote, id);
+         hidp_ack(bt, remote, id, 0);
       }
       break;
    case 0x13: /* IR camera clock */
@@ -954,7 +972,7 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
                                                : (uint8_t) (remote->ir_enable & ~bit);
       }
       if (ack) {
-         hidp_ack(bt, remote, id);
+         hidp_ack(bt, remote, id, 0);
       }
       break;
    case 0x15: /* status request */
@@ -970,8 +988,8 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
          const wii_bt_remote_channel *channel = find_channel_psm(remote, L2CAP_PSM_HID_INTR);
          /* Bit 2 of the first byte selects the register space; otherwise
           * EEPROM, of which the host sees 0x0000-0x16FF. Reads past it fail
-          * with error 8, and the extension's registers (0xA4xxxx) with
-          * error 7 while none is plugged in. Either way one report. */
+          * with error 8, and those of an absent device with error 7. Either
+          * way one report. */
          uint8_t error = 0;
          const bool extension = (data[1] & 0x04u) != 0 &&
                                 ((address >> 16) & 0xFFu) == 0xA4u;
@@ -979,7 +997,7 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
             if ((address & 0xFFFFu) + size > 0x1700u) {
                error = 8;
             }
-         } else if (extension && !remote->nunchuk) {
+         } else if (register_absent(remote, address)) {
             error = 7;
          }
          if (error) {
@@ -1021,12 +1039,16 @@ hidp_output_report(wii_bt *bt, wii_bt_remote *remote, const uint8_t *data, size_
       }
       break;
    case 0x16: /* write memory: nothing is stored, but a write is always
-               * acknowledged */
-      hidp_ack(bt, remote, id);
+               * acknowledged, with error 7 if nothing is there */
+      hidp_ack(bt, remote, id,
+               length >= 5 && register_absent(remote, (uint32_t) data[1] << 24 |
+                                                         (uint32_t) data[2] << 16)
+                  ? 7u
+                  : 0u);
       break;
    default: /* rumble, speaker: acknowledged on request */
       if (ack) {
-         hidp_ack(bt, remote, id);
+         hidp_ack(bt, remote, id, 0);
       }
       break;
    }

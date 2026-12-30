@@ -1153,6 +1153,24 @@ WII_TEST(bt_remote_reports_memory_read_errors)
    reply = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
    WII_CHECK_U32(reply[4] & 0x0Fu, 7u);
    WII_CHECK_U32(bt.acl_in.count, 0u);
+
+   /* Nor is there a MotionPlus, which answers at 0xA6xxxx until it is on. */
+   const uint8_t motion_plus[] = {0xA2, 0x17, 0x04, 0xA6, 0x00, 0xF0, 0x00, 0x10};
+   WII_CHECK(send_hid(&bt, intr, motion_plus, sizeof(motion_plus)));
+   reply = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+   WII_CHECK_U32(reply[4], 0xF7u);
+   WII_CHECK_U32(reply[6], 0xF0u);
+   WII_CHECK_U32(bt.acl_in.count, 0u);
+
+   /* A write there is acknowledged with the same error. */
+   for (unsigned i = 0; i < 2; i++) {
+      uint8_t write[2 + 21] = {0xA2, 0x16, 0x04, i ? 0xA6 : 0xA4, 0x00, 0xF0, 0x01, 0x55};
+      WII_CHECK(send_hid(&bt, intr, write, sizeof(write)));
+      reply = pop_hid(&bt, HOST_INTR_CID, packet, &payload_length);
+      WII_CHECK_U32(reply[1], 0x22u);
+      WII_CHECK_U32(reply[4], 0x16u);
+      WII_CHECK_U32(reply[5], 7u);
+   }
 }
 
 /* The host asks a connected remote for its LMP version and features, and
