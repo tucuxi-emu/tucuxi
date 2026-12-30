@@ -134,10 +134,11 @@ check_golden(const char *name, const char *text)
    GX_CHECK(strcmp(expected, text) == 0);
 }
 
-/* Dolphin's regular stage, scale 1, add, no bias, written out by hand. */
+/* Dolphin's regular stage, scale 1, add, no bias, written out by hand in
+ * floats: a shift right by 8 is a multiplication and a floor. */
 static const char s_add_rgb[] =
-   "(((tevin_d.rgb)) + (((((tevin_a.rgb << 8) + (tevin_b.rgb - tevin_a.rgb) * "
-   "(tevin_c.rgb + (tevin_c.rgb >> 7)))) + 128) >> 8))";
+   "(tevin_d.rgb) + floor(((tevin_a.rgb * 256.0 + (tevin_b.rgb - tevin_a.rgb) * "
+   "widen(tevin_c.rgb)) + 128.0) * 0.00390625)";
 
 GX_TEST(tev_glsl_modulate_is_texture_times_raster)
 {
@@ -150,23 +151,23 @@ GX_TEST(tev_glsl_modulate_is_texture_times_raster)
    GX_CHECK(contains(glsl, "layout(std140, binding = 1) uniform TevState"));
    GX_CHECK(contains(glsl, "layout(binding = 0) uniform sampler2D tex0;"));
    GX_CHECK(contains(glsl, "layout(location = 2) in vec3 coord0;"));
-   GX_CHECK(contains(glsl, "rastemp = ivec4(round(color0 * 255.0)).rgba;"));
-   GX_CHECK(contains(glsl, "textemp = ivec4(round(255.0 * texture(tex0, coord0.z == 0.0 ? "
-                           "coord0.xy : coord0.xy / coord0.z))).rgba;"));
-   GX_CHECK(contains(glsl, "tevin_a = ivec4(ivec3(0, 0, 0), 0) & ivec4(255, 255, 255, 255);"));
-   GX_CHECK(contains(glsl, "tevin_b = ivec4(textemp.rgb, textemp.a) & ivec4(255, 255, 255, 255);"));
-   GX_CHECK(contains(glsl, "tevin_c = ivec4(rastemp.rgb, rastemp.a) & ivec4(255, 255, 255, 255);"));
-   GX_CHECK(contains(glsl, "tevin_d = ivec4(ivec3(0, 0, 0), 0);"));
-   char line[512];
-   snprintf(line, sizeof(line), "prev.rgb = clamp(%s, ivec3(0, 0, 0), ivec3(255, 255, 255));",
-            s_add_rgb);
-   GX_CHECK(contains(glsl, line));
+   GX_CHECK(contains(glsl, "rastemp = round(color0 * 255.0).rgba;"));
+   GX_CHECK(contains(glsl, "textemp = round(255.0 * texture(tex0, coord0.z == 0.0 ? "
+                           "coord0.xy : coord0.xy / coord0.z)).rgba;"));
+   /* Texture and raster colours have 8 bits already: nothing to mask. */
+   GX_CHECK(contains(glsl, "tevin_a.rgb = vec3(0.0);") && contains(glsl, "tevin_a.a = 0.0;"));
+   GX_CHECK(contains(glsl, "tevin_b.rgb = textemp.rgb;") && contains(glsl, "tevin_b.a = textemp.a;"));
+   GX_CHECK(contains(glsl, "tevin_c.rgb = rastemp.rgb;") && contains(glsl, "tevin_c.a = rastemp.a;"));
+   GX_CHECK(contains(glsl, "tevin_d = vec4(vec3(0.0), 0.0);"));
+   /* a is zero, so only b * c is left. */
+   GX_CHECK(contains(glsl, "prev.rgb = clamp((tevin_d.rgb) + floor((tevin_b.rgb * widen(tevin_c.rgb)"
+                           " + 128.0) * 0.00390625), 0.0, 255.0);"));
    /* Destination PREV: nothing to copy; always-pass alpha test: no discard. */
    GX_CHECK(!contains(glsl, "prev.rgb = c0.rgb;") && !contains(glsl, "prev.rgb = c1.rgb;") &&
             !contains(glsl, "prev.rgb = c2.rgb;"));
    GX_CHECK(!contains(glsl, "discard"));
-   GX_CHECK(contains(glsl, "if (prev.a == 1) {\n      prev.a = 0;\n   }"));
-   GX_CHECK(contains(glsl, "frag_color = vec4(prev) / 255.0;"));
+   GX_CHECK(contains(glsl, "if (prev.a == 1.0) {\n      prev.a = 0.0;\n   }"));
+   GX_CHECK(contains(glsl, "frag_color = prev / 255.0;"));
    check_golden("tev_modulate.frag", glsl);
 }
 
@@ -188,21 +189,26 @@ GX_TEST(tev_glsl_writes_every_tev_op_preset)
    base_state(&state, 1);
    set_tev_op(&state.stages[0], 0, DECAL);
    const char *glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "tevin_a = ivec4(rastemp.rgb, 0)"));
-   GX_CHECK(contains(glsl, "tevin_c = ivec4(textemp.aaa, 0)"));
-   GX_CHECK(contains(glsl, "tevin_d = ivec4(ivec3(0, 0, 0), rastemp.a);"));
+   GX_CHECK(contains(glsl, "tevin_a.rgb = rastemp.rgb;"));
+   GX_CHECK(contains(glsl, "tevin_c.rgb = textemp.aaa;"));
+   GX_CHECK(contains(glsl, "tevin_d = vec4(vec3(0.0), rastemp.a);"));
+   char line[512];
+   snprintf(line, sizeof(line), "prev.rgb = clamp(%s, 0.0, 255.0);", s_add_rgb);
+   GX_CHECK(contains(glsl, line));
+   /* Alpha passes d on: nothing to mix in. */
+   GX_CHECK(contains(glsl, "prev.a = clamp((tevin_d.a), 0.0, 255.0);"));
 
    base_state(&state, 1);
    set_tev_op(&state.stages[0], 0, BLEND);
    glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "tevin_b = ivec4(ivec3(255, 255, 255), textemp.a)"));
+   GX_CHECK(contains(glsl, "tevin_b.rgb = vec3(255.0);"));
 
    /* PASSCLR reads no texture: no sampler, no sample. */
    base_state(&state, 1);
    set_tev_op(&state.stages[0], 0, PASSCLR);
    glsl = pixel(&state);
    GX_CHECK(!contains(glsl, "sampler2D"));
-   GX_CHECK(contains(glsl, "tevin_d = ivec4(rastemp.rgb, rastemp.a);"));
+   GX_CHECK(contains(glsl, "tevin_d = vec4(rastemp.rgb, rastemp.a);"));
 }
 
 GX_TEST(tev_glsl_chains_two_stages_through_prev)
@@ -219,8 +225,9 @@ GX_TEST(tev_glsl_chains_two_stages_through_prev)
    GX_CHECK(contains(glsl, "// stage 1\n"));
    GX_CHECK(contains(glsl, "uniform sampler2D tex1;"));
    GX_CHECK(contains(glsl, "texture(tex1, coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z)"));
-   GX_CHECK(contains(glsl, "tevin_a = ivec4(prev.rgb, 0)"));
-   GX_CHECK(contains(glsl, "tevin_c = ivec4(textemp.rgb, prev.a)"));
+   /* Stage 0 clamps to 8 bits, so stage 1 has nothing to mask. */
+   GX_CHECK(contains(glsl, "tevin_a.rgb = prev.rgb;") && contains(glsl, "tevin_c.a = prev.a;"));
+   GX_CHECK(!contains(glsl, "= low8("));
    check_golden("tev_modulate_blend.frag", glsl);
 }
 
@@ -237,11 +244,12 @@ GX_TEST(tev_glsl_applies_bias_scale_op_clamp_and_destination)
    c->dest = 2;      /* REG1 */
    const char *glsl = pixel(&state);
    GX_CHECK(contains(glsl,
-                     "c1.rgb = clamp((((tevin_d.rgb + 128) << 1) - (((((tevin_a.rgb << 8) + "
-                     "(tevin_b.rgb - tevin_a.rgb) * (tevin_c.rgb + (tevin_c.rgb >> 7))) << 1) + "
-                     "127) >> 8)), ivec3(-1024, -1024, -1024), ivec3(1023, 1023, 1023));"));
+                     "c1.rgb = clamp((tevin_d.rgb + 128.0) * 2.0 - floor((tevin_b.rgb * "
+                     "widen(tevin_c.rgb) * 2.0 + 127.0) * 0.00390625), -1024.0, 1023.0);"));
    /* The last stage's colour lands in c1, but is output through prev. */
    GX_CHECK(contains(glsl, "prev.rgb = c1.rgb;"));
+   /* It was not clamped to 8 bits, so the output is masked; alpha was. */
+   GX_CHECK(contains(glsl, "prev.rgb = low8(prev.rgb);") && !contains(glsl, "prev.a = low8"));
 
    /* Divide by 2: shift right afterwards, no rounding bias. */
    c->bias = 2; /* -0.5 */
@@ -249,8 +257,41 @@ GX_TEST(tev_glsl_applies_bias_scale_op_clamp_and_destination)
    c->scale = 3;
    c->dest = 0;
    glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "(((tevin_d.rgb - 128)) + (((((tevin_a.rgb << 8) + "
-                           "(tevin_b.rgb - tevin_a.rgb) * (tevin_c.rgb + (tevin_c.rgb >> 7))))) >> 8)) >> 1"));
+   GX_CHECK(contains(glsl, "floor(((tevin_d.rgb - 128.0) + floor((tevin_b.rgb * "
+                           "widen(tevin_c.rgb)) * 0.00390625)) * 0.5)"));
+
+   /* A factor of zero leaves a, without a multiplication. */
+   base_state(&state, 1);
+   set_in(&state.stages[0].color, RASC, TEXC, ZERO, KONST);
+   state.stages[0].color.scale = 2;
+   glsl = pixel(&state);
+   GX_CHECK(contains(glsl, "prev.rgb = clamp((tevin_d.rgb) * 4.0 + tevin_a.rgb * 4.0, 0.0, 255.0);"));
+}
+
+GX_TEST(tev_glsl_masks_only_what_can_leave_8_bits)
+{
+   enum { C0 = 2, A0 = 3, A_C0 = 1 };
+   gx_draw_state state;
+   base_state(&state, 3);
+   /* A register as the program set it can be -1024 to 1023. */
+   set_in(&state.stages[0].color, C0, TEXC, RASC, ZERO);
+   set_in(&state.stages[0].alpha, A_C0, A_TEXA, A_RASA, A_ZERO);
+   state.stages[0].color.dest = 1;
+   state.stages[0].alpha.dest = 1;
+   /* Clamped, it has 8 bits; without the clamp it may not. */
+   set_in(&state.stages[1].color, TEXC, C0, RASC, ZERO);
+   set_in(&state.stages[1].alpha, A_TEXA, A_C0, A_RASA, A_ZERO);
+   state.stages[1].color.dest = 1;
+   state.stages[1].alpha.dest = 1;
+   state.stages[1].alpha.clamp = false;
+   set_in(&state.stages[2].color, TEXC, RASC, A0, ZERO);
+   set_in(&state.stages[2].alpha, A_TEXA, A_RASA, A_KONST, A_ZERO);
+   state.stages[2].konst_alpha = 0x1D; /* a register again: GX_TEV_KASEL_K1_A */
+   const char *glsl = pixel(&state);
+   GX_CHECK(contains(glsl, "tevin_a.rgb = low8(c0.rgb);") && contains(glsl, "tevin_a.a = low8(c0.a);"));
+   GX_CHECK(contains(glsl, "tevin_b.rgb = c0.rgb;") && contains(glsl, "tevin_b.a = c0.a;"));
+   GX_CHECK(contains(glsl, "tevin_c.rgb = low8(c0.aaa);"));
+   GX_CHECK(contains(glsl, "tevin_c.a = low8(konsttemp.a);"));
 }
 
 GX_TEST(tev_glsl_writes_compare_stages)
@@ -265,10 +306,9 @@ GX_TEST(tev_glsl_writes_compare_stages)
    state.stages[0].alpha.bias = 3;
    state.stages[0].alpha.scale = 3;
    const char *glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "tevin_d.rgb + ((ivec3(1, 1, 1) - sign(abs(tevin_a.rgb - tevin_b.rgb))) "
+   GX_CHECK(contains(glsl, "tevin_d.rgb + ((vec3(1.0) - sign(abs(tevin_a.rgb - tevin_b.rgb))) "
                            "* tevin_c.rgb)"));
-   GX_CHECK(contains(glsl, "tevin_d.a + ((tevin_a.a > tevin_b.a) ? tevin_c.a : 0)"));
-   GX_CHECK(contains(glsl, "int idot(ivec3 a, ivec3 b)"));
+   GX_CHECK(contains(glsl, "tevin_d.a + ((tevin_a.a > tevin_b.a) ? tevin_c.a : 0.0)"));
    check_golden("tev_compare.frag", glsl);
 }
 
@@ -282,12 +322,12 @@ GX_TEST(tev_glsl_reads_konst_and_swaps)
    state.stages[0].konst_color = 0x16; /* GX_TEV_KCSEL_K2_G */
    state.stages[0].konst_alpha = 0x05; /* GX_TEV_KASEL_3_8 */
    const char *glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "konsttemp = ivec4(tev_konst[2].ggg, 96);"));
+   GX_CHECK(contains(glsl, "konsttemp = vec4(tev_konst[2].ggg, 96.0);"));
 
    state.stages[0].konst_color = 0x02; /* GX_TEV_KCSEL_3_4 */
    state.stages[0].konst_alpha = 0x1D; /* GX_TEV_KASEL_K1_A */
    glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "konsttemp = ivec4(ivec3(191, 191, 191), tev_konst[1].a);"));
+   GX_CHECK(contains(glsl, "konsttemp = vec4(vec3(191.0), tev_konst[1].a);"));
 
    /* MODULATE with texture swap table 1 = BGRA. */
    base_state(&state, 1);
@@ -296,8 +336,8 @@ GX_TEST(tev_glsl_reads_konst_and_swaps)
    state.swap_tables[1][0] = 2;
    state.swap_tables[1][2] = 0;
    glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z))).bgra;"));
-   GX_CHECK(contains(glsl, "rastemp = ivec4(round(color0 * 255.0)).rgba;"));
+   GX_CHECK(contains(glsl, "coord0.z == 0.0 ? coord0.xy : coord0.xy / coord0.z)).bgra;"));
+   GX_CHECK(contains(glsl, "rastemp = round(color0 * 255.0).rgba;"));
 }
 
 GX_TEST(tev_glsl_writes_the_alpha_test)
@@ -314,7 +354,7 @@ GX_TEST(tev_glsl_writes_the_alpha_test)
    /* The test reads the raw alpha: an alpha of 1 must pass GEQUAL 1 before
     * the blending remap turns it into 0. */
    const char *discard = strstr(glsl, "discard");
-   const char *remap = strstr(glsl, "prev.a == 1");
+   const char *remap = strstr(glsl, "prev.a == 1.0");
    GX_CHECK(discard && remap && discard < remap);
    /* ALWAYS or anything passes: no test. */
    state.alpha.comp0 = 7;
@@ -346,13 +386,13 @@ GX_TEST(tev_glsl_handles_untextured_stages_and_limits)
    state.texcoords = 0;
    set_tev_op(&state.stages[0], 0, MODULATE);
    const char *glsl = pixel(&state);
-   GX_CHECK(contains(glsl, "textemp = ivec4(0, 0, 0, 0);"));
+   GX_CHECK(contains(glsl, "textemp = vec4(0.0);"));
    GX_CHECK(!contains(glsl, "sampler2D"));
    /* Texturing off with coordinates generated: 255, as on hardware. */
    base_state(&state, 1);
    set_tev_op(&state.stages[0], 0, MODULATE);
    state.stages[0].texture_enabled = false;
-   GX_CHECK(contains(pixel(&state), "textemp = ivec4(255, 255, 255, 255);"));
+   GX_CHECK(contains(pixel(&state), "textemp = vec4(255.0);"));
 
    /* Sixteen stages fit in 16 KB. */
    base_state(&state, 16);
@@ -409,24 +449,27 @@ GX_TEST(tev_glsl_uniform_block_is_little_endian)
 {
    gx_tev_uniforms u;
    memset(&u, 0, sizeof(u));
-   u.registers[0][0] = 0x01020304;
-   u.registers[1][2] = -1024;
-   u.konst[0][3] = 255;
-   u.alpha_ref[0] = 127;
-   u.alpha_ref[1] = 200;
+   u.registers[0][0] = 255.0f;
+   u.registers[1][2] = -1024.0f;
+   u.konst[0][3] = 1.0f;
+   u.alpha_ref[0] = 127.0f;
+   u.alpha_ref[1] = 200.0f;
+   u.fog_color[0] = 0x01020304;
    uint8_t block[GX_TEV_UNIFORM_BYTES];
    memset(block, 0xAA, sizeof(block));
    gx_tev_uniforms_write(&u, block);
 
-   static const uint8_t first[4] = { 0x04, 0x03, 0x02, 0x01 };
-   static const uint8_t negative[4] = { 0x00, 0xFC, 0xFF, 0xFF };
-   static const uint8_t konst[4] = { 0xFF, 0x00, 0x00, 0x00 };
-   static const uint8_t refs[16] = { 0x7F, 0, 0, 0, 0xC8 };
+   static const uint8_t first[4] = { 0x00, 0x00, 0x7F, 0x43 }; /* IEEE 754 */
+   static const uint8_t negative[4] = { 0x00, 0x00, 0x80, 0xC4 };
+   static const uint8_t konst[4] = { 0x00, 0x00, 0x80, 0x3F };
+   static const uint8_t refs[16] = { 0, 0, 0xFE, 0x42, 0, 0, 0x48, 0x43 };
+   static const uint8_t whole[4] = { 0x04, 0x03, 0x02, 0x01 };
    GX_CHECK(sizeof(u) == sizeof(block));
    GX_CHECK(memcmp(block, first, 4) == 0);
    GX_CHECK(memcmp(block + 16 + 8, negative, 4) == 0);
    GX_CHECK(memcmp(block + 64 + 12, konst, 4) == 0);
    GX_CHECK(memcmp(block + 128, refs, 16) == 0);
+   GX_CHECK(memcmp(block + 144, whole, 4) == 0);
 }
 
 /* 0x3F800000 is 1.0f: a register holds the upper 20 bits. */
@@ -486,7 +529,7 @@ GX_TEST(tev_glsl_writes_fog_after_the_alpha_test)
    GX_CHECK(contains(s_glsl, "tev_depth.y - (depth >> tev_fog_color.a)"));
    GX_CHECK(!contains(s_glsl, "exp2") && !contains(s_glsl, "column"));
    GX_CHECK(!contains(s_glsl, "gl_FragDepth"));
-   GX_CHECK(strstr(s_glsl, "discard") < strstr(s_glsl, "int mixed"));
+   GX_CHECK(strstr(s_glsl, "discard") < strstr(s_glsl, "float mixed"));
    state.fog.c = 5u << 21 | 1u << 20;
    state.fog.range[0] = 1u << 10;
    pixel(&state);
@@ -512,7 +555,7 @@ GX_TEST(tev_glsl_takes_depth_from_the_last_texture)
    state.z_texture.bias = 7;
    GX_CHECK(gx_shader_texmap_slots(&state, slots) == 1u && slots[3] == 0u);
    pixel(&state);
-   GX_CHECK(contains(s_glsl, "ztexture = textemp;"));
+   GX_CHECK(contains(s_glsl, "ztexture = ivec4(textemp);"));
    GX_CHECK(contains(s_glsl, "depth = (ztexture.r"));
    GX_CHECK(contains(s_glsl, "gl_FragDepth"));
    gx_tev_uniforms u;

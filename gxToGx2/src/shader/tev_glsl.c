@@ -64,15 +64,39 @@ put(text *t, const char *format, ...)
    t->used += (size_t) n;
 }
 
-static const char *const s_color_inputs[16] = {
-   "prev.rgb", "prev.aaa", "c0.rgb", "c0.aaa", "c1.rgb", "c1.aaa", "c2.rgb", "c2.aaa",
-   "textemp.rgb", "textemp.aaa", "rastemp.rgb", "rastemp.aaa",
-   "ivec3(255, 255, 255)", "ivec3(128, 128, 128)", "konsttemp.rgb", "ivec3(0, 0, 0)",
+/* Where a value comes from, for what is known of it before the shader runs. */
+enum { FROM_PREV, FROM_C0, FROM_C1, FROM_C2, FROM_BYTE, FROM_KONST, FROM_ZERO };
+
+typedef struct tev_input
+{
+   const char *text;
+   uint8_t from;
+} tev_input;
+
+static const tev_input s_color_inputs[16] = {
+   { "prev.rgb", FROM_PREV }, { "prev.aaa", FROM_PREV },
+   { "c0.rgb", FROM_C0 }, { "c0.aaa", FROM_C0 },
+   { "c1.rgb", FROM_C1 }, { "c1.aaa", FROM_C1 },
+   { "c2.rgb", FROM_C2 }, { "c2.aaa", FROM_C2 },
+   { "textemp.rgb", FROM_BYTE }, { "textemp.aaa", FROM_BYTE },
+   { "rastemp.rgb", FROM_BYTE }, { "rastemp.aaa", FROM_BYTE },
+   { "vec3(255.0)", FROM_BYTE }, { "vec3(128.0)", FROM_BYTE },
+   { "konsttemp.rgb", FROM_KONST }, { "vec3(0.0)", FROM_ZERO },
 };
 
-static const char *const s_alpha_inputs[8] = {
-   "prev.a", "c0.a", "c1.a", "c2.a", "textemp.a", "rastemp.a", "konsttemp.a", "0",
+static const tev_input s_alpha_inputs[8] = {
+   { "prev.a", FROM_PREV }, { "c0.a", FROM_C0 }, { "c1.a", FROM_C1 }, { "c2.a", FROM_C2 },
+   { "textemp.a", FROM_BYTE }, { "rastemp.a", FROM_BYTE }, { "konsttemp.a", FROM_KONST },
+   { "0.0", FROM_ZERO },
 };
+
+/* The registers whose value a clamping stage left within 0..255, one bit for
+ * each FROM_ register: reading them needs no masking. */
+typedef struct tev_ranges
+{
+   uint8_t color;
+   uint8_t alpha;
+} tev_ranges;
 
 static const char *const s_color_outputs[4] = { "prev.rgb", "c0.rgb", "c1.rgb", "c2.rgb" };
 static const char *const s_alpha_outputs[4] = { "prev.a", "c0.a", "c1.a", "c2.a" };
@@ -85,13 +109,12 @@ put_konst_color(text *t, unsigned sel)
 {
    static const char *const swizzles[5] = { "rgb", "rrr", "ggg", "bbb", "aaa" };
    if (sel < 8) {
-      const unsigned v = s_konst_fractions[sel];
-      put(t, "ivec3(%u, %u, %u)", v, v, v);
+      put(t, "vec3(%u.0)", s_konst_fractions[sel]);
    } else if (sel >= 0x0C && sel <= 0x1F) {
       const unsigned group = sel < 0x10 ? 0u : 1u + (sel - 0x10) / 4u;
       put(t, "tev_konst[%u].%s", sel & 3u, swizzles[group]);
    } else {
-      put(t, "ivec3(0, 0, 0)");
+      put(t, "vec3(0.0)");
    }
 }
 
@@ -100,11 +123,11 @@ put_konst_alpha(text *t, unsigned sel)
 {
    static const char components[4] = { 'r', 'g', 'b', 'a' };
    if (sel < 8) {
-      put(t, "%u", s_konst_fractions[sel]);
+      put(t, "%u.0", s_konst_fractions[sel]);
    } else if (sel >= 0x10 && sel <= 0x1F) {
       put(t, "tev_konst[%u].%c", sel & 3u, components[(sel - 0x10) / 4u]);
    } else {
-      put(t, "0");
+      put(t, "0.0");
    }
 }
 
@@ -116,40 +139,79 @@ put_swizzle(text *t, const uint8_t swap[4])
        components[swap[2] & 3u], components[swap[3] & 3u]);
 }
 
-/* (d + bias) << s +/- lerp, as Dolphin's WriteTevRegular. */
+/* Set input a, b or c, which are 8 bits wide: "tevin_a.rgb = low8(c0.rgb)". A
+ * colour input may be a register's alpha, so both of its ranges count. */
 static void
-put_regular(text *t, const char *components, const uint8_t *c)
+put_byte_input(text *t, char name, bool alpha, const tev_input *in, unsigned konst,
+               const tev_ranges *ranges)
 {
-   static const char *const bias[4] = { "", " + 128", " - 128", "" };
-   static const char *const scale_left[4] = { "", " << 1", " << 2", "" };
-   static const char *const scale_right[4] = { "", "", "", " >> 1" };
-   static const char *const lerp_bias[2] = { " + 128", " + 127" };
-   const unsigned scale = c[C_SCALE] & 3u;
-   const unsigned op = c[C_SUB] ? 1u : 0u;
-   put(t, "(((tevin_d.%s%s)%s)", components, bias[c[C_BIAS] & 3u], scale_left[scale]);
-   put(t, " %c ", op ? '-' : '+');
-   put(t, "(((((tevin_a.%s << 8) + (tevin_b.%s - tevin_a.%s) * (tevin_c.%s + (tevin_c.%s >> 7)))"
-          "%s)%s) >> 8)",
-       components, components, components, components, components, scale_left[scale],
-       scale == 3u ? "" : lerp_bias[op]);
-   put(t, ")%s", scale_right[scale]);
+   bool byte = in->from == FROM_BYTE || in->from == FROM_ZERO;
+   if (in->from == FROM_KONST) {
+      byte = konst < 8u; /* a fraction, not a register */
+   } else if (in->from <= FROM_C2) {
+      byte = (ranges->alpha >> in->from & 1u) != 0 &&
+             (alpha || (ranges->color >> in->from & 1u) != 0);
+   }
+   put(t, byte ? "   tevin_%c.%s = %s;\n" : "   tevin_%c.%s = low8(%s);\n", name,
+       alpha ? "a" : "rgb", in->text);
 }
 
-/* d + (a OP b ? c : 0) for compare stages; the mode is scale, the op EQ. */
+/* The integer expression of Dolphin's WriteTevRegular,
+ *
+ *    ((d + bias) << s) +/- ((((a << 8) + (b - a) * (c + (c >> 7))) << s) + round) >> 8
+ *
+ * in floats. Every value is a whole number below 2^24 or a multiple of 1/256
+ * below 2^16, which a float holds exactly, so the results are the same. The
+ * parts that are zero for this stage's inputs are left out. */
+static void
+put_regular(text *t, const char *components, const uint8_t *c, const tev_input *a,
+            const tev_input *b, const tev_input *cc)
+{
+   static const char *const bias[4] = { "", " + 128.0", " - 128.0", "" };
+   static const char *const scales[4] = { "", " * 2.0", " * 4.0", "" };
+   static const char *const rounds[2] = { " + 128.0", " + 127.0" };
+   const unsigned scale = c[C_SCALE] & 3u;
+   const unsigned op = c[C_SUB] ? 1u : 0u;
+   const char *n = components;
+   if (scale == 3u) {
+      put(t, "floor((");
+   }
+   put(t, "(tevin_d.%s%s)%s", n, bias[c[C_BIAS] & 3u], scales[scale]);
+   if (a->from == FROM_ZERO && (b->from == FROM_ZERO || cc->from == FROM_ZERO)) {
+      /* Nothing to mix in: the rounding alone is below 1. */
+   } else if (cc->from == FROM_ZERO) {
+      put(t, " %c tevin_a.%s%s", op ? '-' : '+', n, scales[scale]);
+   } else {
+      put(t, " %c floor((", op ? '-' : '+');
+      if (a->from == FROM_ZERO) {
+         put(t, "tevin_b.%s * widen(tevin_c.%s)", n, n);
+      } else {
+         put(t, "(tevin_a.%s * 256.0 + (tevin_b.%s - tevin_a.%s) * widen(tevin_c.%s))", n, n, n,
+             n);
+      }
+      put(t, "%s%s) * 0.00390625)", scales[scale], scale == 3u ? "" : rounds[op]);
+   }
+   if (scale == 3u) {
+      put(t, ") * 0.5)");
+   }
+}
+
+/* d + (a OP b ? c : 0) for compare stages; the mode is scale, the op EQ. The
+ * largest number compared, 24 bits, is still exact in a float. */
 static void
 put_compare_color(text *t, const uint8_t *c)
 {
    static const char *const gt[4] = {
-      "((tevin_a.r > tevin_b.r) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "((idot(tevin_a.rgb, comp16) > idot(tevin_b.rgb, comp16)) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "((idot(tevin_a.rgb, comp24) > idot(tevin_b.rgb, comp24)) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "(max(sign(tevin_a.rgb - tevin_b.rgb), ivec3(0, 0, 0)) * tevin_c.rgb)",
+      "((tevin_a.r > tevin_b.r) ? tevin_c.rgb : vec3(0.0))",
+      "((dot(tevin_a.rg, comp24.rg) > dot(tevin_b.rg, comp24.rg)) ? tevin_c.rgb : vec3(0.0))",
+      "((dot(tevin_a.rgb, comp24) > dot(tevin_b.rgb, comp24)) ? tevin_c.rgb : vec3(0.0))",
+      "(max(sign(tevin_a.rgb - tevin_b.rgb), vec3(0.0)) * tevin_c.rgb)",
    };
    static const char *const eq[4] = {
-      "((tevin_a.r == tevin_b.r) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "((idot(tevin_a.rgb, comp16) == idot(tevin_b.rgb, comp16)) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "((idot(tevin_a.rgb, comp24) == idot(tevin_b.rgb, comp24)) ? tevin_c.rgb : ivec3(0, 0, 0))",
-      "((ivec3(1, 1, 1) - sign(abs(tevin_a.rgb - tevin_b.rgb))) * tevin_c.rgb)",
+      "((tevin_a.r == tevin_b.r) ? tevin_c.rgb : vec3(0.0))",
+      "((dot(tevin_a.rg, comp24.rg) == dot(tevin_b.rg, comp24.rg)) ? tevin_c.rgb : vec3(0.0))",
+      "((dot(tevin_a.rgb, comp24) == dot(tevin_b.rgb, comp24)) ? tevin_c.rgb : vec3(0.0))",
+      "((vec3(1.0) - sign(abs(tevin_a.rgb - tevin_b.rgb))) * tevin_c.rgb)",
    };
    put(t, "tevin_d.rgb + %s", (c[C_SUB] ? eq : gt)[c[C_SCALE] & 3u]);
 }
@@ -158,22 +220,23 @@ static void
 put_compare_alpha(text *t, const uint8_t *c)
 {
    static const char *const gt[4] = {
-      "((tevin_a.r > tevin_b.r) ? tevin_c.a : 0)",
-      "((idot(tevin_a.rgb, comp16) > idot(tevin_b.rgb, comp16)) ? tevin_c.a : 0)",
-      "((idot(tevin_a.rgb, comp24) > idot(tevin_b.rgb, comp24)) ? tevin_c.a : 0)",
-      "((tevin_a.a > tevin_b.a) ? tevin_c.a : 0)",
+      "((tevin_a.r > tevin_b.r) ? tevin_c.a : 0.0)",
+      "((dot(tevin_a.rg, comp24.rg) > dot(tevin_b.rg, comp24.rg)) ? tevin_c.a : 0.0)",
+      "((dot(tevin_a.rgb, comp24) > dot(tevin_b.rgb, comp24)) ? tevin_c.a : 0.0)",
+      "((tevin_a.a > tevin_b.a) ? tevin_c.a : 0.0)",
    };
    static const char *const eq[4] = {
-      "((tevin_a.r == tevin_b.r) ? tevin_c.a : 0)",
-      "((idot(tevin_a.rgb, comp16) == idot(tevin_b.rgb, comp16)) ? tevin_c.a : 0)",
-      "((idot(tevin_a.rgb, comp24) == idot(tevin_b.rgb, comp24)) ? tevin_c.a : 0)",
-      "((tevin_a.a == tevin_b.a) ? tevin_c.a : 0)",
+      "((tevin_a.r == tevin_b.r) ? tevin_c.a : 0.0)",
+      "((dot(tevin_a.rg, comp24.rg) == dot(tevin_b.rg, comp24.rg)) ? tevin_c.a : 0.0)",
+      "((dot(tevin_a.rgb, comp24) == dot(tevin_b.rgb, comp24)) ? tevin_c.a : 0.0)",
+      "((tevin_a.a == tevin_b.a) ? tevin_c.a : 0.0)",
    };
    put(t, "tevin_d.a + %s", (c[C_SUB] ? eq : gt)[c[C_SCALE] & 3u]);
 }
 
 static void
-put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords, bool depth)
+put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords, bool depth,
+          tev_ranges *ranges)
 {
    const uint8_t *cc = s + ST_COLOR;
    const uint8_t *ac = s + ST_ALPHA;
@@ -183,11 +246,11 @@ put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords, bool depth)
     * channels (5, 6) and zero (7) read zero. */
    const unsigned channel = s[ST_CHANNEL];
    if (channel <= 1u) {
-      put(t, "   rastemp = ivec4(round(color%u * 255.0)).", channel);
+      put(t, "   rastemp = round(color%u * 255.0).", channel);
       put_swizzle(t, s + ST_RAS_SWAP);
       put(t, ";\n");
    } else {
-      put(t, "   rastemp = ivec4(0, 0, 0, 0);\n");
+      put(t, "   rastemp = vec4(0.0);\n");
    }
 
    if (s[ST_TEX_ENABLED] && s[ST_SLOT] != 0xFFu && texcoords > 0) {
@@ -195,53 +258,60 @@ put_stage(text *t, unsigned n, const uint8_t *s, unsigned texcoords, bool depth)
        * enabled. Dolphin guards the division by q: a zero q samples the
        * coordinate as it is. */
       const unsigned coord = s[ST_TEXCOORD] < texcoords ? s[ST_TEXCOORD] : 0u;
-      put(t, "   textemp = ivec4(round(255.0 * texture(tex%u, "
-             "coord%u.z == 0.0 ? coord%u.xy : coord%u.xy / coord%u.z)))",
+      put(t, "   textemp = round(255.0 * texture(tex%u, "
+             "coord%u.z == 0.0 ? coord%u.xy : coord%u.xy / coord%u.z))",
           s[ST_SLOT], coord, coord, coord, coord);
       if (depth) {
          /* The depth texture is read before the swap. */
-         put(t, ";\n   ztexture = textemp;\n   textemp = textemp");
+         put(t, ";\n   ztexture = ivec4(textemp);\n   textemp = textemp");
       }
       put(t, ".");
       put_swizzle(t, s + ST_TEX_SWAP);
       put(t, ";\n");
    } else if (texcoords == 0) {
-      put(t, "   textemp = ivec4(0, 0, 0, 0);\n");
+      put(t, "   textemp = vec4(0.0);\n");
    } else {
-      put(t, "   textemp = ivec4(255, 255, 255, 255);\n");
+      put(t, "   textemp = vec4(255.0);\n");
    }
 
-   put(t, "   konsttemp = ivec4(");
+   put(t, "   konsttemp = vec4(");
    put_konst_color(t, s[ST_KONST_COLOR]);
    put(t, ", ");
    put_konst_alpha(t, s[ST_KONST_ALPHA]);
    put(t, ");\n");
 
-   put(t, "   tevin_a = ivec4(%s, %s) & ivec4(255, 255, 255, 255);\n",
-       s_color_inputs[cc[C_A] & 15u], s_alpha_inputs[ac[C_A] & 7u]);
-   put(t, "   tevin_b = ivec4(%s, %s) & ivec4(255, 255, 255, 255);\n",
-       s_color_inputs[cc[C_B] & 15u], s_alpha_inputs[ac[C_B] & 7u]);
-   put(t, "   tevin_c = ivec4(%s, %s) & ivec4(255, 255, 255, 255);\n",
-       s_color_inputs[cc[C_C] & 15u], s_alpha_inputs[ac[C_C] & 7u]);
-   put(t, "   tevin_d = ivec4(%s, %s);\n", s_color_inputs[cc[C_D] & 15u],
-       s_alpha_inputs[ac[C_D] & 7u]);
+   const tev_input *color[4];
+   const tev_input *alpha[4];
+   for (unsigned i = 0; i < 4; i++) {
+      color[i] = &s_color_inputs[cc[C_A + i] & 15u];
+      alpha[i] = &s_alpha_inputs[ac[C_A + i] & 7u];
+   }
+   for (unsigned i = C_A; i <= C_C; i++) {
+      put_byte_input(t, (char) ('a' + i), false, color[i], s[ST_KONST_COLOR], ranges);
+      put_byte_input(t, (char) ('a' + i), true, alpha[i], s[ST_KONST_ALPHA], ranges);
+   }
+   put(t, "   tevin_d = vec4(%s, %s);\n", color[C_D]->text, alpha[C_D]->text);
 
    put(t, "   %s = clamp(", s_color_outputs[cc[C_DEST] & 3u]);
    if ((cc[C_BIAS] & 3u) == 3u) {
       put_compare_color(t, cc);
    } else {
-      put_regular(t, "rgb", cc);
+      put_regular(t, "rgb", cc, color[C_A], color[C_B], color[C_C]);
    }
-   put(t, cc[C_CLAMP] ? ", ivec3(0, 0, 0), ivec3(255, 255, 255));\n"
-                      : ", ivec3(-1024, -1024, -1024), ivec3(1023, 1023, 1023));\n");
+   put(t, cc[C_CLAMP] ? ", 0.0, 255.0);\n" : ", -1024.0, 1023.0);\n");
 
    put(t, "   %s = clamp(", s_alpha_outputs[ac[C_DEST] & 3u]);
    if ((ac[C_BIAS] & 3u) == 3u) {
       put_compare_alpha(t, ac);
    } else {
-      put_regular(t, "a", ac);
+      put_regular(t, "a", ac, alpha[C_A], alpha[C_B], alpha[C_C]);
    }
-   put(t, ac[C_CLAMP] ? ", 0, 255);\n" : ", -1024, 1023);\n");
+   put(t, ac[C_CLAMP] ? ", 0.0, 255.0);\n" : ", -1024.0, 1023.0);\n");
+
+   const uint8_t color_bit = (uint8_t) (1u << (cc[C_DEST] & 3u));
+   const uint8_t alpha_bit = (uint8_t) (1u << (ac[C_DEST] & 3u));
+   ranges->color = (uint8_t) (cc[C_CLAMP] ? ranges->color | color_bit : ranges->color & ~color_bit);
+   ranges->alpha = (uint8_t) (ac[C_CLAMP] ? ranges->alpha | alpha_bit : ranges->alpha & ~alpha_bit);
 }
 
 static void
@@ -320,8 +390,9 @@ put_fog(text *t, uint8_t effects)
    default:
       break;
    }
-   put(t, "   int mixed = int(round(fog * 256.0));\n"
-          "   prev.rgb = (prev.rgb * (256 - mixed) + tev_fog_color.rgb * mixed) >> 8;\n");
+   put(t, "   float mixed = round(fog * 256.0);\n"
+          "   prev.rgb = floor((prev.rgb * (256.0 - mixed) +\n"
+          "                     vec3(tev_fog_color.rgb) * mixed) * 0.00390625);\n");
 }
 
 bool
@@ -358,9 +429,9 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
            "// TEV, %u stage%s (gxToGx2 tev_glsl %u)\n"
            "layout(std140, binding = %u) uniform TevState\n"
            "{\n"
-           "   ivec4 tev_registers[4];\n"
-           "   ivec4 tev_konst[4];\n"
-           "   ivec4 tev_alpha_ref;\n",
+           "   vec4 tev_registers[4];\n"
+           "   vec4 tev_konst[4];\n"
+           "   vec4 tev_alpha_ref;\n",
        stages, stages == 1u ? "" : "s", GX_TEV_GLSL_VERSION, GX_TEV_UNIFORM_BINDING);
    if (fog || z_texture) {
       put(&t, "   ivec4 tev_fog_color;\n"
@@ -383,24 +454,28 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
    }
    put(&t, "layout(location = 0) out vec4 frag_color;\n"
            "\n"
-           "int idot(ivec3 a, ivec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }\n"
+           "// The low 8 bits of a whole number, and c + (c >> 7).\n"
+           "vec3 low8(vec3 v) { return v - floor(v * 0.00390625) * 256.0; }\n"
+           "float low8(float v) { return v - floor(v * 0.00390625) * 256.0; }\n"
+           "vec3 widen(vec3 c) { return c + step(128.0, c); }\n"
+           "float widen(float c) { return c + step(128.0, c); }\n"
            "\n"
            "void main()\n"
            "{\n"
-           "   ivec4 prev = tev_registers[0];\n"
-           "   ivec4 c0 = tev_registers[1];\n"
-           "   ivec4 c1 = tev_registers[2];\n"
-           "   ivec4 c2 = tev_registers[3];\n"
-           "   ivec3 comp16 = ivec3(1, 256, 0);\n"
-           "   ivec3 comp24 = ivec3(1, 256, 256 * 256);\n"
-           "   ivec4 rastemp, textemp, konsttemp, tevin_a, tevin_b, tevin_c, tevin_d;\n");
+           "   vec4 prev = tev_registers[0];\n"
+           "   vec4 c0 = tev_registers[1];\n"
+           "   vec4 c1 = tev_registers[2];\n"
+           "   vec4 c2 = tev_registers[3];\n"
+           "   const vec3 comp24 = vec3(1.0, 256.0, 65536.0);\n"
+           "   vec4 rastemp, textemp, konsttemp, tevin_a, tevin_b, tevin_c, tevin_d;\n");
    if (z_texture) {
       put(&t, "   ivec4 ztexture;\n");
    }
 
+   tev_ranges ranges = { 0, 0 };
    for (unsigned i = 0; i < stages; i++) {
       put_stage(&t, i, id->key + KEY_STAGE0 + i * STAGE_SIZE, texcoords,
-                z_texture && i == depth_stage);
+                z_texture && i == depth_stage, &ranges);
    }
 
    /* The last stage's result is output, whatever its destination. */
@@ -411,11 +486,16 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
    if ((last[ST_ALPHA + C_DEST] & 3u) != 0u) {
       put(&t, "   prev.a = %s;\n", s_alpha_outputs[last[ST_ALPHA + C_DEST] & 3u]);
    }
-   put(&t, "   prev = prev & ivec4(255, 255, 255, 255);\n");
+   if (!last[ST_COLOR + C_CLAMP]) {
+      put(&t, "   prev.rgb = low8(prev.rgb);\n");
+   }
+   if (!last[ST_ALPHA + C_CLAMP]) {
+      put(&t, "   prev.a = low8(prev.a);\n");
+   }
    put_alpha_test(&t, id->key);
    put(&t, "   // An alpha of 1 passes the alpha test but blends as 0.\n"
-           "   if (prev.a == 1) {\n"
-           "      prev.a = 0;\n"
+           "   if (prev.a == 1.0) {\n"
+           "      prev.a = 0.0;\n"
            "   }\n");
    if (fog || z_texture) {
       put_depth(&t, id->key, z_texture);
@@ -426,7 +506,7 @@ gx_tev_pixel_glsl(const gx_shader_id *id, char *out, size_t size, size_t *length
    if (effects & GX_SHADER_FIXED_ALPHA) {
       put(&t, "   prev.a = tev_alpha_ref.z;\n");
    }
-   put(&t, "   frag_color = vec4(prev) / 255.0;\n"
+   put(&t, "   frag_color = prev / 255.0;\n"
            "}\n");
 
    if (t.overflow) {
@@ -532,13 +612,13 @@ gx_tev_uniforms_from_state(const gx_draw_state *state, gx_tev_uniforms *out)
    }
    for (unsigned r = 0; r < GX_TEV_REGISTERS; r++) {
       for (unsigned c = 0; c < 4; c++) {
-         out->registers[r][c] = state->tev_registers[r][c];
-         out->konst[r][c] = state->tev_konst[r][c];
+         out->registers[r][c] = (float) state->tev_registers[r][c];
+         out->konst[r][c] = (float) state->tev_konst[r][c];
       }
    }
-   out->alpha_ref[0] = state->alpha.ref0;
-   out->alpha_ref[1] = state->alpha.ref1;
-   out->alpha_ref[2] = state->dst_alpha.value;
+   out->alpha_ref[0] = (float) state->alpha.ref0;
+   out->alpha_ref[1] = (float) state->alpha.ref1;
+   out->alpha_ref[2] = (float) state->dst_alpha.value;
    if (gx_fog_type(&state->fog) != 0) {
       fog_uniforms(&state->fog, out);
    }

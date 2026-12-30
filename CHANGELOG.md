@@ -31,6 +31,9 @@ semantic versioning.
   which then no longer find them.
 - The **Discs** tab says whether an image is on the SD card or the USB drive.
 - Reports have the time the Wii U's graphics chip takes to draw (`gpu_ms`).
+- The pixel shaders calculate in floats instead of integers, which the Wii U's graphics
+  chip does several at a time, with the same results. The shaders kept on the SD card
+  are compiled again the first time each program runs.
 - The sound mixer for software that uses Nintendo's sound library is 6 to 40 times
   faster on a PC, with the same output: it passes over the voices that are not
   playing and copies its blocks straight from memory. On a Wii U it took 16% of the
