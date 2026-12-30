@@ -70,7 +70,6 @@ screen cannot be set up, `sd:/launcher.txt` says so.
 | `source/main.c` | The console side: SD card, controllers, GX2 setup, foreground and hand-off |
 | `source/icon_loader.c` | A thread that reads and decodes icons and channel pictures |
 | `source/wad_installer.c` | A thread that lists WADs, reads their pictures and installs them (`wii/wad.h`) |
-| `source/console_keys.c` | Reads the console's keys for it |
 | `source/nand_mover.c` | A thread that moves the NAND's folder into its file |
 | `source/compat.c` | Reads the compatibility list and finds an app in it; portable |
 | `source/compat_loader.c` | A thread that gets the list: the SD card's copy, then the site's over HTTPS (libcurl) |

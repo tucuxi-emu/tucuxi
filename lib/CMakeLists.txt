@@ -80,6 +80,7 @@ add_library(tucuxi_vm STATIC
 	source/audio.c
 	source/codegen.c
 	source/config.c
+	source/console_keys.c
 	source/file.c
 	source/launch.c
 	source/machine.c

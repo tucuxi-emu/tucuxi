@@ -21,6 +21,7 @@ first user.
 | `include/vm/gx_worker.h` | `vm_gx_worker` (in `tucuxi_vm_gx`): decodes the guest's GX commands on another core (ADR 0016); started with `vm_display_start_gx_worker()`, off unless a program asks |
 | `include/vm/file.h` | `vm_read_file`: read a whole file (DOL, shader) into memory |
 | `include/vm/config.h` | `vm_config_load`: the user's settings from `sd:/wiiu/vm/config.ini` (ADR 0017), and a file with the defaults when there is none; `wii/config.h` reads the text |
+| `include/vm/console_keys.h` | `console_keys_read`: the console's own keys, through Aroma's Mocha, or from the user's dump of them on the SD card |
 | `include/vm/build.h` | Whether this is the release or Tucuxi Dev (`TUCUXI_DEV`, `tools/dev-build.sh`), and the names that differ |
 | `include/vm/session.h` | `vm_session_*`: a folder of reports for each run of the development build, with a `wii/session.h` record of what ran |
 | `include/vm/launch.h` | `vm_launch_*`: the launcher's hand-off to the VM host (ADR 0013): the launch request file on the SD card and starting a bundle through Aroma's RPX loader |

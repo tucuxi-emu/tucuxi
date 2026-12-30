@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
-#include "console_keys.h"
+#include "vm/console_keys.h"
 
 #include <stdio.h>
 
