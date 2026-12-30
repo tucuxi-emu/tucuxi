@@ -200,7 +200,11 @@ typedef struct gx_frame_builder
    bool state_current;
    gx_lighting lighting;     /**< Decoded from `xf` while `lighting_current`. */
    bool lighting_current;    /**< No channel register or light changed since. */
-   bool general_only;        /**< Never use gx/vertex_loop.h, to compare with it. */
+   bool general_only;        /**< Use neither gx/vertex_loop.h nor
+                              *   gx/vertex_batch.h, to compare with them. */
+   /** Vertices that needed the general path, which is several times slower. */
+   uint64_t general_vertices;
+   float clips[64][4][4];    /**< For a draw whose vertices name their matrices. */
    uint32_t states_built;    /**< Draw states built from the registers. */
    uint32_t draw_limit;      /**< Most draws a frame takes (gx_frame_builder_set_draw_limit()). */
    /** Most draws a frame wanted. Over the limit it is an upper bound: draws

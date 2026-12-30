@@ -338,6 +338,51 @@ gx_xf_texgen_matrix(const gx_xf_state *state, unsigned texgen, unsigned *texcoor
    return true;
 }
 
+/* Rows `rows` of the 3x4 matrix at XF word `base`. */
+static void
+load_rows(const gx_xf_state *state, uint32_t base, unsigned rows, float out[3][4])
+{
+   for (unsigned r = 0; r < rows; r++) {
+      for (unsigned c = 0; c < 4; c++) {
+         out[r][c] = gx_xf_float(state, base + r * 4u + c);
+      }
+   }
+}
+
+bool
+gx_xf_texgen_describe(const gx_xf_state *state, unsigned texgen, gx_xf_texgen_source *source,
+                      float first[3][4], float post[3][4])
+{
+   const uint32_t info = xf_register(state, GX_XF_TEXGEN0 + texgen);
+   const uint32_t row = TEXGEN_SOURCE_ROW(info);
+   if (TEXGEN_TYPE(info) != TEXGEN_REGULAR) {
+      return false;
+   }
+   source->third = TEXGEN_INPUT_ABC1(info) != 0;
+   if (row == SOURCE_GEOMETRY) {
+      source->attribute = GX_ATTR_POS;
+   } else if (row == SOURCE_NORMAL) {
+      source->attribute = GX_ATTR_NRM;
+   } else if (row >= SOURCE_TEX0 && row <= SOURCE_TEX7) {
+      source->attribute = (gx_attr) (GX_ATTR_TEX0 + (row - SOURCE_TEX0));
+      source->third = false; /* a coordinate's is always 1 */
+   } else {
+      return false;
+   }
+   static const float last[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+   memcpy(first[2], last, sizeof(last));
+   load_rows(state, default_texture_matrix(state, texgen) * 4u,
+             TEXGEN_PROJECTION_STQ(info) ? 3u : 2u, first);
+   source->dual = (xf_register(state, GX_XF_DUALTEX) & 1u) != 0;
+   source->normalize = false;
+   if (source->dual) {
+      const uint32_t info2 = xf_register(state, GX_XF_POST_TEXGEN0 + texgen);
+      source->normalize = POST_NORMALIZE(info2) != 0;
+      load_rows(state, GX_XF_POST_MATRIX_BASE + POST_INDEX(info2) * 4u, 3u, post);
+   }
+   return true;
+}
+
 gx_texgen_status
 gx_xf_texgen(const gx_xf_state *state, unsigned texgen, const gx_vertex *vertex, float out[3])
 {

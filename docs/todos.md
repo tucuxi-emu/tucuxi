@@ -173,11 +173,18 @@ natively, except what ADR 0009 lists.
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI
   ROM device and a font of our own in the ROM's format, not Nintendo's.
-- [ ] Make a WiiWare title (WPCE) faster: on a Wii U its title screen went from
-  1.3 to about 1.75 frames a second with the cheaper locked-cache DMA and
-  `psq_l`, and helpers from 63% of the time to about 15%. The guest now waits for
-  the GX core: about 127,000 vertices a frame at 2.8 us each. Next: a direct
-  vertex loop for its draws (`gx/vertex_loop.h`).
+- [ ] Make a WiiWare title (WPCE) faster: it reaches its first fight on a Wii U,
+  at about 3 frames a second. The GX core is no longer what it waits for. Of 345 ms
+  a frame on the guest's core, about 115 is drawing, mostly the copy of the
+  finished frame (docs/performance.md), 90 is helpers (`psq_l`, `mtspr`,
+  `psq_st`) and 95 the title's own code.
+- [ ] Make room for more texture coordinates in a frame
+  (`GX_FRAME_MAX_TEXCOORD_SETS`, 393,216): WPCE wants 403,028 at its title screen
+  and more in a fight, and loses its last draws, 2455 in 156 s. Reports should say
+  which limit a draw was dropped for.
+- [ ] `run_guest`: a WiiWare title (WPCE) waits forever before its first picture
+  unless GX is decoded on a thread (`WII_GX_THREAD=1`). Find what a draw done that
+  is raised at once breaks.
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the

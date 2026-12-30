@@ -50,6 +50,11 @@ semantic versioning.
   (`draw_limit` in `[graphics]`, up to 4096). WiiWare titles went over it and lost
   what they drew last. `vm_test.txt` and `tools/sessions.py` say how many draws a
   title's busiest frame wanted.
+- Vertices whose positions, normals, colours or coordinates are in arrays or are
+  integers, and coordinates made from normals, take a short path
+  (`gx/vertex_batch.h`): 4 to 5 times as fast on a Mac. Every vertex of the two
+  WiiWare titles measured takes it. Reports say how many vertices still need the
+  long one (`general_vertices`).
 
 ### Fixed
 

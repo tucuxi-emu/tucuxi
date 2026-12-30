@@ -10,6 +10,7 @@
 
 #include <string.h>
 
+#include "gx/vertex_batch.h"
 #include "gx/vertex_loop.h"
 
 static void
@@ -255,6 +256,7 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->state_current = false;
    builder->lighting_current = false;
    builder->general_only = false;
+   builder->general_vertices = 0;
    builder->states_built = 0;
    builder->draw_limit = GX_FRAME_DEFAULT_DRAWS;
    builder->peak_draws = 0;
@@ -919,6 +921,38 @@ general_loop(gx_frame_builder *builder, const gx_primitive_command *command,
    return true;
 }
 
+/* gx/vertex_batch.h's path. False if the draw does not fit it. */
+static bool
+batch_loop(gx_frame_builder *builder, const gx_primitive_command *command,
+           const gx_vertex_format *format, const uint8_t *vertices, const float clip[4][4])
+{
+   gx_frame *frame = builder->frame;
+   gx_vertex_batch batch;
+   if (!gx_vertex_batch_prepare(&batch, format, &builder->decoder->cp, &builder->xf,
+                                &builder->lighting, vertices, command->count,
+                                builder->memory_read, builder->memory_user)) {
+      return false;
+   }
+   const float(*clips)[4][4] = (const float(*)[4][4]) clip;
+   if (batch.matrix_index) {
+      uint64_t known = 0;
+      for (uint32_t i = 0; i < command->count; i++) {
+         const uint32_t matrix = vertices[i * batch.size] & 0x3Fu;
+         if (!(known & (1ull << matrix))) {
+            known |= 1ull << matrix;
+            clip_matrix(builder, matrix, builder->clips[matrix]);
+         }
+      }
+      clips = (const float(*)[4][4]) builder->clips;
+   }
+   gx_vertex_batch_run(&batch, vertices, command->count, clips,
+                       &frame->vertices[frame->vertex_count],
+                       &frame->texcoords[frame->texcoord_count]);
+   frame->vertex_count += command->count;
+   frame->texcoord_count += (uint32_t) command->count * batch.texgens;
+   return true;
+}
+
 /* Whether a triangle or quad has all its corners in one place. GX draws
  * nothing then, but its texture would still have to be found. Only the draws of
  * one shape are looked at: that is how text is drawn. */
@@ -988,13 +1022,16 @@ gx_frame_builder_on_primitive(void *user,
                          &frame->texcoords[texcoord_first]);
       frame->vertex_count += command->count;
       frame->texcoord_count += (uint32_t) command->count * texgens;
-   } else if (!general_loop(builder, command, format, vertices, matrix, clip, texgens,
-                            &flags)) {
-      /* Roll back: the draw is all or nothing. */
-      frame->vertex_count = first;
-      frame->texcoord_count = texcoord_first;
-      frame->dropped_draws++;
-      return;
+   } else if (builder->general_only ||
+              !batch_loop(builder, command, format, vertices, (const float(*)[4]) clip)) {
+      builder->general_vertices += command->count;
+      if (!general_loop(builder, command, format, vertices, matrix, clip, texgens, &flags)) {
+         /* Roll back: the draw is all or nothing. */
+         frame->vertex_count = first;
+         frame->texcoord_count = texcoord_first;
+         frame->dropped_draws++;
+         return;
+      }
    }
 
    /* The first shape stays all the same: a frame without a draw is not shown. */
