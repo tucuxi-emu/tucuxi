@@ -34,7 +34,7 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
       titles index arrays of floats and 16-bit integers, and one makes up to eight
       coordinates a vertex, most from the normal and normalized. 2.8 us a vertex on
       a Wii U before. On a Mac 117 ns became 23 with six coordinates, and 48 became
-      12 with one. Measure on a Wii U. It also takes Wii Static's coordinate whose
+      12 with one; on a Wii U 3.28 us became 0.89 (WPCE). It also takes Wii Static's coordinate whose
       source is not in the vertex. Lit draws, a second colour, tangents and texture
       matrices for each vertex still take the general path: `general_vertices` in a
       report counts them.
@@ -51,7 +51,9 @@ Files: `cpu/include/wii/pipe.h`, `cpu/src/recomp_mem.c`, `cpu/src/gpu.c`,
 - [x] **A finished frame was copied** at publish: 70 ms a frame in ClassiCube's
       world. The buffers now change hands (`wii_gpu_exchange_frame()`).
 - [ ] **It is then copied again** by `gx2_renderer_upload`, now as one block with
-      8-bit colours. Later let the GPU read the frame in place.
+      8-bit colours. Up to 115 ms a frame on the guest's core in WPCE, which has
+      about 8 MB of vertices and coordinates: probably the largest single cost
+      there. Let the GPU read the frame in place.
 - [ ] **Waiting for draw done** switches threads: 240p Test Suite waits after
       each of 1.4 million quads, 26 us each for 11 us of decoding. Poll briefly
       before `OSWaitEvent`. About 10% there.
