@@ -11,6 +11,8 @@ semantic versioning.
 - `disc_probe`, a Wii U program that finds out whether a Wii disc in the console's
   drive can be read in Wii U mode. It cannot: the system knows the disc but gives
   no data.
+- `usb_probe`, a Wii U program that lists the partitions of a USB drive and measures
+  how fast it can be read. It is the first step to games on USB drives.
 
 ### Fixed
 
