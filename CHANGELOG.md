@@ -26,6 +26,10 @@ semantic versioning.
 
 ### Changed
 
+- A disc's own settings go by the disc's ID (`titles/disc-<ID>.ini`), so that every
+  copy of a game has the same ones. The menu renames the files of earlier versions,
+  which then no longer find them.
+- The **Discs** tab says whether an image is on the SD card or the USB drive.
 - The sound mixer for software that uses Nintendo's sound library is 6 to 40 times
   faster on a PC, with the same output: it passes over the voices that are not
   playing and copies its blocks straight from memory. On a Wii U it took 16% of the

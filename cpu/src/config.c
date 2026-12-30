@@ -688,6 +688,16 @@ wii_config_title_id(const char *program, char *id, size_t size)
    return length > 0 && (size_t) length < size;
 }
 
+bool
+wii_config_disc_title_id(const char *disc_id, char *id, size_t size)
+{
+   if (strlen(disc_id) != 6u || !is_name(disc_id, 6)) {
+      return false;
+   }
+   const int length = snprintf(id, size, "disc-%s", disc_id);
+   return length > 0 && (size_t) length < size;
+}
+
 unsigned
 wii_config_keys(void)
 {

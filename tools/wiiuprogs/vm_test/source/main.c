@@ -216,10 +216,13 @@ static wii_config s_config;
 /* Add to s_config_text what the program's own settings file is and has wrong,
  * after reading it over the general settings. */
 static void
-load_title_config(void)
+load_title_config(const vm_machine *machine)
 {
    char id[WII_CONFIG_TITLE_ID_MAX];
-   if (!s_launched || !wii_config_title_id(s_launch.program, id, sizeof(id))) {
+   if (!s_launched ||
+       !(wii_disc_is_image_name(s_launch.program)
+            ? wii_config_disc_title_id(machine->di.info.id, id, sizeof(id))
+            : wii_config_title_id(s_launch.program, id, sizeof(id)))) {
       return;
    }
    wii_config_warnings warnings;
@@ -237,9 +240,9 @@ load_title_config(void)
 }
 
 /* Read sd:/wiiu/vm/config.ini, or write it, then the program's own settings,
- * and apply them. */
+ * and apply them. After the program is loaded: a disc's go by its ID. */
 static void
-load_config(void)
+load_config(const vm_machine *machine)
 {
    wii_config_warnings warnings;
    const vm_config_status status = vm_config_load(&s_config, &warnings);
@@ -248,7 +251,7 @@ load_config(void)
             "config file=%s warnings=%u\n",
             vm_config_status_name(status),
             warnings.count);
-   load_title_config();
+   load_title_config(machine);
    vm_wpad_set_gamepad_map(&s_config.gamepad);
    const size_t used = strlen(s_config_text);
    wii_config_summary(&s_config, &warnings, s_config_text + used, sizeof(s_config_text) - used);
@@ -1031,8 +1034,8 @@ main(int argc, char **argv)
          start_log_begin();
          s_launched = vm_launch_take(&s_launch);
          attach_nand(&machine);
-         load_config();
          loaded = s_launched ? load_launched(&machine, &entry) : load_test_dol(&machine, &entry);
+         load_config(&machine);
          vm_session_begin(s_launched ? s_launch.program : loaded ? "wiiu/vm/test" VM_BUILD_SUFFIX ".dol" : "",
                           machine.image_size, machine.image_crc32, TUCUXI_COMMIT);
          WHBLogPrint("vm_test: session folder made");

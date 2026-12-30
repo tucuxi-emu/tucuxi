@@ -141,7 +141,8 @@ wii_config_apply(wii_config *config, const char *text, size_t size,
  * @brief What a program's own settings are kept under.
  *
  * `nand-WXYZ` for a title in the NAND, `app-<folder>` for one started from
- * `apps/<folder>`, and `file-<name>` for any other file.
+ * `apps/<folder>`, and `file-<name>` for any other file. A disc has
+ * wii_config_disc_title_id().
  *
  * @param program   The path that the VM host loads.
  * @param[out] id   Receives the name, usable in a file name.
@@ -151,6 +152,19 @@ wii_config_apply(wii_config *config, const char *text, size_t size,
  */
 bool
 wii_config_title_id(const char *program, char *id, size_t size);
+
+/**
+ * @brief What a disc's own settings are kept under: `disc-ABCD01`, whatever
+ *        its image is called and wherever it is.
+ *
+ * @param disc_id   The six characters of the disc's header.
+ * @param[out] id   Receives the name, usable in a file name.
+ * @param size      Size of @p id; ::WII_CONFIG_TITLE_ID_MAX is enough.
+ *
+ * @return false if @p disc_id is not six letters and digits.
+ */
+bool
+wii_config_disc_title_id(const char *disc_id, char *id, size_t size);
 
 /**
  * @brief Write a title's settings: only those that differ from the general

@@ -171,9 +171,7 @@ natively, except what ADR 0009 lists.
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
 - [ ] USB storage. Discs on a FAT32 or exFAT drive are in the menu and start, reading
       only; a game ran from an exFAT stick on a Wii U, reading as fast as from the SD
-      card (about 13 MB/s). Next: show in the list which drive an image is on, and keep a
-      disc's settings by its ID, not its file's name, so that they hold for both copies.
-      Later: drives formatted as WBFS, NTFS, and the drive as the guest's own.
+      card (about 13 MB/s). Later: drives formatted as WBFS, NTFS, and the drive as the guest's own.
 - Playing from the console's own disc drive: set aside. Wii U mode knows a Wii disc
       but gives none of its data (`disc_probe`, 2026-12-30).
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name

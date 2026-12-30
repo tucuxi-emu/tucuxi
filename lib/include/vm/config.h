@@ -72,6 +72,16 @@ vm_config_save_title(const wii_config *config, const wii_config *general, const 
                      const char *name);
 
 /**
+ * @brief Keep a title's settings under another name from now on.
+ *
+ * Does nothing if there are none under @p from, or already some under @p to.
+ *
+ * @return Whether the file was renamed.
+ */
+bool
+vm_config_move_title(const char *from, const char *to);
+
+/**
  * @brief Read a program's rules from VM_PERMISSIONS_FILE, or write that file
  *        if there is none. As vm_config_load() otherwise.
  *

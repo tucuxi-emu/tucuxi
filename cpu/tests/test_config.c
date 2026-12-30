@@ -304,6 +304,18 @@ WII_TEST(config_titles_have_names_of_their_own)
    WII_CHECK(!wii_config_title_id("apps/folder/boot.dol", small, sizeof(small)));
 }
 
+/* The same disc has the same settings, whatever its image is called. */
+WII_TEST(config_discs_go_by_their_id)
+{
+   char id[WII_CONFIG_TITLE_ID_MAX];
+   WII_CHECK(wii_config_disc_title_id("ABCD01", id, sizeof(id)));
+   WII_CHECK(strcmp(id, "disc-ABCD01") == 0);
+   WII_CHECK(!wii_config_disc_title_id("AB/D01", id, sizeof(id)));
+   WII_CHECK(!wii_config_disc_title_id("", id, sizeof(id)));
+   WII_CHECK(!wii_config_disc_title_id("ABCD011", id, sizeof(id)));
+   WII_CHECK(!wii_config_disc_title_id("ABCD01", id, 8));
+}
+
 /* A menu can show every setting, reach every value and come back. */
 WII_TEST(config_menu_steps_go_round_every_value)
 {
