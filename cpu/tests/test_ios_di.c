@@ -582,3 +582,49 @@ WII_TEST(di_answers_like_a_drive_with_a_real_disc)
    WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 0x00052000u);
    fixture_free(&f);
 }
+
+/* A read takes a drive its time, and IOS answers other requests meanwhile. A
+ * game that asks for three files in a row takes the first one's DVDFileInfo
+ * again once it is free; with instant reads that was before the third, whose
+ * end it then took for the first one's, and it waited for ever. */
+WII_TEST(di_read_takes_time_and_holds_nothing_else_up)
+{
+   enum { LENGTH = 0x4000 };
+   di_fixture f;
+   fixture_init(&f, true);
+   uint64_t tb = 1000u;
+   wii_ios_attach_timebase(&f.ios, &tb);
+   const uint32_t fd = (uint32_t) open_di(&f);
+   tb += WII_IOS_REPLY_LATENCY;
+   wii_ios_tick(&f.ios);
+   WII_CHECK_U32(f.ios.reply_count, 0);
+
+   set_command(&f, LENGTH, 0x8000);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_READ, 0x20, PHYS(OUTPUT), LENGTH), DI_SUCCESS);
+   /* No drive for these discs reads more than 9 MB in a second. */
+   const uint64_t least = (uint64_t) LENGTH * WII_VI_TB_HZ / 9000000u;
+   const uint64_t due = wii_ios_next_event(&f.ios);
+   WII_CHECK(due >= tb + least);
+   WII_CHECK(due < tb + WII_VI_TB_HZ / 50u);
+
+   /* Asked for later, answered sooner. */
+   tb += 100u;
+   set_command(&f, 0, 0);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_GET_COVER_STATUS, 0x20, PHYS(OUTPUT2), 4),
+                 DI_SUCCESS);
+   WII_CHECK_U32(f.ios.reply_count, 2);
+   WII_CHECK(wii_ios_next_event(&f.ios) == tb + WII_IOS_REPLY_LATENCY);
+   f.ios.reply_unread = false; /* as the guest does with the first reply */
+   tb += WII_IOS_REPLY_LATENCY;
+   wii_ios_tick(&f.ios);
+   WII_CHECK_U32(f.ios.reply_count, 1);
+   WII_CHECK(wii_ios_next_event(&f.ios) == due);
+   f.ios.reply_unread = false;
+   tb = due - 1u;
+   wii_ios_tick(&f.ios);
+   WII_CHECK_U32(f.ios.reply_count, 1);
+   tb = due;
+   wii_ios_tick(&f.ios);
+   WII_CHECK_U32(f.ios.reply_count, 0);
+   fixture_free(&f);
+}

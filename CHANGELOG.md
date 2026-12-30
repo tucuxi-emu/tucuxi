@@ -98,6 +98,9 @@ semantic versioning.
 - The virtual Wii Remote answers that nothing is there when a program looks for
   a Wii MotionPlus. It answered with zeros, and a game hung up on it again and
   again.
+- Reading a disc takes the guest's time that a drive needs. A game that starts
+  several reads at once lost track of them when all were done immediately, and
+  stayed black after its first screen.
 - The Wii settings say that the Wii MotionPlus video was shown, as on a console
   in use. Without that a game starts another program for it, which does not work
   yet. A settings file already on the SD card gets the item.

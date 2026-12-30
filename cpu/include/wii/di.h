@@ -32,6 +32,7 @@
 #include <stdint.h>
 
 #include "wii/disc.h"
+#include "wii/vi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -54,6 +55,17 @@ extern "C" {
 #define WII_DI_ERROR_RANGE 0x00052100u
 /** @brief Drive error: a sector that cannot be read. */
 #define WII_DI_ERROR_READ 0x00031100u
+
+/**
+ * @brief How long a read takes, in the guest's time: ticks of the timebase
+ *        before the data comes (2 ms), and bytes a second from then on.
+ *
+ * About what a Wii's drive does at its best; the seeks that make it slower
+ * are left out. Reads cannot be instant: games ask for a few files in a row
+ * and count on the first not being there before the last was asked for.
+ */
+#define WII_DI_READ_START (WII_VI_TB_HZ / 500u)
+#define WII_DI_READ_RATE 8000000u
 
 /** @brief `/dev/di` ioctl commands (Dolphin `DIDevice::DIIoctl`). */
 enum wii_di_command

@@ -31,6 +31,9 @@ the 4 GB that a file can have on the Wii U's SD card (FAT32).
   load more than that, and the loader also writes values the game reads.
 - **A disc has the size of a real one**, whatever the size of the file: games
   read just past its end to see the drive fail.
+- **Reading takes the guest's time that a drive needs**: 2 ms and then 8 MB a
+  second. A game that starts several reads at once can depend on the first not
+  being done before the last is asked for. Other requests are answered meanwhile.
 
 ## Consequences
 

@@ -18,7 +18,7 @@
  * The X1 write decodes and acknowledges a request. Most requests complete
  * immediately; device reads that wait for data (the Bluetooth dongle's event
  * and ACL endpoints) are deferred and complete later. Completed requests join
- * a reply queue, and ::wii_ios_tick publishes the oldest one at the next CPU
+ * a reply queue, and ::wii_ios_tick publishes the one due first at the next CPU
  * safe point once the guest has consumed the previous reply and, with a
  * timebase attached (::wii_ios_attach_timebase), ::WII_IOS_REPLY_LATENCY
  * after the request completed.
@@ -240,13 +240,16 @@ typedef struct wii_ios
    bool have_disc_ticket;
    /** ES content descriptors, by number. */
    wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
-   /** Physical request addresses whose replies are waiting to be published. */
+   /** Physical request addresses whose replies are waiting to be published, in
+    *  the order they are due in. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
    /** Timebase at which each queued reply may be published. */
    uint64_t reply_due[WII_IOS_REPLY_QUEUE];
    /** The CPU's timebase; not owned, may be NULL (replies are then at once). */
    const uint64_t *tb;
-   /** Index of the oldest queued reply. */
+   /** Ticks the request being handled takes beyond ::WII_IOS_REPLY_LATENCY. */
+   uint64_t request_ticks;
+   /** Index of the queued reply that is due first. */
    unsigned reply_head;
    /** Number of queued replies. */
    unsigned reply_count;
@@ -496,7 +499,7 @@ wii_ios_attach_nand(wii_ios *ios, wii_nand *nand);
  *
  * Called at a safe point (CPU tick). Completes device reads whose data has
  * arrived, then, if the guest has acknowledged the previous reply, publishes
- * the oldest queued one: writes ARMMSG, sets the reply bits and raises the
+ * the queued one due first: writes ARMMSG, sets the reply bits and raises the
  * IPC IRQ if one is attached.
  */
 void

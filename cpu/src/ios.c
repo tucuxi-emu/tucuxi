@@ -184,18 +184,36 @@ write_deferred_result(wii_ios *ios, uint32_t request_physical, uint32_t result)
    }
 }
 
-/* Queue a completed request for publication by wii_ios_tick. */
+/* Queue a completed request for publication by wii_ios_tick, `extra` ticks
+ * later than most. The queue is in the order the replies are due in: one that
+ * takes long does not hold up those after it. */
 static void
-queue_reply(wii_ios *ios, uint32_t request_physical)
+queue_reply_after(wii_ios *ios, uint32_t request_physical, uint64_t extra)
 {
    if (ios->reply_count == WII_IOS_REPLY_QUEUE) {
       ios->reply_overflow++;
       return;
    }
-   const unsigned slot = (ios->reply_head + ios->reply_count) % WII_IOS_REPLY_QUEUE;
+   const uint64_t due = ios->tb ? *ios->tb + WII_IOS_REPLY_LATENCY + extra : 0u;
+   unsigned place = ios->reply_count++;
+   for (; place > 0; place--) {
+      const unsigned before = (ios->reply_head + place - 1u) % WII_IOS_REPLY_QUEUE;
+      if (ios->reply_due[before] <= due) {
+         break;
+      }
+      const unsigned after = (before + 1u) % WII_IOS_REPLY_QUEUE;
+      ios->replies[after] = ios->replies[before];
+      ios->reply_due[after] = ios->reply_due[before];
+   }
+   const unsigned slot = (ios->reply_head + place) % WII_IOS_REPLY_QUEUE;
    ios->replies[slot] = request_physical;
-   ios->reply_due[slot] = ios->tb ? *ios->tb + WII_IOS_REPLY_LATENCY : 0u;
-   ios->reply_count++;
+   ios->reply_due[slot] = due;
+}
+
+static void
+queue_reply(wii_ios *ios, uint32_t request_physical)
+{
+   queue_reply_after(ios, request_physical, 0);
 }
 
 /* Move queued controller packets into waiting reads, oldest first. */
@@ -883,6 +901,7 @@ di_copy(wii_ios *ios, bool partition, uint64_t offset, uint32_t length, uint32_t
       done += now;
    }
    free(buffer);
+   ios->request_ticks = WII_DI_READ_START + (uint64_t) length * WII_VI_TB_HZ / WII_DI_READ_RATE;
    return ok;
 }
 
@@ -2946,6 +2965,7 @@ handle_request(wii_ios *ios)
 
    ios->request_count++;
    bool complete = true;
+   ios->request_ticks = 0;
 
    switch (command) {
    case IPC_CMD_OPEN: {
@@ -3110,7 +3130,7 @@ handle_request(wii_ios *ios)
    }
 
    if (complete) {
-      queue_reply(ios, ios->ppcmsg);
+      queue_reply_after(ios, ios->ppcmsg, ios->request_ticks);
    } else {
       /* IOS acknowledges every request on receipt (Y2). For an immediate
        * reply that acknowledgement follows the reply handshake; a deferred
