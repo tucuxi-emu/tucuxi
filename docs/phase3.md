@@ -1,7 +1,8 @@
 # Phase 3 — IOS IPC and the boot path
 
 Status: 3A, interrupts and libogc run on hardware; 3B is enough for homebrew and
-for a WiiWare title on the host VM. No disc boots yet.
+for a WiiWare title on the host VM. A made-up disc boots; no real one
+has been tried yet.
 Parent: `docs/cpu-side.md`, follows `docs/phase2.md`
 
 ## Goal
@@ -82,7 +83,7 @@ Implemented:
   opening, reading, seeking and closing the contents of an installed title
   (0x09, 0x0A, 0x0B, 0x23). `tools/wad.py` installs a WAD into the NAND folder,
   and the menu lists what is there (`wii/title.h`).
-- `/dev/fs` with NAND files, and `/dev/di` over a raw disc image (both below).
+- `/dev/fs` with NAND files, and `/dev/di` over ISO and WBFS images (both below).
 - `/dev/sdio/slot0`: an SD card made from a host folder
   ([ADR 0012](decisions/0012-folder-synced-sd-card.md)).
 - `/dev/net`: TCP and UDP sockets, link status and NWC24 startup
@@ -94,23 +95,27 @@ Next:
 
 1. More ES ioctlvs: title lists, TMD and ticket views. Signature checks are
    intentionally absent.
-2. More `/dev/di`: partition opening, AES/ticket decryption and WBFS
-   containers ([disc images](disc-images.md)).
+2. A real disc to its title screen, on the host and then on a Wii U
+   ([disc images](disc-images.md)).
 3. USB storage.
 
 ### `/dev/di`
 
-`cpu/src/di.c` opens a raw ISO/GCM image and `wii_ios_attach_di()` routes
-`/dev/di` ioctls to it. The command block is 0x20 bytes and positions in it
-are 32-bit words, so the byte offset of a read is `position * 4`. Implemented
-commands: Inquiry (0x12), ReadDiskID (0x70), Read (0x71), GetLength (0x83),
-GetCoverStatus (0x88), Reset (0x8A), ClosePartition (0x8C), UnencryptedRead
-(0x8D, system area 0..0x50000 bytes), Seek (0xAB) and RequestError (0xE0).
-Results are Dolphin's DI result codes: 1 success, 16 read timed out, 32
-security error. Not implemented: OpenPartition (0x8B) and the ticket/AES
-path, so encrypted partition data reads as the stored ciphertext; WBFS
-containers are not read. `run_guest` attaches an image with
-`WII_DISC_IMAGE`.
+`cpu/src/disc.c` reads ISO and WBFS images and their partitions
+([ADR 0022](decisions/0022-disc-images.md)), `cpu/src/di.c` holds the one in the
+drive, and `wii_ios_attach_di()` routes `/dev/di` to it. The command block is
+0x20 bytes and positions in it are 32-bit words, so the byte offset of a read is
+`position * 4`. Read (0x71) gives decrypted data of the partition that
+OpenPartition (0x8B, an ioctlv) opened, and a security error without one.
+UnencryptedRead (0x8D) reads the system area (0..0x50000 bytes), and fails as a
+drive does just past the end of a disc. RequestError (0xE0) says why the drive
+refused. Results are Dolphin's DI result codes: 1 success, 2 drive error, 16 read
+timed out, 32 security error, 64 verify error, 128 bad argument.
+
+An image that is no Wii disc is read as stored, without partitions. `run_guest`
+starts the game on an image given as its program, and puts one in the drive with
+`WII_DISC_IMAGE`; `WII_OTP` names the OTP dump with the console's keys. Not
+implemented: OpenPartition with a ticket of the caller's, and changing discs.
 
 ### `/dev/fs` and the NAND
 

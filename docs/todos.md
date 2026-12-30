@@ -150,10 +150,11 @@ natively, except what ADR 0009 lists.
 - [ ] Run `isfs_probe` on a Wii U against the SD-card NAND (issue #17).
 - [ ] `/dev/fs`: owner and permission checks, and attributes that persist
       across runs.
-- [ ] `/dev/di`: partition opening, AES and ticket decryption, and WBFS
-      containers (issue #22, [disc images](disc-images.md)). Raw images, disc
-      ID, reads and drive state work, with host tests.
-- [ ] Apploader and disc boot information (issue #23).
+- [ ] Disc images (issues #22 and #23, [disc images](disc-images.md)): try a real
+      disc. ISO and WBFS, partitions, `/dev/di` and the apploader work with
+      made-up discs, in host tests and `run_guest`.
+- [ ] Discs on the Wii U: the keys in the VM, a folder for images and a tab in the
+      menu. Then measure how long reads hold up the game.
 - [ ] ES: title lists, TMD and ticket views (issue #25). The title ID and
       device ID, the data directory and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and

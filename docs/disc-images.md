@@ -1,8 +1,10 @@
 # Disc images: ISO, WBFS and the boot path
 
-Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-23.
-The VM does not read WBFS containers or decrypt disc partitions yet. This document records how a Wii disc image is packaged,
-what a retail image contains, what Tucuxi must add, and the procedure for
+Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-30.
+The host VM reads ISO and WBFS images, opens their partitions and runs the
+disc's loader ([ADR 0022](decisions/0022-disc-images.md)); so far only with
+made-up discs. This document records how a Wii disc image is packaged,
+contains, what Tucuxi must add, and the procedure for
 analysing and booting a WBFS image in the future. The case study is a European
 `The Legend of Zelda: Skyward Sword` (Rev 2) WBFS image.
 
@@ -249,30 +251,26 @@ data. The guest never performs AES itself.
 
 ## 3. What Tucuxi has today
 
-- `cpu/include/wii/di.h`, `cpu/src/di.c`: `/dev/di` over a **raw ISO/GCM**
-  image. `wii_di` is a `FILE *` plus a byte size; `wii_di_read()` seeks the
-  flat image. It implements Inquiry, ReadDiskID, Read, GetLength,
-  GetCoverStatus, Reset, ClosePartition, UnencryptedRead (system area only),
-  Seek and RequestError. `OpenPartition` (0x8B) is not modelled, and there is
-  no AES or hash handling: encrypted data comes back as stored ciphertext.
-- `cpu/src/ios.c`: the `/dev/di` ioctl route. `ClosePartition` succeeds;
-  `OpenPartition` falls through to the security error; `UnencryptedRead` is
-  bounded to the system area (`0x50000`). A disc image is attached with
-  `WII_DISC_IMAGE` in `cpu/tools/run_guest.c`.
+- `cpu/include/wii/disc.h`, `cpu/src/disc.c`: ISO and WBFS images, in one file
+  or several, the system area, and decrypted partitions. The key is the one of the
+  three it is given whose data has the right hash.
+- `cpu/include/wii/di.h`, `cpu/src/di.c`, and the `/dev/di` route in
+  `cpu/src/ios.c`: `OpenPartition` (an ioctlv), decrypted reads, the system area,
+  the drive's errors and its smaller commands. An image that is no Wii disc is
+  read as stored.
+- `cpu/include/wii/disc_boot.h`, `cpu/src/disc_boot.c`: low memory as the System
+  Menu leaves it, and the apploader, run in the interpreter.
+- `run_guest <image.iso|image.wbfs>` starts the game on an image. `WII_OTP` names
+  the OTP dump with the key.
 - `cpu/src/dol.c`, `cpu/include/wii/dol.h`: DOL loading, including text/data
   sections and BSS.
 - `cpu/src/boot.c`, `cpu/include/wii/boot.h`: low-memory boot information.
-  It currently writes IOS `0x00090204` (IOS 9) and a fixed game ID
+  It writes IOS `0x00090204` (IOS 9) and a fixed game ID
   (`WII_GAME_ID`, default `TEST`); `wii_boot_set_ios()` can override both
   version words from an installed title's TMD.
-- `cpu/tools/run_guest.c`: loads a DOL/ELF file directly and starts it; there
-  is no apploader and no disc-boot path.
-- `lib/source/machine.c`: `vm_machine_load_dol()` loads a DOL from a host
-  path; the Wii U side has no disc-image or apploader path either.
+- `lib/source/machine.c`: the Wii U side has no disc path yet.
 - `tools/wad.py`: AES-128-CBC, ticket/TMD parsing, title-key decryption and
   key-file loading. `tools/wbfs.py` reuses those pieces.
-- `docs/phase3.md` §`/dev/di` records the same boundary: ISO/GCM reads are
-  done; partition opening, AES/ticket decryption and WBFS are not.
 
 ## 4. Case study: Skyward Sword (SOUP01, Europe, Rev 2)
 

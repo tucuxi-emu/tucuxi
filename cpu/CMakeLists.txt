@@ -23,6 +23,7 @@ add_library(wii_cpu STATIC
 	src/crypto.c
 	src/wad.c
 	src/disc.c
+	src/disc_boot.c
 	src/session.c
 	src/di.c
 	src/sysconf.c

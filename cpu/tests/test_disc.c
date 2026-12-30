@@ -12,7 +12,9 @@
 #include <unistd.h>
 
 #include "disc_test.h"
+#include "wii/cpu.h"
 #include "wii/disc.h"
+#include "wii/disc_boot.h"
 #include "wii/wad.h"
 
 #define BLOCK 0x40000u /* 256 KiB, so that this disc has several */
@@ -333,4 +335,50 @@ WII_TEST(disc_clusters_that_were_left_out_are_zeros)
    }
    check_plain(&f, 0x7C00 * 2, 0x7C00);
    fixture_close(&f);
+}
+
+WII_TEST(disc_boot_runs_the_loader_and_then_the_game)
+{
+   disc_fixture f;
+   uint8_t *ram = calloc(1, WII_MEM1_SIZE + WII_MEM2_SIZE);
+   wii_memory memory;
+   uint32_t entry = 0;
+   uint32_t value = 0;
+   WII_CHECK(ram != NULL);
+   WII_CHECK(wii_memory_init(&memory, ram, WII_MEM1_SIZE, ram + WII_MEM1_SIZE, WII_MEM2_SIZE));
+   WII_CHECK(fixture_open(&f, 0) == WII_DISC_OK);
+   WII_CHECK(wii_disc_boot(&memory, &f.disc, &f.info, &f.partition, &entry) == WII_DISC_OK);
+   WII_CHECK_U32(entry, TEST_DISC_ENTRY);
+   unsigned wrong = 0;
+   for (uint32_t i = 0; i < TEST_DISC_EXTRA_SIZE; i++) {
+      wrong += ram[WII_MEM1_SIZE + 0x1000 + i] != test_disc_plain(TEST_DISC_EXTRA + i);
+   }
+   WII_CHECK_U32(wrong, 0);
+   /* The disc's header, its partition, and a European TV. */
+   WII_CHECK(memcmp(ram, f.image, 0x20) == 0);
+   WII_CHECK(memcmp(ram + 0x3180, "TDSE", 4) == 0);
+   WII_CHECK(wii_mem_read(&memory, 0x80003198u, 4, &value));
+   WII_CHECK_U32(value, TEST_DISC_PARTITION >> 2);
+   WII_CHECK(wii_mem_read(&memory, 0x800000CCu, 4, &value));
+   WII_CHECK_U32(value, 1);
+
+   wii_cpu *cpu = malloc(sizeof(*cpu));
+   WII_CHECK(cpu != NULL);
+   if (cpu) {
+      wii_cpu_init(cpu, &memory, entry);
+      wii_cpu_set_guest_mode(cpu, true);
+      wii_cpu_set_sc_exit(cpu);
+      WII_CHECK(wii_cpu_run(cpu, 100) == WII_HALT_SC);
+      WII_CHECK_U32(cpu->gpr[3], 0x600DD15Cu);
+      free(cpu);
+   }
+   fixture_close(&f);
+
+   /* A disc that ends before its loader. */
+   WII_CHECK(fixture_open(&f, 0) == WII_DISC_OK);
+   f.partition.size = 0x2440;
+   WII_CHECK(wii_disc_boot(&memory, &f.disc, &f.info, &f.partition, &entry) ==
+             WII_DISC_BAD_LOADER);
+   fixture_close(&f);
+   free(ram);
 }

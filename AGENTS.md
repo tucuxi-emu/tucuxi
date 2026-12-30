@@ -243,7 +243,8 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_SD_ROOT=<dir>` | Folder the guest's SD card holds (ADR 0012); the guest's changes are written back at the end of the run (`sd: synced ...`). Unset: an empty card that is thrown away. |
 | `WII_SD_RULES=<file>` | Apply a `permissions.yaml` (ADR 0019) to that card for the program `WII_ARGV` names (`sd:/apps/<folder>/...`), and print each change and rejection at the end. |
 | `WII_NAND_ROOT=<dir\|file.bin>` | Folder (ADR 0005) or file (ADR 0020) that holds the guest's NAND; `nand_tool` converts. Unset: a temporary folder, deleted after the run; `off`: no NAND. A title in it runs as `run_guest nand:/title/...` (`nand_tool info` lists them). |
-| `WII_DISC_IMAGE=<file>` | Raw ISO/GCM image served through `/dev/di`; encrypted partitions read as stored. |
+| `WII_DISC_IMAGE=<file>` | ISO or WBFS image in the drive (`/dev/di`). Given as the program instead, the game on it starts. |
+| `WII_OTP=<file>` | The user's own OTP dump, for the key of encrypted discs. |
 | `WII_GX_PACKET=<file>` | Write the last completed GX frame as a packet for `gx2_replay`. |
 | `WII_GX_DUMP=1` | Print the GX pipe bytes still waiting to be decoded at the halt, in hex. |
 | `WII_GX_TRACE=<file>` | Write the GX bytes the decoder could not account for. |

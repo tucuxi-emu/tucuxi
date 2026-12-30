@@ -33,7 +33,7 @@
         {"name": "DOL loader", "status": "done", "weight": 3},
         {"name": "ELF loader", "status": "done", "weight": 2},
         {"name": "REL module loader", "status": "partial", "weight": 4},
-        {"name": "Apploader and disc boot metadata", "status": "todo", "weight": 3}
+        {"name": "Apploader and disc boot metadata", "status": "partial", "weight": 3}
       ]
     },
     {

@@ -43,6 +43,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/crypto.c
 	${CPU_DIR}/src/wad.c
 	${CPU_DIR}/src/disc.c
+	${CPU_DIR}/src/disc_boot.c
 	${CPU_DIR}/src/session.c
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c

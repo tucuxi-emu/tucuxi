@@ -38,6 +38,10 @@ semantic versioning.
 - A debug overlay: frames per second, speed, draws, vertices and where the
   processor's time goes, over the picture. Each line, the corner and the screens
   are settings (`[overlay]`), for every title or for one.
+- Disc images: ISO and WBFS files, in one file or several, with their encrypted
+  partitions. `/dev/di` opens a partition and reads decrypted data, and
+  `run_guest` starts the game on an image by running the disc's own loader. Only
+  tried with made-up discs, and not yet on the Wii U.
 
 ### Changed
 

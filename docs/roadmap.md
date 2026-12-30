@@ -144,10 +144,11 @@ a hardware run of the NAND test, and the remaining FPU behaviour.
 **Exit criterion:** a retail game boots from an ISO or WBFS image to its title
 screen. (The image is never part of the project or its tests.)
 
-Done so far: `/dev/di` over raw images, an installed title's contents through
-ES, and self-contained REL modules. Remaining work: encrypted partitions and
-WBFS in `/dev/di` ([the process](disc-images.md)), the apploader, ES tickets
-and title lists, and REL modules that import from others.
+Done so far: ISO and WBFS images with their encrypted partitions, the disc's
+loader ([the process](disc-images.md)), an installed title's contents through
+ES, and self-contained REL modules. Remaining work: a real disc, discs on the
+Wii U and in its menu, ES tickets and title lists, and REL modules that import
+from others.
 
 ## M6 First release
 
