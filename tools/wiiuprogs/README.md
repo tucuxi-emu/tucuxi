@@ -22,6 +22,8 @@ or Cemu.
   its Wii keys can be read; for installing channels without a PC (ADR 0020).
 - `disc_probe` — finds out whether a Wii disc in the console's drive can be read
   in Wii U mode (it cannot).
+- `usb_probe` — lists the partitions of a USB drive and measures how fast it can be
+  read, beside the SD card; for games on USB drives.
 - `vm_test` — the VM host, "Tucuxi VM": runs a Wii program from the SD card with
   graphics, sound and input, and writes a report.
 - `launcher` — the Tucuxi menu: lists apps and DOLs on the SD card and hands the

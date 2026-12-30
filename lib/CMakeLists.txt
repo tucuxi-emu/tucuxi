@@ -45,6 +45,10 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/disc.c
 	${CPU_DIR}/src/disc_boot.c
 	${CPU_DIR}/src/disc_scan.c
+	${CPU_DIR}/src/drive.c
+	${CPU_DIR}/src/drive_files.c
+	${CPU_DIR}/third_party/fatfs/ff.c
+	${CPU_DIR}/third_party/fatfs/ffunicode.c
 	${CPU_DIR}/src/session.c
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c
@@ -88,8 +92,10 @@ add_library(tucuxi_vm STATIC
 	source/memory.c
 	source/perf.c
 	source/profiler.c
+	source/raw_device.c
 	source/recomp.c
 	source/session.c
+	source/usb_files.c
 	source/wpad.c
 )
 

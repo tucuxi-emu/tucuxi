@@ -51,6 +51,7 @@
 #include "vm/machine.h"
 #include "vm/perf.h"
 #include "vm/session.h"
+#include "vm/usb_files.h"
 #include "vm/wpad.h"
 #include "wii/cpu.h"
 #include "wii/disc.h"
@@ -262,6 +263,9 @@ load_launched(vm_machine *machine, uint32_t *entry)
    char error[128] = {0};
    if (wii_disc_is_image_name(s_launch.program)) {
       const OSTime start = OSGetSystemTime();
+      if (vm_usb_files_has(s_launch.program) && vm_usb_files_mount(NULL) != VM_USB_OK) {
+         WHBLogPrint("vm_test: no USB drive that can be read");
+      }
       if (vm_machine_load_disc(machine, s_launch.program, entry, error, sizeof(error)) !=
           VM_LOAD_OK) {
          WHBLogPrintf("vm_test: cannot start %s: %s", s_launch.program, error);
@@ -1076,6 +1080,7 @@ main(int argc, char **argv)
       vm_session_end(s_halt, &sync);
       WHBLogPrint("vm_test: exit: session ended");
       start_log_off();
+      vm_usb_files_unmount();
       WHBUnmountSdCard();
       WHBLogPrint("vm_test: exit: SD card unmounted");
    }

@@ -398,7 +398,7 @@ WII_TEST(disc_scan_names_images_by_file_folder_or_disc)
    static const char *const inside[] = {
       "Kite Season [TDSE01]/TDSE01.iso", "TDSE01/tdse01.iso", "Anchor (Europe) [tdse01].iso",
       "zebra.part0.iso", "zebra.part1.iso", "broken.wbfs", "notes.txt", "._zebra.iso",
-      "Kite Season [TDSE01]/cover.png",
+      "Kite Season [TDSE01]/cover.png", "Kite Season [TDSE01]/._TDSE01.iso",
    };
    static wii_disc_file files[8];
    char root[256];

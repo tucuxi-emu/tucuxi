@@ -72,6 +72,9 @@ compiler based on Mesa, under the MIT licence.
   (<https://mozilla.org/MPL/2.0/>). It is the file `cacert.pem` in the bundle;
   its source is <https://packages.debian.org/source/stable/ca-certificates>.
 
+Both also contain **FatFs** R0.16 by ChaN (<https://elm-chan.org/fsw/ff/>), to read
+USB drives. Its source and licence are in `cpu/third_party/fatfs`.
+
 The menu's text uses the console's own font, which is not distributed.
 
 ## LibreShop (`wiiu/vm/sd/apps/libreshop`)

@@ -460,7 +460,7 @@ draw_empty(vm_canvas *canvas, const menu *menu)
       { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol",
         "Then press B to look again." },
       { "No discs yet", "Copy ISO or WBFS images of your own discs to", "sd:/wiiu/vm/discs",
-        "Then press B to look again." },
+        "or usb:/wbfs, then press B to look again." },
       { "No WADs here", "Copy WADs of your own channels to", "sd:/wiiu/vm/wads",
         "Then open this page again." },
    };
