@@ -30,6 +30,7 @@ first user.
 | `include/vm/perf.h` | `vm_perf`: guest MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
 | `include/vm/profiler.h` | `vm_profiler`: a thread on another core that samples what the guest's core is doing (`wii/profile.h` counts the samples) |
 | `include/vm/raw_device.h` | `vm_raw_device`: the sectors of a USB drive or the SD card, for reading only, through Aroma's Mocha |
+| `include/vm/usb_files.h` | `vm_usb_files_mount`: the files of a FAT32 or exFAT USB drive under `usb:/`, for `fopen()` and `opendir()`, reading only; `wii/drive_files.h` reads the file system with FatFs |
 | `include/vm/codegen.h` | `vm_codegen`: the Wii U codegen area, allocated and sealed through the RW/RX path the hardware probe proved (ADR 0009) |
 | `include/vm/recomp.h` | `vm_recomp`: the block cache and dispatcher; compiles a guest block on first use and calls it from the codegen area |
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes, or the GamePad through a `wii/pad_map.h` mapping, into the guest's `wii_wpad` model |

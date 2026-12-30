@@ -26,6 +26,9 @@ add_library(wii_cpu STATIC
 	src/disc_boot.c
 	src/disc_scan.c
 	src/drive.c
+	src/drive_files.c
+	third_party/fatfs/ff.c
+	third_party/fatfs/ffunicode.c
 	src/session.c
 	src/di.c
 	src/sysconf.c
@@ -58,6 +61,9 @@ add_library(wii_cpu STATIC
 
 target_include_directories(wii_cpu PUBLIC include)
 target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
+# Not our code: its warnings are not ours to fix.
+set_source_files_properties(third_party/fatfs/ff.c third_party/fatfs/ffunicode.c
+	PROPERTIES COMPILE_OPTIONS "-w")
 target_link_libraries(wii_cpu PUBLIC m)
 
 
@@ -104,6 +110,7 @@ add_executable(wii_cpu_tests
 	tests/test_wad.c
 	tests/test_disc.c
 	tests/test_drive.c
+	tests/test_drive_files.c
 	tests/disc_test.c
 	tests/encrypt_test.c
 	tests/test_session.c
