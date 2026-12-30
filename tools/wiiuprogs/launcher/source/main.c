@@ -55,6 +55,7 @@
 #include "vm/machine.h"
 #include "vm/png.h"
 #include "vm/ttf.h"
+#include "vm/usb_files.h"
 #include "wii/crypto.h"
 #include "wii/di.h"
 #include "wii/disc_scan.h"
@@ -145,6 +146,10 @@ static uint32_t s_title_count;
 /** Disc images, sorted by name, and what the menu says about them. */
 static wii_disc_file s_discs[LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_disc_count;
+/** Where discs are, and which of these each is in. */
+static const char *const s_disc_folders[] = { "sd:" VM_SD_DISCS_DIR, VM_USB_PREFIX "/wbfs",
+                                              VM_USB_PREFIX VM_SD_DISCS_DIR };
+static uint8_t s_disc_folder[LAUNCHER_MAX_PROGRAMS];
 static char s_disc_texts[LAUNCHER_MAX_PROGRAMS][2][256];
 /** Titles, then apps, then the DOLs in LAUNCHER_DIR sorted by name, then the
  *  discs, then the WADs once their page was opened. */
@@ -375,7 +380,8 @@ add_disc(uint32_t index)
    launcher_entry *entry = &s_programs[s_program_count - 1u];
    menu_item *item = &s_items[s_program_count - 1u];
    entry->disc = (int) index;
-   snprintf(entry->location, sizeof(entry->location), "sd:%s/%.239s", VM_SD_DISCS_DIR, disc->path);
+   snprintf(entry->location, sizeof(entry->location), "%s/%.239s",
+            s_disc_folders[s_disc_folder[index]], disc->path);
    item->tab = MENU_TAB_DISCS;
    item->name = disc->name;
    item->summary = summary;
@@ -533,13 +539,45 @@ scan_card(void)
             file_count, truncated ? 1 : 0);
 }
 
+/* The path of one of s_disc_folders, or of an image in it. */
+static void
+disc_path(char *path, size_t size, unsigned folder, const char *file)
+{
+   const char *root = s_disc_folders[folder];
+   const bool usb = vm_usb_files_has(root);
+   snprintf(path, size, "%s%s%s%s", usb ? "" : WHBGetSdCardMountPath(), usb ? root : root + 3,
+            file[0] != '\0' ? "/" : "", file);
+}
+
+/* Look for a USB drive again: it may have been changed. */
+static void
+mount_usb(void)
+{
+   const OSTime start = OSGetSystemTime();
+   wii_drive_format format;
+   const vm_usb_result result = vm_usb_files_mount(&format);
+   if (result == VM_USB_FORMAT) {
+      snprintf(s_menu.status, sizeof(s_menu.status),
+               "The USB drive is %s: only FAT32 and exFAT can be read",
+               wii_drive_format_name(format));
+   }
+   log_line("scan: usb=%d format=%s ms=%u", (int) result, wii_drive_format_name(format),
+            (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
+}
+
 static void
 scan_discs(void)
 {
-   char folder[LAUNCHER_PATH_SIZE];
-   snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_DISCS_DIR);
    const OSTime start = OSGetSystemTime();
-   s_disc_count = wii_disc_scan(folder, s_discs, LAUNCHER_MAX_PROGRAMS);
+   s_disc_count = 0;
+   for (unsigned i = 0; i < sizeof(s_disc_folders) / sizeof(s_disc_folders[0]); i++) {
+      char folder[LAUNCHER_PATH_SIZE];
+      disc_path(folder, sizeof(folder), i, "");
+      const uint32_t found = wii_disc_scan(folder, s_discs + s_disc_count,
+                                           LAUNCHER_MAX_PROGRAMS - s_disc_count);
+      memset(s_disc_folder + s_disc_count, (int) i, found);
+      s_disc_count += found;
+   }
    for (uint32_t i = 0; i < s_disc_count; i++) {
       add_disc(i);
    }
@@ -560,6 +598,7 @@ scan_programs(void)
       add_program(-1, (int) i, "");
    }
    scan_card();
+   mount_usb();
    scan_discs();
    for (uint32_t i = 0; s_wads_listed && i < s_installer.count; i++) {
       add_wad(i);
@@ -911,8 +950,7 @@ program_path(const launcher_entry *program, char *path, size_t size)
    } else if (program->title >= 0) {
       snprintf(path, size, WII_TITLE_NAND_PREFIX "%s", s_titles[program->title].program);
    } else if (program->disc >= 0) {
-      snprintf(path, size, "%s%s/%s", WHBGetSdCardMountPath(), VM_SD_DISCS_DIR,
-               s_discs[program->disc].path);
+      disc_path(path, size, s_disc_folder[program->disc], s_discs[program->disc].path);
    } else {
       snprintf(path, size, "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR, program->file);
    }
@@ -1302,6 +1340,7 @@ main(void)
    icon_loader_stop(&s_loader);
    log_line("exit: icon thread ended");
    screen_teardown();
+   vm_usb_files_unmount();
 
    if (mounted) {
       WHBUnmountSdCard();

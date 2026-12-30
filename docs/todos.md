@@ -169,8 +169,9 @@ natively, except what ADR 0009 lists.
       data directory, ticket views and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
-- [ ] USB storage. First games on a USB drive (FAT32 and exFAT, reading only):
-      `usb_probe` finds the partitions and the speed. The drive as the guest's own comes later.
+- [ ] USB storage. Discs on a FAT32 or exFAT drive are in the menu and start, reading
+      only; not yet run on a Wii U. Later: drives formatted as WBFS, NTFS, and the drive as
+      the guest's own.
 - Playing from the console's own disc drive: set aside. Wii U mode knows a Wii disc
       but gives none of its data (`disc_probe`, 2026-12-30).
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name

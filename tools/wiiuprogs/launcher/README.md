@@ -10,8 +10,8 @@ place programs come from:
 - **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
   their icons and the names from their `meta.xml`, then the `.dol` files in
   `sd:/wiiu/vm`;
-- **Discs**: the ISO and WBFS images in `sd:/wiiu/vm/discs`, or in folders there,
-  by the name of the file or its folder. Before one is started the menu checks
+- **Discs**: the ISO and WBFS images in `sd:/wiiu/vm/discs`, and in `usb:/wbfs` and
+  `usb:/wiiu/vm/discs` on a FAT32 or exFAT USB drive, or in folders there, by the name of the file or its folder. Before one is started the menu checks
   that it can be decrypted, and says so if not.
 
 It opens at the program that was started last, which it notes in

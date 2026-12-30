@@ -12,7 +12,10 @@ semantic versioning.
   drive can be read in Wii U mode. It cannot: the system knows the disc but gives
   no data.
 - `usb_probe`, a Wii U program that lists the partitions of a USB drive and measures
-  how fast it can be read. It is the first step to games on USB drives.
+  how fast it can be read.
+- The **Discs** tab also lists the images on a USB drive formatted as FAT32 or exFAT,
+  in `usb:/wbfs` (as USB Loader GX keeps them) and `usb:/wiiu/vm/discs`. Tucuxi only
+  reads the drive.
 
 ### Fixed
 

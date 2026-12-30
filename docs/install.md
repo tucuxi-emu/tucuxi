@@ -45,7 +45,7 @@ Open **Tucuxi** from the Wii U Menu. It lists:
 - the homebrew apps on the Wii's SD card (`sd:/wiiu/vm/sd/apps`), by the
   name in their `meta.xml`, as the Homebrew Channel shows them;
 - then the `.dol` files in `sd:/wiiu/vm`;
-- on a tab of its own, the disc images in `sd:/wiiu/vm/discs`.
+- on a tab of its own, the disc images in `sd:/wiiu/vm/discs` and on a USB drive.
 
 Choose one with the D-pad of the GamePad or of a paired Wii Remote, or with
 the GamePad's left stick; left and right move five at a time. **A** shows what
@@ -107,6 +107,12 @@ image is an ISO or a WBFS file, in the folder itself or in a folder of its own.
 The card is FAT32, which has no files above 4 GB, so a larger image must be in
 parts, as tools for the Wii write them: `game.wbfs` and `game.wbf1`, or
 `game.part0.iso` and `game.part1.iso`. Keep the parts together.
+
+Images can also be on a USB drive formatted as FAT32 or exFAT, in a folder `wbfs`
+at its top, laid out as USB Loader GX has it: `wbfs/Game name [ID]/ID.wbfs`. exFAT
+has no limit of 4 GB. Tucuxi only reads the drive. **If the Wii U offers to format
+it, say no**: that would erase it. After plugging a drive in, press B in the menu to
+look again, and leave it in while a game from it runs.
 
 Discs are encrypted. Tucuxi reads the key from your console when it needs it, or
 from your own dump of the console's OTP, `sd:/wiiu/vm/otp.bin`.
