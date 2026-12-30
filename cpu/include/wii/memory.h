@@ -212,6 +212,23 @@ wii_mem_ram(const wii_memory *memory, uint32_t address, uint32_t size)
    return NULL;
 }
 
+/**
+ * @brief wii_mem_ram(), and the locked cache while it is enabled.
+ *
+ * The SDK's vector code keeps its working set in the locked cache.
+ */
+static inline uint8_t *
+wii_mem_ram_or_cache(wii_memory *memory, uint32_t address, uint32_t size)
+{
+   uint8_t *ram = wii_mem_ram(memory, address, size);
+   const uint32_t offset = address - WII_LOCKED_CACHE_BASE;
+   if (!ram && memory->locked_cache_enabled && offset < WII_LOCKED_CACHE_SIZE &&
+       WII_LOCKED_CACHE_SIZE - offset >= size) {
+      ram = memory->locked_cache + offset;
+   }
+   return ram;
+}
+
 /** @brief Load a big-endian value of 1, 2 or 4 bytes; any alignment. */
 static inline uint32_t
 wii_mem_load_be(const uint8_t *host, unsigned size)

@@ -115,6 +115,10 @@ wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction)
    const uint32_t chain = cpu->mark.detail;
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_HELPER, instruction);
    cpu->pc = pc;
+   if (wii_cpu_quantized(cpu, instruction)) {
+      wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+      return true;
+   }
    const wii_halt_reason halt = wii_cpu_execute(cpu, instruction);
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
    return halt == WII_HALT_NONE &&

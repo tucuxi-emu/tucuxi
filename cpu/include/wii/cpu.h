@@ -464,6 +464,20 @@ wii_cpu_step_unblocked(wii_cpu *cpu);
 wii_halt_reason
 wii_cpu_execute(wii_cpu *cpu, uint32_t instruction);
 
+/**
+ * @brief wii_cpu_execute() for a `psq_l`, `psq_st` or one of their variants
+ *        in RAM or the locked cache, without the interpreter's decoding.
+ *
+ * @param cpu         CPU whose `pc` is the address of @p instruction.
+ * @param instruction Any instruction word.
+ *
+ * @return true if it ran and `pc` is past it. false with nothing changed if
+ *         it is another instruction, floating point is off or the address is
+ *         elsewhere: wii_cpu_execute() then does it, faults included.
+ */
+bool
+wii_cpu_quantized(wii_cpu *cpu, uint32_t instruction);
+
 /** @brief Whether an instruction needs MSR[FP]: all that touch an FPR or the
  *         FPSCR, paired singles and their loads and stores included. */
 bool

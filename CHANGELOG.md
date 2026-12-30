@@ -66,6 +66,8 @@ semantic versioning.
 - Locked-cache DMA and every other bulk copy move whole ranges instead of one
   checked byte at a time: 512 bytes took 2.4 us on a Mac and take 0.02 us. A
   WiiWare title spent 25% of its time there.
+- Recompiled `psq_l` and `psq_st` of the types and addresses that are not
+  inline (integers, the locked cache) take less than half the time.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

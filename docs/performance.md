@@ -108,6 +108,8 @@ Hot blocks take 6 to 7 host instructions for one guest instruction.
 - [ ] **Cache and ordering instructions** (`dcbf`, `dcbst`, `dcbt`, `sync`, ...)
       do nothing in the VM but call C. Emit nothing; keep `icbi`. GRRLIB
       Examples 9%, Doom 5%.
+- [ ] **`psq_l` and `psq_st` of integers or in the locked cache** call C, a
+      short function. Inline them if a WiiWare title still spends much there.
 - [ ] **`cror`, `crnor` and `mcrf`** can work on the guest's CR in the block.
       ASCII Odyssey 4%.
 - [ ] **Loops** that branch to their own start reload and store every register

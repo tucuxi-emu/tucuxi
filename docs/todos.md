@@ -175,11 +175,10 @@ natively, except what ADR 0009 lists.
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI
   ROM device and a font of our own in the ROM's format, not Nintendo's.
-- [ ] Make a WiiWare title (WPCE) faster: on a Wii U it reaches its title screen,
-  then runs at 2% speed. 25% of the time goes to `mtspr`, about 19 us each:
-  probably locked-cache DMA, which `locked_cache_dma()` copies 32 bytes at a
-  time through the checked memory functions. 11% goes to `psq_l` in the helper,
-  likely from the locked cache, and 125,000 vertices per frame are drawn.
+- [ ] Make a WiiWare title (WPCE) faster: on a Wii U it reached its title
+  screen, then ran at 2% speed. The locked-cache DMA (25% of the time) and the
+  helper's `psq_l` (11%) are much cheaper now, measured on a Mac only: measure
+  again on the console. 125,000 vertices per frame are drawn.
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the

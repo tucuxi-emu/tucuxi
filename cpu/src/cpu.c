@@ -584,18 +584,32 @@ quant_scale(uint32_t field)
    return (field & 0x20u) ? (int) (field & 0x3Fu) - 64 : (int) (field & 0x3Fu);
 }
 
+/* 2^-32 to 2^32. Every scale of a GQR is one of these, and multiplying by it
+ * gives what ldexp() does for the cost of one instruction. */
+static const double k_quant_scale[65] = {
+   0x1p-32, 0x1p-31, 0x1p-30, 0x1p-29, 0x1p-28, 0x1p-27, 0x1p-26, 0x1p-25,
+   0x1p-24, 0x1p-23, 0x1p-22, 0x1p-21, 0x1p-20, 0x1p-19, 0x1p-18, 0x1p-17,
+   0x1p-16, 0x1p-15, 0x1p-14, 0x1p-13, 0x1p-12, 0x1p-11, 0x1p-10, 0x1p-9,
+   0x1p-8, 0x1p-7, 0x1p-6, 0x1p-5, 0x1p-4, 0x1p-3, 0x1p-2, 0x1p-1,
+   0x1p0, 0x1p1, 0x1p2, 0x1p3, 0x1p4, 0x1p5, 0x1p6, 0x1p7,
+   0x1p8, 0x1p9, 0x1p10, 0x1p11, 0x1p12, 0x1p13, 0x1p14, 0x1p15,
+   0x1p16, 0x1p17, 0x1p18, 0x1p19, 0x1p20, 0x1p21, 0x1p22, 0x1p23,
+   0x1p24, 0x1p25, 0x1p26, 0x1p27, 0x1p28, 0x1p29, 0x1p30, 0x1p31,
+   0x1p32,
+};
+
 static double
-quant_load_value(uint32_t raw, unsigned type, int scale)
+quant_load_value(uint32_t raw, unsigned type, double scale)
 {
    switch (type) {
    case QUANT_U8:
-      return ldexp((double) (uint8_t) raw, -scale);
+      return (double) (uint8_t) raw * scale;
    case QUANT_U16:
-      return ldexp((double) (uint16_t) raw, -scale);
+      return (double) (uint16_t) raw * scale;
    case QUANT_S8:
-      return ldexp((double) (int8_t) raw, -scale);
+      return (double) (int8_t) raw * scale;
    case QUANT_S16:
-      return ldexp((double) (int16_t) raw, -scale);
+      return (double) (int16_t) raw * scale;
    default: {
       float value;
       memcpy(&value, &raw, sizeof(value));
@@ -605,7 +619,7 @@ quant_load_value(uint32_t raw, unsigned type, int scale)
 }
 
 static uint32_t
-quant_store_value(double value, unsigned type, int scale)
+quant_store_value(double value, unsigned type, double scale)
 {
    double lo;
    double hi;
@@ -636,7 +650,7 @@ quant_store_value(double value, unsigned type, int scale)
    }
 
    /* Integer stores scale, saturate to the type's range and truncate. */
-   double scaled = ldexp(value, scale);
+   double scaled = value * scale;
    if (isnan(scaled)) {
       scaled = 0.0;
    }
@@ -650,7 +664,7 @@ cpu_psq_load(wii_cpu *cpu, uint32_t address, unsigned frd, unsigned gqr, bool on
 {
    const uint32_t q = cpu->spr_high[gqr];
    const unsigned type = (q >> 16) & 7u;
-   const int scale = quant_scale(q >> 24);
+   const double scale = k_quant_scale[32 - quant_scale(q >> 24)];
    const unsigned size = quant_size(type);
    uint32_t raw0 = 0;
    uint32_t raw1 = 0;
@@ -670,13 +684,79 @@ cpu_psq_store(wii_cpu *cpu, uint32_t address, unsigned frs, unsigned gqr, bool o
 {
    const uint32_t q = cpu->spr_high[gqr];
    const unsigned type = q & 7u;
-   const int scale = quant_scale(q >> 8);
+   const double scale = k_quant_scale[32 + quant_scale(q >> 8)];
    const unsigned size = quant_size(type);
 
    return cpu_mem_write(cpu, address, size,
                         quant_store_value(cpu->fpr[frs], type, scale)) &&
           (one || cpu_mem_write(cpu, address + size, size,
                                 quant_store_value(cpu->ps1[frs], type, scale)));
+}
+
+bool
+wii_cpu_quantized(wii_cpu *cpu, uint32_t instruction)
+{
+   const unsigned opcode = instruction >> 26;
+   const unsigned fr = (instruction >> 21) & 0x1Fu;
+   const unsigned ra = (instruction >> 16) & 0x1Fu;
+   uint32_t offset;
+   unsigned gqr;
+   bool store;
+   bool update;
+   bool one;
+
+   if (opcode == 56 || opcode == 57 || opcode == 60 || opcode == 61) {
+      offset = (instruction & 0x800u) ? (instruction | 0xFFFFF000u)
+                                      : (instruction & 0xFFFu);
+      gqr = (instruction >> 12) & 7u;
+      one = ((instruction >> 15) & 1u) != 0;
+      store = opcode >= 60;
+      update = (opcode & 1u) != 0;
+   } else {
+      const unsigned xo = (instruction >> 1) & 0x3Fu;
+      if (opcode != 4 || (xo & ~33u) != 6u || (instruction & 1u) != 0) {
+         return false;
+      }
+      offset = cpu->gpr[(instruction >> 11) & 0x1Fu];
+      gqr = (instruction >> 7) & 7u;
+      one = ((instruction >> 10) & 1u) != 0;
+      store = (xo & 1u) != 0;
+      update = xo >= 38;
+   }
+   if (cpu->halt != WII_HALT_NONE || (cpu->msr & WII_MSR_FP) == 0) {
+      return false;
+   }
+
+   const uint32_t address = (update || ra ? cpu->gpr[ra] : 0u) + offset;
+   const uint32_t q = cpu->spr_high[gqr] >> (store ? 0 : 16);
+   const unsigned type = q & 7u;
+   const unsigned size = quant_size(type);
+   const int shift = quant_scale(q >> 8);
+   uint8_t *host = wii_mem_ram_or_cache(cpu->memory, address,
+                                        one ? size : 2u * size);
+   if (!host) {
+      return false;
+   }
+   if (store) {
+      const double scale = k_quant_scale[32 + shift];
+      wii_mem_store_be(host, size, quant_store_value(cpu->fpr[fr], type, scale));
+      if (!one) {
+         wii_mem_store_be(host + size, size,
+                          quant_store_value(cpu->ps1[fr], type, scale));
+      }
+   } else {
+      const double scale = k_quant_scale[32 - shift];
+      cpu->fpr[fr] = quant_load_value(wii_mem_load_be(host, size), type, scale);
+      cpu->ps1[fr] = one ? 1.0
+                         : quant_load_value(wii_mem_load_be(host + size, size),
+                                            type, scale);
+   }
+   if (update) {
+      cpu->gpr[ra] = address;
+   }
+   cpu->last_instruction = instruction;
+   cpu->pc += 4u;
+   return true;
 }
 
 static float

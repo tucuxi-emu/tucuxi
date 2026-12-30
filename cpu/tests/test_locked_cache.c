@@ -169,3 +169,87 @@ WII_TEST(locked_cache_dma_marks_pages_and_stops_at_the_end)
 
    fixture_free(f);
 }
+
+/* psq_l/psq_st frD,d(rA),W,I and the indexed forms of opcode 4. */
+#define PSQ(op, fr, ra, w, i, d) \
+   ((uint32_t) (op) << 26 | (fr) << 21 | (ra) << 16 | (w) << 15 | (i) << 12 | ((d) & 0xFFFu))
+#define PSQX(fr, ra, rb, w, i, xo) \
+   (4u << 26 | (fr) << 21 | (ra) << 16 | (rb) << 11 | (w) << 10 | (i) << 7 | (xo) << 1)
+
+/* Every type and scale, in RAM and in the locked cache, against values worked
+ * out with ldexp(). */
+WII_TEST(quantized_accesses_scale_every_type)
+{
+   static const unsigned types[] = { 4, 5, 6, 7 };
+   lc_fixture *f = fixture_new();
+   enable(f, true);
+   f->cpu.msr |= WII_MSR_FP;
+
+   for (unsigned bank = 0; bank < 2; bank++) {
+      const uint32_t base = bank ? LC_BASE + 0x40u : 0x80010040u;
+      for (unsigned t = 0; t < 4; t++) {
+         const unsigned type = types[t];
+         const unsigned size = (type & 1u) ? 2u : 1u;
+         for (int scale = -32; scale < 32; scale++) {
+            const uint32_t half = ((uint32_t) scale & 0x3Fu) << 8 | type;
+            const double a = 100.0;
+            const double b = type >= 6 ? -7.0 : 200.0;
+
+            f->cpu.spr_high[1] = half << 16 | half;
+            f->cpu.gpr[4] = base;
+            f->cpu.gpr[5] = 8;
+            WII_CHECK(wii_mem_write(&f->memory, base, size, (uint32_t) (int32_t) a));
+            WII_CHECK(wii_mem_write(&f->memory, base + size, size, (uint32_t) (int32_t) b));
+            f->cpu.pc = 0x80003100u;
+            WII_CHECK(wii_cpu_quantized(&f->cpu, PSQ(56u, 1u, 4u, 0u, 1u, 0u)));
+            WII_CHECK_U32(f->cpu.pc, 0x80003104u);
+            WII_CHECK(f->cpu.fpr[1] == ldexp(a, -scale));
+            WII_CHECK(f->cpu.ps1[1] == ldexp(b, -scale));
+
+            /* Back out through the indexed form with update. */
+            WII_CHECK(wii_cpu_quantized(&f->cpu, PSQX(1u, 4u, 5u, 0u, 1u, 39u)));
+            WII_CHECK_U32(f->cpu.gpr[4], base + 8u);
+            uint8_t in[4], out[4];
+            WII_CHECK(wii_mem_read_bytes(&f->memory, base, in, 2u * size));
+            WII_CHECK(wii_mem_read_bytes(&f->memory, base + 8u, out, 2u * size));
+            WII_CHECK(memcmp(in, out, 2u * size) == 0);
+
+            /* The interpreter agrees. */
+            f->cpu.fpr[2] = f->cpu.ps1[2] = 0.0;
+            run(f, PSQ(56u, 2u, 4u, 0u, 1u, 0u));
+            WII_CHECK(f->cpu.fpr[2] == f->cpu.fpr[1] && f->cpu.ps1[2] == f->cpu.ps1[1]);
+         }
+      }
+   }
+   fixture_free(f);
+}
+
+/* Anything it does not do leaves the CPU for the interpreter as it was. */
+WII_TEST(quantized_accesses_elsewhere_are_refused_untouched)
+{
+   lc_fixture *f = fixture_new();
+   const uint32_t load = PSQ(57u, 1u, 4u, 0u, 0u, 0u); /* psq_lu, two floats */
+   enable(f, true);
+   f->cpu.msr |= WII_MSR_FP;
+   f->cpu.fpr[1] = 5.0;
+
+   const uint32_t bad[] = { LC_BASE + LC_SIZE - 4u, 0x800FFFFCu, 0xCC008000u, 0xFFFFFFFCu };
+   for (size_t i = 0; i < WII_ARRAY_SIZE(bad); i++) {
+      const uint32_t pc = f->cpu.pc;
+      f->cpu.gpr[4] = bad[i];
+      WII_CHECK(!wii_cpu_quantized(&f->cpu, load));
+      WII_CHECK_U32(f->cpu.gpr[4], bad[i]);
+      WII_CHECK_U32(f->cpu.pc, pc);
+      WII_CHECK(f->cpu.fpr[1] == 5.0);
+   }
+   f->cpu.gpr[4] = LC_BASE;
+   WII_CHECK(!wii_cpu_quantized(&f->cpu, 0x7C0323ACu)); /* dcbi */
+   WII_CHECK(!wii_cpu_quantized(&f->cpu, 0x1000002Au)); /* ps_add */
+   f->cpu.msr &= ~WII_MSR_FP;
+   WII_CHECK(!wii_cpu_quantized(&f->cpu, load));
+   f->cpu.msr |= WII_MSR_FP;
+   enable(f, false);
+   WII_CHECK(!wii_cpu_quantized(&f->cpu, load));
+
+   fixture_free(f);
+}
