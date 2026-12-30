@@ -5,8 +5,8 @@
  *
  * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
  * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
- * Channel does, the titles installed in its NAND and the `.dol` files in
- * sd:/wiiu/vm, each on a tab of its own. The one chosen
+ * Channel does, with the `.dol` files in sd:/wiiu/vm after them, and on
+ * another tab the channels installed in its NAND. The one chosen
  * with the GamePad or a Wii Remote is handed to the VM host (vm_test): the
  * launcher writes a launch request (vm/launch.h) with the program's path and
  * argv (for an app, argv[0] = sd:/apps/<folder>/boot.dol and its meta.xml
@@ -287,7 +287,7 @@ add_program(int app, int title, const char *file)
    if (app >= 0) {
       const wii_homebrew_app *found = &s_apps[app];
       snprintf(entry->location, sizeof(entry->location), "sd:/apps/%s", found->folder);
-      item->tab = MENU_TAB_APPS;
+      item->tab = MENU_TAB_SD;
       item->app = true;
       item->name = found->meta.name;
       item->version = found->meta.version;
@@ -297,7 +297,7 @@ add_program(int app, int title, const char *file)
    } else if (title >= 0) {
       const wii_title *found = &s_titles[title];
       snprintf(entry->location, sizeof(entry->location), "NAND title %s", found->code);
-      item->tab = MENU_TAB_TITLES;
+      item->tab = MENU_TAB_NAND;
       item->name = found->name;
       item->version = "";
       item->author = "";
@@ -305,7 +305,7 @@ add_program(int app, int title, const char *file)
       item->description = "";
    } else {
       snprintf(entry->location, sizeof(entry->location), "sd:%s/%s", LAUNCHER_DIR, file);
-      item->tab = MENU_TAB_PROGRAMS;
+      item->tab = MENU_TAB_SD;
       item->name = entry->file;
       item->version = "";
       item->author = "";
@@ -324,17 +324,18 @@ scan_programs(void)
    s_scan++;
    s_menu.status[0] = '\0';
 
-   char card[LAUNCHER_PATH_SIZE];
-   snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
-   s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
-   for (uint32_t i = 0; i < s_app_count; i++) {
-      add_program((int) i, -1, "");
-   }
+   /* In the order of the tabs. */
    char nand[LAUNCHER_PATH_SIZE];
    snprintf(nand, sizeof(nand), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
    s_title_count = wii_title_scan(nand, s_titles, LAUNCHER_MAX_PROGRAMS);
    for (uint32_t i = 0; i < s_title_count; i++) {
       add_program(-1, (int) i, "");
+   }
+   char card[LAUNCHER_PATH_SIZE];
+   snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
+   s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
+   for (uint32_t i = 0; i < s_app_count; i++) {
+      add_program((int) i, -1, "");
    }
    uint32_t file_count = 0;
 

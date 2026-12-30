@@ -152,7 +152,7 @@ draw_strip(vm_canvas *canvas, const float *top, const float *bottom, vm_color to
 static void
 draw_tabs(vm_canvas *canvas, const menu *menu)
 {
-   static const char *const names[MENU_TABS] = { "Apps", "WiiWare", "Programs" };
+   static const char *const names[MENU_TABS] = { "NAND", "SD" };
    const float radius = menu_tab_bar.height * 0.5f;
    for (unsigned i = 0; i < MENU_TABS; i++) {
       const vm_area shape = { menu_tab_bar.x + (float) i * MENU_TAB_STEP, menu_tab_bar.y,
@@ -236,7 +236,7 @@ draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
    draw_tabs(canvas, menu);
 }
 
-/* What went wrong, over the end of the list: the last start, or the scan. */
+/* What went wrong, between the list and the hints: the last start, or the scan. */
 static void
 draw_message(vm_canvas *canvas, const menu *menu)
 {
@@ -248,9 +248,9 @@ draw_message(vm_canvas *canvas, const menu *menu)
    const float wanted = vm_text_width(canvas->font, s_small, text, SIZE_MAX);
    const float width = (wanted < most ? wanted : most) + 48.0f;
    const float cx = MENU_WIDTH * 0.5f;
-   const float middle = 598.0f;
-   const vm_area pill = { cx - width * 0.5f, middle - 24.0f, width, 48.0f };
-   vm_canvas_round_rect(canvas, &pill, 24.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
+   const float middle = 630.0f;
+   const vm_area pill = { cx - width * 0.5f, middle - 18.0f, width, 36.0f };
+   vm_canvas_round_rect(canvas, &pill, 18.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
                         vm_color_hex(0xE9A9A1u, 1.0f));
    vm_canvas_text_fit(canvas, cx, centred(middle, s_small), s_small, VM_TEXT_CENTER,
                       vm_color_hex(0x40191Bu, 1.0f), text, most);
@@ -276,7 +276,7 @@ draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scal
    const float cy = y + height * 0.5f;
    const vm_color text = vm_color_hex(0xFFFFFFu, 0.96f);
    if (!item->app) {
-      const bool title = item->tab == MENU_TAB_TITLES;
+      const bool title = item->tab == MENU_TAB_NAND;
       const vm_text_style style = { height * (title ? 0.40f : 0.44f), true };
       vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(title ? 0x4C8FA3u : 0x35606Fu, 1.0f),
                            vm_color_hex(title ? 0x2A6276u : 0x204856u, 1.0f));
@@ -419,10 +419,9 @@ draw_empty(vm_canvas *canvas, menu_tab tab)
       const char *before;
       const char *path;
    } texts[MENU_TABS] = {
-      { "No apps yet", "Copy homebrew apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol" },
-      { "No WiiWare titles yet", "Titles installed in the Wii's NAND are listed here:",
+      { "No channels yet", "Channels installed in the Wii's NAND are listed here:",
         "sd:/wiiu/vm/nand/title/00010001" },
-      { "No programs yet", "Copy single .dol programs to", "sd:/wiiu/vm" },
+      { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol" },
    };
    const vm_area panel = { 190.0f, 176.0f, 900.0f, 344.0f };
    vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(0x0A4155u, 0.78f),

@@ -239,8 +239,14 @@ static const compat_entry s_broken = { .status = COMPAT_BROKEN, .build = "0.4.0"
 static const compat_entry s_untested = { .status = COMPAT_UNTESTED };
 
 static menu_item s_items[] = {
+   { .name = "Harbor Lights", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_NAND, .summary = "Installed title (WiiWare)",
+     .location = "NAND title WXAE" },
+   { .name = "Paper Boats", .version = "", .author = "", .description = "",
+     .tab = MENU_TAB_NAND, .summary = "Installed title (WiiWare)",
+     .location = "NAND title WXBE" },
    { .name = "Bubble Harbor", .version = "1.4", .author = "Example Author",
-     .summary = "Match three bubbles before the tide comes in", .app = true,
+     .summary = "Match three bubbles before the tide comes in", .tab = MENU_TAB_SD, .app = true,
      .location = "sd:/apps/bubbleharbor", .rating = &s_runs,
      .description = "In Tucuxi: Plays well, with sound.\n\nBubble Harbor is a puzzle game for one or two players.\n\n"
                     "Aim with the D-pad or the pointer, and launch bubbles to match three of "
@@ -248,36 +254,30 @@ static menu_item s_items[] = {
                     "reaches the lighthouse.\n\nControls:\n  A - launch\n  B - swap bubble\n"
                     "  + - pause\n  HOME - back to the menu\n\nThanks to everyone who tested "
                     "the early versions." },
-   { .name = "Card Table", .version = "0.9 beta", .author = "Sample Team", .app = true,
+   { .name = "Card Table", .version = "0.9 beta", .author = "Sample Team", .tab = MENU_TAB_SD, .app = true,
      .summary = "Five patience games", .description = "", .location = "sd:/apps/cardtable",
      .rating = &s_untested },
    { .name = "Lantern", .version = "", .author = "", .summary = "", .description = "",
-     .app = true, .location = "sd:/apps/lantern", .rating = &s_broken },
+     .tab = MENU_TAB_SD, .app = true, .location = "sd:/apps/lantern", .rating = &s_broken },
    { .name = "Moonlight Racer: The Very Long Subtitle Edition With Extra Tracks and Mirrors",
      .version = "2026.12.01-nightly", .author = "The Long Named Homebrew Collective",
-     .app = true, .description = "",
+     .tab = MENU_TAB_SD, .app = true, .description = "",
      .summary = "A summary that is much too long for one line and has to be cut somewhere "
                 "sensible, before it meets the author",
      .location = "sd:/apps/moonlight", .rating = &s_boots },
-   { .name = "Pocket Synth", .version = "3.0", .author = "Example Author", .app = true,
+   { .name = "Pocket Synth", .version = "3.0", .author = "Example Author", .tab = MENU_TAB_SD, .app = true,
      .summary = "Eight voices and a step sequencer", .description = "",
      .location = "sd:/apps/pocketsynth", .rating = &s_runs },
-   { .name = "River Chess", .version = "1.1", .author = "Sample Team", .app = true,
+   { .name = "River Chess", .version = "1.1", .author = "Sample Team", .tab = MENU_TAB_SD, .app = true,
      .summary = "Play against the computer or a friend", .description = "",
      .location = "sd:/apps/riverchess" },
-   { .name = "Tile Sketch", .version = "0.3", .author = "Example Author", .app = true,
+   { .name = "Tile Sketch", .version = "0.3", .author = "Example Author", .tab = MENU_TAB_SD, .app = true,
      .summary = "Pixel art on the TV", .description = "", .location = "sd:/apps/tilesketch" },
-   { .name = "Harbor Lights", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_TITLES, .summary = "Installed title (WiiWare)",
-     .location = "NAND title WXAE" },
-   { .name = "Paper Boats", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_TITLES, .summary = "Installed title (WiiWare)",
-     .location = "NAND title WXBE" },
    { .name = "console_demo.dol", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_PROGRAMS,
+     .tab = MENU_TAB_SD,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/console_demo.dol" },
    { .name = "wpad_test.dol", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_PROGRAMS,
+     .tab = MENU_TAB_SD,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/wpad_test.dol" },
 };
 #define ITEM_COUNT (sizeof(s_items) / sizeof(s_items[0]))
@@ -322,11 +322,11 @@ main(int argc, char **argv)
       put_image(pixels, 0, 0, 128, 128, s_menu_images.logo_uv);
       s_menu_images.has_logo = true;
    }
-   make_icon(&s_items[0], 0, "BUBBLES", 0x3D7BD9u, 0x1C3F8Fu);
-   make_icon(&s_items[1], 1, "Cards", 0x3FA35Bu, 0x1B5E33u);
-   make_icon(&s_items[3], 2, "RACER", 0x5B3FA8u, 0xD0578Eu);
-   make_icon(&s_items[4], 3, "synth", 0xE88B2Eu, 0xB03A2Eu);
-   make_icon(&s_items[6], 4, "TILES", 0x444B55u, 0x20242Bu);
+   make_icon(&s_items[2], 0, "BUBBLES", 0x3D7BD9u, 0x1C3F8Fu);
+   make_icon(&s_items[3], 1, "Cards", 0x3FA35Bu, 0x1B5E33u);
+   make_icon(&s_items[5], 2, "RACER", 0x5B3FA8u, 0xD0578Eu);
+   make_icon(&s_items[6], 3, "synth", 0xE88B2Eu, 0xB03A2Eu);
+   make_icon(&s_items[8], 4, "TILES", 0x444B55u, 0x20242Bu);
 
    const char *folder = argv[3];
    menu_init(&s_menu);
@@ -334,7 +334,7 @@ main(int argc, char **argv)
    run(0, 7.0f);
    save_all(folder, "empty");
 
-   menu_set_items(&s_menu, s_items, ITEM_COUNT, NULL);
+   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[2].location);
    run(MENU_DOWN, 1.0f);
    save_all(folder, "list");
    run(MENU_DOWN, 0.5f);
@@ -343,14 +343,15 @@ main(int argc, char **argv)
    run(MENU_RIGHT, 1.0f);
    save_all(folder, "list_titles");
    run(MENU_RIGHT, 1.0f);
+   run(MENU_PAGE_DOWN, 1.0f);
    menu_failed(&s_menu, "console_demo.dol: Aroma's RPX loader is not available");
    save_all(folder, "list_end_message");
-   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[0].location);
+   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[2].location);
    s_menu.message[0] = '\0';
    run(MENU_ACCEPT, 1.0f);
    save_all(folder, "details");
    run(MENU_CANCEL, 0.5f);
-   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[3].location);
+   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[5].location);
    run(MENU_ACCEPT, 0.5f);
    run(MENU_RIGHT, 0.5f);
    save_all(folder, "details_long_names");

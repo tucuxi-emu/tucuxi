@@ -1,11 +1,12 @@
 # launcher — pick a Wii program on the SD card and run it
 
-The Tucuxi menu, on the TV and the GamePad. It has three tabs:
+The Tucuxi menu, on the TV and the GamePad. It has a tab for each
+place programs come from:
 
-- **Apps**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`),
-  with their icons and the names from their `meta.xml`;
-- **WiiWare**: the titles installed in the Wii's NAND (`sd:/wiiu/vm/nand`);
-- **Programs**: the `.dol` files in `sd:/wiiu/vm`.
+- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand`);
+- **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
+  their icons and the names from their `meta.xml`, then the `.dol` files in
+  `sd:/wiiu/vm`.
 
 It opens at the program that was started last, which it notes in
 `sd:/wiiu/vm/menu.txt`.

@@ -13,9 +13,9 @@ semantic versioning.
 - The menu lists the WiiWare titles installed in the Wii's NAND
   (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. One
   plays on a Wii U, at about a third of full speed.
-- The menu has tabs for apps, WiiWare titles and `.dol` programs. Left and right
-  change the tab, ZL and ZR move five rows, and it opens at what was started
-  last.
+- The menu has a tab for the channels in the Wii's NAND and one for the homebrew
+  on the SD card. Left and right change the tab, ZL and ZR move five rows, and
+  it opens at what was started last.
 
 ### Fixed
 

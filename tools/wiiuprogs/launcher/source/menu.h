@@ -52,9 +52,8 @@ enum
 /** @brief The tabs, from left to right. */
 typedef enum menu_tab
 {
-   MENU_TAB_APPS = 0, /**< Homebrew apps on the guest's SD card. */
-   MENU_TAB_TITLES,   /**< Titles installed in the NAND. */
-   MENU_TAB_PROGRAMS, /**< Loose .dol files. */
+   MENU_TAB_NAND = 0, /**< Channels installed in the Wii's NAND. */
+   MENU_TAB_SD,       /**< Homebrew: apps on the Wii's SD card, then .dol files. */
    MENU_TABS
 } menu_tab;
 
