@@ -26,9 +26,16 @@ The report has the disc's game ID.
 
 ## Results
 
-On a Wii U with Aroma and a retail Wii disc (2026-12-30), without part 4: the state
-is `a Wii disc` and `/dev/odd01` opens, but it has no size and every read fails with
-`MEDIA_NOT_READY` (-196672).
+**It cannot.** On a Wii U with Aroma and a retail Wii disc (2026-12-30):
+
+- The state is `a Wii disc`, and `/dev/odd01` opens.
+- It has no size (`0xFFFFFFFF` sectors), and every read fails with
+  `MEDIA_NOT_READY` (-196672), in blocks of 2 KB and of 32 KB.
+- `ODMAwakeMotor` (request 2) answers -921599. `ODMControlMotor` (request 5) with
+  "start" answers 0. Reads still fail for 20 seconds after each.
+
+So the system probably gives only the data of Wii U discs in Wii U mode. Getting
+past that would need changes to IOSU in memory, which Tucuxi does not make.
 
 ## Build and run
 
