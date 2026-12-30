@@ -185,6 +185,14 @@ wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t valu
    return false;
 }
 
+uint8_t *
+wii_mem_host(wii_memory *memory, uint32_t address, size_t size)
+{
+   uint8_t *host = NULL;
+
+   return memory && find_ram(memory, address, size, &host) ? host : NULL;
+}
+
 bool
 wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size)
 {
@@ -194,6 +202,13 @@ wii_mem_read_bytes(wii_memory *memory, uint32_t address, void *dst, size_t size)
       return false;
    }
 
+   const uint8_t *host = size ? wii_mem_host(memory, address, size) : NULL;
+   if (host) {
+      memmove(dst, host, size);
+      return true;
+   }
+
+   /* Registers, and ranges that are only partly mapped. */
    for (size_t i = 0; i < size; i++) {
       uint32_t byte;
       if (!wii_mem_read(memory, address + (uint32_t) i, 1, &byte)) {
@@ -213,6 +228,13 @@ wii_mem_write_bytes(wii_memory *memory, uint32_t address, const void *src, size_
       return false;
    }
 
+   uint8_t *host = size ? wii_mem_host(memory, address, size) : NULL;
+   if (host) {
+      memmove(host, src, size);
+      wii_mem_note_write(memory, address, (uint32_t) size);
+      return true;
+   }
+
    for (size_t i = 0; i < size; i++) {
       if (!wii_mem_write(memory, address + (uint32_t) i, 1, in[i])) {
          return false;
@@ -227,6 +249,13 @@ wii_mem_zero(wii_memory *memory, uint32_t address, size_t size)
 {
    if (!memory) {
       return false;
+   }
+
+   uint8_t *host = size ? wii_mem_host(memory, address, size) : NULL;
+   if (host) {
+      memset(host, 0, size);
+      wii_mem_note_write(memory, address, (uint32_t) size);
+      return true;
    }
 
    for (size_t i = 0; i < size; i++) {

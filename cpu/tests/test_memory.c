@@ -290,6 +290,68 @@ WII_TEST(memory_unaligned_values_are_big_endian)
    test_memory_teardown(&setup);
 }
 
+/* Whole ranges are copied at once; the ends of a bank must not be passed, and
+ * registers must still see one access per byte. */
+static unsigned s_byte_accesses;
+
+static bool
+count_bytes(void *ctx, uint32_t address, unsigned size, bool is_write, uint32_t *value)
+{
+   (void) ctx;
+   WII_CHECK_U32(size, 1u);
+   s_byte_accesses++;
+   if (!is_write) {
+      *value = address & 0xFFu;
+   }
+   return true;
+}
+
+WII_TEST(memory_bulk_copies_stop_at_the_end_of_a_bank)
+{
+   test_memory setup;
+   test_memory_setup(&setup);
+   wii_memory *memory = &setup.memory;
+   const uint32_t size = (uint32_t) memory->mem1_size;
+   const uint32_t tail = WII_MEM1_BASE + size - 4u;
+   uint8_t in[8] = { 1, 2, 3, 4, 5, 6, 7, 8 };
+   uint8_t out[8] = { 0 };
+
+   /* Through three aliases of the same bytes. */
+   WII_CHECK(wii_mem_write_bytes(memory, WII_MEM1_BASE + 0x101u, in, 8));
+   WII_CHECK(wii_mem_read_bytes(memory, 0x101u, out, 8));
+   WII_CHECK(memcmp(in, out, 8) == 0);
+   WII_CHECK(wii_mem_zero(memory, WII_MEM1_UNC_BASE + 0x102u, 6));
+   WII_CHECK(memory->mem1[0x101] == 1u && memory->mem1[0x102] == 0u &&
+             memory->mem1[0x107] == 0u && memory->mem1[0x108] == 8u);
+
+   /* Up to the last byte, then past it: what fits is still moved. */
+   WII_CHECK(wii_mem_write_bytes(memory, tail, in, 4));
+   WII_CHECK(memory->mem1[size - 1u] == 4u);
+   WII_CHECK(!wii_mem_write_bytes(memory, tail, in + 4, 8 - 3));
+   WII_CHECK(memory->mem1[size - 1u] == 8u);
+   memset(out, 0, sizeof(out));
+   WII_CHECK(!wii_mem_read_bytes(memory, tail, out, 5));
+   WII_CHECK(out[3] == 8u && out[4] == 0u);
+   WII_CHECK(!wii_mem_zero(memory, tail, 5));
+   WII_CHECK(memory->mem1[size - 1u] == 0u);
+
+   WII_CHECK(wii_mem_host(memory, tail, 4) == memory->mem1 + size - 4u);
+   WII_CHECK(wii_mem_host(memory, tail, 5) == NULL);
+   WII_CHECK(wii_mem_host(memory, WII_MMIO_HOLLYWOOD, 4) == NULL);
+   WII_CHECK(wii_mem_host(memory, WII_LOCKED_CACHE_BASE, 4) == NULL);
+   WII_CHECK(wii_mem_host(memory, 0xFFFFFFFCu, 8) == NULL);
+
+   memory->mmio = count_bytes;
+   s_byte_accesses = 0;
+   WII_CHECK(wii_mem_read_bytes(memory, WII_MMIO_HOLLYWOOD + 4u, out, 4));
+   WII_CHECK(out[0] == 4u && out[3] == 7u);
+   WII_CHECK(wii_mem_write_bytes(memory, WII_MMIO_HOLLYWOOD + 4u, in, 4));
+   WII_CHECK_U32(s_byte_accesses, 8u);
+   memory->mmio = NULL;
+
+   test_memory_teardown(&setup);
+}
+
 WII_TEST(memory_knows_which_pages_were_written)
 {
    test_memory setup;

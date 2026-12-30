@@ -8,7 +8,9 @@
  * libogc's cache.c program them this way. */
 #include "test.h"
 
+#include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "wii/cpu.h"
 
@@ -138,6 +140,32 @@ WII_TEST(locked_cache_dma_loads_and_stores_lines)
    dma(f, 0x80030000u, LC_BASE + 0x2000u, 0, false);
    WII_CHECK(wii_mem_read(&f->memory, 0x80030FFCu, 4, &value));
    WII_CHECK_U32(value, 0xC0FFEEu);
+
+   fixture_free(f);
+}
+
+/* A DMA marks the pages it writes, so GX sees new texels, and one that runs
+ * off the end of memory moves the lines that fit. */
+WII_TEST(locked_cache_dma_marks_pages_and_stops_at_the_end)
+{
+   lc_fixture *f = fixture_new();
+   uint32_t value = 0;
+   enable(f, true);
+   for (uint32_t i = 0; i < 0x80u; i += 4) {
+      WII_CHECK(wii_mem_write(&f->memory, LC_BASE + i, 4, 0xD0000000u + i));
+   }
+
+   uint32_t epoch = wii_mem_next_epoch(&f->memory);
+   dma(f, 0x80010FE0u, LC_BASE, 2, false);
+   WII_CHECK(wii_mem_written_since(&f->memory, 0x80010FE0u, 32u, epoch));
+   WII_CHECK(wii_mem_written_since(&f->memory, 0x80011000u, 32u, epoch));
+   WII_CHECK(!wii_mem_written_since(&f->memory, 0x80012000u, 32u, epoch));
+
+   dma(f, 0x800FFFC0u, LC_BASE, 4, false);
+   WII_CHECK(wii_mem_read(&f->memory, 0x800FFFFCu, 4, &value));
+   WII_CHECK_U32(value, 0xD000003Cu);
+   run(f, MFSPR_R5_DMAL);
+   WII_CHECK_U32(f->cpu.gpr[5] & DMA_T, 0u);
 
    fixture_free(f);
 }

@@ -63,6 +63,9 @@ semantic versioning.
 - The Wii settings no longer allow EuRGB60, which only a PAL console has. A
   WiiWare title changed to it and the Wii's own video library stopped it before
   its first picture. A settings file already on the SD card is corrected.
+- Locked-cache DMA and every other bulk copy move whole ranges instead of one
+  checked byte at a time: 512 bytes took 2.4 us on a Mac and take 0.02 us. A
+  WiiWare title spent 25% of its time there.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

@@ -925,14 +925,24 @@ locked_cache_dma(wii_cpu *cpu)
       unsigned lines = ((dma_u & 0x1Fu) << 2) | ((*dma_l >> 2) & 3u);
       const uint32_t memory_address = dma_u & ~31u;
       const uint32_t cache_address = *dma_l & ~31u;
+      const uint32_t from = (*dma_l & DMA_L_LD) ? memory_address : cache_address;
+      const uint32_t to = (*dma_l & DMA_L_LD) ? cache_address : memory_address;
       uint8_t line[32];
 
       if (lines == 0) {
          lines = 128;
       }
+      /* Nearly every DMA lies in one piece of memory at each end. */
+      const uint8_t *source = wii_mem_host(cpu->memory, from, lines * 32u);
+      uint8_t *target = wii_mem_host(cpu->memory, to, lines * 32u);
+      if (source && target) {
+         for (unsigned i = 0; i < lines; i++) {
+            memmove(target + i * 32u, source + i * 32u, 32u);
+         }
+         wii_mem_note_write(cpu->memory, to, lines * 32u);
+         lines = 0;
+      }
       for (unsigned i = 0; i < lines; i++) {
-         const uint32_t from = (*dma_l & DMA_L_LD) ? memory_address : cache_address;
-         const uint32_t to = (*dma_l & DMA_L_LD) ? cache_address : memory_address;
          if (!wii_mem_read_bytes(cpu->memory, from + i * 32u, line, sizeof(line)) ||
              !wii_mem_write_bytes(cpu->memory, to + i * 32u, line, sizeof(line))) {
             break;

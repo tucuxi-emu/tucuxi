@@ -289,6 +289,17 @@ bool
 wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t value);
 
 /**
+ * @brief Host address of a guest range that is all in one bank of RAM or in
+ *        the enabled locked cache, through any alias.
+ *
+ * A caller that writes there must call wii_mem_note_write() itself.
+ *
+ * @return NULL for MMIO, unmapped addresses and ranges that leave the bank.
+ */
+uint8_t *
+wii_mem_host(wii_memory *memory, uint32_t address, size_t size);
+
+/**
  * @brief Copy a byte range out of guest memory.
  *
  * @param memory  Guest address space.
