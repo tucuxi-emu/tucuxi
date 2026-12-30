@@ -220,7 +220,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 
 | Variable | Effect |
 |---|---|
-| `WII_BREAK=<addr>[,<hit>]` | Stop at the hit-th execution of addr; dump SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR and FPSCR. |
+| `WII_BREAK=<addr>[,<hit>]` | Stop at the hit-th execution of addr; dump SRR0/SRR1/DAR/DSISR, GPRs, FPRs, CR, FPSCR and the callers. |
 | `WII_WATCH_GPR=<n>` | Print every instruction that changes GPR n. |
 | `WII_TRACE=<n>` | Keep the last n PCs and print them at the halt. |
 | `WII_TRACE_IGNORE=<lo>,<hi>` | Leave an address range (e.g. an idle loop) out of the trace. |
@@ -233,6 +233,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_GX_THREAD=1\|lockstep` | Decode GX on a second thread; `lockstep` waits for it at every tick and must match a plain run. |
 | `WII_TICK_CHECK=1` | With `WII_RECOMP_SIM=1`, run the device ticks the gate skips anyway and report any that changes device state. |
 | `WII_IDLE_SKIP=1` | Skip the time the guest spends in its idle loop (libogc's `b .`, or the SDK's loop polling a word in RAM, `wii_cpu_idle_poll_loop()`) to the next retrace, as the Wii U build does; the `idle:` line reports skips and ticks. Off by default so instruction counts stay comparable. |
+| `WII_IPC_TRACE=1` | Print each request to IOS as it is answered: command, device, first words, result. `=2` also prints the guest's calls that led to it. |
 | `WII_SC_HALT=0` | Deliver every `sc` to the guest as a system call. By default only an exit `sc` ends the run: r0 = `WII_SC_EXIT_MARKER` (`0x54554358`, as the fixtures end) or no guest handler at 0xC00; any other `sc` is delivered, since libogc and the SDK use it for the hardware sync. `WII_SC_HALT=1` halts at any `sc`, as before 0.2.1. |
 | `WII_GAME_ID=<ID4>` | Game ID written to low memory with the rest of the boot information (default `TEST`). |
 | `WII_TITLE_ID=<16 hex>` | Title the guest runs as for ES (`GetTitleId`, `OpenContent`); default: the title whose NAND `content/` directory holds the program, else the System Menu. |
@@ -243,7 +244,8 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_SD_ROOT=<dir>` | Folder the guest's SD card holds (ADR 0012); the guest's changes are written back at the end of the run (`sd: synced ...`). Unset: an empty card that is thrown away. |
 | `WII_SD_RULES=<file>` | Apply a `permissions.yaml` (ADR 0019) to that card for the program `WII_ARGV` names (`sd:/apps/<folder>/...`), and print each change and rejection at the end. |
 | `WII_NAND_ROOT=<dir\|file.bin>` | Folder (ADR 0005) or file (ADR 0020) that holds the guest's NAND; `nand_tool` converts. Unset: a temporary folder, deleted after the run; `off`: no NAND. A title in it runs as `run_guest nand:/title/...` (`nand_tool info` lists them). |
-| `WII_DISC_IMAGE=<file>` | Raw ISO/GCM image served through `/dev/di`; encrypted partitions read as stored. |
+| `WII_DISC_IMAGE=<file>` | ISO or WBFS image in the drive (`/dev/di`). Given as the program instead, the game on it starts. |
+| `WII_OTP=<file>` | The user's own OTP dump, for the key of encrypted discs. |
 | `WII_GX_PACKET=<file>` | Write the last completed GX frame as a packet for `gx2_replay`. |
 | `WII_GX_DUMP=1` | Print the GX pipe bytes still waiting to be decoded at the halt, in hex. |
 | `WII_GX_TRACE=<file>` | Write the GX bytes the decoder could not account for. |

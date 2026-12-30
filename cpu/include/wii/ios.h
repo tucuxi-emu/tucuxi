@@ -18,7 +18,7 @@
  * The X1 write decodes and acknowledges a request. Most requests complete
  * immediately; device reads that wait for data (the Bluetooth dongle's event
  * and ACL endpoints) are deferred and complete later. Completed requests join
- * a reply queue, and ::wii_ios_tick publishes the oldest one at the next CPU
+ * a reply queue, and ::wii_ios_tick publishes the one due first at the next CPU
  * safe point once the guest has consumed the previous reply and, with a
  * timebase attached (::wii_ios_attach_timebase), ::WII_IOS_REPLY_LATENCY
  * after the request completed.
@@ -124,6 +124,12 @@ typedef struct wii_ios_usb_endpoint
    unsigned count;
 } wii_ios_usb_endpoint;
 
+/**
+ * @brief A request that was answered: its eight words (command, result,
+ *        descriptor, then what the command has) and the result.
+ */
+typedef void (*wii_ios_request_fn)(void *ctx, const uint32_t words[8], int32_t result);
+
 /** @brief ES content descriptors open at once (ES_OpenContent). */
 #define WII_IOS_ES_CONTENTS 16u
 
@@ -160,6 +166,9 @@ typedef struct wii_ios
    uint32_t armctrl;
    /** Next file descriptor to hand out. */
    int next_fd;
+   /** Told about each answered request, or NULL (wii_ios_set_request_fn()). */
+   wii_ios_request_fn request_fn;
+   void *request_ctx;
    /** Number of requests handled. */
    uint32_t request_count;
    /** Last opened path, for diagnostics. */
@@ -226,15 +235,21 @@ typedef struct wii_ios
    /** The title the guest runs as: ES_GetTitleId reports it and
     *  ES_OpenContent reads its installed contents. */
    uint64_t title_id;
+   /** The ticket of a title started from a disc; the NAND has none for it. */
+   uint8_t disc_ticket[WII_DISC_TICKET_SIZE];
+   bool have_disc_ticket;
    /** ES content descriptors, by number. */
    wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
-   /** Physical request addresses whose replies are waiting to be published. */
+   /** Physical request addresses whose replies are waiting to be published, in
+    *  the order they are due in. */
    uint32_t replies[WII_IOS_REPLY_QUEUE];
    /** Timebase at which each queued reply may be published. */
    uint64_t reply_due[WII_IOS_REPLY_QUEUE];
    /** The CPU's timebase; not owned, may be NULL (replies are then at once). */
    const uint64_t *tb;
-   /** Index of the oldest queued reply. */
+   /** Ticks the request being handled takes beyond ::WII_IOS_REPLY_LATENCY. */
+   uint64_t request_ticks;
+   /** Index of the queued reply that is due first. */
    unsigned reply_head;
    /** Number of queued replies. */
    unsigned reply_count;
@@ -289,6 +304,10 @@ typedef struct wii_ios
 bool
 wii_ios_init(wii_ios *ios, wii_memory *memory);
 
+/** @brief Have @p fn told about each request, for a log; NULL to stop. */
+void
+wii_ios_set_request_fn(wii_ios *ios, wii_ios_request_fn fn, void *ctx);
+
 /**
  * @brief Set the title the guest runs as.
  *
@@ -299,6 +318,25 @@ wii_ios_init(wii_ios *ios, wii_memory *memory);
  */
 void
 wii_ios_set_title(wii_ios *ios, uint64_t title_id);
+
+/**
+ * @brief Run as the title of the disc's open partition.
+ *
+ * As IOS does when a partition is opened, this also gives the title its
+ * folders on the NAND, where it keeps its saves, and its TMD.
+ *
+ * @return false without a partition, or if the NAND cannot be written.
+ */
+bool
+wii_ios_set_disc_title(wii_ios *ios);
+
+/**
+ * @brief The IOS that the disc's open partition asks for.
+ *
+ * @p revision is as for wii_ios_title_ios(). @return false without a partition.
+ */
+bool
+wii_ios_disc_ios(wii_ios *ios, uint32_t *number, uint16_t *revision);
 
 /**
  * @brief The IOS the running title is launched under.
@@ -461,7 +499,7 @@ wii_ios_attach_nand(wii_ios *ios, wii_nand *nand);
  *
  * Called at a safe point (CPU tick). Completes device reads whose data has
  * arrived, then, if the guest has acknowledged the previous reply, publishes
- * the oldest queued one: writes ARMMSG, sets the reply bits and raises the
+ * the queued one due first: writes ARMMSG, sets the reply bits and raises the
  * IPC IRQ if one is attached.
  */
 void

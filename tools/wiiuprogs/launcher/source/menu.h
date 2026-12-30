@@ -59,6 +59,7 @@ typedef enum menu_tab
 {
    MENU_TAB_NAND = 0, /**< Channels installed in the Wii's NAND. */
    MENU_TAB_SD,       /**< Homebrew: apps on the Wii's SD card, then .dol files. */
+   MENU_TAB_DISCS,    /**< Images of discs. */
    MENU_TABS,
    /** The WADs that can be installed: a page that the NAND tab opens, in the
     *  place of its list. */

@@ -113,6 +113,13 @@ write_request_result(wii_ios *ios, uint32_t request, uint32_t result)
 {
    uint32_t command = 0;
    wii_mem_read(ios->memory, request, 4, &command);
+   if (ios->request_fn) {
+      uint32_t words[8] = { 0 };
+      for (unsigned i = 0; i < 8u; i++) {
+         wii_mem_read(ios->memory, request + i * 4u, 4, &words[i]);
+      }
+      ios->request_fn(ios->request_ctx, words, (int32_t) result);
+   }
    wii_mem_write(ios->memory, request + 4u, 4, result);
    wii_mem_write(ios->memory, request + 8u, 4, command);
    wii_mem_write(ios->memory, request, 4, IPC_CMD_REPLY);
@@ -177,18 +184,36 @@ write_deferred_result(wii_ios *ios, uint32_t request_physical, uint32_t result)
    }
 }
 
-/* Queue a completed request for publication by wii_ios_tick. */
+/* Queue a completed request for publication by wii_ios_tick, `extra` ticks
+ * later than most. The queue is in the order the replies are due in: one that
+ * takes long does not hold up those after it. */
 static void
-queue_reply(wii_ios *ios, uint32_t request_physical)
+queue_reply_after(wii_ios *ios, uint32_t request_physical, uint64_t extra)
 {
    if (ios->reply_count == WII_IOS_REPLY_QUEUE) {
       ios->reply_overflow++;
       return;
    }
-   const unsigned slot = (ios->reply_head + ios->reply_count) % WII_IOS_REPLY_QUEUE;
+   const uint64_t due = ios->tb ? *ios->tb + WII_IOS_REPLY_LATENCY + extra : 0u;
+   unsigned place = ios->reply_count++;
+   for (; place > 0; place--) {
+      const unsigned before = (ios->reply_head + place - 1u) % WII_IOS_REPLY_QUEUE;
+      if (ios->reply_due[before] <= due) {
+         break;
+      }
+      const unsigned after = (before + 1u) % WII_IOS_REPLY_QUEUE;
+      ios->replies[after] = ios->replies[before];
+      ios->reply_due[after] = ios->reply_due[before];
+   }
+   const unsigned slot = (ios->reply_head + place) % WII_IOS_REPLY_QUEUE;
    ios->replies[slot] = request_physical;
-   ios->reply_due[slot] = ios->tb ? *ios->tb + WII_IOS_REPLY_LATENCY : 0u;
-   ios->reply_count++;
+   ios->reply_due[slot] = due;
+}
+
+static void
+queue_reply(wii_ios *ios, uint32_t request_physical)
+{
+   queue_reply_after(ios, request_physical, 0);
 }
 
 /* Move queued controller packets into waiting reads, oldest first. */
@@ -858,6 +883,28 @@ di_write_word(wii_ios *ios, uint32_t output, uint32_t output_length, uint32_t va
                                                       : WII_DI_SECURITY_ERROR;
 }
 
+/* Read in parts: a game loads many megabytes with one command. */
+#define DI_PART 0x10000u
+
+/* Copy from the open partition, or from the image as it is, to an ioctl
+ * output buffer. */
+static bool
+di_copy(wii_ios *ios, bool partition, uint64_t offset, uint32_t length, uint32_t guest)
+{
+   uint8_t *buffer = length != 0 ? malloc(length < DI_PART ? length : DI_PART) : NULL;
+   bool ok = buffer != NULL || length == 0;
+   for (uint32_t done = 0; ok && done < length;) {
+      const uint32_t now = length - done < DI_PART ? length - done : DI_PART;
+      ok = (partition ? wii_disc_partition_read(&ios->di->partition, offset + done, buffer, now)
+                      : wii_di_read(ios->di, offset + done, buffer, now)) &&
+           wii_mem_write_bytes(ios->memory, guest + done, buffer, now);
+      done += now;
+   }
+   free(buffer);
+   ios->request_ticks = WII_DI_READ_START + (uint64_t) length * WII_VI_TB_HZ / WII_DI_READ_RATE;
+   return ok;
+}
+
 /* Copy an image region into an ioctl output buffer. A short output buffer is
  * a timed-out DMA transfer, as on hardware; a short image read is too. */
 static uint32_t
@@ -866,29 +913,74 @@ di_transfer(wii_ios *ios, wii_di *di, uint32_t position, uint32_t length,
 {
    const uint64_t offset = (uint64_t) position * 4u;
    const uint32_t guest = physical_to_guest(output);
-   uint8_t *buffer = NULL;
-   uint32_t result = WII_DI_SUCCESS;
 
    if (output_length < length) {
       return WII_DI_READ_TIMED_OUT;
    }
-   if (length != 0) {
-      if (!guest || !wii_mem_is_mapped(ios->memory, guest, length)) {
-         return WII_DI_BAD_ARGUMENT;
-      }
-      buffer = malloc(length);
-      if (!buffer) {
-         return WII_DI_READ_TIMED_OUT;
+   if (length != 0 && (!guest || !wii_mem_is_mapped(ios->memory, guest, length))) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   if (!di_copy(ios, false, offset, length, guest)) {
+      return WII_DI_READ_TIMED_OUT;
+   }
+   di->last_length = length;
+   return WII_DI_SUCCESS;
+}
+
+/* The drive refuses, and RequestError says why. */
+static uint32_t
+di_error(wii_ios *ios, uint32_t error)
+{
+   ios->di->last_error = error;
+   return WII_DI_DRIVE_ERROR;
+}
+
+/* Read decrypted data from the open partition. */
+static uint32_t
+di_read(wii_ios *ios, uint32_t position, uint32_t length, uint32_t output,
+        uint32_t output_length)
+{
+   const uint64_t offset = (uint64_t) position * 4u;
+   const uint32_t guest = physical_to_guest(output);
+   wii_di *di = ios->di;
+
+   if (!di->open || output_length < length) {
+      return WII_DI_SECURITY_ERROR;
+   }
+   if (length != 0 && (!guest || !wii_mem_is_mapped(ios->memory, guest, length))) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   di->last_length = position; /* IOS's own mistake */
+   if (offset > di->partition.size || length > di->partition.size - offset) {
+      return di_error(ios, WII_DI_ERROR_RANGE);
+   }
+   return di_copy(ios, true, offset, length, guest) ? WII_DI_SUCCESS
+                                                    : di_error(ios, WII_DI_ERROR_READ);
+}
+
+/* Read what is not encrypted. Besides the system area, newer versions of IOS
+ * let a game read just past the end of a disc with one layer and of one with
+ * two, where a drive gives an error and a copy's may not. */
+static uint32_t
+di_unencrypted_read(wii_ios *ios, uint32_t position, uint32_t length, uint32_t output,
+                    uint32_t output_length)
+{
+   static const uint32_t past[] = { 0x460A0000u, 0x7ED40000u };
+   const uint64_t offset = (uint64_t) position * 4u;
+
+   for (unsigned i = 0; i < sizeof(past) / sizeof(past[0]); i++) {
+      if (position >= past[i] && position - past[i] <= 8u &&
+          length / 4u <= 8u - (position - past[i])) {
+         return offset + length > ios->di->disc.size
+                   ? di_error(ios, WII_DI_ERROR_RANGE)
+                   : di_transfer(ios, ios->di, position, length, output, output_length);
       }
    }
-   if (!wii_di_read(di, offset, buffer, length) ||
-       !wii_mem_write_bytes(ios->memory, guest, buffer, length)) {
-      result = WII_DI_READ_TIMED_OUT;
-   } else {
-      di->last_length = length;
+   if (offset > WII_DI_SYSTEM_AREA_SIZE ||
+       (uint64_t) length > WII_DI_SYSTEM_AREA_SIZE - offset) {
+      return WII_DI_SECURITY_ERROR;
    }
-   free(buffer);
-   return result;
+   return di_transfer(ios, ios->di, position, length, output, output_length);
 }
 
 /* Inquiry: the drive's revision level (u16), device code (u16) and release
@@ -949,32 +1041,106 @@ di_ioctl(wii_ios *ios, uint32_t ioctl, uint32_t input, uint32_t input_length,
       return WII_DI_SUCCESS;
    }
    case WII_DI_READ:
-      return di_transfer(ios, ios->di, position, parameter, output, output_length);
+      return wii_di_partitioned(ios->di)
+                ? di_read(ios, position, parameter, output, output_length)
+                : di_transfer(ios, ios->di, position, parameter, output, output_length);
    case WII_DI_GET_LENGTH:
       return di_write_word(ios, output, output_length, ios->di->last_length);
    case WII_DI_GET_COVER_STATUS:
       /* 2: the cover is closed and a disc is inserted. */
       return di_write_word(ios, output, output_length, 2u);
+   case WII_DI_WAIT_COVER_CLOSE:
+      return WII_DI_COVER_CLOSED;
+   case WII_DI_GET_COVER_REGISTER:   /* closed, and nothing pending */
+   case WII_DI_GET_IMMEDIATE:
+   case WII_DI_GET_STATUS_REGISTER:
+   case WII_DI_GET_CONTROL_REGISTER: /* no command under way */
+   case WII_DI_REQUEST_DISC_STATUS:
+   case WII_DI_REQUEST_RETRY_NUMBER:
+   case WII_DI_STOP_MOTOR:
+   case WII_DI_AUDIO_BUFFER_CONFIG:
+      return output_length != 0 ? di_write_word(ios, output, output_length, 0u) : WII_DI_SUCCESS;
+   case WII_DI_MASK_COVER:
+   case WII_DI_CLEAR_COVER:
+   case WII_DI_UNMASK_STATUS:
+   case WII_DI_UNMASK_COVER:
+   case WII_DI_OFFSET:
+   case WII_DI_STOP_LASER:
+   case WII_DI_SET_MAXIMUM_ROTATION:
+      return WII_DI_SUCCESS;
+   case WII_DI_NOTIFY_RESET:
    case WII_DI_RESET:
    case WII_DI_CLOSE_PARTITION:
+      wii_di_close_partition(ios->di);
       return WII_DI_SUCCESS;
-   case WII_DI_UNENCRYPTED_READ: {
-      const uint64_t offset = (uint64_t) position * 4u;
-
-      /* Only the unencrypted system area is addressable without a partition. */
-      if (offset > WII_DI_SYSTEM_AREA_SIZE ||
-          (uint64_t) parameter > WII_DI_SYSTEM_AREA_SIZE - offset) {
-         return WII_DI_SECURITY_ERROR;
-      }
-      return di_transfer(ios, ios->di, position, parameter, output, output_length);
-   }
+   case WII_DI_UNENCRYPTED_READ:
+      return di_unencrypted_read(ios, position, parameter, output, output_length);
    case WII_DI_SEEK:
       return WII_DI_SUCCESS;
-   case WII_DI_REQUEST_ERROR:
-      return di_write_word(ios, output, output_length, 0u);
+   case WII_DI_READ_PHYSICAL:
+   case WII_DI_READ_COPYRIGHT:
+   case WII_DI_READ_DISC_KEY:
+   case WII_DI_REPORT_KEY:
+   case WII_DI_READ_DVD:
+   case WII_DI_READ_DVD_CONFIG:
+      /* For DVD-Video; a Wii disc has none of it. */
+      return di_error(ios, WII_DI_ERROR_COMMAND);
+   case WII_DI_REQUEST_ERROR: {
+      const uint32_t error = ios->di->last_error;
+      ios->di->last_error = 0;
+      return di_write_word(ios, output, output_length, error);
+   }
    default:
       return WII_DI_SECURITY_ERROR;
    }
+}
+
+/* An ioctlv vector's guest address and length; 0 for one that is not there. */
+static uint32_t
+di_vector(wii_ios *ios, uint32_t vectors, unsigned index, uint32_t *length)
+{
+   uint32_t address = 0;
+   *length = 0;
+   if (!wii_mem_read(ios->memory, vectors + index * 8u, 4, &address) ||
+       !wii_mem_read(ios->memory, vectors + index * 8u + 4u, 4, length) || *length == 0) {
+      return 0;
+   }
+   return physical_to_guest(address);
+}
+
+/* OpenPartition: in, a command block, a ticket and certificates (which IOS
+ * reads from the disc when they are not given; here always); out, the TMD
+ * and what ES says of its signature. */
+static uint32_t
+di_ioctlv(wii_ios *ios, uint32_t ioctl, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t command_size, tmd_room, error_size;
+   uint32_t offset = 0;
+
+   if (ioctl != WII_DI_OPEN_PARTITION || count_in != 3u || count_io != 2u) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   const uint32_t command = di_vector(ios, vectors, 0, &command_size);
+   const uint32_t tmd = di_vector(ios, vectors, 3, &tmd_room);
+   const uint32_t error = di_vector(ios, vectors, 4, &error_size);
+   if (!command || command_size < 8u || !wii_mem_read(ios->memory, command + 4u, 4, &offset) ||
+       !tmd || !error || error_size < 4u) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   const wii_disc_result result = wii_di_open_partition(ios->di, (uint64_t) offset * 4u);
+   if (result != WII_DISC_OK) {
+      return result == WII_DISC_NO_KEY || result == WII_DISC_WRONG_KEY
+                ? WII_DI_VERIFY_ERROR
+                : di_error(ios, WII_DI_ERROR_READ);
+   }
+   const wii_disc_partition *partition = &ios->di->partition;
+   const uint32_t size = partition->tmd_size < tmd_room ? partition->tmd_size : tmd_room;
+   if (!wii_mem_write_bytes(ios->memory, tmd, partition->tmd, size) ||
+       !wii_mem_write(ios->memory, error, 4, 0u)) {
+      return WII_DI_BAD_ARGUMENT;
+   }
+   wii_ios_set_disc_title(ios);
+   return WII_DI_SUCCESS;
 }
 
 /* ---- /dev/net ---------------------------------------------------------- *
@@ -2174,6 +2340,12 @@ handle_bt_ioctlv(wii_ios *ios, uint32_t request, uint32_t ioctl,
 #define ES_IOCTLV_OPENCONTENT  0x09u /* "i:"   index -> cfd */
 #define ES_IOCTLV_READCONTENT  0x0Au /* "i:d"  cfd, buffer -> bytes */
 #define ES_IOCTLV_CLOSECONTENT 0x0Bu /* "i:"   cfd */
+#define ES_IOCTLV_GETVIEWCOUNT 0x12u /* "q:i"  title, count */
+#define ES_IOCTLV_GETVIEWS     0x13u /* "qi:d" title, count, views */
+#define ES_IOCTLV_GETCONSUMPTION 0x16u /* "q:di" ticket, records, count */
+#define ES_IOCTLV_DIGETTMDSIZE 0x39u /* ":i"   size */
+#define ES_IOCTLV_DIGETTMD     0x3Au /* "i:d"  size, TMD */
+#define ES_IOCTLV_DIGETVIEW    0x1Bu /* "d:d"  ticket or nothing, view */
 #define ES_IOCTLV_GETDATADIR   0x1Du /* "q:d"  title, path[30] */
 #define ES_IOCTLV_SEEKCONTENT  0x23u /* "iii:" cfd, offset, whence -> position */
 
@@ -2432,6 +2604,193 @@ es_get_data_dir(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vec
    return wii_mem_write_bytes(ios->memory, out, path, sizeof(path)) ? 0 : ES_EINVAL;
 }
 
+/* ---- Ticket views ------------------------------------------------------- *
+ * What a program may know of a ticket: its version, as 32 bits, and the part
+ * from the ticket ID on (WiiBrew "Ticket"). */
+
+#define TICKET_VERSION 0x1BCu
+#define TICKET_ID      0x1D0u
+#define VIEW_SIZE      0xD8u
+#define VIEW_TITLE     0x10u
+/* More tickets than a title has. */
+#define MAX_VIEWS      16u
+
+static void
+make_ticket_view(const uint8_t *ticket, uint8_t *view)
+{
+   memset(view, 0, 4);
+   view[0] = ticket[TICKET_VERSION];
+   memcpy(view + 4, ticket + TICKET_ID, VIEW_SIZE - 4u);
+}
+
+/* The views of the tickets for @p title; @p views may be NULL to count. */
+static uint32_t
+es_ticket_views(wii_ios *ios, uint64_t title, uint8_t (*views)[VIEW_SIZE], uint32_t room)
+{
+   if (ios->have_disc_ticket && title == ios->title_id) {
+      if (views && room > 0) {
+         make_ticket_view(ios->disc_ticket, views[0]);
+      }
+      return 1;
+   }
+   char path[WII_NAND_PATH_MAX];
+   uint8_t ticket[WII_DISC_TICKET_SIZE];
+   uint32_t count = 0;
+   int file = -1;
+   snprintf(path, sizeof(path), "/ticket/%08x/%08x.tik", (unsigned) (title >> 32),
+            (unsigned) (uint32_t) title);
+   if (ios->nand && wii_nand_open(ios->nand, path, WII_NAND_MODE_READ, &file) == WII_FS_OK) {
+      while (count < MAX_VIEWS && nand_read_exact(ios->nand, file, ticket, sizeof(ticket))) {
+         if (views && count < room) {
+            make_ticket_view(ticket, views[count]);
+         }
+         count++;
+      }
+      wii_nand_close(ios->nand, file);
+   }
+   /* Every IOS counts as installed (default_ios_revision()). */
+   if (count == 0 && title >> 32 == 1u && (uint32_t) title > 2u && (uint32_t) title < 256u) {
+      if (views && room > 0) {
+         memset(views[0], 0, VIEW_SIZE);
+         views[0][VIEW_TITLE + 3u] = 1u;
+         views[0][VIEW_TITLE + 7u] = (uint8_t) title;
+      }
+      count = 1;
+   }
+   return count;
+}
+
+static bool
+es_input_title(wii_ios *ios, uint32_t vectors, uint64_t *title)
+{
+   uint32_t in = 0;
+   uint32_t length = 0;
+   uint32_t high = 0;
+   uint32_t low = 0;
+   if (!read_mapped_vector(ios->memory, vectors, 0, &in, &length) || length != 8 ||
+       !wii_mem_read(ios->memory, in, 4, &high) || !wii_mem_read(ios->memory, in + 4u, 4, &low)) {
+      return false;
+   }
+   *title = (uint64_t) high << 32 | low;
+   return true;
+}
+
+static int32_t
+es_get_view_count(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint64_t title = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 1 || !es_input_title(ios, vectors, &title) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write(ios->memory, out, 4, es_ticket_views(ios, title, NULL, 0)) ? 0
+                                                                                  : ES_EINVAL;
+}
+
+static int32_t
+es_get_views(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint8_t views[MAX_VIEWS][VIEW_SIZE];
+   uint64_t title = 0;
+   uint32_t wanted = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 2 || count_io != 1 || !es_input_title(ios, vectors, &title) ||
+       !es_input_u32(ios, vectors, 1, &wanted) || wanted == 0 || wanted > MAX_VIEWS ||
+       !read_mapped_vector(ios->memory, vectors, 2, &out, &length) ||
+       length != wanted * VIEW_SIZE || es_ticket_views(ios, title, views, wanted) < wanted) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write_bytes(ios->memory, out, views, length) ? 0 : ES_EINVAL;
+}
+
+/* The view of a ticket that is given, or else of the running title's. */
+static int32_t
+es_di_get_view(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint8_t view[1][VIEW_SIZE];
+   uint8_t ticket[WII_DISC_TICKET_SIZE];
+   uint32_t in = 0;
+   uint32_t in_length = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 1 || !read_vector(ios->memory, vectors, &in, &in_length) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != VIEW_SIZE) {
+      return ES_EINVAL;
+   }
+   if (in_length == 0) {
+      if (es_ticket_views(ios, ios->title_id, view, 1) == 0) {
+         return ES_EINVAL;
+      }
+   } else {
+      const uint32_t guest = physical_to_guest(in);
+      if (in_length != sizeof(ticket) || !guest ||
+          !wii_mem_read_bytes(ios->memory, guest, ticket, sizeof(ticket))) {
+         return ES_EINVAL;
+      }
+      make_ticket_view(ticket, view[0]);
+   }
+   return wii_mem_write_bytes(ios->memory, out, view, VIEW_SIZE) ? 0 : ES_EINVAL;
+}
+
+/* What was used of a ticket with a time limit: none has one here. */
+static int32_t
+es_get_consumption(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 2 ||
+       !read_mapped_vector(ios->memory, vectors, 2, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write(ios->memory, out, 4, 0u) ? 0 : ES_EINVAL;
+}
+
+/* The running title's TMD, which its folder has. free() it. */
+static uint8_t *
+es_running_tmd(wii_ios *ios, size_t *size)
+{
+   char path[WII_NAND_PATH_MAX];
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content/title.tmd",
+            (unsigned) (ios->title_id >> 32), (unsigned) (uint32_t) ios->title_id);
+   return ios->nand ? wii_nand_load(ios->nand, path, size) : NULL;
+}
+
+static int32_t
+es_di_get_tmd_size(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t out = 0;
+   uint32_t length = 0;
+   size_t size = 0;
+   if (count_in != 0 || count_io != 1 ||
+       !read_mapped_vector(ios->memory, vectors, 0, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   uint8_t *tmd = es_running_tmd(ios, &size);
+   const bool ok = tmd && wii_mem_write(ios->memory, out, 4, (uint32_t) size);
+   free(tmd);
+   return ok ? 0 : ES_EINVAL;
+}
+
+static int32_t
+es_di_get_tmd(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t wanted = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   size_t size = 0;
+   if (count_in != 1 || count_io != 1 || !es_input_u32(ios, vectors, 0, &wanted) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != wanted) {
+      return ES_EINVAL;
+   }
+   uint8_t *tmd = es_running_tmd(ios, &size);
+   const bool ok = tmd && size == wanted && wii_mem_write_bytes(ios->memory, out, tmd, size);
+   free(tmd);
+   return ok ? 0 : ES_EINVAL;
+}
+
 /* The ES ioctlvs above, or false for one they do not cover. */
 static bool
 es_ioctlv(wii_ios *ios, uint32_t fd, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
@@ -2449,6 +2808,24 @@ es_ioctlv(wii_ios *ios, uint32_t fd, uint32_t ioctl, uint32_t count_in, uint32_t
       return true;
    case ES_IOCTLV_CLOSECONTENT:
       *result = es_close_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETVIEWCOUNT:
+      *result = es_get_view_count(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETVIEWS:
+      *result = es_get_views(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETCONSUMPTION:
+      *result = es_get_consumption(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETTMDSIZE:
+      *result = es_di_get_tmd_size(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETTMD:
+      *result = es_di_get_tmd(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETVIEW:
+      *result = es_di_get_view(ios, count_in, count_io, vectors);
       return true;
    case ES_IOCTLV_GETDATADIR:
       *result = es_get_data_dir(ios, count_in, count_io, vectors);
@@ -2496,10 +2873,9 @@ handle_ioctlv(wii_ios *ios, uint32_t request)
    }
 
    if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
-      /* OpenPartition (0x8B) and the other ioctlvs need ES tickets; without
-       * a disc there is nothing to open. */
       write_request_result(ios, request,
-                           ios->di ? WII_DI_SECURITY_ERROR : IPC_RESULT_INVALID);
+                           ios->di ? di_ioctlv(ios, ioctl, count_in, count_io, vectors)
+                                   : IPC_RESULT_INVALID);
       return true;
    }
 
@@ -2589,6 +2965,7 @@ handle_request(wii_ios *ios)
 
    ios->request_count++;
    bool complete = true;
+   ios->request_ticks = 0;
 
    switch (command) {
    case IPC_CMD_OPEN: {
@@ -2753,7 +3130,7 @@ handle_request(wii_ios *ios)
    }
 
    if (complete) {
-      queue_reply(ios, ios->ppcmsg);
+      queue_reply_after(ios, ios->ppcmsg, ios->request_ticks);
    } else {
       /* IOS acknowledges every request on receipt (Y2). For an immediate
        * reply that acknowledgement follows the reply handshake; a deferred
@@ -2989,11 +3366,88 @@ wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision)
 }
 
 void
+wii_ios_set_request_fn(wii_ios *ios, wii_ios_request_fn fn, void *ctx)
+{
+   if (ios) {
+      ios->request_fn = fn;
+      ios->request_ctx = ctx;
+   }
+}
+
+void
 wii_ios_set_title(wii_ios *ios, uint64_t title_id)
 {
    if (ios) {
       ios->title_id = title_id;
+      ios->have_disc_ticket = false;
    }
+}
+
+/* The folders of @p path, all of it a folder. */
+static bool
+make_nand_folders(wii_nand *nand, const char *path)
+{
+   char part[WII_NAND_PATH_MAX];
+   for (size_t i = 1;; i++) {
+      if (path[i] != '/' && path[i] != '\0') {
+         continue;
+      }
+      snprintf(part, sizeof(part), "%.*s", (int) i, path);
+      const int32_t result = wii_nand_create_dir(nand, part, NULL);
+      if (result != WII_FS_OK && result != WII_FS_EEXIST) {
+         return false;
+      }
+      if (path[i] == '\0') {
+         return true;
+      }
+   }
+}
+
+bool
+wii_ios_set_disc_title(wii_ios *ios)
+{
+   if (!ios || !ios->di || !ios->di->open) {
+      return false;
+   }
+   const wii_disc_partition *partition = &ios->di->partition;
+   ios->title_id = partition->title;
+   memcpy(ios->disc_ticket, partition->ticket, sizeof(ios->disc_ticket));
+   ios->have_disc_ticket = true;
+   if (!ios->nand) {
+      return true;
+   }
+   char path[WII_NAND_PATH_MAX];
+   const unsigned high = (unsigned) (partition->title >> 32);
+   const unsigned low = (unsigned) (uint32_t) partition->title;
+   snprintf(path, sizeof(path), "/title/%08x/%08x/data", high, low);
+   bool ok = make_nand_folders(ios->nand, path);
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content", high, low);
+   ok = ok && make_nand_folders(ios->nand, path);
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content/title.tmd", high, low);
+   const int32_t created = ok ? wii_nand_create_file(ios->nand, path, NULL) : WII_FS_EUNKNOWN;
+   if (created != WII_FS_OK) {
+      return created == WII_FS_EEXIST;
+   }
+   int file = -1;
+   ok = wii_nand_open(ios->nand, path, WII_NAND_MODE_WRITE, &file) == WII_FS_OK;
+   ok = ok && wii_nand_write(ios->nand, file, partition->tmd, partition->tmd_size) ==
+                 (int32_t) partition->tmd_size;
+   return file >= 0 && wii_nand_close(ios->nand, file) == WII_FS_OK && ok;
+}
+
+bool
+wii_ios_disc_ios(wii_ios *ios, uint32_t *number, uint16_t *revision)
+{
+   uint8_t header[TMD_CONTENTS];
+
+   if (!ios || !number || !revision || !ios->di || !ios->di->open) {
+      return false;
+   }
+   *number = ios->di->partition.ios;
+   *revision = read_tmd_header(ios, 0x0000000100000000ull | *number, header, sizeof(header))
+      ? load_be16(header + TMD_TITLE_VERSION)
+      : default_ios_revision(*number);
+   return true;
 }
 
 void

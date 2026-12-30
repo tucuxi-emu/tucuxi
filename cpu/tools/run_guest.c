@@ -19,12 +19,14 @@
 #include "wii/bt_remote.h"
 #include "wii/cpu.h"
 #include "wii/di.h"
+#include "wii/disc_boot.h"
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
 #include "wii/net.h"
 #include "wii/nand.h"
 #include "wii/title.h"
+#include "wii/wad.h"
 
 #ifdef WII_HAVE_GXTOGX2
 #include "wii/gpu.h"
@@ -660,6 +662,117 @@ audio_dump_close(audio_dump *dump)
    }
 }
 
+/* The callers of what runs now: each frame has the one before it at +0 and
+ * its caller's return address at +4 of that. */
+static void
+print_callers(const wii_cpu *cpu)
+{
+   uint32_t frame = cpu->gpr[1];
+   printf("callers: %08X", (unsigned) cpu->lr);
+   for (unsigned i = 0; i < 16u; i++) {
+      uint32_t next = 0;
+      uint32_t lr = 0;
+      if (!wii_mem_read(cpu->memory, frame, 4, &next) || next <= frame ||
+          !wii_mem_read(cpu->memory, next + 4u, 4, &lr)) {
+         break;
+      }
+      printf(" %08X", (unsigned) lr);
+      frame = next;
+   }
+   printf("\n");
+}
+
+/* WII_IPC_TRACE=1: a line for each request to IOS, with its first words;
+ * 2: and the guest's calls that led to it. */
+static const wii_cpu *s_trace_cpu;
+
+static void
+print_request(void *ctx, const uint32_t words[8], int32_t result)
+{
+   static const char *const commands[] = { "?",    "open",  "close",  "read",
+                                           "write", "seek", "ioctl", "ioctlv" };
+   static char names[64][24]; /* by descriptor */
+   wii_memory *memory = ctx;
+   const uint32_t fd = words[2];
+   if (s_trace_cpu) {
+      print_callers(s_trace_cpu);
+   }
+   if (words[0] == 1u) {
+      char path[64] = "";
+      for (unsigned i = 0; i < sizeof(path) - 1u; i++) {
+         uint32_t letter = 0;
+         if (!wii_mem_read(memory, (words[3] | 0x80000000u) + i, 1, &letter) || letter == 0) {
+            break;
+         }
+         path[i] = (char) letter;
+      }
+      if (result >= 0 && result < 64) {
+         snprintf(names[result], sizeof(names[0]), "%.23s", path);
+      }
+      printf("ipc: open %s = %d\n", path, (int) result);
+      return;
+   }
+   const uint32_t at = words[0] == 7u ? words[6] : words[4];
+   uint32_t in[4] = { 0 };
+   uint32_t first = 0;
+   (void) wii_mem_read(memory, at | 0x80000000u, 4, &first);
+   for (unsigned i = 0; words[0] >= 6u && i < 4u; i++) {
+      const uint32_t from = words[0] == 7u ? first : at;
+      (void) (from != 0 && wii_mem_read(memory, (from | 0x80000000u) + i * 4u, 4, &in[i]));
+   }
+   printf("ipc: %s %s(%u) %x %x %x %x [%x %x %x %x] = %d\n",
+          commands[words[0] < 8u ? words[0] : 0u], fd < 64u ? names[fd] : "", (unsigned) fd,
+          (unsigned) words[3], (unsigned) words[4], (unsigned) words[5], (unsigned) words[6],
+          (unsigned) in[0], (unsigned) in[1], (unsigned) in[2], (unsigned) in[3], (int) result);
+}
+
+/* Put the keys of the OTP dump that WII_OTP names in the drive. */
+static void
+load_disc_keys(wii_di *di)
+{
+   const char *path = getenv("WII_OTP");
+   uint8_t otp[WII_OTP_SIZE];
+   FILE *file = path ? fopen(path, "rb") : NULL;
+   if (file && fread(otp, 1, sizeof(otp), file) == sizeof(otp)) {
+      wii_disc_keys keys;
+      wii_disc_keys_from_otp(&keys, otp);
+      wii_di_set_keys(di, &keys);
+      wii_wipe(&keys, sizeof(keys));
+   } else if (path) {
+      fprintf(stderr, "disc: %s is no OTP dump\n", path);
+   }
+   if (file) {
+      fclose(file);
+   }
+   wii_wipe(otp, sizeof(otp));
+}
+
+/* Load the game on the disc in the drive. */
+static bool
+start_disc(wii_ios *ios, wii_di *di, wii_memory *memory, uint32_t *entry)
+{
+   wii_disc_result result = wii_di_open_partition(di, di->info.game);
+   if (result == WII_DISC_OK) {
+      result = wii_disc_boot(memory, &di->disc, &di->info, &di->partition, entry);
+   }
+   if (result != WII_DISC_OK) {
+      fprintf(stderr, "disc: %s\n", wii_disc_result_text(result));
+      return false;
+   }
+   if (!wii_ios_set_disc_title(ios)) {
+      fprintf(stderr, "disc: the NAND has no room for the title's folders\n");
+   }
+   uint32_t number = 0;
+   uint16_t revision = 0;
+   if (wii_ios_disc_ios(ios, &number, &revision)) {
+      (void) wii_boot_set_ios(memory, number, revision);
+   }
+   printf("disc: %s \"%s\", title %08X-%08X, ios %u revision %u, entry 0x%08X\n", di->info.id,
+          di->info.name, (unsigned) (di->partition.title >> 32), (unsigned) di->partition.title,
+          (unsigned) number, (unsigned) revision, (unsigned) *entry);
+   return true;
+}
+
 static void
 print_sd_change(void *ctx, wii_sd_change change, const char *path)
 {
@@ -675,7 +788,7 @@ main(int argc, char **argv)
 
    if (argc < 2 || argc > 4) {
       fprintf(stderr,
-              "usage: %s <guest.dol|guest.elf> [max_steps] [dump_address]\n",
+              "usage: %s <guest.dol|guest.elf|disc.iso|disc.wbfs> [max_steps] [dump_address]\n",
               argv[0]);
       return 2;
    }
@@ -686,8 +799,10 @@ main(int argc, char **argv)
    }
 
    size_t file_size = 0;
-   uint8_t *file_data = read_program(argv[1], &file_size);
-   if (!file_data) {
+   /* A disc image starts the game on it; WII_OTP names the keys. */
+   const bool from_disc = wii_disc_is_image_name(argv[1]);
+   uint8_t *file_data = from_disc ? NULL : read_program(argv[1], &file_size);
+   if (!file_data && !from_disc) {
       return 2;
    }
 
@@ -727,6 +842,9 @@ main(int argc, char **argv)
    wii_dsp_init(&dsp);
    wii_dsp_attach_memory(&dsp, &memory);
    wii_ios_init(&ios, &memory);
+   if (getenv("WII_IPC_TRACE")) {
+      wii_ios_set_request_fn(&ios, print_request, &memory);
+   }
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
    wii_si si;
@@ -787,11 +905,11 @@ main(int argc, char **argv)
    } else {
       fprintf(stderr, "sd: cannot build a card from %s\n", sd_root ? sd_root : "nothing");
    }
-   /* The guest disc image. WII_DISC_IMAGE names a raw ISO/GCM dump; unset
+   /* The disc in the drive. WII_DISC_IMAGE names an ISO or WBFS; unset
     * leaves /dev/di openable with no image attached. */
    wii_di di;
    memset(&di, 0, sizeof(di));
-   const char *disc_path = getenv("WII_DISC_IMAGE");
+   const char *disc_path = from_disc ? argv[1] : getenv("WII_DISC_IMAGE");
    if (disc_path && disc_path[0] != '\0') {
       if (!wii_di_init(&di, disc_path)) {
          fprintf(stderr, "disc: cannot open %s\n", disc_path);
@@ -799,9 +917,10 @@ main(int argc, char **argv)
          free(mem1);
          return 2;
       }
+      load_disc_keys(&di);
       wii_ios_attach_di(&ios, &di);
       printf("disc: %s (%llu bytes)\n", disc_path,
-             (unsigned long long) di.size);
+             (unsigned long long) di.disc.size);
    } else {
       printf("disc: none\n");
    }
@@ -926,21 +1045,28 @@ main(int argc, char **argv)
 #endif
 
    wii_image_info info;
+   memset(&info, 0, sizeof(info));
    char error[128] = { 0 };
-   const bool is_elf = file_size >= 4 && memcmp(file_data, "\x7f" "ELF", 4) == 0;
-   const bool loaded = is_elf
+   const bool is_elf = file_data && file_size >= 4 && memcmp(file_data, "\x7f" "ELF", 4) == 0;
+   const bool loaded = from_disc
+      ? start_disc(&ios, &di, &memory, &info.entry)
+      : is_elf
       ? wii_load_elf(&memory, file_data, file_size, &info, error, sizeof(error))
       : wii_load_dol(&memory, file_data, file_size, &info, error, sizeof(error));
 
    if (!loaded) {
-      fprintf(stderr, "load failed: %s\n", error);
+      if (!from_disc) {
+         fprintf(stderr, "load failed: %s\n", error);
+      }
       free(file_data);
       free(mem1);
       return 1;
    }
 
-   printf("loaded %s: entry 0x%08X text 0x%08X..0x%08X\n",
-          is_elf ? "ELF" : "DOL", info.entry, info.text_min, info.text_max);
+   if (!from_disc) {
+      printf("loaded %s: entry 0x%08X text 0x%08X..0x%08X\n",
+             is_elf ? "ELF" : "DOL", info.entry, info.text_min, info.text_max);
+   }
 
    /* WII_ARGV passes a command line, arguments separated by spaces, the way
     * the Homebrew Channel does: argv[0] is usually sd:/apps/<name>/boot.dol. */
@@ -963,6 +1089,8 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   const char *ipc_trace = getenv("WII_IPC_TRACE");
+   s_trace_cpu = ipc_trace && ipc_trace[0] == '2' ? &cpu : NULL;
    wii_bt_set_timebase(&bt, &cpu.tb);
    wii_cpu_set_guest_mode(&cpu, true);
    /* By default only an exit sc ends the run (r0 = WII_SC_EXIT_MARKER, or no
@@ -1128,6 +1256,7 @@ main(int argc, char **argv)
             printf("f%-2u=%-13g%s", i, cpu.fpr[i], (i % 8 == 7) ? "\n" : " ");
          }
          printf("cr=%08X fpscr=%08X\n", cpu.cr, cpu.fpscr);
+         print_callers(&cpu);
          break;
       }
       if (trace_size != 0 && !(cpu.pc >= ignore_lo && cpu.pc <= ignore_hi)) {
@@ -1270,7 +1399,8 @@ main(int argc, char **argv)
    printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
 #ifdef WII_HAVE_GXTOGX2
    printf("gx pipe writes=%u pending=%u bytes lost=%u bytes\n",
-          gpu.capture.write_count, gpu.capture.length, gpu.capture.lost_bytes);
+          gpu.capture.write_count, gpu.capture.length, wii_gpu_lost_bytes(&gpu));
+   printf("gx fifo recorded=%u read_back=%u bytes\n", gpu.fifo.recorded, gpu.fifo.read_back);
    if (getenv("WII_GX_DUMP")) {
       /* Bytes still undecoded at the halt; the rest went through the tick. */
       for (unsigned i = 0; i < gpu.capture.length; i++) {

@@ -132,7 +132,9 @@ natively, except what ADR 0009 lists.
 - [ ] Check on a Wii U that sideways tilt feels right.
 - [ ] Settings for one program, so that one can do without the Nunchuk.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
-      and of real remotes.
+      and of real remotes. Skyward Sword does not go on without one.
+- [ ] The virtual remote's memory: keep what a program writes there, and give the
+      calibration its checksum.
 - [ ] Classic Controller.
 - [ ] More than one Wii Remote: all four channels are read, but only slot 0 has a
       virtual remote the guest can see.
@@ -150,12 +152,20 @@ natively, except what ADR 0009 lists.
 - [ ] Run `isfs_probe` on a Wii U against the SD-card NAND (issue #17).
 - [ ] `/dev/fs`: owner and permission checks, and attributes that persist
       across runs.
-- [ ] `/dev/di`: partition opening, AES and ticket decryption, and WBFS
-      containers (issue #22, [disc images](disc-images.md)). Raw images, disc
-      ID, reads and drive state work, with host tests.
-- [ ] Apploader and disc boot information (issue #23).
-- [ ] ES: title lists, TMD and ticket views (issue #25). The title ID and
-      device ID, the data directory and an installed title's contents work.
+- [ ] Disc images (issues #22 and #23, [disc images](disc-images.md)): ISO and
+      WBFS, partitions, `/dev/di` and the apploader work in `run_guest`. Skyward
+      Sword draws and plays sound there, and asks for a Wii MotionPlus. Another
+      game reaches its title and file menu.
+- [ ] `ES_LaunchTitle`: load another IOS, and start another program of the same
+      disc, as games do for the Wii MotionPlus video. It fails now.
+- [x] Discs on the Wii U (2026-12-30): a game started from the menu's tab saves and
+      plays into its first game with correct pictures, at 50 to 79% of full speed.
+      Reading and decrypting 16 MB took 2 of 382 seconds.
+- [ ] Speed of disc titles: polling the DSP's mailbox (`CC005002`, 16% of the time),
+      and scenes held at 30 frames a second, where the guest waits for a free frame
+      (`publish_wait_ms`). Two pictures failed to decode in one session: find out why.
+- [ ] ES: title lists and TMD views (issue #25). The title ID and device ID, the
+      data directory, ticket views and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
 - [ ] USB storage.
@@ -193,8 +203,7 @@ natively, except what ADR 0009 lists.
 ## Open: platform and tooling
 
 - [ ] Launcher: subfolders, ELF and REL files outside app folders, recent
-      programs, per-program settings, disc images, and pointing with a Wii
-      Remote.
+      programs, and pointing with a Wii Remote.
 - [ ] Leave CPU time for system threads: FTP stalls while `vm_test` runs.
 - [ ] In-app debug server ([design](cpu-side.md#85-debug-interface-planned)).
 - [ ] Aroma and MCP bridge.

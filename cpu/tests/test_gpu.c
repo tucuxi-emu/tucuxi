@@ -462,6 +462,125 @@ WII_TEST(gpu_follows_display_lists_and_indexed_matrices_in_guest_memory)
    fixture_free(f);
 }
 
+static uint32_t
+fifo_read(gpu_fixture *f, uint32_t address)
+{
+   uint32_t value = 0xDEADu;
+   WII_CHECK(wii_gpu_mmio(&f->gpu, address, 4, false, &value));
+   return value;
+}
+
+static void
+fifo_write(gpu_fixture *f, uint32_t address, uint32_t value)
+{
+   WII_CHECK(wii_gpu_mmio(&f->gpu, address, 4, true, &value));
+}
+
+/* A CP register pair: low half first. */
+static void
+cp_write(gpu_fixture *f, uint32_t offset, uint32_t value)
+{
+   pe_write(f, 0xCC000000u + offset, value & 0xFFFFu);
+   pe_write(f, 0xCC000002u + offset, value >> 16);
+}
+
+/* Give the pipe the buffer at physical address @p base. */
+static void
+pi_fifo(gpu_fixture *f, uint32_t base, uint32_t size)
+{
+   fifo_write(f, 0xCC00300Cu, base);
+   fifo_write(f, 0xCC003010u, base + size - 4u);
+   fifo_write(f, 0xCC003014u, base);
+}
+
+WII_TEST(gpu_records_a_display_list_while_the_pipe_is_unlinked)
+{
+   for (unsigned direct = 0; direct < 2; direct++) {
+      gpu_fixture *f = fixture_new();
+      if (direct) {
+         wii_gpu_attach_pipe(&f->gpu);
+      }
+      /* The main FIFO, linked: its bytes are drawn. */
+      pi_fifo(f, 0x40000, 0x10000);
+      pe_write(f, 0xCC000002u, 0x11u);
+      pipe_setup(f);
+
+      pe_write(f, 0xCC000002u, 0x01u);
+      pi_fifo(f, 0x2000, 0x1000);
+      for (unsigned i = 0; i < 40; i++) {
+         /* 5 bytes each: a register load of the viewport's kind. */
+         if (direct) {
+            WII_CHECK(wii_mem_write(&f->memory, PIPE, 1, 0x61));
+            WII_CHECK(wii_mem_write(&f->memory, PIPE, 4, 0x59000000u + i));
+         } else {
+            pipe_bp(f, 0x59000000u + i);
+         }
+      }
+      /* 200 bytes: 6 bursts of 32 are out, 8 bytes wait in the pipe. */
+      WII_CHECK_U32(fifo_read(f, 0xCC003014u), 0x20C0u);
+      for (unsigned i = 0; i < 8; i++) {
+         pipe_u32(f, 0);
+      }
+      WII_CHECK_U32(fifo_read(f, 0xCC003014u), 0x20E0u);
+      const uint32_t before = f->gpu.counts.bp;
+      WII_CHECK(wii_gpu_service(&f->gpu) == GX_FIFO_OK);
+      WII_CHECK_U32(f->gpu.counts.bp, before); /* recorded, not executed */
+      WII_CHECK(f->mem1[0x2000] == 0x61 && f->mem1[0x2001] == 0x59);
+      WII_CHECK(f->mem1[0x2000 + 195] == 0x61 && f->mem1[0x2000 + 199] == 39);
+      WII_CHECK(f->mem1[0x20E0] == 0);
+
+      /* Linked again: the list is called like any other. */
+      pi_fifo(f, 0x40000, 0x10000);
+      pe_write(f, 0xCC000002u, 0x11u);
+      pipe_u8(f, 0x40);
+      pipe_u32(f, 0x2000);
+      pipe_u32(f, 0xE0);
+      WII_CHECK(wii_gpu_service(&f->gpu) == GX_FIFO_OK);
+      WII_CHECK_U32(f->gpu.counts.bp, before + 40u);
+      WII_CHECK_U32(f->gpu.builder.bp.regs[0x59], 39u);
+      WII_CHECK_U32(wii_gpu_lost_bytes(&f->gpu), 0);
+      WII_CHECK_U32(f->gpu.counts.unknown, 0);
+      fixture_free(f);
+   }
+}
+
+WII_TEST(gpu_reads_a_fifo_recorded_before_it_was_given)
+{
+   gpu_fixture *f = fixture_new();
+
+   /* A buffer of four bursts whose write pointer starts at the third. */
+   pi_fifo(f, 0x3000, 0x80);
+   fifo_write(f, 0xCC003014u, 0x3040u);
+   WII_CHECK_U32(fifo_read(f, 0xCC003014u), 0x3040u);
+   for (unsigned i = 0; i < 16; i++) {
+      pipe_bp(f, 0x59000000u + i);
+   }
+   for (unsigned i = 0; i < 4; i++) {
+      pipe_u32(f, 0);
+   }
+   /* 96 bytes: past the end and into the first burst, which it reports. */
+   WII_CHECK_U32(fifo_read(f, 0xCC003014u), 0x20003020u);
+   WII_CHECK(wii_gpu_service(&f->gpu) == GX_FIFO_OK);
+   WII_CHECK_U32(f->gpu.counts.bp, 0);
+
+   cp_write(f, 0x20, 0x3000);
+   cp_write(f, 0x24, 0x307C);
+   cp_write(f, 0x30, 96);
+   cp_write(f, 0x34, 0x3020);
+   cp_write(f, 0x38, 0x3040);
+   pe_write(f, 0xCC000002u, 0x01u);
+   WII_CHECK(wii_gpu_service(&f->gpu) == GX_FIFO_OK);
+   WII_CHECK_U32(f->gpu.counts.bp, 16);
+   WII_CHECK_U32(f->gpu.builder.bp.regs[0x59], 15u);
+   /* It has read everything, once. */
+   WII_CHECK_U32(pe_read(f, 0xCC000030u), 0);
+   WII_CHECK_U32(pe_read(f, 0xCC000038u), 0x3020u);
+   pe_write(f, 0xCC000002u, 0x11u);
+   WII_CHECK(wii_gpu_service(&f->gpu) == GX_FIFO_OK);
+   WII_CHECK_U32(f->gpu.counts.bp, 16);
+   fixture_free(f);
+}
+
 WII_TEST(gpu_resolves_indexed_attributes_from_guest_arrays)
 {
    gpu_fixture *f = fixture_new();

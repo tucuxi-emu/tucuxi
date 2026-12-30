@@ -29,6 +29,12 @@
 #define ES_GETDATADIR   0x1Du /* "q:d"  title, path[30] */
 #define ES_GETTITLEID   0x20u /* ":d"   title */
 #define ES_SEEKCONTENT  0x23u /* "iii:" cfd, offset, whence */
+#define ES_GETVIEWCNT   0x12u /* "q:i"  title, count */
+#define ES_GETVIEWS     0x13u /* "qi:d" title, count, views */
+#define ES_GETCONSUMPTION 0x16u /* "q:di" ticket, records, count */
+#define ES_DIGETVIEW    0x1Bu /* "d:d"  ticket or nothing, view */
+#define ES_DIGETTMDSIZE 0x39u /* ":i"   size */
+#define ES_DIGETTMD     0x3Au /* "i:d"  size, TMD */
 
 #define ES_EINVAL (-1017)
 
@@ -247,6 +253,187 @@ WII_TEST(ios_es_title_id_and_data_dir_follow_the_running_title)
                           PHYS(VECTORS)) == 0);
    check_bytes(&f, BUFFER_B, "/title/00010001/54455354/data", 30);
 
+   fixture_free(&f);
+}
+
+/* WiiBrew "Ticket": 0x2A4 bytes with the version at 0x1BC, the ticket ID at
+ * 0x1D0 and the title at 0x1DC. A view is 0xD8 bytes: the version as 32 bits,
+ * then the ticket from its ID on, so the title is at 0x10. */
+static void
+make_ticket(uint8_t ticket[0x2A4], uint64_t title, uint8_t id)
+{
+   for (unsigned i = 0; i < 0x2A4u; i++) {
+      ticket[i] = (uint8_t) (i * 7u);
+   }
+   ticket[0x1BC] = 0;
+   ticket[0x1D7] = id;
+   be32(ticket + 0x1DC, (uint32_t) (title >> 32));
+   be32(ticket + 0x1E0, (uint32_t) title);
+}
+
+static void
+check_view(es_fixture *f, uint32_t at, const uint8_t ticket[0x2A4])
+{
+   uint8_t view[0xD8];
+   WII_CHECK(wii_mem_read_bytes(&f->memory, at, view, sizeof(view)));
+   WII_CHECK(view[0] == ticket[0x1BC] && view[1] == 0 && view[2] == 0 && view[3] == 0);
+   WII_CHECK(memcmp(view + 4, ticket + 0x1D0, sizeof(view) - 4u) == 0);
+}
+
+static int32_t
+view_count(es_fixture *f, uint32_t fd, uint64_t title, uint32_t *count)
+{
+   WII_CHECK(wii_mem_write(&f->memory, BUFFER_A, 4, (uint32_t) (title >> 32)));
+   WII_CHECK(wii_mem_write(&f->memory, BUFFER_A + 4u, 4, (uint32_t) title));
+   put_vector(f, 0, BUFFER_A, 8);
+   put_vector(f, 1, BUFFER_B, 4);
+   const int32_t result = send_request(f, CMD_IOCTLV, fd, ES_GETVIEWCNT, 1, 1, PHYS(VECTORS));
+   WII_CHECK(wii_mem_read(&f->memory, BUFFER_B, 4, count));
+   return result;
+}
+
+static int32_t
+get_views(es_fixture *f, uint32_t fd, uint64_t title, uint32_t count)
+{
+   WII_CHECK(wii_mem_write(&f->memory, BUFFER_A, 4, (uint32_t) (title >> 32)));
+   WII_CHECK(wii_mem_write(&f->memory, BUFFER_A + 4u, 4, (uint32_t) title));
+   WII_CHECK(wii_mem_write(&f->memory, BUFFER_A + 0x20u, 4, count));
+   put_vector(f, 0, BUFFER_A, 8);
+   put_vector(f, 1, BUFFER_A + 0x20u, 4);
+   put_vector(f, 2, BUFFER_B, count * 0xD8u);
+   return send_request(f, CMD_IOCTLV, fd, ES_GETVIEWS, 2, 1, PHYS(VECTORS));
+}
+
+WII_TEST(ios_es_gives_ticket_views)
+{
+   es_fixture f;
+   uint8_t tickets[2 * 0x2A4];
+   uint32_t count = 99;
+   fixture_init(&f);
+   const uint32_t fd = (uint32_t) open_es(&f);
+   make_ticket(tickets, TITLE, 1);
+   make_ticket(tickets + 0x2A4, TITLE, 2);
+   put_host_file(&f, "/ticket/00010001/54455354.tik", tickets, sizeof(tickets));
+
+   WII_CHECK(view_count(&f, fd, TITLE, &count) == 0);
+   WII_CHECK_U32(count, 2u);
+   WII_CHECK(get_views(&f, fd, TITLE, 2) == 0);
+   check_view(&f, BUFFER_B, tickets);
+   check_view(&f, BUFFER_B + 0xD8u, tickets + 0x2A4);
+   WII_CHECK(get_views(&f, fd, TITLE, 3) == ES_EINVAL); /* only two */
+   WII_CHECK(get_views(&f, fd, TITLE, 0) == ES_EINVAL);
+
+   /* No ticket: none for a title, but every IOS counts as installed. */
+   WII_CHECK(view_count(&f, fd, TITLE + 1u, &count) == 0);
+   WII_CHECK_U32(count, 0u);
+   WII_CHECK(view_count(&f, fd, 0x0000000100000038ull, &count) == 0);
+   WII_CHECK_U32(count, 1u);
+   WII_CHECK(get_views(&f, fd, 0x0000000100000038ull, 1) == 0);
+   WII_CHECK(wii_mem_read(&f.memory, BUFFER_B + 0x14u, 4, &count));
+   WII_CHECK_U32(count, 0x38u);
+   fixture_free(&f);
+}
+
+WII_TEST(ios_es_views_the_ticket_of_a_disc)
+{
+   es_fixture f;
+   uint8_t given[0x2A4];
+   uint32_t count = 0;
+   fixture_init(&f);
+   const uint32_t fd = (uint32_t) open_es(&f);
+   put_vector(&f, 1, BUFFER_B, 0xD8);
+
+   /* Nothing given: the running title's, which has none yet. */
+   wii_ios_set_title(&f.ios, TITLE);
+   put_vector(&f, 0, BUFFER_A, 0);
+   WII_CHECK(send_request(&f, CMD_IOCTLV, fd, ES_DIGETVIEW, 1, 1, PHYS(VECTORS)) == ES_EINVAL);
+   make_ticket(f.ios.disc_ticket, TITLE, 9);
+   f.ios.have_disc_ticket = true;
+   WII_CHECK(send_request(&f, CMD_IOCTLV, fd, ES_DIGETVIEW, 1, 1, PHYS(VECTORS)) == 0);
+   check_view(&f, BUFFER_B, f.ios.disc_ticket);
+
+   /* A ticket given, as read from a disc. */
+   make_ticket(given, TITLE + 5u, 3);
+   WII_CHECK(wii_mem_write_bytes(&f.memory, BUFFER_A, given, sizeof(given)));
+   put_vector(&f, 0, BUFFER_A, sizeof(given));
+   WII_CHECK(send_request(&f, CMD_IOCTLV, fd, ES_DIGETVIEW, 1, 1, PHYS(VECTORS)) == 0);
+   check_view(&f, BUFFER_B, given);
+   put_vector(&f, 0, BUFFER_A, 0x100);
+   WII_CHECK(send_request(&f, CMD_IOCTLV, fd, ES_DIGETVIEW, 1, 1, PHYS(VECTORS)) == ES_EINVAL);
+
+   WII_CHECK(view_count(&f, fd, TITLE, &count) == 0);
+   WII_CHECK_U32(count, 1u);
+   /* Another title does not have the disc's ticket. */
+   wii_ios_set_title(&f.ios, TITLE);
+   WII_CHECK(view_count(&f, fd, TITLE, &count) == 0);
+   WII_CHECK_U32(count, 0u);
+   fixture_free(&f);
+}
+
+WII_TEST(ios_es_gives_the_running_titles_tmd_and_no_consumption)
+{
+   es_fixture f;
+   uint32_t value = 0;
+   uint8_t tmd[0x1E4 + 2 * 0x24];
+   fixture_init(&f);
+   install_title(&f);
+   const uint32_t fd = (uint32_t) open_es(&f);
+   wii_ios_set_title(&f.ios, TITLE);
+
+   WII_CHECK(es_call(&f, fd, ES_DIGETTMDSIZE, 0, NULL, BUFFER_B, 4) == 0);
+   WII_CHECK(wii_mem_read(&f.memory, BUFFER_B, 4, &value));
+   WII_CHECK_U32(value, sizeof(tmd));
+   WII_CHECK(es_call(&f, fd, ES_DIGETTMD, 1, &value, BUFFER_B, value) == 0);
+   WII_CHECK(wii_mem_read_bytes(&f.memory, BUFFER_B, tmd, sizeof(tmd)));
+   WII_CHECK(tmd[0x18B] == 55u && tmd[0x193] == 0x54u && tmd[0x1DF] == 2u);
+   const uint32_t short_size = 0x100;
+   WII_CHECK(es_call(&f, fd, ES_DIGETTMD, 1, &short_size, BUFFER_B, short_size) == ES_EINVAL);
+   wii_ios_set_title(&f.ios, TITLE + 1u);
+   WII_CHECK(es_call(&f, fd, ES_DIGETTMDSIZE, 0, NULL, BUFFER_B, 4) == ES_EINVAL);
+
+   /* No ticket here has a time limit. */
+   put_vector(&f, 0, BUFFER_A, 8);
+   put_vector(&f, 1, BUFFER_B, 0);
+   put_vector(&f, 2, BUFFER_C, 4);
+   WII_CHECK(wii_mem_write(&f.memory, BUFFER_C, 4, 77u));
+   WII_CHECK(send_request(&f, CMD_IOCTLV, fd, ES_GETCONSUMPTION, 1, 2, PHYS(VECTORS)) == 0);
+   WII_CHECK(wii_mem_read(&f.memory, BUFFER_C, 4, &value));
+   WII_CHECK_U32(value, 0u);
+   fixture_free(&f);
+}
+
+typedef struct request_log
+{
+   uint32_t command;
+   uint32_t descriptor;
+   int32_t result;
+   unsigned count;
+} request_log;
+
+static void
+log_request(void *ctx, const uint32_t words[8], int32_t result)
+{
+   request_log *log = ctx;
+   log->command = words[0];
+   log->descriptor = words[2];
+   log->result = result;
+   log->count++;
+}
+
+WII_TEST(ios_tells_about_each_request)
+{
+   es_fixture f;
+   request_log log = { 0 };
+   fixture_init(&f);
+   wii_ios_set_request_fn(&f.ios, log_request, &log);
+   const int32_t fd = open_es(&f);
+   WII_CHECK(log.count == 1 && log.command == CMD_OPEN && log.result == fd);
+   WII_CHECK(es_call(&f, (uint32_t) fd, ES_GETDATADIR, 0, NULL, 0, 0) == ES_EINVAL);
+   WII_CHECK(log.count == 2 && log.command == CMD_IOCTLV && log.result == ES_EINVAL);
+   WII_CHECK_U32(log.descriptor, (uint32_t) fd);
+   wii_ios_set_request_fn(&f.ios, NULL, NULL);
+   WII_CHECK(send_request(&f, CMD_CLOSE, (uint32_t) fd, 0, 0, 0, 0) == 0);
+   WII_CHECK_U32(log.count, 2u);
    fixture_free(&f);
 }
 

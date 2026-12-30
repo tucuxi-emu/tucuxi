@@ -9,7 +9,7 @@
 
 #include <coreinit/time.h>
 
-#include "console_keys.h"
+#include "vm/console_keys.h"
 #include "wii/channel_icon.h"
 #include "wii/crypto.h"
 

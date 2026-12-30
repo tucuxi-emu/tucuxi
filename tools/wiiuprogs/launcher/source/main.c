@@ -6,7 +6,8 @@
  * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
  * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
  * Channel does, with the `.dol` files in sd:/wiiu/vm after them, and on
- * another tab the channels installed in its NAND. The one chosen
+ * tabs of their own the channels installed in its NAND and the disc images in
+ * sd:/wiiu/vm/discs. The one chosen
  * with the GamePad or a Wii Remote is handed to the VM host (vm_test): the
  * launcher writes a launch request (vm/launch.h) with the program's path and
  * argv (for an app, argv[0] = sd:/apps/<folder>/boot.dol and its meta.xml
@@ -49,10 +50,14 @@
 #include "vm/canvas_gx2.h"
 #include "vm/file.h"
 #include "vm/config.h"
+#include "vm/console_keys.h"
 #include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/png.h"
 #include "vm/ttf.h"
+#include "wii/crypto.h"
+#include "wii/di.h"
+#include "wii/disc_scan.h"
 #include "wii/homebrew.h"
 #include "wii/title.h"
 
@@ -60,7 +65,7 @@
 #define LAUNCHER_DIR "/wiiu/vm"
 /** Where WADs are looked for, and the user's own dump of the console's keys. */
 #define LAUNCHER_WADS LAUNCHER_DIR "/wads"
-#define LAUNCHER_OTP LAUNCHER_DIR "/otp.bin"
+#define LAUNCHER_OTP VM_SD_OTP_FILE
 /** Most programs one folder can list. */
 #define LAUNCHER_MAX_PROGRAMS 64u
 /** Longest program name, from FSDirectoryEntry.name. */
@@ -119,8 +124,10 @@ typedef struct launcher_entry
 {
    /** Index into s_apps, or -1. */
    int app;
-   /** Index into s_titles, or -1. All three -1: a DOL in LAUNCHER_DIR. */
+   /** Index into s_titles, or -1. All four -1: a DOL in LAUNCHER_DIR. */
    int title;
+   /** Index into s_discs, or -1. */
+   int disc;
    /** Index into s_installer.files, or -1. */
    int wad;
    /** DOL file name in LAUNCHER_DIR when `app` is -1. */
@@ -135,13 +142,17 @@ static uint32_t s_app_count;
 /** Installed titles (WiiWare), sorted by name. */
 static wii_title s_titles[LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_title_count;
+/** Disc images, sorted by name, and what the menu says about them. */
+static wii_disc_file s_discs[LAUNCHER_MAX_PROGRAMS];
+static uint32_t s_disc_count;
+static char s_disc_texts[LAUNCHER_MAX_PROGRAMS][2][256];
 /** Titles, then apps, then the DOLs in LAUNCHER_DIR sorted by name, then the
- *  WADs once their page was opened. */
-static launcher_entry s_programs[4u * LAUNCHER_MAX_PROGRAMS];
+ *  discs, then the WADs once their page was opened. */
+static launcher_entry s_programs[5u * LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_program_count;
 /** The same programs as the menu shows them, and whose icons were read. */
-static menu_item s_items[4u * LAUNCHER_MAX_PROGRAMS];
-static bool s_icon_tried[4u * LAUNCHER_MAX_PROGRAMS];
+static menu_item s_items[5u * LAUNCHER_MAX_PROGRAMS];
+static bool s_icon_tried[5u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
@@ -317,6 +328,7 @@ add_program(int app, int title, const char *file)
    memset(item, 0, sizeof(*item));
    entry->app = app;
    entry->title = title;
+   entry->disc = -1;
    entry->wad = -1;
    snprintf(entry->file, sizeof(entry->file), "%s", file);
    if (app >= 0) {
@@ -349,6 +361,36 @@ add_program(int app, int title, const char *file)
       item->description = "";
    }
    item->location = entry->location;
+}
+
+/* Describe one disc for the menu. */
+static void
+add_disc(uint32_t index)
+{
+   const wii_disc_file *disc = &s_discs[index];
+   char *summary = s_disc_texts[index][0];
+   char *text = s_disc_texts[index][1];
+   const size_t size = sizeof(s_disc_texts[index][0]);
+   add_program(-1, -1, "");
+   launcher_entry *entry = &s_programs[s_program_count - 1u];
+   menu_item *item = &s_items[s_program_count - 1u];
+   entry->disc = (int) index;
+   snprintf(entry->location, sizeof(entry->location), "sd:%s/%.239s", VM_SD_DISCS_DIR, disc->path);
+   item->tab = MENU_TAB_DISCS;
+   item->name = disc->name;
+   item->summary = summary;
+   item->description = text;
+   if (disc->result != WII_DISC_OK) {
+      snprintf(summary, size, "Cannot be started: %s", wii_disc_result_text(disc->result));
+      snprintf(text, size, "An image that is in parts needs all of them in the same folder.");
+      return;
+   }
+   const char *region = wii_disc_region_name(disc->info.region);
+   const unsigned megabytes = (unsigned) ((disc->bytes + 0xFFFFFu) >> 20);
+   snprintf(summary, size, "%s%s%s, %u MB", disc->info.id, region[0] != '\0' ? ", " : "", region,
+            megabytes);
+   snprintf(text, size, "On the disc: %s\nDisc %u, version %u", disc->info.name,
+            (unsigned) disc->info.number + 1u, (unsigned) disc->info.version);
 }
 
 /* Describe one WAD for the menu. */
@@ -422,20 +464,10 @@ scan_nand(void)
             (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
 }
 
-/* List the titles in the guest's NAND, the apps on its card, then the DOL
- * files in sd:/wiiu/vm. */
+/* The apps on the guest's card, then the DOL files in sd:/wiiu/vm. */
 static void
-scan_tabs(void)
+scan_card(void)
 {
-   s_program_count = 0;
-   s_scan++;
-   s_menu.status[0] = '\0';
-
-   /* In the order of the tabs. */
-   scan_nand();
-   for (uint32_t i = 0; i < s_title_count; i++) {
-      add_program(-1, (int) i, "");
-   }
    char card[LAUNCHER_PATH_SIZE];
    snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
    s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
@@ -502,9 +534,33 @@ scan_tabs(void)
 }
 
 static void
+scan_discs(void)
+{
+   char folder[LAUNCHER_PATH_SIZE];
+   snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_DISCS_DIR);
+   const OSTime start = OSGetSystemTime();
+   s_disc_count = wii_disc_scan(folder, s_discs, LAUNCHER_MAX_PROGRAMS);
+   for (uint32_t i = 0; i < s_disc_count; i++) {
+      add_disc(i);
+   }
+   log_line("scan: discs=%u ms=%u", s_disc_count,
+            (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
+}
+
+static void
 scan_programs(void)
 {
-   scan_tabs();
+   s_program_count = 0;
+   s_scan++;
+   s_menu.status[0] = '\0';
+
+   /* In the order of the tabs. */
+   scan_nand();
+   for (uint32_t i = 0; i < s_title_count; i++) {
+      add_program(-1, (int) i, "");
+   }
+   scan_card();
+   scan_discs();
    for (uint32_t i = 0; s_wads_listed && i < s_installer.count; i++) {
       add_wad(i);
    }
@@ -854,6 +910,9 @@ program_path(const launcher_entry *program, char *path, size_t size)
                app->folder, app->program);
    } else if (program->title >= 0) {
       snprintf(path, size, WII_TITLE_NAND_PREFIX "%s", s_titles[program->title].program);
+   } else if (program->disc >= 0) {
+      snprintf(path, size, "%s%s/%s", WHBGetSdCardMountPath(), VM_SD_DISCS_DIR,
+               s_discs[program->disc].path);
    } else {
       snprintf(path, size, "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR, program->file);
    }
@@ -902,6 +961,30 @@ save_settings(void)
    }
 }
 
+/* Whether the game on a disc can be read, with the console's keys if it needs
+ * them. Told here, since the VM host has no page to say why not. */
+static wii_disc_result
+check_disc(const char *path)
+{
+   static uint8_t otp[WII_OTP_SIZE] __attribute__((aligned(0x40)));
+   static wii_di di;
+   if (!wii_di_init(&di, path)) {
+      return WII_DISC_MISSING;
+   }
+   char dump[LAUNCHER_PATH_SIZE];
+   snprintf(dump, sizeof(dump), "%s%s", WHBGetSdCardMountPath(), LAUNCHER_OTP);
+   if (di.info.encrypted && console_keys_read(otp, dump)) {
+      wii_disc_keys keys;
+      wii_disc_keys_from_otp(&keys, otp);
+      wii_di_set_keys(&di, &keys);
+      wii_wipe(&keys, sizeof(keys));
+   }
+   wii_wipe(otp, sizeof(otp));
+   const wii_disc_result result = wii_di_open_partition(&di, di.info.game);
+   wii_di_close(&di); /* and wipes its keys */
+   return result;
+}
+
 /* Hand the chosen program to the VM host: write the launch request and
  * start vm_test, which comes back here when the program stops. On success
  * ProcUI asks this app to exit; the menu loop keeps running until it does. */
@@ -912,9 +995,20 @@ launch_program(const launcher_entry *program)
    static wii_launch_request request;
    memset(&request, 0, sizeof(request));
    const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
-   const wii_title *title = program->title >= 0 ? &s_titles[program->title] : NULL;
-   const char *name = app ? app->meta.name : title ? title->name : program->file;
+   const char *name = s_items[program - s_programs].name;
    program_path(program, request.program, sizeof(request.program));
+   if (program->disc >= 0) {
+      wii_disc_result result = s_discs[program->disc].result; /* as listed */
+      if (result == WII_DISC_OK) {
+         result = check_disc(request.program);
+      }
+      if (result != WII_DISC_OK) {
+         snprintf(message, sizeof(message), "%.80s: %s", name, wii_disc_result_text(result));
+         log_line("launch: %s", message);
+         menu_failed(&s_menu, message);
+         return;
+      }
+   }
    if (app) {
       /* As the Homebrew Channel starts it: its own path, then meta.xml's
        * arguments. */

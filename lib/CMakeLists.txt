@@ -42,6 +42,9 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/channel_icon.c
 	${CPU_DIR}/src/crypto.c
 	${CPU_DIR}/src/wad.c
+	${CPU_DIR}/src/disc.c
+	${CPU_DIR}/src/disc_boot.c
+	${CPU_DIR}/src/disc_scan.c
 	${CPU_DIR}/src/session.c
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c
@@ -78,6 +81,7 @@ add_library(tucuxi_vm STATIC
 	source/audio.c
 	source/codegen.c
 	source/config.c
+	source/console_keys.c
 	source/file.c
 	source/launch.c
 	source/machine.c

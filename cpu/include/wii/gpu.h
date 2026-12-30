@@ -59,6 +59,10 @@
 /** PE draw sync token (16 bits). */
 #define WII_PE_TOKEN 0xCC00100Eu
 
+/** Command processor registers that say which FIFO the GPU reads. */
+#define WII_CP_BASE 0xCC000000u
+#define WII_CP_SIZE 0x40u
+
 /** Captured bytes handed to the worker at once, at the latest. */
 #define WII_GPU_HANDOFF_BYTES 32768u
 /** Services a smaller capture may wait for more before it is handed over. */
@@ -116,12 +120,38 @@ typedef struct wii_gpu_xfb_copy
    uint32_t check;   /**< Checksum of the memory at the copy. */
 } wii_gpu_xfb_copy;
 
+/** Bytes the pipe collects before it writes them to memory. */
+#define WII_GPU_BURST 32u
+
+/**
+ * The FIFO registers. While the pipe is linked to the GPU, as it nearly always
+ * is, its bytes are captured and decoded, and the FIFO in guest memory stays
+ * empty. A program that unlinks them writes to a buffer of its own: a display
+ * list it records (GXBeginDisplayList, GX_BeginDispList), or a FIFO it gives
+ * the GPU later.
+ */
+typedef struct wii_gpu_fifo
+{
+   uint32_t base;       /**< PI: first byte of the buffer the pipe writes. */
+   uint32_t end;        /**< PI: its last burst. */
+   uint32_t write;      /**< PI: where the next burst goes. */
+   bool wrapped;        /**< PI: the write pointer went back to the base. */
+   bool given;          /**< The program has set a buffer. */
+   bool recording;      /**< Pipe bytes go to the buffer, not to the GPU. */
+   uint16_t cp[WII_CP_SIZE / 2u]; /**< CP registers as last written. */
+   gx_fifo_capture held;          /**< Recorded bytes not yet in memory. */
+   uint8_t held_bytes[WII_GPU_BURST * 8u]; /**< Storage of @ref held. */
+   uint32_t recorded;   /**< Bytes written to guest memory. */
+   uint32_t read_back;  /**< Bytes of it the GPU was given as a FIFO. */
+} wii_gpu_fifo;
+
 typedef struct wii_gpu
 {
    wii_memory *memory;   /**< Guest memory, for display lists. */
    wii_irq *irq;         /**< PI interrupt controller. */
    gx_fifo_capture capture;
-   wii_pipe pipe;        /**< ::capture as the direct pipe path sees it. */
+   wii_pipe pipe;        /**< Where pipe writes go, as the direct path sees it. */
+   wii_gpu_fifo fifo;
    gx_fifo_decoder decoder;
    gx_frame_builder builder;
    gx_trace counts;      /**< Command counts since init. */
@@ -186,8 +216,8 @@ bool
 wii_gpu_owns_xfb(wii_gpu *gpu, uint32_t address);
 
 /**
- * Broadway MMIO hook for the write-gather pipe, the command processor and the
- * pixel engine. Matches ::wii_mmio_fn; returns false for other addresses.
+ * Broadway MMIO hook for the write-gather pipe, its FIFO registers, the
+ * command processor and the pixel engine. Matches ::wii_mmio_fn; returns false for other addresses.
  */
 bool
 wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *value);

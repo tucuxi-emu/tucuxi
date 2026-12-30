@@ -297,6 +297,7 @@ WII_TEST(config_titles_have_names_of_their_own)
    check_title("/myapps/two/boot.dol", "file-boot.dol");
    check_title("/vol/external01/wiiu/vm/sd/apps/boot.dol", "file-boot.dol");
    check_title("demo.dol", "file-demo.dol");
+   check_title("/vol/external01/wiiu/vm/discs/A Game [ABCD01]/ABCD01.wbfs", "file-ABCD01.wbfs");
    check_title("/vol/external01/", NULL);
    check_title("", NULL);
    char small[8];

@@ -208,6 +208,9 @@ add_ipl_items(sysconf_writer *writer, const wii_sysconf_options *options)
    add_item(writer, WII_SYSCONF_SMALLARRAY, "IPL.NIK", nickname, sizeof(nickname));
    add_item(writer, WII_SYSCONF_SMALLARRAY, "IPL.PC", NULL, SYSCONF_PARENTAL_SIZE);
    add_u32(writer, "NET.WCFG", 0);
+   /* The Wii MotionPlus video was seen. Games that need one start a program of
+    * its own for the video, once per console. */
+   add_u8(writer, WII_SYSCONF_BOOL, WII_SYSCONF_MOTIONPLUS_MOVIE, 1);
 }
 
 bool
@@ -307,6 +310,38 @@ wii_sysconf_find(const uint8_t *image, size_t image_size, const char *name,
       return true;
    }
    return false;
+}
+
+bool
+wii_sysconf_add_bool(uint8_t *image, size_t image_size, const char *name, bool value)
+{
+   if (!image || !name || image_size < WII_SYSCONF_SIZE || memcmp(image, "SCv0", 4) != 0 ||
+       wii_sysconf_find(image, image_size, name, NULL, NULL, NULL)) {
+      return false;
+   }
+   const size_t name_length = strlen(name);
+   const unsigned count = get_u16(image + 4);
+   const size_t table_end = 6u + 2u * ((size_t) count + 1u);
+   if (name_length == 0 || name_length > 32u || table_end > SYSCONF_FOOTER_OFFSET) {
+      return false;
+   }
+   const size_t end = get_u16(image + table_end - 2u);
+   const size_t item_size = 1u + name_length + 1u;
+   if (end < table_end || end + 2u + item_size > SYSCONF_FOOTER_OFFSET) {
+      return false;
+   }
+   /* The table is one longer, so the items move by that much. */
+   memmove(image + table_end + 2u, image + table_end, end - table_end);
+   for (unsigned i = 0; i <= count; i++) {
+      put_u16(image + 6u + 2u * i, (uint16_t) (get_u16(image + 6u + 2u * i) + 2u));
+   }
+   put_u16(image + 4, (uint16_t) (count + 1u));
+   put_u16(image + table_end, (uint16_t) (end + 2u + item_size));
+   uint8_t *item = image + end + 2u;
+   item[0] = (uint8_t) ((unsigned) WII_SYSCONF_BOOL << 5 | (unsigned) (name_length - 1u));
+   memcpy(item + 1, name, name_length);
+   item[1 + name_length] = value ? 1u : 0u;
+   return true;
 }
 
 void

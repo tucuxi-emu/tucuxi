@@ -126,6 +126,17 @@ gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t c
 }
 
 void
+gx_texture_cache_confirm(gx_texture_cache *cache, uint32_t slot, uint32_t checked, uint32_t epoch)
+{
+   if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {
+      gx_texture_cache_entry *entry = &cache->entries[slot];
+      entry->checked = checked;
+      entry->epoch = epoch;
+      entry->trusted = 0; /* A full wait: only a new image starts part way. */
+   }
+}
+
+void
 gx_texture_cache_trust(gx_texture_cache *cache, uint32_t slot, uint32_t checked)
 {
    if (cache && slot < GX_TEXTURE_CACHE_SLOTS && cache->entries[slot].used) {

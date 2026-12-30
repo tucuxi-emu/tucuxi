@@ -44,7 +44,8 @@ Open **Tucuxi** from the Wii U Menu. It lists:
 
 - the homebrew apps on the Wii's SD card (`sd:/wiiu/vm/sd/apps`), by the
   name in their `meta.xml`, as the Homebrew Channel shows them;
-- then the `.dol` files in `sd:/wiiu/vm`.
+- then the `.dol` files in `sd:/wiiu/vm`;
+- on a tab of its own, the disc images in `sd:/wiiu/vm/discs`.
 
 Choose one with the D-pad of the GamePad or of a paired Wii Remote, or with
 the GamePad's left stick; left and right move five at a time. **A** shows what
@@ -96,6 +97,19 @@ and get the Homebrew Channel's command line (`argv`).
 
 `Tucuxi VM` can also be opened on its own: it then runs
 `sd:/wiiu/vm/test.dol`, as earlier releases did.
+
+## Disc images
+
+Support for discs is new, and most games are slow or do not get far yet.
+
+Copy images of discs you own to `sd:/wiiu/vm/discs` and open the **Discs** tab. An
+image is an ISO or a WBFS file, in the folder itself or in a folder of its own.
+The card is FAT32, which has no files above 4 GB, so a larger image must be in
+parts, as tools for the Wii write them: `game.wbfs` and `game.wbf1`, or
+`game.part0.iso` and `game.part1.iso`. Keep the parts together.
+
+Discs are encrypted. Tucuxi reads the key from your console when it needs it, or
+from your own dump of the console's OTP, `sd:/wiiu/vm/otp.bin`.
 
 ## Adding homebrew
 

@@ -13,9 +13,10 @@
 #include "vm/canvas.h"
 
 /** The tabs, in the header at the right. */
-#define MENU_TAB_STEP 206.0f
-#define MENU_TAB_WIDTH 196.0f
-static const vm_area menu_tab_bar = { 790.0f, 28.0f, 402.0f, 48.0f };
+#define MENU_TAB_STEP 174.0f
+#define MENU_TAB_WIDTH 164.0f
+static const vm_area menu_tab_bar = { 680.0f, 28.0f, 512.0f, 48.0f };
+_Static_assert(MENU_TABS == 3, "the bar holds all the tabs");
 
 /** The part of the picture the rows scroll in. */
 static const vm_area menu_list_area = { 0.0f, 118.0f, 1280.0f, 494.0f };

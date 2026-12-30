@@ -462,6 +462,36 @@ GX_TEST(frame_textures_find_a_write_nobody_noted)
    GX_CHECK(found);
 }
 
+/* An image in the last slot of 16 was read again at every check. */
+GX_TEST(frame_textures_trust_every_slot_as_long)
+{
+   for (unsigned before = 0; before <= GX_TEXTURE_TRUSTED_CHECKS; before++) {
+      gx_fifo_decoder decoder;
+      gx_frame_builder builder;
+      static gx_texture_cache cache;
+
+      setup(&builder, &decoder);
+      s_epoch = 1;
+      s_written = 0;
+      gx_frame_builder_set_writes(&builder, next_epoch, written_since);
+      fill_frame();
+      s_frame.state_count = 1;
+      gx_texture_cache_reset(&cache);
+      for (unsigned i = 0; i < before; i++) {
+         gx_texture_image_key other;
+         memset(&other, 0, sizeof(other));
+         other.address = 0x20000u + i * 0x1000u;
+         GX_CHECK(gx_texture_cache_take(&cache, &other, NULL));
+      }
+      GX_CHECK(red_image_is_new(&builder, &cache));
+      for (unsigned i = 0; i < 4u * (GX_TEXTURE_TRUSTED_CHECKS + 1u); i++) {
+         gx_frame_builder_on_bp(&builder, 0x66, 0x001000u);
+         GX_CHECK(!red_image_is_new(&builder, &cache));
+      }
+      GX_CHECK(cache.compared == 4u);
+   }
+}
+
 /* A primitive without vertex data: enough for the builder to make a draw. */
 static void
 draw_points(gx_frame_builder *builder)

@@ -26,6 +26,7 @@ proposed, accepted, superseded, rejected.
 | [0019](0019-sd-card-permissions.md) | Each program sees its own part of the SD card | accepted |
 | [0020](0020-nand-file-and-installer.md) | The NAND is one checked file, managed from the menu | proposed |
 | [0021](0021-settings-per-title.md) | Titles have settings of their own, changed in the menu | accepted |
+| [0022](0022-disc-images.md) | Disc images are read as they are, and the disc's own loader runs | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

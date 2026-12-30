@@ -34,6 +34,7 @@
 #include "vm/wpad.h"
 #include "wii/bt_remote.h"
 #include "wii/cpu.h"
+#include "wii/di.h"
 #include "wii/dol.h"
 #include "wii/ios.h"
 #include "wii/memory.h"
@@ -42,6 +43,8 @@
 #define VM_SD_NAND_FILE "/wiiu/vm/nand.bin"
 /** @brief The folder it was in before; used until the menu has moved it. */
 #define VM_SD_NAND_DIR "/wiiu/vm/nand"
+/** @brief Folder on the SD card with disc images (wii/disc_scan.h). */
+#define VM_SD_DISCS_DIR "/wiiu/vm/discs"
 /** @brief Folder on the SD card that holds the guest's own SD card. */
 #define VM_SD_CARD_DIR "/wiiu/vm/sd"
 
@@ -71,6 +74,7 @@ typedef struct vm_machine
    wii_nand nand;         /**< Guest NAND (ADR 0005), valid if `have_nand`. */
    bool have_nand;        /**< true once vm_machine_attach_sd_nand() succeeded. */
    wii_sd *sd;            /**< Guest SD card, or NULL (vm_machine_attach_sd_card()). */
+   wii_di di;             /**< The disc in the drive (vm_machine_load_disc()). */
    wii_image_info image;  /**< Layout of the last image vm_machine_load_dol() loaded. */
    uint32_t image_size;   /**< Bytes in its file. */
    uint32_t image_crc32;  /**< CRC-32 of its file. */
@@ -82,7 +86,7 @@ typedef struct vm_machine
    bool ready;            /**< true between init and destroy. */
 } vm_machine;
 
-/** @brief Outcome of vm_machine_load_dol(). */
+/** @brief Outcome of vm_machine_load_dol() and vm_machine_load_disc(). */
 typedef enum vm_load_result
 {
    VM_LOAD_OK,      /**< Loaded; the entry point is valid. */
@@ -158,6 +162,22 @@ vm_machine_attach_sd_card(vm_machine *machine, const wii_sd_rules *rules);
 vm_load_result
 vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char *error,
                     size_t error_size);
+
+/**
+ * @brief Put a disc image in the drive and load the game on it, as the Wii
+ *        Menu does: with the disc's own loader, title and IOS.
+ *
+ * The console's keys are read for it if the disc needs them, and wiped
+ * (vm/console_keys.h). The image stays open until vm_machine_destroy().
+ * `image_size` and `image_crc32` are then of the disc's TMD, which is another
+ * one for each game and version. Call after vm_machine_attach_sd_nand().
+ *
+ * @param path  Host path of the ISO or WBFS, or of its first part.
+ * @param error Optional buffer for the reason on failure.
+ */
+vm_load_result
+vm_machine_load_disc(vm_machine *machine, const char *path, uint32_t *entry, char *error,
+                     size_t error_size);
 
 /**
  * @brief Run the loaded program as an installed title, as ES starts one.

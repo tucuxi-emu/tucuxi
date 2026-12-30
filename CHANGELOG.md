@@ -38,6 +38,14 @@ semantic versioning.
 - A debug overlay: frames per second, speed, draws, vertices and where the
   processor's time goes, over the picture. Each line, the corner and the screens
   are settings (`[overlay]`), for every title or for one.
+- Disc images: ISO and WBFS files, in one file or several, with their encrypted
+  partitions. `/dev/di` opens a partition and reads decrypted data, and
+  `run_guest` starts the game on an image by running the disc's own loader.
+- The menu has a **Discs** tab for the images in `sd:/wiiu/vm/discs`, and the VM
+  starts them. The keys are the console's own, read when needed and wiped.
+- ES answers for ticket views, the running title's TMD and time limits, which
+  games on a disc ask for when they start.
+- `WII_IPC_TRACE` in `run_guest` lists a program's requests to IOS.
 
 ### Changed
 
@@ -85,6 +93,21 @@ semantic versioning.
   inline (integers, the locked cache) take less than half the time.
 - `dcbi`, `dcbt`, `dcbtst`, `sync`, `eieio` and `isync` cost nothing in
   recompiled code, and `dcbi` no longer ends a block.
+- A program can record a display list while it runs (`GX_BeginDispList`,
+  `GXBeginDisplayList`). The commands were drawn at once and the list stayed
+  empty, with a size that made no sense; a game on a disc stopped there.
+- The virtual Wii Remote answers that nothing is there when a program looks for
+  a Wii MotionPlus. It answered with zeros, and a game hung up on it again and
+  again.
+- Reading a disc takes the guest's time that a drive needs. A game that starts
+  several reads at once lost track of them when all were done immediately, and
+  stayed black after its first screen.
+- The Wii settings say that the Wii MotionPlus video was shown, as on a console
+  in use. Without that a game starts another program for it, which does not work
+  yet. A settings file already on the SD card gets the item.
+- Some pictures were compared with guest memory in every frame, although nothing
+  had written to them; how often depended on their place in the cache. A disc title
+  spent 43% of its time on it.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

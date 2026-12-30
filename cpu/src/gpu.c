@@ -15,6 +15,22 @@
 #define BP_DRAW_DONE_BIT 0x02u
 #define BP_COPY_TO_XFB (1u << 14)
 
+/* PI: the buffer the write-gather pipe writes to. */
+#define PI_FIFO_BASE 0xCC00300Cu
+#define PI_FIFO_END 0xCC003010u
+#define PI_FIFO_WRITE 0xCC003014u
+#define PI_FIFO_ADDRESS 0x1FFFFFE0u
+#define PI_FIFO_WRAPPED 0x20000000u
+
+/* CP registers, as indices of 16-bit words. */
+#define CP_CONTROL 1u
+#define CP_CONTROL_READ 0x01u
+#define CP_CONTROL_LINK 0x10u
+#define CP_FIFO_BASE 0x10u
+#define CP_FIFO_END 0x12u
+#define CP_FIFO_DISTANCE 0x18u
+#define CP_FIFO_READ 0x1Cu
+
 #define PE_ENABLE_MASK 0x03u
 #define PE_TOKEN_ENABLE 0x01u
 #define PE_FINISH_ENABLE 0x02u
@@ -343,7 +359,9 @@ wii_gpu_init(wii_gpu *gpu, wii_memory *memory, wii_irq *irq,
    gpu->frames[1] = &frames[1];
    gx_frame_clear(&frames[0]);
    gx_frame_clear(&frames[1]);
-   if (!gx_fifo_capture_init(&gpu->capture, capture_buffer, capture_capacity)) {
+   if (!gx_fifo_capture_init(&gpu->capture, capture_buffer, capture_capacity) ||
+       !gx_fifo_capture_init(&gpu->fifo.held, gpu->fifo.held_bytes,
+                             sizeof(gpu->fifo.held_bytes))) {
       return false;
    }
 
@@ -418,13 +436,193 @@ apply_events(wii_gpu *gpu)
    return raised;
 }
 
-/* A pipe write found the capture full: a worker can take what is in it. */
+/* Write the recorded bytes to the program's buffer, whole bursts only. */
+static void
+write_bursts(wii_gpu *gpu)
+{
+   wii_gpu_fifo *fifo = &gpu->fifo;
+   gx_fifo_capture *held = &fifo->held;
+   uint32_t done = 0;
+
+   for (; held->length - done >= WII_GPU_BURST; done += WII_GPU_BURST) {
+      uint8_t *burst = (uint8_t *) guest_span(gpu->memory, fifo->write, WII_GPU_BURST);
+      if (burst) {
+         memcpy(burst, held->bytes + done, WII_GPU_BURST);
+         wii_mem_note_write(gpu->memory, fifo->write, WII_GPU_BURST);
+         fifo->recorded += WII_GPU_BURST;
+      } else {
+         held->lost_bytes += WII_GPU_BURST;
+      }
+      if (fifo->write == fifo->end) {
+         fifo->write = fifo->base;
+         fifo->wrapped = true;
+      } else {
+         fifo->write += WII_GPU_BURST;
+      }
+   }
+   memmove(held->bytes, held->bytes + done, held->length - done);
+   held->length -= done;
+}
+
+/* A pipe write found no room: a worker can take what was captured, and what is
+ * recorded goes to memory. */
 static void
 pipe_make_room(void *user)
 {
    wii_gpu *gpu = user;
-   if (gpu->worker.attached) {
+   if (gpu->fifo.recording) {
+      write_bursts(gpu);
+   } else if (gpu->worker.attached) {
       hand_over(gpu);
+   }
+}
+
+/* Point the direct path at the capture or at the recording. */
+static void
+aim_pipe(wii_gpu *gpu)
+{
+   gx_fifo_capture *to = gpu->fifo.recording ? &gpu->fifo.held : &gpu->capture;
+   gpu->pipe = (wii_pipe) {
+      .bytes = &to->bytes,
+      .capacity = &to->capacity,
+      .length = &to->length,
+      .write_count = &gpu->capture.write_count,
+      .lost_bytes = &to->lost_bytes,
+      .slot_mask = &gpu->capture.pipe_slot_mask,
+      .make_room = pipe_make_room,
+      .user = gpu,
+   };
+}
+
+/* Capture bytes that come from memory, behind what the pipe captured. */
+static void
+capture_span(wii_gpu *gpu, const uint8_t *bytes, uint32_t size)
+{
+   gx_fifo_capture *capture = &gpu->capture;
+
+   while (size != 0) {
+      if (capture->length == capture->capacity) {
+         if (gpu->worker.attached) {
+            hand_over(gpu);
+         } else {
+            gx_fifo_capture_drain(capture, &gpu->decoder);
+         }
+      }
+      uint32_t n = capture->capacity - capture->length;
+      if (n == 0) {
+         capture->lost_bytes += size;
+         return;
+      }
+      n = n < size ? n : size;
+      memcpy(capture->bytes + capture->length, bytes, n);
+      capture->length += n;
+      bytes += n;
+      size -= n;
+   }
+}
+
+static uint32_t
+cp_address(const wii_gpu_fifo *fifo, unsigned reg)
+{
+   return ((uint32_t) fifo->cp[reg + 1u] << 16 | fifo->cp[reg]) & PI_FIFO_ADDRESS;
+}
+
+/* The GPU may read its FIFO: give it what a program recorded there. */
+static void
+read_fifo(wii_gpu *gpu)
+{
+   wii_gpu_fifo *fifo = &gpu->fifo;
+   const uint32_t base = cp_address(fifo, CP_FIFO_BASE);
+   const uint32_t end = cp_address(fifo, CP_FIFO_END);
+   uint32_t read = cp_address(fifo, CP_FIFO_READ);
+   uint32_t left = cp_address(fifo, CP_FIFO_DISTANCE);
+
+   if (left == 0 || end < base || read < base || read > end ||
+       left > end - base + WII_GPU_BURST) {
+      return;
+   }
+   while (left != 0) {
+      const uint32_t room = end + WII_GPU_BURST - read;
+      const uint32_t n = left < room ? left : room;
+      const uint8_t *bytes = guest_span(gpu->memory, read, n);
+      if (bytes) {
+         capture_span(gpu, bytes, n);
+         fifo->read_back += n;
+      }
+      left -= n;
+      read = n == room ? base : read + n;
+   }
+   fifo->cp[CP_FIFO_DISTANCE] = fifo->cp[CP_FIFO_DISTANCE + 1u] = 0;
+   fifo->cp[CP_FIFO_READ] = (uint16_t) read;
+   fifo->cp[CP_FIFO_READ + 1u] = (uint16_t) (read >> 16);
+}
+
+/* The pipe is linked to the GPU, or not, or has got a buffer. */
+static void
+update_link(wii_gpu *gpu)
+{
+   wii_gpu_fifo *fifo = &gpu->fifo;
+   const bool recording = fifo->given && !(fifo->cp[CP_CONTROL] & CP_CONTROL_LINK);
+
+   if (recording == fifo->recording) {
+      return;
+   }
+   if (fifo->recording) {
+      /* What does not fill a burst is still in the pipe. */
+      write_bursts(gpu);
+      capture_span(gpu, fifo->held.bytes, fifo->held.length);
+      fifo->held.length = 0;
+   }
+   fifo->recording = recording;
+   aim_pipe(gpu);
+}
+
+static bool
+pi_fifo_mmio(wii_gpu *gpu, uint32_t address, bool write, uint32_t *value)
+{
+   wii_gpu_fifo *fifo = &gpu->fifo;
+
+   write_bursts(gpu);
+   if (!write) {
+      *value = address == PI_FIFO_BASE ? fifo->base
+               : address == PI_FIFO_END ? fifo->end
+               : fifo->write | (fifo->wrapped ? PI_FIFO_WRAPPED : 0u);
+      return true;
+   }
+   const uint32_t target = *value & PI_FIFO_ADDRESS;
+   if (address == PI_FIFO_BASE) {
+      fifo->base = target;
+   } else if (address == PI_FIFO_END) {
+      fifo->end = target;
+   } else {
+      fifo->write = target;
+      fifo->wrapped = false;
+      fifo->given = true;
+      update_link(gpu);
+   }
+   return true;
+}
+
+/* The FIFO always looks empty and the GPU ready: other registers read as 0. */
+static void
+cp_mmio(wii_gpu *gpu, uint32_t address, unsigned size, bool write, uint32_t *value)
+{
+   wii_gpu_fifo *fifo = &gpu->fifo;
+   const unsigned reg = (address - WII_CP_BASE) / 2u;
+
+   if (!write) {
+      *value = size == 2 && reg >= CP_FIFO_BASE ? fifo->cp[reg] : 0u;
+      return;
+   }
+   if (size != 2) {
+      return;
+   }
+   fifo->cp[reg] = (uint16_t) *value;
+   if (reg == CP_CONTROL) {
+      if (*value & CP_CONTROL_READ) {
+         read_fifo(gpu);
+      }
+      update_link(gpu);
    }
 }
 
@@ -434,17 +632,7 @@ wii_gpu_attach_pipe(wii_gpu *gpu)
    if (!gpu || !gpu->memory) {
       return;
    }
-   gx_fifo_capture *capture = &gpu->capture;
-   gpu->pipe = (wii_pipe) {
-      .bytes = &capture->bytes,
-      .capacity = &capture->capacity,
-      .length = &capture->length,
-      .write_count = &capture->write_count,
-      .lost_bytes = &capture->lost_bytes,
-      .slot_mask = &capture->pipe_slot_mask,
-      .make_room = pipe_make_room,
-      .user = gpu,
-   };
+   aim_pipe(gpu);
    gpu->memory->pipe = &gpu->pipe;
 }
 
@@ -593,7 +781,7 @@ wii_gpu_frames(const wii_gpu *gpu)
 uint32_t
 wii_gpu_lost_bytes(const wii_gpu *gpu)
 {
-   return gpu->capture.lost_bytes +
+   return gpu->capture.lost_bytes + gpu->fifo.held.lost_bytes +
           (gpu->worker.attached ? gpu->worker.staging.lost_bytes : 0);
 }
 
@@ -637,6 +825,21 @@ wii_gpu_mmio(void *ctx, uint32_t address, unsigned size, bool write, uint32_t *v
       return true;
    }
 
+   if (size == 4 && (address == PI_FIFO_BASE || address == PI_FIFO_END ||
+                     address == PI_FIFO_WRITE)) {
+      return pi_fifo_mmio(gpu, address, write, value);
+   }
+   if (address >= WII_CP_BASE && address < WII_CP_BASE + WII_CP_SIZE) {
+      cp_mmio(gpu, address, size, write, value);
+      return true;
+   }
+   if (gpu->fifo.recording) {
+      gx_fifo_capture *held = &gpu->fifo.held;
+      if (write && held->capacity - held->length < 4u) {
+         write_bursts(gpu);
+      }
+      return gx_mmio(held, address, size, write, value);
+   }
    if (gpu->worker.attached && write && gpu->capture.capacity - gpu->capture.length < 4u) {
       hand_over(gpu);
    }

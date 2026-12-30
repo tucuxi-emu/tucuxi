@@ -1,8 +1,10 @@
 # Disc images: ISO, WBFS and the boot path
 
-Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-23.
-The VM does not read WBFS containers or decrypt disc partitions yet. This document records how a Wii disc image is packaged,
-what a retail image contains, what Tucuxi must add, and the procedure for
+Status: research of 2026-12-18; what Tucuxi has was last checked on 2026-12-30.
+The host VM reads ISO and WBFS images, opens their partitions and runs the
+disc's loader ([ADR 0022](decisions/0022-disc-images.md)); so far only with
+made-up discs. This document records how a Wii disc image is packaged,
+contains, what Tucuxi must add, and the procedure for
 analysing and booting a WBFS image in the future. The case study is a European
 `The Legend of Zelda: Skyward Sword` (Rev 2) WBFS image.
 
@@ -249,30 +251,31 @@ data. The guest never performs AES itself.
 
 ## 3. What Tucuxi has today
 
-- `cpu/include/wii/di.h`, `cpu/src/di.c`: `/dev/di` over a **raw ISO/GCM**
-  image. `wii_di` is a `FILE *` plus a byte size; `wii_di_read()` seeks the
-  flat image. It implements Inquiry, ReadDiskID, Read, GetLength,
-  GetCoverStatus, Reset, ClosePartition, UnencryptedRead (system area only),
-  Seek and RequestError. `OpenPartition` (0x8B) is not modelled, and there is
-  no AES or hash handling: encrypted data comes back as stored ciphertext.
-- `cpu/src/ios.c`: the `/dev/di` ioctl route. `ClosePartition` succeeds;
-  `OpenPartition` falls through to the security error; `UnencryptedRead` is
-  bounded to the system area (`0x50000`). A disc image is attached with
-  `WII_DISC_IMAGE` in `cpu/tools/run_guest.c`.
+- `cpu/include/wii/disc.h`, `cpu/src/disc.c`: ISO and WBFS images, in one file
+  or several, the system area, and decrypted partitions. The key is the one of the
+  three it is given whose data has the right hash.
+- `cpu/include/wii/di.h`, `cpu/src/di.c`, and the `/dev/di` route in
+  `cpu/src/ios.c`: `OpenPartition` (an ioctlv), decrypted reads, the system area,
+  the drive's errors and its smaller commands. An image that is no Wii disc is
+  read as stored.
+- `cpu/include/wii/disc_boot.h`, `cpu/src/disc_boot.c`: low memory as the System
+  Menu leaves it, and the apploader, run in the interpreter.
+- `run_guest <image.iso|image.wbfs>` starts the game on an image. `WII_OTP` names
+  the OTP dump with the key.
 - `cpu/src/dol.c`, `cpu/include/wii/dol.h`: DOL loading, including text/data
   sections and BSS.
 - `cpu/src/boot.c`, `cpu/include/wii/boot.h`: low-memory boot information.
-  It currently writes IOS `0x00090204` (IOS 9) and a fixed game ID
+  It writes IOS `0x00090204` (IOS 9) and a fixed game ID
   (`WII_GAME_ID`, default `TEST`); `wii_boot_set_ios()` can override both
   version words from an installed title's TMD.
-- `cpu/tools/run_guest.c`: loads a DOL/ELF file directly and starts it; there
-  is no apploader and no disc-boot path.
-- `lib/source/machine.c`: `vm_machine_load_dol()` loads a DOL from a host
-  path; the Wii U side has no disc-image or apploader path either.
+- `cpu/include/wii/disc_scan.h`, `cpu/src/disc_scan.c`: the images in a folder,
+  for a menu.
+- `lib/source/machine.c`: `vm_machine_load_disc()` starts a game on the Wii U, with
+  the console's own keys (`vm/console_keys.h`). The menu lists the images in
+  `sd:/wiiu/vm/discs`. `vm_test`'s report has what reading and decrypting cost
+  (`disc ... read_ms= decrypt_ms=`).
 - `tools/wad.py`: AES-128-CBC, ticket/TMD parsing, title-key decryption and
   key-file loading. `tools/wbfs.py` reuses those pieces.
-- `docs/phase3.md` §`/dev/di` records the same boundary: ISO/GCM reads are
-  done; partition opening, AES/ticket decryption and WBFS are not.
 
 ## 4. Case study: Skyward Sword (SOUP01, Europe, Rev 2)
 
@@ -380,7 +383,28 @@ apploader's boot-information setup (arena low/high, FST pointer, BI2,
 exception vectors), or the real apploader. The fixed values in
 `wii_init_boot_info` are for the test fixtures, not for a retail DOL.
 
-### 4.4 What the title needs
+### 4.4 How far it gets (2026-12-30)
+
+With `run_guest`, the real apploader and the console's own key, the game starts,
+pairs the virtual remote, draws about 170 draws a frame and plays sound. It then
+shows its own message that asks for a Wii MotionPlus and a Nunchuk, and waits.
+What it needed on the way, all of it general:
+
+- ES ticket views and the running title's TMD (ioctlvs `0x12`, `0x13`, `0x16`,
+  `0x1B`, `0x39`, `0x3A`).
+- The SYSCONF item `MPLS.MOVIE`, a boolean. Without it the game starts
+  `/sys/mpls_movie/player.dol`, a second program on the disc, through
+  `ES_LaunchTitle`, which is not emulated.
+- Display lists recorded at run time, through the PI FIFO registers.
+- Error 7 for the registers of a MotionPlus that is not there.
+
+A second game, for America, reaches its title and the menu for its save files,
+with sound and the pointer. It needed a drive that takes its time (ADR 0022).
+On a Wii U it saves and plays on into its first game. The pictures are right; it runs
+at 50 to 79% of full speed in most scenes. The disc is not what holds it up: 250 reads of
+16 MB in all took 1.2 s to read and 0.8 s to decrypt, in a session of 382 s.
+
+### 4.5 What the title needs
 
 - **IOS 56.** The TMD's system version is `0x0000000100000038`; the low word is
   56. The boot information's running/title IOS words must both report IOS 56
@@ -393,8 +417,8 @@ exception vectors), or the real apploader. The fixed values in
 - **GX.** Textures, TEV stages, lighting, EFB copies and XFB output are all
   used. Lighting and several kinds of EFB copy are still missing (see the
   [graphics list](graphics.md)).
-- **Audio.** The SDK's AX lists are emulated and homebrew plays with sound; this
-  title has not been tried.
+- **Audio.** The SDK's AX lists are emulated, and this title's are mixed without an
+  unknown command.
 - **Save file.** The game expects a NAND save directory for
   `00010000/534F5550`; the host NAND backend can provide it.
 - **Performance.** The interpreter is far below 729 MHz; the recompiler is

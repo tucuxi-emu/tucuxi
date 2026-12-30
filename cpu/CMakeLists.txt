@@ -22,6 +22,9 @@ add_library(wii_cpu STATIC
 	src/channel_icon.c
 	src/crypto.c
 	src/wad.c
+	src/disc.c
+	src/disc_boot.c
+	src/disc_scan.c
 	src/session.c
 	src/di.c
 	src/sysconf.c
@@ -98,6 +101,9 @@ add_executable(wii_cpu_tests
 	tests/test_title.c
 	tests/test_channel_icon.c
 	tests/test_wad.c
+	tests/test_disc.c
+	tests/disc_test.c
+	tests/encrypt_test.c
 	tests/test_session.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c

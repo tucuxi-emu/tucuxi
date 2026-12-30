@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file console_keys.h
- * @brief The console's own keys, to install channels with.
+ * @brief The console's own keys, to install channels and read discs with.
  *
  * They are read when they are needed, and only then. Nothing here shows, logs
  * or saves them, and the caller wipes them (ADR 0020).
@@ -12,6 +12,9 @@
 #include <stdint.h>
 
 #include "wii/wad.h"
+
+/** @brief The user's own dump of the keys, on the SD card. */
+#define VM_SD_OTP_FILE "/wiiu/vm/otp.bin"
 
 /**
  * @brief Read the console's OTP through Aroma's Mocha, or else the user's own
