@@ -105,9 +105,13 @@ Hot blocks take 6 to 7 host instructions for one guest instruction.
 - [ ] **`divw` and `divwu`** call C, where `divw` is a 64-bit division. Neither
       traps, so the host's instruction can run with the interpreter's results
       for division by zero and overflow. BetterPii about twice as fast, Doom 2%.
-- [ ] **Cache and ordering instructions** (`dcbf`, `dcbst`, `dcbt`, `sync`, ...)
-      do nothing in the VM but call C. Emit nothing; keep `icbi`. GRRLIB
+- [x] **Cache and ordering instructions** (`dcbi`, `dcbt`, `sync`, ...) emit
+      nothing.
+- [ ] **`dcbf` and `dcbst`** still call C, a short function that marks the page
+      for GX. It could be a store in the block. With the ones above: GRRLIB
       Examples 9%, Doom 5%.
+- [ ] **`psq_l` and `psq_st` of integers or in the locked cache** call C, a
+      short function. Inline them if a WiiWare title still spends much there.
 - [ ] **`cror`, `crnor` and `mcrf`** can work on the guest's CR in the block.
       ASCII Odyssey 4%.
 - [ ] **Loops** that branch to their own start reload and store every register

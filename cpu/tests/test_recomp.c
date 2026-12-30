@@ -284,7 +284,6 @@ WII_TEST(recomp_system_instructions_that_end_blocks)
       0x0FE00000u, /* twi 31, 0, 0 */
       0x7C600124u, /* mtmsr r3 */
       0x7C7603A6u, /* mtdec r3 */
-      0x7C0323ACu, /* dcbi r3, r4 */
       0x7C001FACu, /* icbi 0, r3 */
    };
    const uint32_t continues[] = {
@@ -293,6 +292,7 @@ WII_TEST(recomp_system_instructions_that_end_blocks)
       0x7C0903A6u, /* mtctr r0 */
       0x7C70E3A6u, /* mtspr GQR0, r3 */
       0x7C6C42E6u, /* mftb r3 */
+      0x7C0323ACu, /* dcbi r3, r4 */
       0x7C0004ACu, /* sync */
       0x4C00012Cu, /* isync */
    };

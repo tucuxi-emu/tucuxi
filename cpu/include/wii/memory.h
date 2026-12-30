@@ -212,6 +212,23 @@ wii_mem_ram(const wii_memory *memory, uint32_t address, uint32_t size)
    return NULL;
 }
 
+/**
+ * @brief wii_mem_ram(), and the locked cache while it is enabled.
+ *
+ * The SDK's vector code keeps its working set in the locked cache.
+ */
+static inline uint8_t *
+wii_mem_ram_or_cache(wii_memory *memory, uint32_t address, uint32_t size)
+{
+   uint8_t *ram = wii_mem_ram(memory, address, size);
+   const uint32_t offset = address - WII_LOCKED_CACHE_BASE;
+   if (!ram && memory->locked_cache_enabled && offset < WII_LOCKED_CACHE_SIZE &&
+       WII_LOCKED_CACHE_SIZE - offset >= size) {
+      ram = memory->locked_cache + offset;
+   }
+   return ram;
+}
+
 /** @brief Load a big-endian value of 1, 2 or 4 bytes; any alignment. */
 static inline uint32_t
 wii_mem_load_be(const uint8_t *host, unsigned size)
@@ -287,6 +304,17 @@ wii_mem_read(wii_memory *memory, uint32_t address, unsigned size, uint32_t *valu
  */
 bool
 wii_mem_write(wii_memory *memory, uint32_t address, unsigned size, uint32_t value);
+
+/**
+ * @brief Host address of a guest range that is all in one bank of RAM or in
+ *        the enabled locked cache, through any alias.
+ *
+ * A caller that writes there must call wii_mem_note_write() itself.
+ *
+ * @return NULL for MMIO, unmapped addresses and ranges that leave the bank.
+ */
+uint8_t *
+wii_mem_host(wii_memory *memory, uint32_t address, size_t size);
 
 /**
  * @brief Copy a byte range out of guest memory.

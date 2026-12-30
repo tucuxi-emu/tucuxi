@@ -111,10 +111,26 @@ wii_recomp_execute(wii_cpu *cpu, uint32_t pc, uint32_t instruction)
    if (!cpu) {
       return false;
    }
+   const unsigned opcode = instruction >> 26;
+   const unsigned xo = (instruction >> 1) & 0x3FFu;
+   if (opcode == 31 && (xo == 54u || xo == 86u) && cpu->halt == WII_HALT_NONE) {
+      /* dcbst and dcbf only tell GX about new texels. The SDK flushes whole
+       * buffers line by line, so there are no profiler marks here either. */
+      const unsigned ra = (instruction >> 16) & 0x1Fu;
+      wii_mem_note_write(cpu->memory, (ra ? cpu->gpr[ra] : 0u) +
+                                      cpu->gpr[(instruction >> 11) & 0x1Fu], 1);
+      cpu->last_instruction = instruction;
+      cpu->pc = pc + 4u;
+      return true;
+   }
    const uint32_t enables = cpu->fpscr & WII_RECOMP_FPSCR_ENABLES;
    const uint32_t chain = cpu->mark.detail;
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_HELPER, instruction);
    cpu->pc = pc;
+   if (wii_cpu_quantized(cpu, instruction)) {
+      wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
+      return true;
+   }
    const wii_halt_reason halt = wii_cpu_execute(cpu, instruction);
    wii_profile_enter_detail(&cpu->mark, WII_PROFILE_NATIVE, chain);
    return halt == WII_HALT_NONE &&

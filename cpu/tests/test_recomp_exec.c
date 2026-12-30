@@ -598,6 +598,11 @@ WII_TEST(recomp_is_native_reports_emitter_coverage)
    WII_CHECK(wii_recomp_is_native(0x7CE32014u));  /* addc */
    WII_CHECK(wii_recomp_is_native(0x7D032114u));  /* adde */
    WII_CHECK(!wii_recomp_is_native(0x7C70E3A6u)); /* mtspr GQR0 */
+   WII_CHECK(wii_recomp_is_native(0x7C0323ACu));  /* dcbi r3, r4 */
+   WII_CHECK(wii_recomp_is_native(0x7C0004ACu));  /* sync */
+   WII_CHECK(wii_recomp_is_native(0x4C00012Cu));  /* isync */
+   WII_CHECK(!wii_recomp_is_native(0x7C0320ACu)); /* dcbf r3, r4: marks a page */
+   WII_CHECK(!wii_recomp_is_native(0x7C001FACu)); /* icbi 0, r3 */
    WII_CHECK(!wii_recomp_is_native(0x4CC63182u)); /* crxor */
    WII_CHECK(wii_recomp_is_native(0x4E800420u));  /* bctr */
    WII_CHECK(wii_recomp_is_native(0x4E800421u));  /* bctrl */
@@ -1544,6 +1549,30 @@ WII_TEST(recomp_exec_other_psq_accesses_call_the_interpreter)
                    WII_ARRAY_SIZE(program), &emitter);
    WII_CHECK_U32(emitter.helper_count, 0);
    WII_CHECK_U32(s_execute_calls, 9);
+}
+
+/* The SDK's DCInvalidateRange: a counted loop that never leaves the chain. */
+WII_TEST(recomp_exec_cache_instructions_emit_nothing)
+{
+   const uint32_t program[] = {
+      0x38600003u, /* li r3, 3 */
+      0x7C6903A6u, /* mtctr r3 */
+      0x7C0023ACu, /* dcbi 0, r4 */
+      0x7C00222Cu, /* dcbt 0, r4 */
+      0x7C0021ECu, /* dcbtst 0, r4 */
+      0x38840020u, /* addi r4, r4, 32 */
+      0x7C0004ACu, /* sync */
+      0x7C0006ACu, /* eieio */
+      0x4C00012Cu, /* isync */
+      0x38A50001u, /* addi r5, r5, 1 */
+      0x4E800020u, /* blr */
+   };
+   wii_recomp_emitter emitter;
+
+   differential(program, WII_ARRAY_SIZE(program), setup_psq,
+                WII_ARRAY_SIZE(program), &emitter);
+   WII_CHECK_U32(emitter.helper_count, 0);
+   WII_CHECK_U32(s_execute_calls, 0);
 }
 
 static void
