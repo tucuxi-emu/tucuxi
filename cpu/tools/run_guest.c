@@ -1329,7 +1329,8 @@ main(int argc, char **argv)
    printf("irq raise=%u clear=%u\n", irq.raise_count, irq.clear_count);
 #ifdef WII_HAVE_GXTOGX2
    printf("gx pipe writes=%u pending=%u bytes lost=%u bytes\n",
-          gpu.capture.write_count, gpu.capture.length, gpu.capture.lost_bytes);
+          gpu.capture.write_count, gpu.capture.length, wii_gpu_lost_bytes(&gpu));
+   printf("gx fifo recorded=%u read_back=%u bytes\n", gpu.fifo.recorded, gpu.fifo.read_back);
    if (getenv("WII_GX_DUMP")) {
       /* Bytes still undecoded at the halt; the rest went through the tick. */
       for (unsigned i = 0; i < gpu.capture.length; i++) {

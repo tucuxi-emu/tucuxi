@@ -89,6 +89,9 @@ semantic versioning.
   inline (integers, the locked cache) take less than half the time.
 - `dcbi`, `dcbt`, `dcbtst`, `sync`, `eieio` and `isync` cost nothing in
   recompiled code, and `dcbi` no longer ends a block.
+- A program can record a display list while it runs (`GX_BeginDispList`,
+  `GXBeginDisplayList`). The commands were drawn at once and the list stayed
+  empty, with a size that made no sense; a game on a disc stopped there.
 - The virtual Wii Remote answers that nothing is there when a program looks for
   a Wii MotionPlus. It answered with zeros, and a game hung up on it again and
   again.

@@ -53,11 +53,13 @@ the decoder and the frame builder.
   idle skip would move its clock a whole field while the worker still had the
   command. The idle hook syncs first and does not skip if that delivered an
   event.
-- **CP registers.** All CP reads return 0 (no FIFO pointers, status or idle
-  bits are modelled), in both modes. Modelling them later must report what the
-  worker has consumed, not what the guest has written.
-- **Reset and abort of the pipe** (PI registers, GXAbortFrame) are not
-  modelled in either mode.
+- **CP registers.** The status reads as 0 in both modes. The FIFO registers read
+  as written, and the FIFO always as empty. Modelling them further must report
+  what the worker has consumed, not what the guest has written.
+- **Unlinked pipe.** While a program records commands (PI FIFO registers, CP
+  control bit 4 clear), its bytes go to guest memory on the guest's thread and
+  reach the worker only through a list call or a FIFO given to the GPU.
+- **Reset and abort of the pipe** (GXAbortFrame) are not modelled in either mode.
 - **TLUT loads** are decoded in command order by the worker. Texture decoding
   happens after a sync; as today, a palette reloaded between the end of a
   frame and its publication is the one the textures see.
