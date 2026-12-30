@@ -236,11 +236,16 @@ draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
    draw_tabs(canvas, menu);
 }
 
-/* What went wrong, between the list and the hints: the last start, or the scan. */
+/* Between the list and the hints, what went wrong: the last start, or the scan.
+ * Else what is being done. */
 static void
 draw_message(vm_canvas *canvas, const menu *menu)
 {
    const char *text = menu->message[0] != '\0' ? menu->message : menu->status;
+   const bool wrong = text[0] != '\0';
+   if (!wrong) {
+      text = menu->notice;
+   }
    if (text[0] == '\0') {
       return;
    }
@@ -250,10 +255,10 @@ draw_message(vm_canvas *canvas, const menu *menu)
    const float cx = MENU_WIDTH * 0.5f;
    const float middle = 630.0f;
    const vm_area pill = { cx - width * 0.5f, middle - 18.0f, width, 36.0f };
-   vm_canvas_round_rect(canvas, &pill, 18.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
-                        vm_color_hex(0xE9A9A1u, 1.0f));
+   vm_canvas_round_rect(canvas, &pill, 18.0f, 0.0f, vm_color_hex(wrong ? 0xF7CDC7u : 0xD5EEF5u, 1.0f),
+                        vm_color_hex(wrong ? 0xE9A9A1u : 0xA9D6E3u, 1.0f));
    vm_canvas_text_fit(canvas, cx, centred(middle, s_small), s_small, VM_TEXT_CENTER,
-                      vm_color_hex(0x40191Bu, 1.0f), text, most);
+                      vm_color_hex(wrong ? 0x40191Bu : 0x0A3444u, 1.0f), text, most);
 }
 
 /* The icon, or a tile that stands in for it. */
@@ -420,7 +425,7 @@ draw_empty(vm_canvas *canvas, menu_tab tab)
       const char *path;
    } texts[MENU_TABS] = {
       { "No channels yet", "Channels installed in the Wii's NAND are listed here:",
-        "sd:/wiiu/vm/nand/title/00010001" },
+        "sd:/wiiu/vm/nand.bin" },
       { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol" },
    };
    const vm_area panel = { 190.0f, 176.0f, 900.0f, 344.0f };

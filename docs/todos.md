@@ -163,9 +163,13 @@ natively, except what ADR 0009 lists.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
 - [ ] Use the profile of a WiiWare title on a Wii U for the recompiler.
 - [ ] Install channels from the menu, into a NAND kept in one checked file
-  ([ADR 0020](decisions/0020-nand-file-and-installer.md)). Next: the results of
-  `vwii_probe` on a Wii U, then the file format. `tools/wad.py` should also use
+  ([ADR 0020](decisions/0020-nand-file-and-installer.md)). The VM and the menu
+  use the file, and the menu moves an existing folder into it. The console's Wii mode channels and keys can be read
+  (`vwii_probe`). Next: the installer. `tools/wad.py` should also use
   the key that the ticket names; it always uses the normal one.
+- [ ] Find out what leaves out draws in a WiiWare title (WR9E): 1510 of about 7
+  million shapes in 200 s on a Wii U. Probably the limit of 512 draws in a frame;
+  nothing was seen to be missing.
 - [ ] Provide the system font. Two WiiWare titles draw their save prompts with
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI

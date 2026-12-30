@@ -81,19 +81,23 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
    return true;
 }
 
-bool
+wii_nand_store
 vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
 {
-   static const char *const dirs[] = { "/wiiu", "/wiiu/vm", VM_SD_NAND_DIR };
+   static const char *const dirs[] = { "/wiiu", "/wiiu/vm" };
    char path[WII_NAND_ROOT_MAX];
+   char file[WII_NAND_ROOT_MAX];
 
    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
       snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), dirs[i]);
       /* Existing directories fail with EEXIST, which is fine. */
       mkdir(path, 0777);
    }
-   if (!wii_nand_init(&machine->nand, path)) {
-      return false;
+   snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
+   snprintf(file, sizeof(file), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_FILE);
+   const wii_nand_store store = wii_nand_open_store(&machine->nand, file, path);
+   if (store <= WII_NAND_STORE_DAMAGED) {
+      return store;
    }
    const int32_t result = wii_nand_install_defaults(&machine->nand, NULL);
    if (installed) {
@@ -104,7 +108,8 @@ vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed)
    /* The virtual remote is paired with this console, as after a sync, so
     * SDK titles accept it when it reconnects. */
    wii_nand_register_remote(&machine->nand, machine->remote.slot, machine->remote.bdaddr);
-   return true;
+   (void) wii_nand_sync(&machine->nand);
+   return store;
 }
 
 bool
@@ -126,7 +131,13 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
                     size_t error_size)
 {
    size_t size = 0;
-   uint8_t *data = vm_read_file(path, &size);
+   const size_t prefix = strlen(WII_TITLE_NAND_PREFIX);
+   uint8_t *data = NULL;
+   if (strncmp(path, WII_TITLE_NAND_PREFIX, prefix) != 0) {
+      data = vm_read_file(path, &size);
+   } else if (machine->have_nand) {
+      data = wii_nand_load(&machine->nand, path + prefix, &size);
+   }
    if (!data) {
       return VM_LOAD_MISSING;
    }

@@ -81,8 +81,10 @@ WII_TEST(title_scan_lists_what_can_start)
 {
    nand_test_root root;
    nand_test_root_create(&root);
+   static wii_nand nand;
+   WII_CHECK(wii_nand_init(&nand, root.path));
    wii_title titles[4];
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 4), 0); /* no /title yet */
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 4), 0); /* no /title yet */
 
    /* A banner with an accented English name on two lines. */
    static const uint16_t japanese[] = { 0x9006, 0x8EE2 };
@@ -114,13 +116,13 @@ WII_TEST(title_scan_lists_what_can_start)
    put_file(root.path, "/title/00010001/other/x", "x", 1);
    put_tmd(root.path, "/title/00000001/00000002/content", 1);
 
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 4), 3);
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 4), 3);
    WII_CHECK(strcmp(titles[0].name, "ABCD") == 0);
    WII_CHECK(strcmp(titles[1].name, "Z\xC3\xA9" "d Two") == 0);
    WII_CHECK(strcmp(titles[1].code, "TEST") == 0);
    WII_CHECK(titles[1].id == 0x0001000154455354ull);
    WII_CHECK(strcmp(titles[1].program, "/title/00010001/54455354/content/0000000b.app") == 0);
    WII_CHECK(strcmp(titles[2].name, "\xE9\x80\x86\xE8\xBB\xA2") == 0);
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 1), 1);
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 1), 1);
    nand_test_root_destroy(&root);
 }

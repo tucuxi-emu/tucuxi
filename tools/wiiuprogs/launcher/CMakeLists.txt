@@ -22,6 +22,7 @@ add_executable(${PROJECT_NAME}
 	source/main.c
 	source/menu.c
 	source/menu_draw.c
+	source/nand_mover.c
 )
 
 # The app scan (wii/homebrew.h, in the portable VM), the hand-off

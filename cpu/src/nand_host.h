@@ -14,6 +14,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 /** @brief What a host path names. */
 typedef enum wii_nand_host_kind
@@ -43,6 +44,19 @@ wii_nand_host_mkdir(const char *path);
 /** @brief Remove an empty directory. @return true on success. */
 bool
 wii_nand_host_rmdir(const char *path);
+
+/** @brief Return once what was written to a file is on the disk or card. */
+bool
+wii_nand_host_sync(FILE *file);
+
+/**
+ * @brief Keep other programs that ask for it from having this file as well,
+ *        until it is closed. Only one program runs at a time on a Wii U.
+ *
+ * @return false if another has it.
+ */
+bool
+wii_nand_host_lock(FILE *file);
 
 /** @brief Remove a file. @return true on success. */
 bool

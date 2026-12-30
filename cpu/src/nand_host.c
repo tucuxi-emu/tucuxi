@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* POSIX directory calls are outside C99; request them explicitly because the
- * library builds with -std=c99. */
+ * library builds with -std=c99. flock() is outside POSIX as well. */
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
+#define _DEFAULT_SOURCE
 
 #include "nand_host.h"
 
 #include <dirent.h>
 #include <stdio.h>
 #include <string.h>
+#ifndef __WIIU__
+#include <sys/file.h>
+#endif
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
@@ -51,6 +56,23 @@ bool
 wii_nand_host_rmdir(const char *path)
 {
    return rmdir(path) == 0;
+}
+
+bool
+wii_nand_host_sync(FILE *file)
+{
+   return fflush(file) == 0 && fsync(fileno(file)) == 0;
+}
+
+bool
+wii_nand_host_lock(FILE *file)
+{
+#ifdef __WIIU__
+   (void) file;
+   return true;
+#else
+   return flock(fileno(file), LOCK_EX | LOCK_NB) == 0;
+#endif
 }
 
 bool
