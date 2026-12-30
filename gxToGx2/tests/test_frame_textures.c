@@ -461,3 +461,135 @@ GX_TEST(frame_textures_find_a_write_nobody_noted)
    }
    GX_CHECK(found);
 }
+
+/* A primitive without vertex data: enough for the builder to make a draw. */
+static void
+draw_points(gx_frame_builder *builder)
+{
+   static const uint8_t none[4];
+   gx_primitive_command command;
+   memset(&command, 0, sizeof(command));
+   command.primitive = GX_PRIMITIVE_POINTS;
+   command.count = 1;
+   gx_frame_builder_on_primitive(builder, &command, none);
+}
+
+/* Load four colours, opaque RGB555, at 0x40000. */
+static void
+load_palette(gx_frame_builder *builder, const uint16_t colors[4])
+{
+   for (unsigned i = 0; i < 4; i++) {
+      s_memory[0x200u + i * 2u] = (uint8_t) (colors[i] >> 8);
+      s_memory[0x200u + i * 2u + 1u] = (uint8_t) colors[i];
+   }
+   gx_frame_builder_on_bp(builder, 0x64, 0x9200u >> 5);
+   gx_frame_builder_on_bp(builder, 0x65, 0x200u | (1u << 10));
+}
+
+/* The C8 image in map 0, in one TEV stage. */
+static void
+use_c8_image(gx_frame_builder *builder)
+{
+   gx_frame_builder_on_bp(builder, 0x00, 0x000000u); /* one stage */
+   gx_frame_builder_on_bp(builder, 0x28, 0x000040u); /* it samples map 0 */
+   gx_frame_builder_on_bp(builder, 0x88, 0x900C07u);
+   gx_frame_builder_on_bp(builder, 0x94, 0x9100u >> 5);
+   gx_frame_builder_on_bp(builder, 0x98, 0x200u | (2u << 10));
+}
+
+static const uint8_t *
+texel(unsigned state, unsigned index)
+{
+   const uint8_t entry = s_textures.index[state][0];
+   if (entry == GX_FRAME_NO_TEXTURE) {
+      return NULL;
+   }
+   const uint8_t *t = gx_frame_texture_texels(&s_textures, &s_textures.textures[entry]);
+   return t ? t + index * 4u : NULL;
+}
+
+/* Ace Attorney (WiiWare) loads one palette after another into the same place
+ * and draws with each. All were drawn with the last. */
+GX_TEST(frame_textures_use_the_palette_each_draw_saw)
+{
+   static const uint16_t red[4] = { 0x8000, 0xFC00, 0xFC00, 0xFC00 };
+   static const uint16_t blue[4] = { 0x8000, 0x801F, 0x801F, 0x801F };
+   static gx_texture_cache cache;
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   gx_texture_cache_reset(&cache);
+   use_c8_image(&builder);
+
+   load_palette(&builder, red);
+   draw_points(&builder);
+   load_palette(&builder, blue);
+   draw_points(&builder);
+   load_palette(&builder, red);
+   draw_points(&builder);
+   GX_CHECK(s_frame.dropped_draws == 0u);
+   GX_CHECK(s_frame.state_count == 3u);
+
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.count == 2u);
+   GX_CHECK(s_textures.index[0][0] == s_textures.index[2][0]);
+   const uint8_t *first = texel(0, 1);
+   const uint8_t *second = texel(1, 1);
+   GX_CHECK(first && first[0] == 255u && first[2] == 0u);
+   GX_CHECK(second && second[0] == 0u && second[2] == 255u);
+
+   /* Loading both again changes nothing: neither is decoded again. */
+   gx_frame_clear(&s_frame);
+   load_palette(&builder, blue);
+   draw_points(&builder);
+   load_palette(&builder, red);
+   draw_points(&builder);
+   GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                           sizeof(s_pool), &cache));
+   GX_CHECK(s_textures.count == 2u && s_textures.cached == 2u);
+}
+
+/* The same palette loaded again is no new state. */
+GX_TEST(frame_builder_keeps_the_state_when_a_palette_is_loaded_again)
+{
+   static const uint16_t red[4] = { 0x8000, 0xFC00, 0xFC00, 0xFC00 };
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   use_c8_image(&builder);
+   load_palette(&builder, red);
+   draw_points(&builder);
+   load_palette(&builder, red);
+   draw_points(&builder);
+   GX_CHECK(s_frame.state_count == 1u);
+   GX_CHECK(builder.states_built == 1u);
+}
+
+/* A picture that fades has a new palette every frame. The versions nobody
+ * draws any more must not fill the cache. */
+GX_TEST(frame_textures_replace_old_versions_of_a_fading_image)
+{
+   static gx_texture_cache cache;
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   setup(&builder, &decoder);
+   gx_texture_cache_reset(&cache);
+   use_c8_image(&builder);
+   for (unsigned frame = 0; frame < 300; frame++) {
+      const uint16_t shade = (uint16_t) (0x8000u + frame);
+      const uint16_t colors[4] = { shade, shade, shade, shade };
+      gx_frame_clear(&s_frame);
+      load_palette(&builder, colors);
+      draw_points(&builder);
+      GX_CHECK(gx_frame_textures_build_cached(&s_textures, &s_frame, &builder, s_pool,
+                                              sizeof(s_pool), &cache));
+      GX_CHECK(s_textures.textures[0].decoded);
+   }
+   unsigned used = 0;
+   for (unsigned i = 0; i < GX_TEXTURE_CACHE_SLOTS; i++) {
+      used += cache.entries[i].used;
+   }
+   GX_CHECK(used <= GX_TEXTURE_PALETTE_AGE + 1u);
+   GX_CHECK(cache.evictions == 0u);
+}

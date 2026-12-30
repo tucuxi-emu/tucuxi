@@ -40,6 +40,7 @@ typedef struct recomp_sim_entry
    uint16_t instructions;
    uint16_t native;
    uint16_t words; /* host words emitted */
+   uint32_t source; /* wii_recomp_code_hash() of the guest code */
    bool compiled;
 } recomp_sim_entry;
 
@@ -62,6 +63,8 @@ typedef struct recomp_sim
    uint64_t links;
    uint64_t dispatches;
    uint64_t blocks_compiled;
+   uint64_t code_changes;       /* times the guest replaced compiled code */
+   wii_code_map code_map;
    uint64_t interp_steps;
    uint64_t helper_calls;
    uint64_t host_steps;         /* host instructions run by blocks */

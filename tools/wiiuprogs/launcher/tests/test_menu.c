@@ -78,19 +78,130 @@ WII_TEST(menu_up_and_down_go_round)
    WII_CHECK_U32(s_menu.selected, 1);
 }
 
-WII_TEST(menu_left_and_right_move_a_page)
+WII_TEST(menu_zl_and_zr_move_a_page)
 {
    open_menu(12);
-   press(MENU_RIGHT);
+   press(MENU_PAGE_DOWN);
    WII_CHECK_U32(s_menu.selected, 5);
-   press(MENU_RIGHT);
-   press(MENU_RIGHT);
+   press(MENU_PAGE_DOWN);
+   press(MENU_PAGE_DOWN);
    WII_CHECK_U32(s_menu.selected, 11);
-   press(MENU_LEFT);
+   press(MENU_PAGE_UP);
    WII_CHECK_U32(s_menu.selected, 6);
-   press(MENU_LEFT);
-   press(MENU_LEFT);
+   press(MENU_PAGE_UP);
+   press(MENU_PAGE_UP);
    WII_CHECK_U32(s_menu.selected, 0);
+}
+
+/* `titles` items on the NAND's tab, then those on the SD card's. */
+static void
+open_tabs(uint32_t titles, uint32_t count, const char *location)
+{
+   open_menu(0);
+   for (uint32_t i = 0; i < count; i++) {
+      s_items[i].tab = i < titles ? MENU_TAB_NAND : MENU_TAB_SD;
+      s_items[i].app = i >= titles;
+   }
+   menu_init(&s_menu);
+   menu_set_items(&s_menu, s_items, count, location);
+}
+
+WII_TEST(menu_tabs_list_their_own_items)
+{
+   open_tabs(3, 15, NULL);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK_U32(s_menu.count, 3);
+   press(MENU_DOWN);
+   WII_CHECK_U32(menu_selected(&s_menu), 1);
+
+   press(MENU_RIGHT);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   WII_CHECK_U32(s_menu.count, 12);
+   WII_CHECK_U32(menu_selected(&s_menu), 3);
+   WII_CHECK(s_menu.items == s_items + 3);
+   press(MENU_UP); /* round, in this tab */
+   WII_CHECK_U32(menu_selected(&s_menu), 14);
+   WII_CHECK(press(MENU_QUICK) == MENU_START);
+
+   /* Round, and each tab is where it was left. */
+   press(MENU_TAB_RIGHT);
+   WII_CHECK_U32(menu_selected(&s_menu), 1);
+   press(MENU_LEFT);
+   WII_CHECK_U32(menu_selected(&s_menu), 14);
+   press(MENU_TAB_LEFT);
+   WII_CHECK_U32(menu_selected(&s_menu), 1);
+   /* Not behind the details. */
+   press(MENU_ACCEPT);
+   press(MENU_TAB_RIGHT);
+   WII_CHECK_U32(menu_selected(&s_menu), 1);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+}
+
+WII_TEST(menu_held_direction_changes_one_tab)
+{
+   open_tabs(4, 12, NULL);
+   const menu_input down = { .pressed = MENU_RIGHT, .held = MENU_RIGHT };
+   (void) menu_update(&s_menu, &down, FRAME);
+   for (int i = 0; i < 6; i++) { /* it would go back and forth */
+      wait(0.5f, MENU_RIGHT);
+      WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   }
+}
+
+WII_TEST(menu_tab_can_be_empty)
+{
+   /* The first list opens where there is something. */
+   open_tabs(0, 5, NULL);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   WII_CHECK_U32(menu_selected(&s_menu), 0);
+
+   press(MENU_LEFT);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK_U32(s_menu.count, 0);
+   WII_CHECK_U32(menu_selected(&s_menu), 5); /* none */
+   WII_CHECK(press(MENU_QUICK) == MENU_NONE);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_LIST);
+   WII_CHECK(press(MENU_CANCEL) == MENU_RESCAN);
+   /* A rescan stays there, and shows what it found. */
+   menu_set_items(&s_menu, s_items, 5, "");
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK_U32(s_menu.count, 0);
+   s_items[0].tab = MENU_TAB_NAND;
+   menu_set_items(&s_menu, s_items, 5, "");
+   WII_CHECK_U32(menu_selected(&s_menu), 0);
+   WII_CHECK_U32(s_menu.count, 1);
+}
+
+WII_TEST(menu_opens_at_the_program_started_last)
+{
+   open_tabs(4, 12, s_locations[6]);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   WII_CHECK_U32(menu_selected(&s_menu), 6);
+   open_tabs(4, 12, "sd:/apps/gone");
+   WII_CHECK_U32(menu_selected(&s_menu), 0);
+}
+
+WII_TEST(menu_tap_changes_the_tab)
+{
+   open_tabs(4, 12, NULL);
+   const float y = menu_tab_bar.y + 20.0f;
+   touch(menu_tab_bar.x + MENU_TAB_STEP + 30.0f, y, y);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   touch(menu_tab_bar.x + 30.0f, y, y);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   /* Between them. */
+   WII_CHECK(menu_hit(&s_menu, menu_tab_bar.x + MENU_TAB_WIDTH + 4.0f, y).kind ==
+             MENU_TARGET_NONE);
+}
+
+WII_TEST(menu_loads_icons_from_another_tab)
+{
+   open_tabs(3, 6, NULL);
+   bool tried[ITEMS] = { false };
+   WII_CHECK_U32(menu_next_icon(&s_menu, tried), 3);
+   tried[3] = tried[4] = tried[5] = true;
+   WII_CHECK_U32(menu_next_icon(&s_menu, tried), 6);
 }
 
 WII_TEST(menu_held_direction_repeats_and_stops_at_the_end)
@@ -277,8 +388,8 @@ WII_TEST(menu_loads_the_icons_on_the_screen_first)
 {
    open_menu(ITEMS); /* the last five are not apps */
    bool tried[ITEMS] = { false };
-   press(MENU_RIGHT);
-   press(MENU_RIGHT);
+   press(MENU_PAGE_DOWN);
+   press(MENU_PAGE_DOWN);
    wait(1.0f, 0);
    uint32_t first;
    uint32_t end;
@@ -399,7 +510,7 @@ WII_TEST(menu_shows_the_version_beside_the_title)
    const uint32_t without = drawn_characters(NULL, "", "");
    WII_CHECK_U32(drawn_characters("0.5.0", "", ""), without + 5u);
    WII_CHECK_U32(drawn_characters("nightly-3fa91c2b", "", ""), without + 16u);
-   WII_CHECK_U32(drawn_characters("0.5.0", "27 apps", ""), without + 5u + 6u);
-   /* A message needs the room. */
-   WII_CHECK_U32(drawn_characters("0.5.0", "", "Failed"), drawn_characters(NULL, "", "Failed"));
+   WII_CHECK_U32(drawn_characters("0.5.0", "No card", ""), without + 5u + 6u);
+   /* The last start matters more than the scan. */
+   WII_CHECK_U32(drawn_characters("0.5.0", "No card", "Failed"), without + 5u + 6u);
 }

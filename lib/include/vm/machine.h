@@ -155,6 +155,18 @@ vm_machine_load_dol(vm_machine *machine, const char *path, uint32_t *entry, char
                     size_t error_size);
 
 /**
+ * @brief Run the loaded program as an installed title, as ES starts one.
+ *
+ * If @p path is a content of a title in the attached NAND (wii/title.h), the
+ * guest gets that title's ID, and low memory the IOS its TMD asks for.
+ * Call after vm_machine_attach_sd_nand() and vm_machine_load_dol().
+ *
+ * @return false if @p path is not in a title; nothing is changed.
+ */
+bool
+vm_machine_set_title(vm_machine *machine, const char *path);
+
+/**
  * @brief Pass a command line to the loaded program (wii_image_set_argv()).
  *
  * Call between vm_machine_load_dol() and vm_machine_start(). For a homebrew

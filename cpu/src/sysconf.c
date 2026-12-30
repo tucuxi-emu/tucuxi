@@ -156,7 +156,7 @@ wii_sysconf_default_options(wii_sysconf_options *options)
    options->language = 1;
    options->widescreen = 0;
    options->progressive = 0;
-   options->eurgb60 = 1;
+   options->eurgb60 = 0;
    options->sensor_bar_top = 1;
    options->has_remote = false;
 }

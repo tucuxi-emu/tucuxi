@@ -107,13 +107,19 @@ put_ortho(stream *s, float t, float b, float l, float r, float n, float f)
 
 /* libogc GX_SetViewport(x, y, w, h, near, far). */
 static void
-put_viewport(stream *s, float x, float y, float w, float h)
+put_viewport_range(stream *s, float x, float y, float w, float h, float n, float f)
 {
    const float params[6] = {
-      w * 0.5f, -h * 0.5f, 16777215.0f,
-      x + w * 0.5f + 342.0f, y + h * 0.5f + 342.0f, 16777215.0f,
+      w * 0.5f, -h * 0.5f, (f - n) * 16777215.0f,
+      x + w * 0.5f + 342.0f, y + h * 0.5f + 342.0f, f * 16777215.0f,
    };
    put_xf(s, 0x101A, params, 6);
+}
+
+static void
+put_viewport(stream *s, float x, float y, float w, float h)
+{
+   put_viewport_range(s, x, y, w, h, 0.0f, 1.0f);
 }
 
 static void
@@ -298,6 +304,51 @@ GX_TEST(frame_carries_two_vertex_colors_and_a_lone_second_one)
       GX_CHECK(v->color[0] == (lone ? 5u : 1u) && v->color[3] == (lone ? 8u : 4u));
       GX_CHECK(v->color1[0] == (lone ? 255u : 5u) && v->color1[3] == (lone ? 255u : 8u));
    }
+}
+
+/* The depth (0 near, 1 far) of a triangle's three corners, drawn at eye depths
+ * 0 (the near plane), 1/2 and 1 (the far plane) through a viewport's range. */
+static void
+range_depths(float n, float f, float depth[3])
+{
+   stream s = { 0 };
+   put_pos_color_format(&s);
+   put_identity_matrix(&s, 0);
+   put_ortho(&s, 1, -1, -1, 1, 0, 1);
+   put_viewport_range(&s, 0, 0, 640, 528, n, f);
+   const float positions[3][3] = { { 0, 0, 0 }, { 1, 0, -0.5f }, { 0, 1, -1 } };
+   put_triangle(&s, positions);
+   gx_fifo_decoder decoder;
+   gx_frame_builder builder;
+   decode(&builder, &decoder, &s);
+   for (unsigned i = 0; i < 3; i++) {
+      const float *p = s_frame.vertices[i].position;
+      /* What GX2 makes of clip space: [-w, w] to [0, 1], clipped outside. */
+      depth[i] = p[2] > p[3] || p[2] < -p[3] ? -1.0f : (p[2] / p[3] + 1.0f) * 0.5f;
+   }
+}
+
+static bool
+depths_are(float n, float f, float a, float b, float c)
+{
+   float depth[3];
+   range_depths(n, f, depth);
+   return fabsf(depth[0] - a) < 1e-6f && fabsf(depth[1] - b) < 1e-6f &&
+          fabsf(depth[2] - c) < 1e-6f;
+}
+
+GX_TEST(frame_applies_the_viewport_depth_range)
+{
+   GX_CHECK(depths_are(0.0f, 1.0f, 0.0f, 0.5f, 1.0f));
+   /* A part of the range, for a layer in front or behind. */
+   GX_CHECK(depths_are(0.25f, 0.75f, 0.25f, 0.5f, 0.75f));
+   GX_CHECK(depths_are(1.0f, 0.0f, 1.0f, 0.5f, 0.0f));
+   /* All at the back: how a title resets the depth with a rectangle. The far
+    * plane itself must not be clipped away. */
+   GX_CHECK(depths_are(1.0f, 1.0f, 1.0f, 1.0f, 1.0f));
+   GX_CHECK(depths_are(0.0f, 0.0f, 0.0f, 0.0f, 0.0f));
+   /* Rounded up past the last depth, as 2^24 would be. */
+   GX_CHECK(depths_are(0.0f, 16777216.0f / 16777215.0f, 0.0f, 0.5f, 1.0f));
 }
 
 GX_TEST(frame_maps_partial_viewport_into_efb)

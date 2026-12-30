@@ -17,9 +17,8 @@
  *
  * A texture that cannot be decoded (unreadable memory, missing palette) or
  * does not fit the pool is recorded with `decoded` false and counted; the
- * renderer then binds a fallback. Palettes are read from TMEM as it is at
- * the handoff, so a palette reloaded between two draws of one frame decodes
- * with the later one.
+ * renderer then binds a fallback. Each image has the palette its draws saw
+ * (gx/palettes.h), whatever is in TMEM at the handoff.
  */
 
 #pragma once

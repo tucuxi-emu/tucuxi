@@ -52,6 +52,18 @@ program from the SD card, runs it in the VM and draws its graphics with GX2.
 `vm_test` also keeps a guest NAND at `sd:/wiiu/vm/nand`, created on the first
 run. Delete the folder to start fresh.
 
+### An installed title
+
+The menu also lists the WiiWare titles in that NAND. Install one you own, with
+your own console's key, into the folder on the SD card:
+
+```sh
+python3 tools/wad.py install <file.wad> --key <otp.bin> --nand <SD card>/wiiu/vm/nand
+```
+
+Keys and titles never go into the repository or a release. Saves are in
+`title/00010001/<id>/data` there.
+
 ## Beside a release: Tucuxi Dev
 
 `tools/dev-build.sh` builds the menu and the VM as **Tucuxi Dev** and **Tucuxi VM

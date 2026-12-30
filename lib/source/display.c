@@ -194,16 +194,8 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    const OSTime textures_start = OSGetSystemTime();
    display->publish_copy += textures_start - copy_start;
    /* The texels: the presenting thread must not read guest memory. Only the
-    * images the renderer does not hold are decoded (the cache lists them).
-    * A palette reloaded since the last frame makes every image that reads it
-    * stale (the builder's frame boundary resets XF, not BP, so a TLUT load in
-    * any frame counts), and the renderer drops it. */
+    * images the renderer does not hold are decoded (the cache lists them). */
    OSLockMutex(&display->texture_lock);
-   if (display->gpu.builder.tlut_copies != display->tlut_loads) {
-      display->tlut_loads = display->gpu.builder.tlut_copies;
-      gx_texture_cache_invalidate_tlut(&display->texture_cache,
-                                       display->gpu.builder.last_tlut_offset);
-   }
    gx_frame_textures_build_cached(&slot->textures, slot->frame, &display->gpu.builder,
                                   slot->pool, VM_TEXTURE_POOL_SIZE,
                                   &display->texture_cache);

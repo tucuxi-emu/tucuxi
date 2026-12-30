@@ -70,6 +70,11 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
 - [x] **A quad without a size** still had its texture read: FCE Ultra RX draws a
       space with a 0 x 0 texture, which the registers describe as 1024 x 1024
       (4 MB). Such shapes are left out (`has_no_size()`).
+- [x] **A loaded palette threw out every image that read one from that place**, so
+      a WiiWare title that keeps all its palettes in one place decoded its
+      pictures again every frame: 15% of the time on a Wii U (2026-12-28). Images
+      are now found by the palette's colours (`gx/palettes.h`). On the host its
+      first 1,032 frames decode 558 images (5 MB) instead of 1,572 (209 MB).
 - [ ] A changed image is decoded by a loop per format. Upload simple formats as
       they are instead.
 

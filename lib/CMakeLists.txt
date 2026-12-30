@@ -37,6 +37,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/sd.c
 	${CPU_DIR}/src/sd_rules.c
 	${CPU_DIR}/src/homebrew.c
+	${CPU_DIR}/src/title.c
 	${CPU_DIR}/src/session.c
 	${CPU_DIR}/src/di.c
 	${CPU_DIR}/src/sysconf.c
@@ -58,11 +59,13 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/boot.c
 	${CPU_DIR}/src/fpu_estimate.c
 	${CPU_DIR}/src/cpu.c
+	${CPU_DIR}/src/code_map.c
 	${CPU_DIR}/src/recomp.c
 	${CPU_DIR}/src/recomp_emit.c
 	${CPU_DIR}/src/recomp_mem.c
 	${CPU_DIR}/src/recomp_names.c
 	${CPU_DIR}/src/profile.c
+	${CPU_DIR}/src/pace.c
 )
 target_include_directories(tucuxi_wii PUBLIC ${CPU_DIR}/include)
 target_compile_options(tucuxi_wii PRIVATE -Wall)
@@ -130,6 +133,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/decode/vertex.c
 		${GXTOGX2_DIR}/src/decode/texture.c
 		${GXTOGX2_DIR}/src/decode/texture_image.c
+		${GXTOGX2_DIR}/src/draw/palettes.c
 		${GXTOGX2_DIR}/src/decode/xf_state.c
 		${GXTOGX2_DIR}/src/decode/lighting.c
 		${GXTOGX2_DIR}/src/draw/packet.c

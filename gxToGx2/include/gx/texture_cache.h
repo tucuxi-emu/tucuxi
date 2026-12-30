@@ -15,9 +15,8 @@
  * holds. A guest that does so invalidates TMEM before it draws with them, so
  * the frame's build compares the texels of an image with those it decoded
  * the first time it is sampled after an invalidate, unless the builder knows
- * that nothing wrote to them (gx_frame_builder_set_writes()). The builder is
- * told when a TLUT load changed a palette, which invalidates every image that
- * reads it.
+ * that nothing wrote to them (gx_frame_builder_set_writes()). An image in two
+ * palettes is two images (gx/palettes.h), and stays when others are loaded.
  *
  * The cache keeps a fixed number of entries; the least recently used is
  * replaced when a new image arrives. It is plain data: no locking. The
@@ -44,11 +43,16 @@
  *  next one reads its texels all the same, in case a write went unnoticed. */
 #define GX_TEXTURE_TRUSTED_CHECKS 15u
 
+/** Frames after which an image nobody drew gives its slot to the same image
+ *  with another palette: a picture that fades has a new one every frame. */
+#define GX_TEXTURE_PALETTE_AGE 16u
+
 /** One cached image. */
 typedef struct gx_texture_cache_entry
 {
    gx_texture_image_key key;
    uint32_t stamp;      /**< Last use (a generation counter). */
+   uint32_t frame;      /**< The cache's `frames` at the last use. */
    uint32_t contents;   /**< Digest of the texels it was decoded from. */
    uint32_t checked;    /**< The builder's invalidates when they were last checked. */
    uint32_t epoch;      /**< The epoch of guest memory when its texels were read. */
@@ -77,6 +81,7 @@ typedef struct gx_texture_cache
    gx_texture_cache_entry entries[GX_TEXTURE_CACHE_SLOTS];
    gx_efb_texture efb[GX_EFB_TEXTURES]; /**< Copies of the EFB held. */
    uint32_t stamp;      /**< Incremented per lookup. */
+   uint32_t frames;     /**< Frames whose textures were built. */
    uint32_t hits;       /**< Lookups that found an image. */
    uint32_t misses;     /**< Lookups that did not. */
    uint32_t evictions;  /**< Entries replaced for room. */
@@ -101,8 +106,9 @@ bool
 gx_texture_cache_lookup(gx_texture_cache *cache, const gx_texture_image_key *key, uint32_t *out);
 
 /**
- * Take ownership of a slot for an image: the free one, or the least recently
- * used. Any image in that slot is gone.
+ * Take ownership of a slot for an image: one with the same image in a palette
+ * not drawn for #GX_TEXTURE_PALETTE_AGE frames, a free one, or the least
+ * recently used. Any image in that slot is gone.
  *
  * @param cache The cache.
  * @param key   Image identity (the slot is not looked up by it).
@@ -145,12 +151,3 @@ gx_texture_cache_drop(gx_texture_cache *cache, uint32_t slot);
  */
 uint32_t
 gx_texture_cache_invalidate(gx_texture_cache *cache, uint32_t address);
-
-/**
- * Drop every colour-indexed image that reads a palette at a TLUT offset: the
- * guest loaded a new palette there.
- *
- * @return The number of entries dropped.
- */
-uint32_t
-gx_texture_cache_invalidate_tlut(gx_texture_cache *cache, uint32_t tlut_offset);

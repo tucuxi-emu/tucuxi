@@ -22,6 +22,8 @@ WII_TEST(session_names_a_program_by_its_folder_or_file)
    WII_CHECK(strcmp(name, "test_dev") == 0);
    wii_session_program_name("boot.dol", name);
    WII_CHECK(strcmp(name, "boot") == 0);
+   wii_session_program_name("/wiiu/vm/nand/title/00010001/54455354/content/0000000b.app", name);
+   WII_CHECK(strcmp(name, "TEST") == 0);
    wii_session_program_name("", name);
    WII_CHECK(strcmp(name, "none") == 0);
    wii_session_program_name("apps/a\nb/boot.dol", name);

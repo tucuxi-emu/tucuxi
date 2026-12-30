@@ -231,6 +231,12 @@ load_launched(vm_machine *machine, uint32_t *entry)
       WHBLogPrintf("vm_test: cannot load %s: %s", s_launch.program, error);
       return false;
    }
+   if (vm_machine_set_title(machine, s_launch.program)) {
+      /* A title from the NAND, as ES starts it: no command line. */
+      WHBLogPrintf("vm_test: title %08X-%08X", (unsigned)(machine->ios.title_id >> 32),
+                   (unsigned)machine->ios.title_id);
+      return true;
+   }
    const char *args[WII_LAUNCH_MAX_ARGS];
    for (unsigned i = 0; i < s_launch.arg_count; i++) {
       args[i] = s_launch.args[i];

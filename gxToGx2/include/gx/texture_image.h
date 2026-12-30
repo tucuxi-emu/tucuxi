@@ -40,7 +40,8 @@ typedef struct gx_texture_image_key
    uint8_t format;       /**< #gx_texture_format. */
    uint8_t levels;       /**< gx_texture_image_levels(). */
    uint8_t tlut_format;  /**< #gx_tlut_format; unused without a TLUT. */
-   uint32_t tlut_offset; /**< TLUT byte offset in TMEM; unused without a TLUT. */
+   uint32_t palette;     /**< gx_texture_map.palette; unused without a TLUT. */
+   uint32_t tlut_offset; /**< TLUT byte offset in TMEM, if `palette` is not known. */
 } gx_texture_image_key;
 
 /**
@@ -82,3 +83,12 @@ gx_texture_image_size(const gx_texture_map *map);
 /** Bytes of all of a map's levels as RGBA8, one after another. */
 size_t
 gx_texture_image_rgba_size(const gx_texture_map *map);
+
+/**
+ * A digest of texels or a palette. Every byte counts.
+ *
+ * @param texels The bytes.
+ * @param size   How many: a multiple of 32, a cache line.
+ */
+uint32_t
+gx_texture_digest(const uint8_t *texels, uint32_t size);

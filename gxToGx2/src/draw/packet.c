@@ -235,7 +235,7 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->tmem = NULL;
    builder->tlut_copies = 0;
    builder->tlut_failures = 0;
-   builder->last_tlut_offset = 0;
+   gx_palettes_reset(&builder->palettes);
    builder->state_current = false;
    builder->lighting_current = false;
    builder->general_only = false;
@@ -287,14 +287,15 @@ copy_tlut(gx_frame_builder *builder)
        load.size <= GX_TMEM_TLUT_SIZE - load.tmem_offset) {
       source = builder->memory_read(builder->memory_user, load.source, load.size);
    }
-   if (load.size != 0) {
-      builder->last_tlut_offset = load.tmem_offset;
-   }
    if (!source) {
       builder->tlut_failures++;
       return;
    }
-   memcpy(builder->tmem + load.tmem_offset, source, load.size);
+   uint8_t *target = builder->tmem + load.tmem_offset;
+   if (memcmp(target, source, load.size) != 0) {
+      memcpy(target, source, load.size);
+      builder->state_current = false; /* A draw's state names its palette. */
+   }
    builder->tlut_copies++;
 }
 
@@ -357,6 +358,40 @@ gx_frame_builder_on_bp(void *user, uint8_t command, uint32_t value)
    }
 }
 
+/* Bytes of palette a map can read: TMEM may end before the format does. */
+static uint32_t
+palette_size(const gx_texture_map *map)
+{
+   const uint32_t size = gx_palette_size(map->format);
+   const uint32_t left = GX_TMEM_TLUT_SIZE - map->tlut_offset;
+   return size < left ? size : left;
+}
+
+/* Keep the palettes in TMEM that a state's maps read, and name them there. */
+static void
+keep_palettes(gx_frame_builder *builder, gx_draw_state *state)
+{
+   for (unsigned i = 0; i < GX_TEXMAPS; i++) {
+      gx_texture_map *map = &state->maps[i];
+      if (builder->tmem && (state->texmaps & (1u << i)) && gx_texture_uses_tlut(map->format) &&
+          map->tlut_offset < GX_TMEM_TLUT_SIZE) {
+         map->palette = gx_palettes_keep(&builder->palettes, builder->tmem + map->tlut_offset,
+                                         palette_size(map));
+      }
+   }
+}
+
+static bool
+same_palettes(const gx_draw_state *a, const gx_draw_state *b)
+{
+   for (unsigned i = 0; i < GX_TEXMAPS; i++) {
+      if (a->maps[i].palette != b->maps[i].palette) {
+         return false;
+      }
+   }
+   return true;
+}
+
 bool
 gx_frame_builder_tlut(const gx_frame_builder *builder, const gx_texture_map *map,
                       gx_tlut *out)
@@ -365,9 +400,14 @@ gx_frame_builder_tlut(const gx_frame_builder *builder, const gx_texture_map *map
        map->tlut_offset >= GX_TMEM_TLUT_SIZE) {
       return false;
    }
-   out->entries = builder->tmem + map->tlut_offset;
-   out->count = (GX_TMEM_TLUT_SIZE - map->tlut_offset) / 2u;
+   const uint32_t size = palette_size(map);
    out->format = map->tlut_format;
+   out->entries = gx_palettes_find(&builder->palettes, map->palette, size);
+   out->count = size / 2u;
+   if (!out->entries) {
+      out->entries = builder->tmem + map->tlut_offset;
+      out->count = (GX_TMEM_TLUT_SIZE - map->tlut_offset) / 2u;
+   }
    return true;
 }
 
@@ -720,11 +760,13 @@ draw_state_index(gx_frame_builder *builder, gx_frame *frame, bool *same)
    gx_draw_state state;
    uint8_t record[GX_PACKET_STATE_SIZE];
    gx_frame_builder_state(builder, &state);
+   keep_palettes(builder, &state);
    builder->states_built++;
    encode_state(&state, record);
    builder->state_current = true;
    *same = frame->state_count > 0 &&
-           memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0;
+           memcmp(frame->state_records[frame->state_count - 1u], record, sizeof(record)) == 0 &&
+           same_palettes(&frame->states[frame->state_count - 1u], &state);
    if (*same) {
       return frame->state_count - 1u;
    }

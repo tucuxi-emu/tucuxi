@@ -154,6 +154,9 @@ typedef struct gx_texture_map
    uint8_t anisotropy;   /**< Most samples along a slope: 0 one, 1 two, 2 four. */
    uint32_t tlut_offset; /**< TLUT byte offset in TMEM (relative to the TLUT region). */
    uint8_t tlut_format;  /**< #gx_tlut_format. */
+   /** Which palette was there when a frame builder made the draw
+    *  (gx/palettes.h); 0 if unknown, or for a format without one. */
+   uint32_t palette;
 } gx_texture_map;
 
 /** Parameters of a TLUT load into TMEM. */

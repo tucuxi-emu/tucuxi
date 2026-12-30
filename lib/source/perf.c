@@ -49,7 +49,8 @@ static void
 count_speed(vm_perf *perf, const wii_cpu *cpu, uint64_t wall_us, uint32_t refreshes)
 {
    /* The 60.75 MHz timebase: us = ticks * 4 / 243. */
-   const uint64_t guest_us = (cpu->tb - perf->log_tb) * 4u / 243u;
+   const uint64_t guest_us =
+      cpu->tb >= perf->log_tb ? (cpu->tb - perf->log_tb) * 4u / 243u : 0; /* it was set back */
    if ((uint64_t) (refreshes - perf->log_refreshes) * 1000000u < wall_us * 30u) {
       perf->paused_us += wall_us;
    } else {

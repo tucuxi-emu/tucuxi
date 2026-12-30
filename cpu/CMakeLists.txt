@@ -17,6 +17,7 @@ add_library(wii_cpu STATIC
 	src/sd.c
 	src/sd_rules.c
 	src/homebrew.c
+	src/title.c
 	src/session.c
 	src/di.c
 	src/sysconf.c
@@ -38,11 +39,13 @@ add_library(wii_cpu STATIC
 	src/boot.c
 	src/fpu_estimate.c
 	src/cpu.c
+	src/code_map.c
 	src/recomp.c
 	src/recomp_emit.c
 	src/recomp_mem.c
 	src/recomp_names.c
 	src/profile.c
+	src/pace.c
 )
 
 target_include_directories(wii_cpu PUBLIC include)
@@ -81,6 +84,7 @@ add_executable(wii_cpu_tests
 	tests/test_sd.c
 	tests/test_sd_rules.c
 	tests/test_homebrew.c
+	tests/test_title.c
 	tests/test_session.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c
@@ -110,6 +114,7 @@ add_executable(wii_cpu_tests
 	tests/test_recomp_emit.c
 	tests/test_recomp_mem.c
 	tests/test_profile.c
+	tests/test_pace.c
 	tests/test_recomp_exec.c
 )
 target_link_libraries(wii_cpu_tests PRIVATE wii_cpu)

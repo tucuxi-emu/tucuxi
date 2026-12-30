@@ -37,6 +37,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "wii/cpu.h"
 #include "wii/memory.h"
 
 #ifdef __cplusplus
@@ -208,6 +209,23 @@ wii_recomp_branch_target(uint32_t instruction, uint32_t pc, uint32_t *target);
  */
 bool
 wii_recomp_discover(wii_memory *memory, uint32_t pc, wii_recomp_block *block);
+
+/**
+ * @brief wii_recomp_discover() through the CPU's instruction cache.
+ *
+ * A loader may overwrite or erase code that is still running from the
+ * cache. Lines the cache holds are read there, and the block's own lines are
+ * cached, as running it on a Wii would.
+ */
+bool
+wii_recomp_discover_cached(wii_cpu *cpu, uint32_t pc, wii_recomp_block *block);
+
+/**
+ * @brief Hash of @p count instructions as the CPU would fetch them now, to
+ *        tell whether a block is out of date. Unreadable ones count as zero.
+ */
+uint32_t
+wii_recomp_code_hash(const wii_cpu *cpu, uint32_t pc, unsigned count);
 
 /**
  * @brief Human-readable name for a block end reason.

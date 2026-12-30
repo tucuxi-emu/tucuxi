@@ -79,6 +79,7 @@ recomp_sim_init(recomp_sim *sim, wii_cpu *guest)
    }
    sim->code_next = SIM_CODE;
    sim->counter_next = SIM_COUNTERS;
+   guest->code_map = &sim->code_map;
    return true;
 }
 
@@ -263,7 +264,7 @@ sim_compile(recomp_sim *sim, recomp_sim_entry *entry, uint32_t pc)
    }
    entry->counter = sim->counter_next;
    sim->counter_next += 4u;
-   if (!wii_recomp_discover(sim->guest->memory, pc, &block) ||
+   if (!wii_recomp_discover_cached(sim->guest, pc, &block) ||
        !sim_emit(&block, &emitter, code, WII_ARRAY_SIZE(code),
                  entry->counter)) {
       sim_drop_pending(sim, pc, NULL);
@@ -399,6 +400,41 @@ sim_run_block(recomp_sim *sim, const recomp_sim_entry *entry)
    return true;
 }
 
+/* As vm_recomp's compile and check_code: what a block was made from. */
+static void
+sim_note_source(recomp_sim *sim, recomp_sim_entry *entry)
+{
+   const unsigned span = entry->instructions + WII_CODE_MAP_LOOKAHEAD;
+
+   entry->source = wii_recomp_code_hash(sim->guest, entry->pc, span);
+   wii_code_map_add(&sim->code_map, entry->pc, span);
+}
+
+static void
+sim_check_code(recomp_sim *sim)
+{
+   for (unsigned i = 0; i < RECOMP_SIM_HASH; i++) {
+      const recomp_sim_entry *entry = &sim->entries[i];
+      const unsigned span = entry->instructions + WII_CODE_MAP_LOOKAHEAD;
+
+      if (entry->compiled && wii_code_map_is_stale(&sim->code_map, entry->pc, span) &&
+          wii_recomp_code_hash(sim->guest, entry->pc, span) != entry->source) {
+         /* Drop every block. New code goes after the old, so the counts
+          * printed at the end cover the blocks since the last change. */
+         memset(sim->entries, 0, sizeof(sim->entries));
+         sim->pending_count = 0;
+         for (uint32_t slot = 0; slot < WII_RECOMP_JUMP_SLOTS; slot++) {
+            (void) wii_mem_write(&sim->memory, SIM_JUMPS + slot * 8u, 4,
+                                 WII_RECOMP_JUMP_EMPTY);
+         }
+         wii_code_map_clear(&sim->code_map);
+         sim->code_changes++;
+         return;
+      }
+   }
+   sim->code_map.stale = false;
+}
+
 bool
 recomp_sim_step(recomp_sim *sim)
 {
@@ -417,6 +453,9 @@ recomp_sim_step(recomp_sim *sim)
       sim->interp_steps++;
       return true;
    }
+   if (sim->code_map.stale) {
+      sim_check_code(sim);
+   }
    entry = sim_slot(sim, cpu->pc, &found);
    if (!entry) {
       fprintf(stderr, "recomp sim: block table full\n");
@@ -428,10 +467,10 @@ recomp_sim_step(recomp_sim *sim)
       if (sim->failed) {
          return false;
       }
+      sim_note_source(sim, entry);
    }
    if (entry->code == 0) {
-      wii_cpu_step(cpu);
-      sim->interp_steps++;
+      sim->interp_steps += wii_cpu_step_unblocked(cpu);
       return true;
    }
 
@@ -503,7 +542,7 @@ recomp_sim_print(const recomp_sim *sim)
    total = native + helper + sim->interp_steps;
    printf("recomp sim: dispatches=%llu block_runs=%llu chain=%.1f links=%llu "
           "compiled=%llu native=%llu (%.2f%%) helper=%llu interpreted=%llu "
-          "helper_calls=%llu code_kb=%u%s\n",
+          "helper_calls=%llu code_kb=%u code_changes=%llu%s\n",
           (unsigned long long) sim->dispatches,
           (unsigned long long) runs_total,
           sim->dispatches ? (double) runs_total / (double) sim->dispatches : 0.0,
@@ -515,6 +554,7 @@ recomp_sim_print(const recomp_sim *sim)
           (unsigned long long) sim->interp_steps,
           (unsigned long long) sim->helper_calls,
           (unsigned) ((sim->code_next - SIM_CODE) / 1024u),
+          (unsigned long long) sim->code_changes,
           sim->failed ? " FAILED" : "");
    /* Host words emitted per guest instruction (all blocks, then weighted by
     * runs, as the console profile does) and host instructions executed per

@@ -21,7 +21,9 @@ Finished work is in the [changelog](../CHANGELOG.md).
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
   screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
-- A WiiWare title boots on the host VM, not yet on a Wii U.
+- A WiiWare title boots on the host VM, with the recompiler as well
+  (`WII_RECOMP_SIM=1`). Started from the menu on a Wii U, it reaches its title
+  screen at about 20% of full speed (2026-12-28).
 
 ### Milestones
 
@@ -107,9 +109,6 @@ work. Issues #5 and #127 to #130 and, for copies, #9 follow them. Beside it:
       type, or the GX pipe).
 - [ ] Correct the interpreter where `fp_probe` showed it wrong: rounding
       mode, NaN results, the 25-bit C operand, FX/FR/FI (ADR 0009, issue #21).
-- [ ] Drop recompiled blocks when the guest overwrites their code and runs
-      `icbi` (ADR 0009, point 9). Today a program that loads code over code that
-      has already run would keep running the old blocks.
 - [ ] `ps_cmp*` in the interpreter copies XER[SO] into CR and leaves FPCC
       alone, unlike the architecture.
 - [ ] `divw`, the MSR and less common SPR moves, and the rest of the
@@ -162,7 +161,17 @@ natively, except what ADR 0009 lists.
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name
       lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
-- [ ] Run a WiiWare title on a Wii U.
+- [ ] Use the profile of a WiiWare title on a Wii U for the recompiler.
+- [ ] Provide the system font. Two WiiWare titles draw their save prompts with
+  the font in the Wii's boot ROM, read over EXI, which is not emulated: they
+  get a font header of garbage and the prompts are empty boxes. It needs an EXI
+  ROM device and a font of our own in the ROM's format, not Nintendo's.
+- [ ] Find what a WiiWare title (WPCE) waits for after its video setup: on the
+  host VM it reads the remote and sends almost nothing to GX, with no picture.
+- [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
+      stays on a black screen until HOME is pressed.
+- [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the
+      run. The call is not supported.
 
 ## Open: platform and tooling
 

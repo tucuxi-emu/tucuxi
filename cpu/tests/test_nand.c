@@ -485,7 +485,7 @@ WII_TEST(sysconf_default_image_matches_libogc_reader)
    data = libogc_find(image, "IPL.AR", &length, &type);
    WII_CHECK(data != NULL && type == 3 && data[0] == 0);
    data = libogc_find(image, "IPL.E60", &length, &type);
-   WII_CHECK(data != NULL && type == 3 && data[0] == 1);
+   WII_CHECK(data != NULL && type == 3 && data[0] == 0);
    data = libogc_find(image, "IPL.PGS", &length, &type);
    WII_CHECK(data != NULL && type == 3 && data[0] == 0);
    data = libogc_find(image, "IPL.SADR", &length, &type);
@@ -588,6 +588,53 @@ WII_TEST(nand_install_defaults_keeps_existing_files)
    WII_CHECK(wii_nand_install_defaults(&nand, NULL) == WII_FS_OK);
    WII_CHECK(nand_test_host_size(host, &size) && size == 4);
    nand_test_root_destroy(&root);
+}
+
+/* Read or write a NAND root's whole SYSCONF. */
+static bool
+sysconf_file(const nand_test_root *root, uint8_t *image, bool write)
+{
+   char host[NAND_TEST_PATH_MAX];
+   snprintf(host, sizeof(host), "%s%s", root->path, WII_SYSCONF_PATH);
+   FILE *file = fopen(host, write ? "wb" : "rb");
+   if (!file) {
+      return false;
+   }
+   const size_t done = write ? fwrite(image, 1, WII_SYSCONF_SIZE, file)
+                             : fread(image, 1, WII_SYSCONF_SIZE, file);
+   return fclose(file) == 0 && done == WII_SYSCONF_SIZE;
+}
+
+/* The guest's video is NTSC, and the SDK's VI library stops a program that
+ * changes from NTSC to EuRGB60, which some do whenever the setting is on.
+ * Earlier versions wrote it as on. */
+WII_TEST(nand_install_defaults_turns_eurgb60_off)
+{
+   nand_test_root root;
+   wii_nand nand;
+   static uint8_t before[WII_SYSCONF_SIZE];
+   static uint8_t after[WII_SYSCONF_SIZE];
+   wii_sysconf_options options;
+   const uint8_t *data = NULL;
+
+   wii_sysconf_default_options(&options);
+   options.eurgb60 = 1;
+   options.language = 3;
+   WII_CHECK(wii_sysconf_build(&options, before, sizeof(before)));
+
+   nand_test_root_create(&root);
+   WII_CHECK(wii_nand_init(&nand, root.path));
+   WII_CHECK(wii_nand_install_defaults(&nand, NULL) == WII_FS_OK);
+   WII_CHECK(sysconf_file(&root, before, true));
+   WII_CHECK(wii_nand_install_defaults(&nand, NULL) == WII_FS_OK);
+   WII_CHECK(sysconf_file(&root, after, false));
+   nand_test_root_destroy(&root);
+
+   WII_CHECK(wii_sysconf_find(after, sizeof(after), "IPL.E60", NULL, &data, NULL));
+   WII_CHECK_U32(data[0], 0u);
+   /* Nothing else changed. */
+   after[data - after] = 1;
+   WII_CHECK(memcmp(before, after, sizeof(after)) == 0);
 }
 
 /* BT.DINF: a count, 10 registered (address, name) records, then the

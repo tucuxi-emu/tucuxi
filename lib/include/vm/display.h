@@ -144,7 +144,6 @@ typedef struct vm_display
    gx_texture_cache texture_cache;
    OSMutex texture_lock;             /**< Serializes the cache between the
                                       *   guest's frame build and the renderer. */
-   uint32_t tlut_loads;              /**< TLUT loads seen, to notice palette changes. */
    vm_display_slot slots[VM_DISPLAY_SLOTS]; /**< Completed frames being handed over. */
    OSMessageQueue free_slots;        /**< Slots the guest may fill. */
    OSMessageQueue ready_slots;       /**< Filled slots, oldest first. */

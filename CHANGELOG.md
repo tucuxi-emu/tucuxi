@@ -10,12 +10,34 @@ semantic versioning.
 
 - `tools/sd_style.py` tells, without running a program, whether it can be
   misled about the type of the SD card.
+- The menu lists the WiiWare titles installed in the Wii's NAND
+  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. One
+  plays on a Wii U, at about a third of full speed.
+- The menu has a tab for the channels in the Wii's NAND and one for the homebrew
+  on the SD card. Left and right change the tab, ZL and ZR move five rows, and
+  it opens at what was started last.
 
 ### Fixed
 
 - Old homebrew such as WiiXL finds its files on the SD card. Our card said that
   it was already set up, and libogc 1.7.0 then takes it for a small, old card
   and reads the wrong places.
+- A program that replaces code in memory runs the new code with the recompiler,
+  too. Blocks made from the old code were kept, and a loader that erases itself
+  while it runs, as WiiWare's does, crashed.
+- A program that sets its clock back after the VM has started to pace it no
+  longer stops for good on a blue screen, as a WiiWare title did.
+- The recompiler skips the time a program spends in the Nintendo SDK's waiting
+  loop, as the interpreter did. A WiiWare title ran at 1% of full speed.
+- Pictures have the palette they were drawn with when a program loads several
+  into the same place in one frame. All had the last one, so a WiiWare title's
+  pictures were green. They also stay decoded when another palette is loaded.
+- The viewport's depth range is applied. A program that puts the depth back with
+  a rectangle drawn at the far end lost what it drew next: a WiiWare title's
+  message text was missing.
+- The Wii settings no longer allow EuRGB60, which only a PAL console has. A
+  WiiWare title changed to it and the Wii's own video library stopped it before
+  its first picture. A settings file already on the SD card is corrected.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

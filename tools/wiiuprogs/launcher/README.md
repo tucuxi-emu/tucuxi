@@ -1,8 +1,15 @@
 # launcher — pick a Wii program on the SD card and run it
 
-The Tucuxi menu. It lists the homebrew apps on the guest's SD card
-(`sd:/wiiu/vm/sd/apps`), with their icons and the names from their `meta.xml`,
-then the `.dol` files in `sd:/wiiu/vm`, on the TV and the GamePad.
+The Tucuxi menu, on the TV and the GamePad. It has a tab for each
+place programs come from:
+
+- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand`);
+- **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
+  their icons and the names from their `meta.xml`, then the `.dol` files in
+  `sd:/wiiu/vm`.
+
+It opens at the program that was started last, which it notes in
+`sd:/wiiu/vm/menu.txt`.
 
 It is only a menu: it writes the chosen program to `sd:/wiiu/vm/launch.txt` and
 starts `vm_test`, which runs it and comes back here when it stops
@@ -16,13 +23,15 @@ upright. Directions repeat while held.
 | Button | In the list | In the details |
 |---|---|---|
 | Up / down (also the GamePad's left stick) | Move the selection | Scroll the description |
-| Left / right (also the left stick) | Move five rows | Choose Start or Back |
+| Left / right (also the left stick) | Change the tab | Choose Start or Back |
+| L / R on the GamePad | Change the tab | — |
+| ZL / ZR on the GamePad | Move five rows | Scroll the description |
 | A | Show the details | Start or go back |
 | + (also X on the GamePad) | Start at once | Start |
 | B | Rescan the SD card | Back to the list |
 | HOME | Leave | Leave |
 
-On the touchscreen: tap a row to select it and again for its details, tap
+On the touchscreen: tap a tab to open it, tap a row to select it and again for its details, tap
 Start or Back, tap beside the details to close them, tap Rescan, or drag to
 scroll.
 

@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include "wii/code_map.h"
 #include "wii/memory.h"
 #include "wii/irq.h"
 #include "wii/profile.h"
@@ -198,10 +199,31 @@ typedef struct wii_cpu
    uint32_t tb_phase;
    /** What this CPU's thread is doing, for a profiler on another core. */
    wii_profile_mark mark;
+   /** Recompiled code to check when the guest invalidates its cache, or
+    *  NULL; not owned. Set after wii_cpu_init(). */
+   wii_code_map *code_map;
    /** L1 instruction cache. Last, so the recompiler's field offsets stay
     *  small. */
    wii_icache icache;
 } wii_cpu;
+
+/**
+ * @brief Read an instruction as the CPU would fetch it now.
+ *
+ * With the instruction cache on, a cached line answers even if memory has
+ * changed since. A line that is not cached is read from memory and not added.
+ *
+ * @return false if @p pc cannot be read.
+ */
+bool
+wii_cpu_peek_instruction(const wii_cpu *cpu, uint32_t pc, uint32_t *instruction);
+
+/**
+ * @brief Cache the lines of @p count instructions at @p pc, as running them
+ *        does. For a recompiler, whose blocks do not fetch.
+ */
+void
+wii_cpu_cache_instructions(wii_cpu *cpu, uint32_t pc, unsigned count);
 
 /**
  * @brief Initialise a CPU at a guest entry point.
@@ -407,6 +429,19 @@ wii_cpu_fp_memory(wii_cpu *cpu, unsigned kind, unsigned fr, uint32_t address);
  */
 wii_halt_reason
 wii_cpu_step(wii_cpu *cpu);
+
+/**
+ * @brief wii_cpu_step() for a recompiler at an address without a block.
+ *
+ * At a polling idle loop (wii_cpu_idle_poll_loop()) this runs the whole loop
+ * once, so that its branch can skip the idle time. With blocks for the rest
+ * of the loop, the interpreter would never see that branch.
+ *
+ * @return Instructions run: 3 at such a loop unless something interrupts it,
+ *         otherwise 1. ::wii_cpu::halt says whether the guest stopped.
+ */
+unsigned
+wii_cpu_step_unblocked(wii_cpu *cpu);
 
 /**
  * @brief Execute one already-fetched instruction at `cpu->pc`.

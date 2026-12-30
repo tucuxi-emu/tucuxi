@@ -33,14 +33,13 @@
 /* Vertical pieces of the waves across the picture. */
 #define WAVE_PIECES 48u
 #define BUBBLES 22u
-/* Most of the header that the version takes. */
-#define VERSION_WIDTH 260.0f
 
 static const vm_text_style s_title = { 38.0f, true };
 static const vm_text_style s_heading = { 40.0f, true };
 static const vm_text_style s_name = { 30.0f, true };
 static const vm_text_style s_body = { 24.0f, false };
 static const vm_text_style s_small = { 22.0f, false };
+static const vm_text_style s_tab = { 24.0f, true };
 static const vm_text_style s_button = { 28.0f, true };
 
 /* The baseline that centres capitals of a size on y. */
@@ -149,6 +148,44 @@ draw_strip(vm_canvas *canvas, const float *top, const float *bottom, vm_color to
    }
 }
 
+/* The tabs with how much is in each; the mark slides to the one shown. */
+static void
+draw_tabs(vm_canvas *canvas, const menu *menu)
+{
+   static const char *const names[MENU_TABS] = { "NAND", "SD" };
+   const float radius = menu_tab_bar.height * 0.5f;
+   for (unsigned i = 0; i < MENU_TABS; i++) {
+      const vm_area shape = { menu_tab_bar.x + (float) i * MENU_TAB_STEP, menu_tab_bar.y,
+                              MENU_TAB_WIDTH, menu_tab_bar.height };
+      vm_canvas_round_rect(canvas, &shape, radius, 0.0f, vm_color_hex(0x0A4155u, 0.62f),
+                           vm_color_hex(0x062F40u, 0.62f));
+      vm_canvas_round_frame(canvas, &shape, radius, 1.5f, vm_color_hex(0x7CC4D2u, 0.35f));
+   }
+   const vm_area mark = { menu_tab_bar.x + menu->tab_highlight, menu_tab_bar.y, MENU_TAB_WIDTH,
+                          menu_tab_bar.height };
+   vm_canvas_round_rect(canvas, &mark, radius, 0.0f, vm_color_hex(0xF6FCFDu, 1.0f),
+                        vm_color_hex(0xCDEAEFu, 1.0f));
+   vm_canvas_round_frame(canvas, &mark, radius, 3.0f, vm_color_hex(DOLPHIN, 1.0f));
+   for (unsigned i = 0; i < MENU_TABS; i++) {
+      char count[16];
+      snprintf(count, sizeof(count), "%u", (unsigned) menu->tabs[i].count);
+      /* Dark text as soon as most of the mark is under it. */
+      const bool under =
+         fabsf((float) i * MENU_TAB_STEP - menu->tab_highlight) < MENU_TAB_STEP * 0.5f;
+      const float name = vm_text_width(canvas->font, s_tab, names[i], SIZE_MAX);
+      const float number = vm_text_width(canvas->font, s_small, count, SIZE_MAX);
+      const float x = menu_tab_bar.x + (float) i * MENU_TAB_STEP +
+                      (MENU_TAB_WIDTH - name - 10.0f - number) * 0.5f;
+      const float y = centred(menu_tab_bar.y + radius, s_tab);
+      vm_canvas_text(canvas, x, y, s_tab, VM_TEXT_LEFT,
+                     under ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f), names[i],
+                     SIZE_MAX);
+      vm_canvas_text(canvas, x + name + 10.0f, y, s_small, VM_TEXT_LEFT,
+                     under ? vm_color_hex(INK_SOFT, 1.0f) : vm_color_hex(SOFT_TEXT, 1.0f),
+                     count, SIZE_MAX);
+   }
+}
+
 static void
 draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
 {
@@ -190,28 +227,33 @@ draw_header(vm_canvas *canvas, const menu *menu, const menu_images *images)
    vm_canvas_text(canvas, x, centred(middle, s_title), s_title, VM_TEXT_LEFT,
                   vm_color_hex(0xFFFFFFu, 1.0f), VM_BUILD_TITLE, SIZE_MAX);
    x += vm_text_width(canvas->font, s_title, VM_BUILD_TITLE, SIZE_MAX) + 16.0f;
-   /* The last result takes the place of what the scan found. */
-   const float right = MENU_ROW_LEFT + MENU_ROW_WIDTH;
-   if (menu->message[0] == '\0') {
-      if (menu->version) {
-         /* On the title's baseline. */
-         vm_canvas_text_fit(canvas, x, centred(middle, s_title), s_small, VM_TEXT_LEFT,
-                            vm_color_hex(SOFT_TEXT, 1.0f), menu->version, VERSION_WIDTH);
-         const float width = vm_text_width(canvas->font, s_small, menu->version, SIZE_MAX);
-         x += (width < VERSION_WIDTH ? width : VERSION_WIDTH) + 24.0f;
-      }
-      vm_canvas_text_fit(canvas, right, centred(middle, s_small), s_small, VM_TEXT_RIGHT,
-                         vm_color_hex(FOAM, 0.95f), menu->status, right - x);
+   if (menu->version) {
+      /* On the title's baseline, as far as the tabs. */
+      const float room = menu_tab_bar.x - 24.0f - x;
+      vm_canvas_text_fit(canvas, x, centred(middle, s_title), s_small, VM_TEXT_LEFT,
+                         vm_color_hex(SOFT_TEXT, 1.0f), menu->version, room);
+   }
+   draw_tabs(canvas, menu);
+}
+
+/* What went wrong, between the list and the hints: the last start, or the scan. */
+static void
+draw_message(vm_canvas *canvas, const menu *menu)
+{
+   const char *text = menu->message[0] != '\0' ? menu->message : menu->status;
+   if (text[0] == '\0') {
       return;
    }
-   const float most = 780.0f;
-   const float text = vm_text_width(canvas->font, s_small, menu->message, SIZE_MAX);
-   const float width = (text < most ? text : most) + 48.0f;
-   const vm_area pill = { right - width, middle - 24.0f, width, 48.0f };
-   vm_canvas_round_rect(canvas, &pill, 24.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
+   const float most = 1040.0f;
+   const float wanted = vm_text_width(canvas->font, s_small, text, SIZE_MAX);
+   const float width = (wanted < most ? wanted : most) + 48.0f;
+   const float cx = MENU_WIDTH * 0.5f;
+   const float middle = 630.0f;
+   const vm_area pill = { cx - width * 0.5f, middle - 18.0f, width, 36.0f };
+   vm_canvas_round_rect(canvas, &pill, 18.0f, 0.0f, vm_color_hex(0xF7CDC7u, 1.0f),
                         vm_color_hex(0xE9A9A1u, 1.0f));
-   vm_canvas_text_fit(canvas, right - width * 0.5f, centred(middle, s_small), s_small,
-                      VM_TEXT_CENTER, vm_color_hex(0x40191Bu, 1.0f), menu->message, most);
+   vm_canvas_text_fit(canvas, cx, centred(middle, s_small), s_small, VM_TEXT_CENTER,
+                      vm_color_hex(0x40191Bu, 1.0f), text, most);
 }
 
 /* The icon, or a tile that stands in for it. */
@@ -234,11 +276,12 @@ draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scal
    const float cy = y + height * 0.5f;
    const vm_color text = vm_color_hex(0xFFFFFFu, 0.96f);
    if (!item->app) {
-      const vm_text_style style = { height * 0.44f, true };
-      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x35606Fu, 1.0f),
-                           vm_color_hex(0x204856u, 1.0f));
-      vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text, ".dol",
-                     SIZE_MAX);
+      const bool title = item->tab == MENU_TAB_NAND;
+      const vm_text_style style = { height * (title ? 0.40f : 0.44f), true };
+      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(title ? 0x4C8FA3u : 0x35606Fu, 1.0f),
+                           vm_color_hex(title ? 0x2A6276u : 0x204856u, 1.0f));
+      vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text,
+                     title ? "WiiWare" : ".dol", SIZE_MAX);
       return;
    }
    const vm_text_style style = { height * 0.62f, true };
@@ -366,10 +409,21 @@ draw_list(vm_canvas *canvas, const menu *menu)
    }
 }
 
+/* What to do about a tab with nothing in it. */
 static void
-draw_empty(vm_canvas *canvas)
+draw_empty(vm_canvas *canvas, menu_tab tab)
 {
-   const vm_area panel = { 190.0f, 176.0f, 900.0f, 380.0f };
+   static const struct
+   {
+      const char *title;
+      const char *before;
+      const char *path;
+   } texts[MENU_TABS] = {
+      { "No channels yet", "Channels installed in the Wii's NAND are listed here:",
+        "sd:/wiiu/vm/nand/title/00010001" },
+      { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol" },
+   };
+   const vm_area panel = { 190.0f, 176.0f, 900.0f, 344.0f };
    vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(0x0A4155u, 0.78f),
                         vm_color_hex(0x062F40u, 0.78f));
    const float cx = MENU_WIDTH * 0.5f;
@@ -378,15 +432,13 @@ draw_empty(vm_canvas *canvas)
    draw_bubble(canvas, cx - 50.0f, 222.0f, 12.0f, 1.3f);
    const vm_color white = vm_color_hex(0xFFFFFFu, 1.0f);
    const vm_color soft = vm_color_hex(SOFT_TEXT, 1.0f);
-   vm_canvas_text(canvas, cx, 346.0f, s_heading, VM_TEXT_CENTER, white, "Nothing to run yet",
+   vm_canvas_text(canvas, cx, 346.0f, s_heading, VM_TEXT_CENTER, white, texts[tab].title,
                   SIZE_MAX);
-   vm_canvas_text(canvas, cx, 400.0f, s_body, VM_TEXT_CENTER, soft, "Copy apps to", SIZE_MAX);
-   vm_canvas_text(canvas, cx, 434.0f, s_body, VM_TEXT_CENTER, white,
-                  "sd:/wiiu/vm/sd/apps/<name>/boot.dol", SIZE_MAX);
+   vm_canvas_text(canvas, cx, 400.0f, s_body, VM_TEXT_CENTER, soft, texts[tab].before,
+                  SIZE_MAX);
+   vm_canvas_text(canvas, cx, 434.0f, s_body, VM_TEXT_CENTER, white, texts[tab].path, SIZE_MAX);
    vm_canvas_text(canvas, cx, 474.0f, s_body, VM_TEXT_CENTER, soft,
-                  "or single .dol programs to sd:/wiiu/vm,", SIZE_MAX);
-   vm_canvas_text(canvas, cx, 508.0f, s_body, VM_TEXT_CENTER, soft,
-                  "then press B to look again.", SIZE_MAX);
+                  "Then press B to look again.", SIZE_MAX);
 }
 
 /* A button's picture and what it does; returns where the next one goes. */
@@ -430,6 +482,7 @@ draw_hints(vm_canvas *canvas, const menu *menu)
          draw_hint(canvas, x, "+", "Start");
       }
       draw_hint(canvas, menu_rescan_hint.x + 14.0f, "B", "Rescan");
+      draw_hint(canvas, menu_rescan_hint.x + 190.0f, "Left / Right", "Tabs");
       if (menu->count > 0) {
          char place[32];
          snprintf(place, sizeof(place), "%u / %u", (unsigned) menu->selected + 1u,
@@ -598,9 +651,12 @@ menu_draw(menu *menu, vm_canvas *canvas, const menu_images *images)
    draw_water(canvas, menu->time);
    draw_header(canvas, menu, images);
    if (menu->count == 0) {
-      draw_empty(canvas);
+      draw_empty(canvas, menu->tab);
    } else {
       draw_list(canvas, menu);
+   }
+   if (menu->view == MENU_LIST) {
+      draw_message(canvas, menu);
    }
    if (menu->count > 0 && menu->details_shown > 0.0f && menu->view != MENU_STARTING) {
       draw_details(canvas, menu);

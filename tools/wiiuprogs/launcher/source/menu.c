@@ -14,7 +14,7 @@
 #define TAP_SLOP 14.0f
 /* How quickly things settle: the share left after a second is e^-rate. */
 #define SETTLE_RATE 16.0f
-/* Rows moved by left and right. */
+/* Rows moved by a page. */
 #define PAGE_ROWS 5u
 
 static bool
@@ -76,28 +76,80 @@ menu_init(menu *menu)
    memset(menu, 0, sizeof(*menu));
 }
 
+uint32_t
+menu_selected(const menu *menu)
+{
+   return menu->selected < menu->count ? menu->tabs[menu->tab].first + menu->selected
+                                       : menu->total;
+}
+
+/* List a tab's items, at the place where it was left. */
+static void
+show_tab(menu *menu, menu_tab tab)
+{
+   const menu_tab_state *state = &menu->tabs[tab];
+   menu->tab = tab;
+   menu->items = state->count > 0 ? menu->all + state->first : menu->all;
+   menu->count = state->count;
+   menu->selected = state->selected;
+   menu->scroll_target = state->scroll;
+   show_selected(menu);
+   menu->scroll = menu->scroll_target;
+   menu->highlight = (float) menu->selected * MENU_ROW_STEP;
+}
+
+static void
+leave_tab(menu *menu)
+{
+   menu->tabs[menu->tab].selected = menu->selected;
+   menu->tabs[menu->tab].scroll = menu->scroll_target;
+}
+
+static void
+change_tab(menu *menu, menu_tab tab)
+{
+   if (tab != menu->tab) {
+      leave_tab(menu);
+      show_tab(menu, tab);
+      menu->message[0] = '\0';
+   }
+}
+
 void
 menu_set_items(menu *menu, const menu_item *items, uint32_t count, const char *location)
 {
-   menu->items = items;
-   menu->count = count;
-   for (uint32_t i = 0; location && i < count; i++) {
-      if (strcmp(items[i].location, location) == 0) {
-         menu->selected = i;
-         break;
+   const bool opened = menu->all != NULL;
+   leave_tab(menu);
+   menu->all = items;
+   menu->total = count;
+   menu_tab tab = menu->tab;
+   uint32_t next = 0;
+   for (unsigned t = 0; t < MENU_TABS; t++) {
+      menu_tab_state *state = &menu->tabs[t];
+      state->first = next;
+      while (next < count && items[next].tab == (menu_tab) t) {
+         if (location && strcmp(items[next].location, location) == 0) {
+            tab = (menu_tab) t;
+            state->selected = next - state->first;
+            location = NULL;
+         }
+         next++;
+      }
+      state->count = next - state->first;
+      if (state->selected >= state->count) {
+         state->selected = state->count > 0 ? state->count - 1u : 0;
       }
    }
-   if (menu->selected >= count) {
-      menu->selected = count > 0 ? count - 1u : 0;
+   while (!opened && menu->tabs[tab].count == 0 && next > 0) {
+      tab = (menu_tab) ((tab + 1u) % MENU_TABS);
    }
    menu->view = MENU_LIST;
    menu->details_shown = 0.0f;
    menu->lines_of = NULL;
    menu->line_count = 0;
    menu->touching = false;
-   show_selected(menu);
-   menu->scroll = menu->scroll_target;
-   menu->highlight = (float) menu->selected * MENU_ROW_STEP;
+   show_tab(menu, tab);
+   menu->tab_highlight = (float) tab * MENU_TAB_STEP;
 }
 
 void
@@ -152,14 +204,15 @@ menu_next_icon(const menu *menu, const bool *tried)
    uint32_t first;
    uint32_t end;
    menu_visible_rows(menu, &first, &end);
+   first += menu->tabs[menu->tab].first;
    /* From the first row on the screen to the end, then from the start. */
-   for (uint32_t i = 0; i < menu->count; i++) {
-      const uint32_t index = (first + i) % menu->count;
-      if (menu->items[index].app && !tried[index]) {
+   for (uint32_t i = 0; i < menu->total; i++) {
+      const uint32_t index = (first + i) % menu->total;
+      if (menu->all[index].app && !tried[index]) {
          return index;
       }
    }
-   return menu->count;
+   return menu->total;
 }
 
 menu_target
@@ -181,6 +234,12 @@ menu_hit(const menu *menu, float x, float y)
    }
    if (inside(&menu_rescan_hint, x, y)) {
       target.kind = MENU_TARGET_RESCAN;
+   } else if (inside(&menu_tab_bar, x, y)) {
+      const uint32_t tab = (uint32_t) ((x - menu_tab_bar.x) / MENU_TAB_STEP);
+      if (x - menu_tab_bar.x - (float) tab * MENU_TAB_STEP < MENU_TAB_WIDTH) {
+         target.kind = MENU_TARGET_TAB;
+         target.index = tab;
+      }
    } else if (inside(&menu_list_area, x, y) && x >= MENU_ROW_LEFT &&
               x < MENU_ROW_LEFT + MENU_ROW_WIDTH) {
       const float at = y - menu_list_area.y - MENU_LIST_MARGIN + menu->scroll;
@@ -245,9 +304,9 @@ move_selection(menu *menu, uint32_t direction, bool again)
       selected = selected > 0 ? selected - 1u : again ? 0u : last;
    } else if (direction == MENU_DOWN) {
       selected = selected < last ? selected + 1u : again ? last : 0u;
-   } else if (direction == MENU_LEFT) {
+   } else if (direction == MENU_PAGE_UP) {
       selected = selected > PAGE_ROWS ? selected - PAGE_ROWS : 0u;
-   } else if (direction == MENU_RIGHT) {
+   } else if (direction == MENU_PAGE_DOWN) {
       selected = last - selected > PAGE_ROWS ? selected + PAGE_ROWS : last;
    }
    if (selected != menu->selected) {
@@ -270,6 +329,9 @@ tap(menu *menu, menu_target target)
          menu->message[0] = '\0';
          show_selected(menu);
       }
+      return MENU_NONE;
+   case MENU_TARGET_TAB:
+      change_tab(menu, (menu_tab) target.index);
       return MENU_NONE;
    case MENU_TARGET_START:
       return MENU_START;
@@ -332,6 +394,15 @@ update_list(menu *menu, const menu_input *input, uint32_t direction, bool again)
    if ((input->pressed & MENU_CANCEL) != 0u) {
       return MENU_RESCAN;
    }
+   /* The tabs go round too. Holding the button does not run through them. */
+   if ((direction == MENU_LEFT && !again) || (input->pressed & MENU_TAB_LEFT) != 0u) {
+      change_tab(menu, (menu_tab) ((menu->tab + MENU_TABS - 1u) % MENU_TABS));
+      return MENU_NONE;
+   }
+   if ((direction == MENU_RIGHT && !again) || (input->pressed & MENU_TAB_RIGHT) != 0u) {
+      change_tab(menu, (menu_tab) ((menu->tab + 1u) % MENU_TABS));
+      return MENU_NONE;
+   }
    if (menu->count == 0) {
       return MENU_NONE;
    }
@@ -355,7 +426,8 @@ update_details(menu *menu, const menu_input *input, uint32_t direction)
    } else if (direction == MENU_RIGHT) {
       menu->back_focused = true;
    } else if (direction != 0u) {
-      const float step = direction == MENU_UP ? -2.0f * MENU_LINE_STEP : 2.0f * MENU_LINE_STEP;
+      const bool up = direction == MENU_UP || direction == MENU_PAGE_UP;
+      const float step = up ? -2.0f * MENU_LINE_STEP : 2.0f * MENU_LINE_STEP;
       menu->details_scroll_target =
          clamp(menu->details_scroll_target + step, 0.0f, details_scroll_most(menu));
    }
@@ -396,6 +468,8 @@ menu_update(menu *menu, const menu_input *input, float seconds)
    menu->scroll = settle(menu->scroll, menu->scroll_target, seconds);
    menu->highlight =
       settle(menu->highlight, (float) menu->selected * MENU_ROW_STEP, seconds);
+   menu->tab_highlight =
+      settle(menu->tab_highlight, (float) menu->tab * MENU_TAB_STEP, seconds);
    menu->details_scroll = settle(menu->details_scroll, menu->details_scroll_target, seconds);
    const float change = seconds * 7.0f;
    menu->details_shown = clamp(

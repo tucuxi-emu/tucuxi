@@ -74,6 +74,8 @@
 
 /** Hardware adds this to viewport origins (and scissor coordinates). */
 #define GX_XF_VIEWPORT_BIAS 342.0f
+/** The farthest depth, in the units of the viewport's z scale and offset. */
+#define GX_XF_DEPTH_MAX 16777215.0f
 /** Embedded framebuffer size the current renderer assumes. */
 #define GX_EFB_WIDTH 640.0f
 #define GX_EFB_HEIGHT 528.0f
@@ -119,7 +121,9 @@ gx_xf_float(const gx_xf_state *state, uint32_t address);
  * projection. The viewport is then expressed relative to the
  * GX_EFB_WIDTH x GX_EFB_HEIGHT framebuffer, so a full-EFB viewport is the
  * identity. GX's clip-space depth range [-w, 0] (near to far) is remapped to
- * the [-w, w] range GX2 uses.
+ * the [-w, w] range GX2 uses, or to the part of it that the viewport's depth
+ * range names. (GX clips to the near and far planes before it applies that
+ * range; here a narrower range clips later than the hardware would.)
  *
  * @param state        XF shadow.
  * @param matrix_index Position matrix row index (0-63).

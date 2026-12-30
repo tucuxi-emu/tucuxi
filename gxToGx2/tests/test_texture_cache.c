@@ -132,7 +132,7 @@ GX_TEST(texture_cache_two_maps_of_one_image_share_an_entry)
    GX_CHECK(s_textures.cached == 0u);
 }
 
-GX_TEST(texture_cache_invalidation_by_address_and_tlut)
+GX_TEST(texture_cache_invalidation_by_address)
 {
    setup();
    fill_frame();
@@ -149,14 +149,6 @@ GX_TEST(texture_cache_invalidation_by_address_and_tlut)
    GX_CHECK(s_textures.textures[0].state == GX_FRAME_TEXTURE_NEW);
    GX_CHECK(s_textures.textures[1].state == GX_FRAME_TEXTURE_CACHED);
    GX_CHECK(s_textures.cached == 1u);
-
-   /* A palette reload drops only the images that read it. */
-   GX_CHECK(gx_texture_cache_invalidate_tlut(&s_cache, 0x40000u) == 1u);
-   GX_CHECK(gx_texture_cache_invalidate(&s_cache, 0x9000u) == 1u);
-   GX_CHECK(
-      gx_frame_textures_build_cached(&s_textures, &s_frame, &s_builder, s_pool, sizeof(s_pool),
-                                     &s_cache));
-   GX_CHECK(s_textures.cached == 0u);
 }
 
 GX_TEST(texture_cache_evicts_the_least_recently_used)

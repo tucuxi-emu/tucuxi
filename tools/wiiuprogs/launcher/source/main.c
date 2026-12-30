@@ -5,7 +5,8 @@
  *
  * Lists the homebrew apps on the guest's SD card (sd:/wiiu/vm/sd/apps, which
  * the guest sees as sd:/apps), named from their meta.xml as the Homebrew
- * Channel does, followed by the `.dol` files in sd:/wiiu/vm. The one chosen
+ * Channel does, with the `.dol` files in sd:/wiiu/vm after them, and on
+ * another tab the channels installed in its NAND. The one chosen
  * with the GamePad or a Wii Remote is handed to the VM host (vm_test): the
  * launcher writes a launch request (vm/launch.h) with the program's path and
  * argv (for an app, argv[0] = sd:/apps/<folder>/boot.dol and its meta.xml
@@ -49,6 +50,7 @@
 #include "vm/png.h"
 #include "vm/ttf.h"
 #include "wii/homebrew.h"
+#include "wii/title.h"
 
 /** Folder under the SD mount path that is searched for programs. */
 #define LAUNCHER_DIR "/wiiu/vm"
@@ -94,11 +96,14 @@ static vm_canvas s_tv;
 static vm_canvas s_drc;
 static menu_images s_images;
 
-/** One menu entry: a homebrew app or a loose DOL in sd:/wiiu/vm. */
+/** One menu entry: a homebrew app, a title in the NAND or a loose DOL in
+ *  sd:/wiiu/vm. */
 typedef struct launcher_entry
 {
-   /** Index into s_apps, or -1 for a DOL in LAUNCHER_DIR. */
+   /** Index into s_apps, or -1. */
    int app;
+   /** Index into s_titles, or -1. With `app` also -1: a DOL in LAUNCHER_DIR. */
+   int title;
    /** DOL file name in LAUNCHER_DIR when `app` is -1. */
    char file[LAUNCHER_NAME_SIZE];
    /** Path as the menu shows it. */
@@ -108,12 +113,15 @@ typedef struct launcher_entry
 /** Apps on the guest's SD card, sorted by name. */
 static wii_homebrew_app s_apps[LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_app_count;
-/** Apps first, then the DOLs in LAUNCHER_DIR sorted by name. */
-static launcher_entry s_programs[2u * LAUNCHER_MAX_PROGRAMS];
+/** Installed titles (WiiWare), sorted by name. */
+static wii_title s_titles[LAUNCHER_MAX_PROGRAMS];
+static uint32_t s_title_count;
+/** Apps first, then titles, then the DOLs in LAUNCHER_DIR sorted by name. */
+static launcher_entry s_programs[3u * LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_program_count;
 /** The same programs as the menu shows them, and whose icons were read. */
-static menu_item s_items[2u * LAUNCHER_MAX_PROGRAMS];
-static bool s_icon_tried[2u * LAUNCHER_MAX_PROGRAMS];
+static menu_item s_items[3u * LAUNCHER_MAX_PROGRAMS];
+static bool s_icon_tried[3u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
@@ -266,7 +274,7 @@ screen_setup(void)
 
 /* Describe one entry for the menu. */
 static void
-add_program(int app, const char *file)
+add_program(int app, int title, const char *file)
 {
    launcher_entry *entry = &s_programs[s_program_count];
    menu_item *item = &s_items[s_program_count];
@@ -274,18 +282,30 @@ add_program(int app, const char *file)
    s_program_count++;
    memset(item, 0, sizeof(*item));
    entry->app = app;
+   entry->title = title;
    snprintf(entry->file, sizeof(entry->file), "%s", file);
    if (app >= 0) {
       const wii_homebrew_app *found = &s_apps[app];
       snprintf(entry->location, sizeof(entry->location), "sd:/apps/%s", found->folder);
+      item->tab = MENU_TAB_SD;
       item->app = true;
       item->name = found->meta.name;
       item->version = found->meta.version;
       item->author = found->meta.coder;
       item->summary = found->meta.short_description;
       item->description = found->meta.long_description;
+   } else if (title >= 0) {
+      const wii_title *found = &s_titles[title];
+      snprintf(entry->location, sizeof(entry->location), "NAND title %s", found->code);
+      item->tab = MENU_TAB_NAND;
+      item->name = found->name;
+      item->version = "";
+      item->author = "";
+      item->summary = "Installed title (WiiWare)";
+      item->description = "";
    } else {
       snprintf(entry->location, sizeof(entry->location), "sd:%s/%s", LAUNCHER_DIR, file);
+      item->tab = MENU_TAB_SD;
       item->name = entry->file;
       item->version = "";
       item->author = "";
@@ -295,7 +315,8 @@ add_program(int app, const char *file)
    item->location = entry->location;
 }
 
-/* List the apps on the guest's card, then the DOL files in sd:/wiiu/vm. */
+/* List the apps on the guest's card, the titles in its NAND, then the DOL
+ * files in sd:/wiiu/vm. */
 static void
 scan_programs(void)
 {
@@ -303,11 +324,18 @@ scan_programs(void)
    s_scan++;
    s_menu.status[0] = '\0';
 
+   /* In the order of the tabs. */
+   char nand[LAUNCHER_PATH_SIZE];
+   snprintf(nand, sizeof(nand), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
+   s_title_count = wii_title_scan(nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+   for (uint32_t i = 0; i < s_title_count; i++) {
+      add_program(-1, (int) i, "");
+   }
    char card[LAUNCHER_PATH_SIZE];
    snprintf(card, sizeof(card), "%s%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR);
    s_app_count = wii_homebrew_scan(card, s_apps, LAUNCHER_MAX_PROGRAMS);
    for (uint32_t i = 0; i < s_app_count; i++) {
-      add_program((int) i, "");
+      add_program((int) i, -1, "");
    }
    uint32_t file_count = 0;
 
@@ -358,12 +386,14 @@ scan_programs(void)
 
    qsort(s_files, file_count, sizeof(s_files[0]), compare_names);
    for (uint32_t i = 0; i < file_count; i++) {
-      add_program(-1, s_files[i]);
+      add_program(-1, -1, s_files[i]);
    }
-   snprintf(s_menu.status, sizeof(s_menu.status), "%u app%s, %u program%s%s",
-            (unsigned) s_app_count, s_app_count == 1u ? "" : "s", (unsigned) file_count,
-            file_count == 1u ? "" : "s", truncated ? " (more not listed)" : "");
-   log_line("scan: apps=%u files=%u truncated=%d", s_app_count, file_count, truncated ? 1 : 0);
+   if (truncated) { /* the tabs show how many there are */
+      snprintf(s_menu.status, sizeof(s_menu.status), "sd:%s has more programs than are listed",
+               LAUNCHER_DIR);
+   }
+   log_line("scan: apps=%u titles=%u files=%u truncated=%d", s_app_count, s_title_count,
+            file_count, truncated ? 1 : 0);
 }
 
 /* Give each app its rating, once there is a list. Loose DOLs get none: only
@@ -421,12 +451,47 @@ load_ratings(void)
    }
 }
 
-/* Scan, and show the result with the same program selected as before. */
+/** Where the menu notes what it started, to open there again. */
+#define LAUNCHER_LAST_FILE LAUNCHER_DIR "/menu" VM_BUILD_SUFFIX ".txt"
+
+static void
+write_last(const char *location)
+{
+   char path[LAUNCHER_PATH_SIZE];
+   snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), LAUNCHER_LAST_FILE);
+   FILE *file = fopen(path, "w");
+   if (file) {
+      fprintf(file, "%s\n", location);
+      fclose(file);
+   }
+}
+
+static void
+read_last(char *location, size_t size)
+{
+   char path[LAUNCHER_PATH_SIZE];
+   snprintf(path, sizeof(path), "%s%s", WHBGetSdCardMountPath(), LAUNCHER_LAST_FILE);
+   location[0] = '\0';
+   FILE *file = fopen(path, "r");
+   if (file) {
+      if (fgets(location, (int) size, file)) {
+         location[strcspn(location, "\r\n")] = '\0';
+      }
+      fclose(file);
+   }
+}
+
+/* Scan, and show the result with the same program selected as before: at
+ * first, the one that was started last. */
 static void
 rescan(void)
 {
    static char selected[sizeof(s_programs[0].location)];
-   selected[0] = '\0';
+   if (!s_menu.all) {
+      read_last(selected, sizeof(selected));
+   } else {
+      selected[0] = '\0';
+   }
    if (s_menu.selected < s_menu.count) {
       snprintf(selected, sizeof(selected), "%s", s_menu.items[s_menu.selected].location);
    }
@@ -455,7 +520,7 @@ load_icons(void)
       icon_loader_done(&s_loader);
    }
    const uint32_t next = menu_next_icon(&s_menu, s_icon_tried);
-   if (next < s_menu.count) {
+   if (next < s_menu.total) {
       char path[LAUNCHER_PATH_SIZE];
       snprintf(path, sizeof(path), "%s%s/apps/%s/icon.png", card, VM_SD_CARD_DIR,
                s_apps[s_programs[next].app].folder);
@@ -490,7 +555,8 @@ launch_program(const launcher_entry *program)
    static wii_launch_request request;
    memset(&request, 0, sizeof(request));
    const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
-   const char *name = app ? app->meta.name : program->file;
+   const wii_title *title = program->title >= 0 ? &s_titles[program->title] : NULL;
+   const char *name = app ? app->meta.name : title ? title->name : program->file;
    if (app) {
       snprintf(request.program, sizeof(request.program), "%s%s/apps/%s/%s",
                WHBGetSdCardMountPath(), VM_SD_CARD_DIR, app->folder, app->program);
@@ -503,6 +569,9 @@ launch_program(const launcher_entry *program)
          snprintf(request.args[i], sizeof(request.args[i]), "%s", args[i]);
       }
       request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
+   } else if (title) {
+      snprintf(request.program, sizeof(request.program), "%s%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_DIR, title->program);
    } else {
       snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
                LAUNCHER_DIR, program->file);
@@ -525,6 +594,7 @@ launch_program(const launcher_entry *program)
       menu_failed(&s_menu, message);
       return;
    }
+   write_last(program->location);
    menu_starting(&s_menu);
    log_line("launch: vm_test requested");
 }
@@ -598,6 +668,8 @@ poll_gamepad(menu_input *input)
       { VPAD_BUTTON_LEFT, MENU_LEFT },   { VPAD_BUTTON_RIGHT, MENU_RIGHT },
       { VPAD_BUTTON_A, MENU_ACCEPT },    { VPAD_BUTTON_B, MENU_CANCEL },
       { VPAD_BUTTON_PLUS, MENU_QUICK },  { VPAD_BUTTON_X, MENU_QUICK },
+      { VPAD_BUTTON_L, MENU_TAB_LEFT },  { VPAD_BUTTON_R, MENU_TAB_RIGHT },
+      { VPAD_BUTTON_ZL, MENU_PAGE_UP },  { VPAD_BUTTON_ZR, MENU_PAGE_DOWN },
    };
    const unsigned map_size = sizeof(map) / sizeof(map[0]);
    /* The state at the last sample; a poll without a new one keeps it. */
@@ -689,7 +761,7 @@ menu_loop(void)
       last = now;
       switch (menu_update(&s_menu, &input, seconds)) {
       case MENU_START:
-         launch_program(&s_programs[s_menu.selected]);
+         launch_program(&s_programs[menu_selected(&s_menu)]);
          break;
       case MENU_RESCAN:
          rescan();

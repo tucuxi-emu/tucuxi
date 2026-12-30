@@ -78,7 +78,8 @@ C99 toolchain:
   registers. `gx_xf_transform_position` takes an object-space position
   through the position matrix, the perspective or orthographic projection and
   the viewport (relative to the 640x528 EFB) to clip space, with GX's [-w, 0]
-  depth range remapped to GX2's [-w, w]. `gx_xf_texgen` generates a texture
+  depth range remapped to GX2's [-w, w] or, when the viewport has a narrower
+  depth range, to that part of it. `gx_xf_texgen` generates a texture
   coordinate the way XF does for a regular texgen: source row, input form,
   2x4 or 3x4 texture matrix, and the dual-tex post matrix.
 
