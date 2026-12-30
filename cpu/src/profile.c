@@ -73,13 +73,15 @@ wii_profile_add(wii_profile *profile, uint32_t phase, uint32_t detail)
 void
 wii_profile_end_window(wii_profile *profile, uint32_t instructions,
                        uint32_t ticks, uint32_t wall_us, uint32_t pictures,
-                       uint32_t vertices)
+                       uint32_t vertices, uint32_t gpu_us, uint32_t drawn)
 {
    profile->current.instructions = instructions;
    profile->current.ticks = ticks;
    profile->current.wall_us = wall_us;
    profile->current.pictures = pictures;
    profile->current.vertices = vertices;
+   profile->current.gpu_us = gpu_us;
+   profile->current.drawn = drawn;
    if (profile->window_count < WII_PROFILE_WINDOWS) {
       profile->windows[profile->window_count++] = profile->current;
    }
@@ -189,6 +191,10 @@ wii_profile_report(const wii_profile *profile, unsigned top, char *out,
                     (unsigned) start_s, (unsigned) (window->wall_us / 1000u),
                     (unsigned) window->pictures, (unsigned) window->vertices, speed, mips / 10u,
                     mips % 10u);
+      if (window->drawn != 0) {
+         const unsigned gpu = window->gpu_us / window->drawn / 100u;
+         used = append(out, size, used, " gpu_ms=%u.%u", gpu / 10u, gpu % 10u);
+      }
       used = append_shares(out, size, used, window->samples);
       start_us += window->wall_us;
    }

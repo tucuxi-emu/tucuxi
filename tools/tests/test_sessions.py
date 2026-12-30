@@ -23,8 +23,8 @@ def session(name, state="ended"):
 
 
 PROFILE = """window at_s=0 ms=10000 pictures=600 vertices=600 speed=100% mips=9.0 native=10.0%
-window at_s=10 ms=10000 pictures=20 vertices=2000000 speed=4% mips=9.0 native=50.0% gx=10.0%
-window at_s=20 ms=10000 pictures=30 vertices=3000000 speed=6% mips=9.0 native=60.0% gx=20.0%
+window at_s=10 ms=10000 pictures=20 vertices=2000000 speed=4% mips=9.0 gpu_ms=40.0 native=50.0% gx=10.0%
+window at_s=20 ms=10000 pictures=30 vertices=3000000 speed=6% mips=9.0 gpu_ms=50.5 native=60.0% gx=20.0%
 window at_s=30 ms=5000 pictures=0 vertices=0 speed=1% mips=9.0 native=90.0%
 """
 TEST = """halt=sc
@@ -64,6 +64,7 @@ class SessionsTest(unittest.TestCase):
         self.assertAlmostEqual(m["vertices_s"], 250000)
         self.assertAlmostEqual(m["vertices_frame"], 100000)
         self.assertAlmostEqual(m["p_native"], 55)
+        self.assertAlmostEqual(m["gpu_ms"], 45.25)
         self.assertAlmostEqual(m["gx_ms_mb"], 30)
         self.assertAlmostEqual(m["worker_us"], 0.4, places=3)
         self.assertEqual(m["room_waits"], 7)

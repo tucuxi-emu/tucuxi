@@ -32,6 +32,8 @@ typedef struct vm_profiler_counters
    const volatile uint32_t *drawing;  /**< Nonzero while drawing. */
    const volatile uint32_t *pictures; /**< Pictures the guest showed. */
    const volatile uint32_t *vertices; /**< Vertices it drew. */
+   const volatile uint32_t *gpu_us;   /**< Time waited for the graphics chip. */
+   const volatile uint32_t *drawn;    /**< Refreshes something was drawn in. */
 } vm_profiler_counters;
 
 /** @brief The sampler and what it counted. Large: give it static storage. */

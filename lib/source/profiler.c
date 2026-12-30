@@ -29,6 +29,8 @@ profiler_main(int argc, void *argv)
    uint32_t ticks = low_word(&cpu->tb);
    uint32_t pictures = count(profiler->counters.pictures);
    uint32_t vertices = count(profiler->counters.vertices);
+   uint32_t gpu_us = count(profiler->counters.gpu_us);
+   uint32_t drawn = count(profiler->counters.drawn);
    OSTime start = OSGetSystemTime();
    bool running = true;
 
@@ -59,14 +61,19 @@ profiler_main(int argc, void *argv)
          const uint32_t next_ticks = low_word(&cpu->tb);
          const uint32_t next_pictures = count(profiler->counters.pictures);
          const uint32_t next_vertices = count(profiler->counters.vertices);
+         const uint32_t next_gpu_us = count(profiler->counters.gpu_us);
+         const uint32_t next_drawn = count(profiler->counters.drawn);
          wii_profile_end_window(&profiler->profile, next_instructions - instructions,
                                 next_ticks - ticks,
                                 (uint32_t) OSTicksToMicroseconds(now - start),
-                                next_pictures - pictures, next_vertices - vertices);
+                                next_pictures - pictures, next_vertices - vertices,
+                                next_gpu_us - gpu_us, next_drawn - drawn);
          instructions = next_instructions;
          ticks = next_ticks;
          pictures = next_pictures;
          vertices = next_vertices;
+         gpu_us = next_gpu_us;
+         drawn = next_drawn;
          start = now;
       }
    }

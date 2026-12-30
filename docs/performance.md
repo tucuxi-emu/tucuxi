@@ -91,13 +91,28 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
 - [ ] A changed image is decoded by a loop per format. Upload simple formats as
       they are instead.
 
+## Drawing on the graphics chip
+
+Files: `gxToGx2/src/render/gx2_renderer.c`, `lib/source/display.c`.
+
+A guest that is told to publish while both slots are full waits, and it shows as
+"publish". The screen changes only at a retrace, so a picture that takes the chip
+18 ms is shown for two, and the guest gets 30 pictures a second at most. `gpu_ms` in
+the windows of `vm_profile.txt` is the time for a refresh, both screens together.
+
+- [ ] Pictures took up to 58 ms in one disc game's menu (15 pictures a second) and 57
+      and 28 ms in two other programs; OpenHCL 7. It is not the number of draws: a
+      game with 600 a picture needs 12 ms, the menu has 368.
+- [x] Tried without a gain: textures of 64x64 and more in tiles instead of rows. The
+      same menu took 58.4 ms with either, so the change was not kept.
+- [ ] Every picture is drawn twice, for the TV and the GamePad.
+
 ## Text and menu pictures (the XFB)
 
 Files: `lib/source/display.c`, `cpu/src/vi.c`.
 
-- [ ] A picture costs about 54 ms of the guest's core, and a retrace is 17 ms.
-      `wii_vi_convert` takes half, reading guest memory a byte at a time through
-      `wii_mem_read_bytes`. Read a line at a time with `wii_mem_ram`.
+- [x] `wii_vi_convert` read guest memory a byte at a time and took half of the
+      about 54 ms a picture cost the guest's core. It copies a line at a time now.
 - [ ] `present_xfb` takes the other half: a copy by the CPU for each screen.
       Let the GPU scale one picture.
 - [ ] Both are repeated at every retrace even when nothing changed. Compare lines
