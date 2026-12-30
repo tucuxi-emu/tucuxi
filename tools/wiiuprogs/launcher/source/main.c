@@ -393,8 +393,9 @@ add_disc(uint32_t index)
    }
    const char *region = wii_disc_region_name(disc->info.region);
    const unsigned megabytes = (unsigned) ((disc->bytes + 0xFFFFFu) >> 20);
-   snprintf(summary, size, "%s%s%s, %u MB", disc->info.id, region[0] != '\0' ? ", " : "", region,
-            megabytes);
+   const bool usb = vm_usb_files_has(entry->location);
+   snprintf(summary, size, "%s%s%s, %u MB, on the %s", disc->info.id,
+            region[0] != '\0' ? ", " : "", region, megabytes, usb ? "USB drive" : "SD card");
    snprintf(text, size, "On the disc: %s\nDisc %u, version %u", disc->info.name,
             (unsigned) disc->info.number + 1u, (unsigned) disc->info.version);
 }
@@ -565,6 +566,19 @@ mount_usb(void)
             (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
 }
 
+/* Up to 0.6.0 a disc's settings went by its file's name. */
+static void
+move_disc_settings(const wii_disc_file *disc)
+{
+   char from[WII_CONFIG_TITLE_ID_MAX];
+   char to[WII_CONFIG_TITLE_ID_MAX];
+   if (disc->result == WII_DISC_OK && wii_config_title_id(disc->path, from, sizeof(from)) &&
+       wii_config_disc_title_id(disc->info.id, to, sizeof(to)) &&
+       vm_config_move_title(from, to)) {
+      log_line("settings: %s is now %s", from, to);
+   }
+}
+
 static void
 scan_discs(void)
 {
@@ -580,6 +594,7 @@ scan_discs(void)
    }
    for (uint32_t i = 0; i < s_disc_count; i++) {
       add_disc(i);
+      move_disc_settings(&s_discs[i]);
    }
    log_line("scan: discs=%u ms=%u", s_disc_count,
             (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
@@ -960,8 +975,12 @@ program_path(const launcher_entry *program, char *path, size_t size)
 static bool
 settings_id(char *id, size_t size)
 {
+   const launcher_entry *program = &s_programs[menu_selected(&s_menu)];
+   if (program->disc >= 0) {
+      return wii_config_disc_title_id(s_discs[program->disc].info.id, id, size);
+   }
    char path[LAUNCHER_PATH_SIZE * 2u];
-   program_path(&s_programs[menu_selected(&s_menu)], path, sizeof(path));
+   program_path(program, path, sizeof(path));
    return wii_config_title_id(path, id, size);
 }
 

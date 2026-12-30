@@ -28,7 +28,8 @@ They are in one file per title, in the same format:
 |---|---|
 | in the NAND | `sd:/wiiu/vm/titles/nand-<ID>.ini`, such as `nand-WXYA.ini` |
 | in `apps` | `sd:/wiiu/vm/titles/app-<folder>.ini` |
-| a `.dol` in `sd:/wiiu/vm`, or a disc image | `sd:/wiiu/vm/titles/file-<name>.ini` |
+| a disc image | `sd:/wiiu/vm/titles/disc-<ID>.ini`, such as `disc-ABCD01.ini`, for every copy of it |
+| a `.dol` in `sd:/wiiu/vm` | `sd:/wiiu/vm/titles/file-<name>.ini` |
 
 Such a file only has what differs from `config.ini`; everything else follows
 that file, also when it changes later. The menu replaces the whole file when it

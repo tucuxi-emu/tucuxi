@@ -56,6 +56,13 @@ wii_session_program_name(const char *path, char name[WII_SESSION_NAME])
       if (dot && dot != start) {
          length = (size_t) (dot - start);
       }
+      /* "Name [ABCD01]" / "ABCD01" */
+      const char *end = folder + folder_length;
+      if (length == 6u && folder_length > 9u && end[-1] == ']' && end[-8] == '[' &&
+          end[-9] == ' ' && memcmp(end - 7, start, 6) == 0) {
+         start = folder;
+         length = folder_length - 9u;
+      }
    }
    if (length == 0) {
       start = "none";

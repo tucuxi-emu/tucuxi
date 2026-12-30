@@ -132,6 +132,17 @@ vm_config_save_title(const wii_config *config, const wii_config *general, const 
    return rename(fresh, path) == 0;
 }
 
+bool
+vm_config_move_title(const char *from, const char *to)
+{
+   char old[512];
+   char fresh[512];
+   struct stat info;
+   title_path(old, sizeof(old), from, ".ini");
+   title_path(fresh, sizeof(fresh), to, ".ini");
+   return stat(old, &info) == 0 && stat(fresh, &info) != 0 && rename(old, fresh) == 0;
+}
+
 vm_config_status
 vm_config_load_rules(wii_sd_rules *rules, const char *app, wii_config_warnings *warnings)
 {
