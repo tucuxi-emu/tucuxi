@@ -32,6 +32,12 @@ semantic versioning.
   pictures. The key is read from the console while it is needed and never saved.
 - `nand_tool install` puts a channel from a WAD into a NAND file: all of it, or
   nothing. An update keeps the saves.
+- Each title can have its own settings: in the menu, choose Settings in its
+  details. They are kept in `sd:/wiiu/vm/titles` and hold only what differs from
+  `config.ini`.
+- A debug overlay: frames per second, speed, draws, vertices and where the
+  processor's time goes, over the picture. Each line, the corner and the screens
+  are settings (`[overlay]`), for every title or for one.
 
 ### Changed
 
@@ -40,6 +46,10 @@ semantic versioning.
   before, and file attributes are kept. The menu moves an existing folder into it
   and leaves the folder as it is.
 - `/tmp` in the NAND is empty when a program starts, as on a Wii.
+- A frame takes 2048 draws instead of 512, and the limit is a setting
+  (`draw_limit` in `[graphics]`, up to 4096). WiiWare titles went over it and lost
+  what they drew last. `vm_test.txt` and `tools/sessions.py` say how many draws a
+  title's busiest frame wanted.
 
 ### Fixed
 

@@ -12,13 +12,31 @@ text (UTF-8). It is read each time a program starts, so a change needs no
 reinstall. Tucuxi never changes a file that is already there. To get the
 defaults back, delete it.
 
-At present the settings are about one thing: what the GamePad's buttons and
-sticks do while it stands in for a Wii Remote. Real Wii Remotes are not
-affected.
+The settings are about three things: how much a program may draw, numbers over
+the picture for debugging, and what the GamePad's buttons and sticks do while it
+stands in for a Wii Remote. Real Wii Remotes are not affected.
+
+## Settings for one title
+
+A title can have settings of its own. In the menu, open its details and choose
+**Settings**. Left and right change a value, Y (- on a Wii Remote) puts the
+general one back, and B saves. A dot marks what the title has of its own.
+
+They are in one file per title, in the same format:
+
+| Title | File |
+|---|---|
+| in the NAND | `sd:/wiiu/vm/titles/nand-<ID>.ini`, such as `nand-WXYA.ini` |
+| in `apps` | `sd:/wiiu/vm/titles/app-<folder>.ini` |
+| a `.dol` in `sd:/wiiu/vm` | `sd:/wiiu/vm/titles/file-<name>.ini` |
+
+Such a file only has what differs from `config.ini`; everything else follows
+that file, also when it changes later. The menu replaces the whole file when it
+saves, so comments you add to it are lost. It never changes `config.ini`.
 
 ## How to write it
 
-- One `key = value` on each line, below `[gamepad]`.
+- One `key = value` on each line, below its `[section]`.
 - `;` and `#` start a comment, on a line of their own or after a value.
 - Capital letters, spaces around names and blank lines do not matter.
 - A key you leave out has its default. If a key is there twice, the last
@@ -30,13 +48,54 @@ the line:
 
 ```
 config file=loaded warnings=1
+config title=nand-WXYA file=none warnings=0
+config graphics draw_limit=2048
+config overlay fps=off ...
 config gamepad orientation=upright left_stick=nunchuk ...
 config warning line 14: 'C' is not a value for a
 ```
 
 `file=` is `loaded`, `created` (there was no file; there is one now),
 `missing-and-not-written` or `unreadable`. In the last two cases the defaults
-are used.
+are used. The line with `title=` is about the title's own file, which can also
+be `none`.
+
+## The `[graphics]` section
+
+| Key | Default | Values |
+|---|---|---|
+| `draw_limit` | `2048` | 512 to 4096 |
+
+The most draws that one picture may have. The rest are left out, which often
+takes away what is drawn last: text, or the whole picture when a title puts it
+together at the end. `sd:/vm_test.txt` says what a title needed:
+
+```
+gx_draws limit=2048 peak=812
+```
+
+Raise the limit for a title whose `peak` is above it. A higher limit costs
+nothing by itself; more draws take more time.
+
+## The `[overlay]` section
+
+Numbers over the picture, renewed twice a second. All are off by default, and
+then cost nothing.
+
+| Key | Default | Shows |
+|---|---|---|
+| `fps` | `off` | pictures that the title finishes each second |
+| `speed` | `off` | how fast it runs, compared with a Wii |
+| `draws` | `off` | draws in this picture, the limit, the most so far, and `DROPPED` ones |
+| `vertices` | `off` | vertices a picture and a second |
+| `time` | `off` | what the processor core that runs the title is busy with, and how busy the one that decodes its graphics is |
+| `corner` | `top_left` | where: `top_left`, `top_right`, `bottom_left`, `bottom_right` |
+| `screens` | `both` | `both`, `tv`, `gamepad` |
+
+In `time`, *code* is the title's own code, *helpers* are instructions that are
+not recompiled, *waiting* is for real time or for the graphics core, and
+*drawing* is the Wii U showing the picture. If the graphics core is near 100%,
+it holds the title back.
 
 ## The `[gamepad]` section
 

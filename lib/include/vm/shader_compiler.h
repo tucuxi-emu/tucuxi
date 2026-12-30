@@ -136,6 +136,11 @@ typedef struct vm_shader_compiler
     *  thread after it. */
    GX2VertexShader *vertex[9];
    GX2PixelShader *copy; /**< The shader for EFB copies (gx/copy_glsl.h); with `vertex`. */
+   /** A pair of the caller's, compiled with `vertex`: set both sources
+    *  before the start, or leave them NULL. */
+   const char *extra_source[2];
+   GX2VertexShader *extra_vertex; /**< NULL if it failed; the caller may take the pair, */
+   GX2PixelShader *extra_pixel;   /**< by setting both to NULL (main, once initialized). */
    bool initialized;                    /**< The ready report arrived (main). */
    /* The store. Written by the compile thread before the ready report and
     * read by the main thread after it, except the append counters, which

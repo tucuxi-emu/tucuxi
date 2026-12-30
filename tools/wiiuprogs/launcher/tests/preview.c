@@ -17,6 +17,7 @@
 #include <png.h>
 
 #include "../source/menu.h"
+#include "vm/overlay.h"
 #include "vm/png.h"
 #include "vm/ttf.h"
 
@@ -325,6 +326,37 @@ run(uint32_t buttons, float seconds)
    }
 }
 
+/* The overlay alone, on black. */
+static void
+save_overlay(const char *folder)
+{
+   static const vm_overlay_sample before;
+   static const vm_overlay_sample now = {
+      .time_us = 500000u, .ticks = 14000000u, .pictures = 14, .vertices = 610000u,
+      .dropped = 320, .decode_us = 480000u, .phases = { 3, 210, 60, 10, 5, 0, 0, 12, 30, 4, 150, 16 },
+      .draws = 2048, .peak_draws = 2368, .draw_limit = 2048,
+   };
+   const wii_overlay_config all = { .item = { true, true, true, true, true } };
+   char text[VM_OVERLAY_LINES][VM_OVERLAY_TEXT];
+   const unsigned lines = vm_overlay_text(&all, &before, &now, text);
+   char path[1024];
+   snprintf(path, sizeof(path), "%s/overlay_854x480.png", folder);
+   vm_ttf_begin_frame(&s_ttf);
+   vm_canvas_begin(&s_canvas, &s_ttf.font, 854, 480, VM_OVERLAY_WIDTH, VM_OVERLAY_HEIGHT);
+   vm_overlay_draw(&s_canvas, WII_OVERLAY_TOP_LEFT, text, lines);
+   uint8_t *pixels = render(&s_canvas);
+   png_image image;
+   memset(&image, 0, sizeof(image));
+   image.version = PNG_IMAGE_VERSION;
+   image.width = 854;
+   image.height = 480;
+   image.format = PNG_FORMAT_RGBA;
+   const bool ok = png_image_write_to_file(&image, path, 0, pixels, 0, NULL) != 0;
+   free(pixels);
+   printf("%s %s vertices=%u dropped=%u\n", ok ? "wrote" : "FAILED", path, s_canvas.used,
+          s_canvas.dropped);
+}
+
 static void
 save_all(const char *folder, const char *name)
 {
@@ -365,6 +397,7 @@ main(int argc, char **argv)
    make_picture(&s_items[12], 2, "KITES", 0x4AA3D9u, 0xBFE4F2u);
 
    const char *folder = argv[3];
+   save_overlay(folder);
    menu_init(&s_menu);
    s_menu.version = "nightly-3fa91c2b";
    run(0, 7.0f);
@@ -389,6 +422,18 @@ main(int argc, char **argv)
    s_menu.message[0] = '\0';
    run(MENU_ACCEPT, 1.0f);
    save_all(folder, "details");
+   wii_config general;
+   wii_config_defaults(&general);
+   wii_config own = general;
+   own.draw_limit = 4096u;
+   own.overlay.item[WII_OVERLAY_DRAWS] = true;
+   menu_settings(&s_menu, &own, &general);
+   run(MENU_DOWN, 0.5f);
+   save_all(folder, "settings");
+   run(MENU_PAGE_DOWN, 0.5f);
+   run(MENU_PAGE_DOWN, 0.5f);
+   save_all(folder, "settings_scrolled");
+   run(MENU_CANCEL, 0.5f);
    run(MENU_CANCEL, 0.5f);
    menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[5].location);
    run(MENU_ACCEPT, 0.5f);
