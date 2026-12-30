@@ -92,8 +92,7 @@ still_current(gx_texture_cache *cache, uint32_t slot, const gx_texture_map *map,
    if (digest(builder, map) != entry->contents) {
       return false;
    }
-   gx_texture_cache_set_contents(cache, slot, entry->contents, builder->texture_invalidates,
-                                 epoch);
+   gx_texture_cache_confirm(cache, slot, builder->texture_invalidates, epoch);
    return true;
 }
 

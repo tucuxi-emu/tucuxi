@@ -132,6 +132,18 @@ void
 gx_texture_cache_set_contents(gx_texture_cache *cache, uint32_t slot, uint32_t contents,
                               uint32_t checked, uint32_t epoch);
 
+/**
+ * Record that a slot's image still has its texels: they were read again.
+ *
+ * @param cache   The cache.
+ * @param slot    The image's slot.
+ * @param checked The builder's invalidates.
+ * @param epoch   The epoch of guest memory that ended before they were read.
+ */
+void
+gx_texture_cache_confirm(gx_texture_cache *cache, uint32_t slot, uint32_t checked,
+                         uint32_t epoch);
+
 /** Record that a slot's image passed a check without its texels being read. */
 void
 gx_texture_cache_trust(gx_texture_cache *cache, uint32_t slot, uint32_t checked);

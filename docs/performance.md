@@ -72,6 +72,11 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
       fell to 2 ms a frame there, 5 in Tetwiis and 8 in Hexaswiiper, and their
       speeds rose from 12 to 74%, 49 to 55% and 45 to 58%.
       `WII_GX_TEXTURES=full` hashes them all, to compare how many are decoded.
+- [x] **An image that passed that 16th check** did not get a full wait before the
+      next: it waited 16 less its slot's number (modulo 16), so an image in slot 15
+      was read every frame. A disc title keeps a 2 MB picture there: 18 ms a frame
+      on a Wii U (2026-12-30), 43% of the time. On the host the same 1,508 frames
+      now read 3,098 images instead of 9,638. Not yet measured on a Wii U.
 - [x] **A quad without a size** still had its texture read: FCE Ultra RX draws a
       space with a 0 x 0 texture, which the registers describe as 1024 x 1024
       (4 MB). Such shapes are left out (`has_no_size()`).

@@ -105,6 +105,9 @@ semantic versioning.
 - The Wii settings say that the Wii MotionPlus video was shown, as on a console
   in use. Without that a game starts another program for it, which does not work
   yet. A settings file already on the SD card gets the item.
+- Some pictures were compared with guest memory in every frame, although nothing
+  had written to them; how often depended on their place in the cache. A disc title
+  spent 43% of its time on it.
 
 ## [0.5.0] - 2026-12-28 (preview)
 
