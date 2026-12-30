@@ -1,7 +1,7 @@
 # TODO and project status
 
-Updated: 2026-12-27 (0.5.0)
-Baseline commit: `ce4b283` (merge of the SuperTux fixes)
+Updated: 2026-12-30 (0.6.0)
+Baseline commit: `fd896ef` (merge of disc images)
 
 This is the detailed working checklist; [`roadmap.md`](roadmap.md) is the
 overview, organized into milestones that match the GitHub milestones. Two
@@ -11,8 +11,8 @@ Finished work is in the [changelog](../CHANGELOG.md).
 
 ## Current status
 
-- `tools/check.sh` passes: 466 VM tests, 220 GX tests, 39 launcher tests,
-  12 file manager tests and 46 Python tests. (The launcher count includes the
+- `tools/check.sh` passes: 540 VM tests, 237 GX tests, 57 launcher tests,
+  12 file manager tests and 56 Python tests. (The launcher count includes the
   icon tests, which need libpng.)
 - 17 of the 20 programs on the [homebrew list](homebrew.md) are usable on a
   retail Wii U (2026-12-27).
@@ -21,9 +21,9 @@ Finished work is in the [changelog](../CHANGELOG.md).
   the launcher (2026-12-21).
 - The graphical menu runs on a Wii U with its compatibility labels, and Aroma's
   screenshot plugin works in it and in programs (2026-12-26, 0.4.1).
-- A WiiWare title boots on the host VM, with the recompiler as well
-  (`WII_RECOMP_SIM=1`). Started from the menu on a Wii U, it reaches its title
-  screen at about 20% of full speed (2026-12-28).
+- On a Wii U, WADs are installed from the menu, two WiiWare titles are played at about
+  a third of full speed and a third one draws at 2-4% (2026-12-29). A disc game is
+  played at 53% (2026-12-30).
 
 ### Milestones
 
@@ -33,7 +33,7 @@ Finished work is in the [changelog](../CHANGELOG.md).
 | M2 Speed | Open. 21.9 MIPS and 41.6 fps in `gx_cpu_bench` for 0.2.0, 21.86 MIPS for 0.2.1; 60 fps needs about 32. Not measured since |
 | M3 Wii Remote input | Met: `wpad_test` shows the GamePad's buttons (2026-12-17), touch and tilt (0.4.0) on a Wii U |
 | M4 Homebrew compatibility | Met: 16 programs usable, 15 needed (2026-12-22). Issues #17, #18 and #21 are open |
-| M5 Disc boot | Open |
+| M5 Disc boot | Met: a game started from a WBFS image is played on a Wii U (2026-12-30). Issue #25 is open |
 | M6 First release | Met: 0.3.0 and later install from one package and start from a menu |
 
 ### Speed on a Wii U

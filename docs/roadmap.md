@@ -22,7 +22,8 @@ written twice.
 | 0.4.0 | Homebrew compatibility (M4, with what it needs from M1 and M3) | Released 2026-12-22: 16 of the 20 programs on the [homebrew list](homebrew.md) are usable on a Wii U; 15 were needed |
 | 0.4.1 | The graphical menu and fixes for Aroma's plugins, ahead of 0.5.0 | Released 2026-12-26 |
 | 0.5.0 | Graphics (M1): the GX features still missing | Released 2026-12-28: 16 of the 20 features on the [graphics list](graphics.md) are done; 15 were needed. Neverball, SuperTux Wii and ClassiCube show a correct picture on a Wii U |
-| Up to 1.0.0 | Retail software (M5): discs and channels, over several releases | to be set |
+| 0.6.0 | The first retail software (M5): WiiWare channels and disc images from the menu | Released 2026-12-30: a disc game and two WiiWare titles are played on a Wii U, at a third to three quarters of full speed |
+| Up to 1.0.0 | More retail software (M5) at a playable speed, over several releases | to be set |
 
 ### Work for 0.5.0
 
@@ -58,7 +59,7 @@ Two rules keep the releases apart without blocking either:
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | done |
 | [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; three issues and some faults open |
-| [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | in progress: one game runs on a Wii U |
+| [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | exit criterion met in 0.6.0; speed and other titles open |
 | [M6 First release](#m6-first-release) | Something people can install and use | done |
 
 ## M0 Foundations
@@ -144,7 +145,7 @@ a hardware run of the NAND test, and the remaining FPU behaviour.
 **Exit criterion:** a retail game boots from an ISO or WBFS image to its title
 screen. (The image is never part of the project or its tests.)
 
-Done so far: ISO and WBFS images with their encrypted partitions, the disc's
+Met by 0.6.0. Done so far: ISO and WBFS images with their encrypted partitions, the disc's
 loader ([the process](disc-images.md)), an installed title's contents through
 ES, and self-contained REL modules. The Wii U's menu
 lists images, and a game started from it on a Wii U is played past its title screen,

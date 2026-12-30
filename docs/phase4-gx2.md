@@ -1,6 +1,6 @@
 # Phase 4 — GX to GX2 research and plan
 
-Status: homebrew draws textured, lit 2D and 3D through GX2 on a Wii U (0.5.0).
+Status: homebrew draws textured, lit 2D and 3D through GX2 on a Wii U (0.6.0).
 The [graphics list](graphics.md) has the four features still missing.
 Scope: translating the Wii GX command stream and fixed-function pipeline to
 Wii U GX2/Latte. Section 0 is the current state. Sections 1 to 11 are the
@@ -510,8 +510,8 @@ This follows ADR 0002's rules with the cores of ADR 0007, 0009 and 0016.
 | 4I Retail probe | run a small retail/homebrew GX scene | no fatal parser errors; known rendering gaps are logged |
 
 Status: 4A to 4E and 4H are done, 4C and 4E on hardware. 4F lacks
-scissor, and 4G lacks the copies on the [graphics list](graphics.md). For 4I, a
-WiiWare title runs on the host VM only. Work is now planned with that list, not
+scissor, and 4G lacks the copies on the [graphics list](graphics.md). For 4I,
+WiiWare titles and a disc game draw correctly on a Wii U (0.6.0). Work is now planned with that list, not
 with these milestones.
 
 ## 8. Test strategy

@@ -6,6 +6,13 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-30 (preview)
+
+The first commercial software: channels installed from WADs and games on disc
+images start from the menu. The Wii's NAND is one checked file, each title can have
+its own settings, and there is a debug overlay. Release notes:
+[docs/releases/0.6.0.md](docs/releases/0.6.0.md).
+
 ### Added
 
 - `tools/sd_style.py` tells, without running a program, whether it can be

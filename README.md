@@ -13,8 +13,8 @@ turns the Wii's GX graphics commands into the Wii U's GX2. The name is a small
 river dolphin, a nod to [Dolphin](https://dolphin-emu.org/), the Wii emulator
 for PCs; this project tries to do something similar on the console itself.
 
-> **Status: 0.5.0 preview. Tucuxi runs Wii homebrew. It cannot run commercial
-> games yet**, and most programs run slower than on a Wii. If you want to play
+> **Status: 0.6.0 preview. Tucuxi runs Wii homebrew, and the first few commercial
+> games**, which are still slow. Most programs run slower than on a Wii. If you want to play
 > Wii games today, use vWii or Dolphin.
 
 ![The Tucuxi menu on a TV: a list of Wii homebrew with icons, versions and labels such as Runs, 71%](docs/images/wiiu-menu.jpg)
@@ -43,22 +43,25 @@ Nintendo code, firmware, keys or games, and you need none to build or test it.
 - **Use the GamePad as a Wii Remote** with a Nunchuk: buttons, tilt, and the
   touchscreen as the pointer. A real Wii Remote works as well. The buttons can
   be [changed](docs/configuration.md).
+- **Start games from disc images and channels from WAD files** that you own. This is
+  new: one disc game and three WiiWare titles have been run on a Wii U, none at
+  full speed. The keys are read from your own console.
 - **Play sound**, and give programs an SD card and a network connection.
 
-What it cannot do yet: commercial games, USB storage, more than one player, the
-Classic Controller, and [a few graphics features](docs/graphics.md). A WiiWare title boots on the PC version of the virtual
-machine, but has not been run on a Wii U.
+What it cannot do yet: run most commercial games, USB storage, more than one player,
+the Classic Controller, the Wii MotionPlus, and
+[a few graphics features](docs/graphics.md).
 
 ### How well programs run
 
 17 of the 20 programs on the [homebrew list](docs/homebrew.md) are usable on a
-Wii U. Some examples, measured with 0.4.0 or 0.5.0:
+Wii U. Some examples, measured with 0.4.0 to 0.6.0:
 
 | Program | Result | Speed |
 |---|---|---|
 | LibreShop | Downloads and installs apps | |
-| OpenHCL | Plays very well, with sound | 93% |
-| SuperTux Wii | Plays well, with sound | 92% |
+| OpenHCL | Plays very well, with sound | 94–97% |
+| SuperTux Wii | Plays well, with sound | 96% |
 | Tetwiis | Plays, with music | 55% |
 | 240p Test Suite | Correct picture; some parts are slow | 71% |
 | ASCII Odyssey | Plays, with music | 63% |

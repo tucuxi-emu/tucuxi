@@ -2,7 +2,7 @@
 
 Tucuxi runs Wii homebrew on a Wii U, in Wii U mode, as an app. It is an
 early preview: many homebrew programs and games work, most of them slower than
-on a Wii. It does not run commercial Wii games.
+on a Wii. It also runs a few commercial Wii games, slowly; most have not been tried.
 
 ## What you need
 
