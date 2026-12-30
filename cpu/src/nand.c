@@ -11,9 +11,12 @@
 #include "wii/nand.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "nand_host.h"
+#include "wii/nand_image.h"
 
 /* Longest host path: the root plus a guest path. */
 #define HOST_PATH_MAX (WII_NAND_ROOT_MAX + WII_NAND_PATH_MAX)
@@ -83,6 +86,9 @@ wii_nand_check_path(const char *path, bool allow_root)
 static bool
 host_path(const wii_nand *nand, const char *path, char *out, size_t capacity)
 {
+   if (nand->root[0] == '\0') { /* never the host's own root */
+      return false;
+   }
    const int written = strcmp(path, "/") == 0
                           ? snprintf(out, capacity, "%s", nand->root)
                           : snprintf(out, capacity, "%s%s", nand->root, path);
@@ -105,6 +111,18 @@ parent_path(const char *path, char *out)
 static wii_nand_host_kind
 stat_guest(const wii_nand *nand, const char *path, uint32_t *size)
 {
+   if (nand->image) {
+      uint32_t node;
+      wii_nand_image_info info;
+      if (wii_nand_image_find(nand->image, path, &node) != WII_FS_OK ||
+          wii_nand_image_info_of(nand->image, node, &info) != WII_FS_OK) {
+         return WII_NAND_HOST_MISSING;
+      }
+      if (size) {
+         *size = info.size;
+      }
+      return info.directory ? WII_NAND_HOST_DIR : WII_NAND_HOST_FILE;
+   }
    char host[HOST_PATH_MAX];
    if (!host_path(nand, path, host, sizeof(host))) {
       return WII_NAND_HOST_MISSING;
@@ -302,6 +320,161 @@ wii_nand_init(wii_nand *nand, const char *root)
    return wii_nand_host_stat(nand->root, NULL) == WII_NAND_HOST_DIR;
 }
 
+/* Blocks that go to or come from the card at once. */
+#define IO_BLOCKS 16u
+#define IO_ALIGN  0x40u /* what the Wii U's file system wants */
+
+/* A NAND file. Writes that follow each other are collected: small ones are slow
+ * on a card. */
+struct wii_nand_file_io
+{
+   FILE *file;
+   uint32_t first; /* of the collected blocks */
+   uint32_t count;
+   uint8_t *blocks;
+   uint8_t memory[IO_BLOCKS * WII_NAND_IMAGE_BLOCK + IO_ALIGN];
+};
+
+static bool
+seek_block(FILE *file, uint32_t block)
+{
+   return fseek(file, (long) block * (long) WII_NAND_IMAGE_BLOCK, SEEK_SET) == 0;
+}
+
+static bool
+write_collected(struct wii_nand_file_io *io)
+{
+   const uint32_t count = io->count;
+   io->count = 0;
+   return count == 0 || (seek_block(io->file, io->first) &&
+                         fwrite(io->blocks, WII_NAND_IMAGE_BLOCK, count, io->file) == count);
+}
+
+static bool
+image_read(void *context, uint32_t block, uint32_t count, void *data)
+{
+   struct wii_nand_file_io *io = context;
+   uint8_t *out = data;
+   if (!write_collected(io) || !seek_block(io->file, block)) {
+      return false;
+   }
+   while (count > 0) {
+      const uint32_t step = count < IO_BLOCKS ? count : IO_BLOCKS;
+      if (fread(io->blocks, WII_NAND_IMAGE_BLOCK, step, io->file) != step) {
+         return false;
+      }
+      memcpy(out, io->blocks, step * WII_NAND_IMAGE_BLOCK);
+      out += step * WII_NAND_IMAGE_BLOCK;
+      count -= step;
+   }
+   return true;
+}
+
+static bool
+image_write(void *context, uint32_t block, const void *data)
+{
+   struct wii_nand_file_io *io = context;
+   if (io->count == IO_BLOCKS || (io->count > 0 && block != io->first + io->count)) {
+      if (!write_collected(io)) {
+         return false;
+      }
+   }
+   if (io->count == 0) {
+      io->first = block;
+   }
+   memcpy(io->blocks + io->count * WII_NAND_IMAGE_BLOCK, data, WII_NAND_IMAGE_BLOCK);
+   io->count++;
+   return true;
+}
+
+static bool
+image_flush(void *context)
+{
+   struct wii_nand_file_io *io = context;
+   return write_collected(io) && wii_nand_host_sync(io->file);
+}
+
+static void
+close_io(struct wii_nand_file_io *io)
+{
+   if (io->file) {
+      fclose(io->file);
+   }
+   free(io);
+}
+
+bool
+wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_image_report *report)
+{
+   if (!nand || !path) {
+      return false;
+   }
+   memset(nand, 0, sizeof(*nand));
+   struct wii_nand_file_io *io = calloc(1, sizeof(*io));
+   if (!io) {
+      return false;
+   }
+   io->blocks = io->memory + (IO_ALIGN - (uintptr_t) io->memory % IO_ALIGN) % IO_ALIGN;
+   io->file = fopen(path, "r+b");
+   if (!io->file && create) {
+      io->file = fopen(path, "w+b");
+   }
+   if (!io->file || !wii_nand_host_lock(io->file)) {
+      close_io(io);
+      return false;
+   }
+   setvbuf(io->file, NULL, _IONBF, 0); /* the blocks are buffer enough */
+   const wii_nand_image_io calls = { io, image_read, image_write, image_flush };
+   if (create) {
+      /* Only has to differ from the last NAND that was in this file. */
+      const uint64_t now[2] = { (uint64_t) time(NULL), (uint64_t) clock() };
+      uint8_t id[16];
+      memcpy(id, now, sizeof(id));
+      if (wii_nand_image_format(&calls, id) != WII_FS_OK) {
+         close_io(io);
+         return false;
+      }
+   }
+   nand->image = wii_nand_image_open(&calls, report);
+   if (!nand->image) {
+      close_io(io);
+      return false;
+   }
+   nand->image_io = io;
+   return true;
+}
+
+int32_t
+wii_nand_sync(wii_nand *nand)
+{
+   if (!nand || !nand->image) {
+      return nand ? WII_FS_OK : WII_FS_EINVAL;
+   }
+   const int32_t result = wii_nand_image_commit(nand->image);
+   if (result != WII_FS_OK) {
+      nand->sync_error = result;
+      (void) wii_nand_image_rollback(nand->image);
+      for (unsigned i = 0; i < WII_NAND_MAX_FILES; i++) {
+         nand->files[i].node = UINT32_MAX;
+      }
+   }
+   return result;
+}
+
+/* Open files that were removed or replaced: no other file may get their
+ * place unnoticed. Call right after a removal. */
+static void
+forget_removed(wii_nand *nand)
+{
+   for (unsigned i = 0; i < WII_NAND_MAX_FILES; i++) {
+      wii_nand_image_info info;
+      if (nand->files[i].open &&
+          wii_nand_image_info_of(nand->image, nand->files[i].node, &info) != WII_FS_OK) {
+         nand->files[i].node = UINT32_MAX;
+      }
+   }
+}
+
 void
 wii_nand_close_all(wii_nand *nand)
 {
@@ -310,6 +483,13 @@ wii_nand_close_all(wii_nand *nand)
    }
    for (int i = 0; i < (int) WII_NAND_MAX_FILES; i++) {
       wii_nand_close(nand, i);
+   }
+   if (nand->image) {
+      (void) wii_nand_sync(nand);
+      wii_nand_image_close(nand->image);
+      nand->image = NULL;
+      close_io(nand->image_io);
+      nand->image_io = NULL;
    }
 }
 
@@ -324,50 +504,57 @@ ensure_dir(wii_nand *nand, const char *path)
    return result;
 }
 
+/* Read a file of exactly @p size bytes. */
+static bool
+read_whole(wii_nand *nand, const char *path, uint8_t *data, uint32_t size)
+{
+   int file;
+   if (wii_nand_open(nand, path, WII_NAND_MODE_READ, &file) != WII_FS_OK) {
+      return false;
+   }
+   const bool read = wii_nand_read(nand, file, data, size) == (int32_t) size;
+   wii_nand_close(nand, file);
+   return read;
+}
+
+/* Write over the start of a file. */
+static int32_t
+write_start(wii_nand *nand, const char *path, const uint8_t *data, uint32_t size)
+{
+   int file;
+   if (wii_nand_open(nand, path, WII_NAND_MODE_WRITE, &file) != WII_FS_OK) {
+      return WII_FS_EUNKNOWN;
+   }
+   const bool written = wii_nand_write(nand, file, data, size) == (int32_t) size;
+   return wii_nand_close(nand, file) == WII_FS_OK && written ? WII_FS_OK : WII_FS_EUNKNOWN;
+}
+
 static int32_t
 install_file(wii_nand *nand, const char *path, const uint8_t *data, size_t size)
 {
-   char host[HOST_PATH_MAX];
-
    if (stat_guest(nand, path, NULL) != WII_NAND_HOST_MISSING) {
       return WII_FS_OK;
    }
-   if (!host_path(nand, path, host, sizeof(host))) {
-      return WII_FS_EINVAL;
-   }
-   FILE *file = fopen(host, "wb");
-   if (!file) {
-      return WII_FS_EUNKNOWN;
-   }
-   const bool written = fwrite(data, 1, size, file) == size;
-   return fclose(file) == 0 && written ? WII_FS_OK : WII_FS_EUNKNOWN;
+   const int32_t result = wii_nand_create_file(nand, path, &s_default_attr);
+   return result == WII_FS_OK ? write_start(nand, path, data, (uint32_t) size) : result;
 }
 
-/* Turn IPL.E60 off in the NAND's SYSCONF, in place. A SYSCONF that cannot be
- * read or has no such item is left as it is. */
+/* Turn IPL.E60 off in the NAND's SYSCONF. A SYSCONF that cannot be read or has
+ * no such item is left as it is. */
 static void
 turn_off_eurgb60(wii_nand *nand)
 {
    uint8_t image[WII_SYSCONF_SIZE];
-   char host[HOST_PATH_MAX];
    wii_sysconf_type type;
    const uint8_t *data = NULL;
    size_t length = 0;
 
-   if (!host_path(nand, WII_SYSCONF_PATH, host, sizeof(host))) {
-      return;
-   }
-   FILE *file = fopen(host, "r+b");
-   if (!file) {
-      return;
-   }
-   if (fread(image, 1, sizeof(image), file) == sizeof(image) &&
+   if (read_whole(nand, WII_SYSCONF_PATH, image, sizeof(image)) &&
        wii_sysconf_find(image, sizeof(image), "IPL.E60", &type, &data, &length) &&
-       type == WII_SYSCONF_BYTE && length == 1u && data[0] != 0 &&
-       fseek(file, (long) (data - image), SEEK_SET) == 0) {
-      fputc(0, file);
+       type == WII_SYSCONF_BYTE && length == 1u && data[0] != 0) {
+      image[data - image] = 0;
+      (void) write_start(nand, WII_SYSCONF_PATH, image, sizeof(image));
    }
-   fclose(file);
 }
 
 int32_t
@@ -384,6 +571,10 @@ wii_nand_install_defaults(wii_nand *nand, const wii_sysconf_options *options)
 
    if (!nand) {
       return WII_FS_EINVAL;
+   }
+   uint32_t left = 0;
+   if (wii_nand_list_dir(nand, "/tmp", 0, NULL, NULL, &left) == WII_FS_OK && left > 0) {
+      (void) wii_nand_delete(nand, "/tmp");
    }
    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
       const int32_t result = ensure_dir(nand, dirs[i]);
@@ -407,7 +598,6 @@ int32_t
 wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6])
 {
    static uint8_t image[WII_SYSCONF_SIZE];
-   char host[HOST_PATH_MAX];
 
    if (!nand || !bdaddr) {
       return WII_FS_EINVAL;
@@ -415,16 +605,7 @@ wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6])
    if (stat_guest(nand, WII_SYSCONF_PATH, NULL) != WII_NAND_HOST_FILE) {
       return WII_FS_ENOENT;
    }
-   if (!host_path(nand, WII_SYSCONF_PATH, host, sizeof(host))) {
-      return WII_FS_EINVAL;
-   }
-   FILE *file = fopen(host, "rb");
-   if (!file) {
-      return WII_FS_EUNKNOWN;
-   }
-   const bool read = fread(image, 1, sizeof(image), file) == sizeof(image);
-   fclose(file);
-   if (!read) {
+   if (!read_whole(nand, WII_SYSCONF_PATH, image, sizeof(image))) {
       return WII_FS_EUNKNOWN;
    }
    if (!wii_sysconf_register_remote(image, sizeof(image), slot, bdaddr)) {
@@ -446,12 +627,7 @@ wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6])
       }
       return WII_FS_EUNKNOWN;
    }
-   file = fopen(host, "r+b");
-   if (!file) {
-      return WII_FS_EUNKNOWN;
-   }
-   const bool written = fwrite(image, 1, sizeof(image), file) == sizeof(image);
-   return fclose(file) == 0 && written ? WII_FS_OK : WII_FS_EUNKNOWN;
+   return write_start(nand, WII_SYSCONF_PATH, image, sizeof(image));
 }
 
 /* ---- Directory operations --------------------------------------------- */
@@ -491,6 +667,9 @@ wii_nand_create_dir(wii_nand *nand, const char *path, const wii_nand_attr *attr)
    if (!nand) {
       return WII_FS_EINVAL;
    }
+   if (nand->image) {
+      return wii_nand_image_create(nand->image, path, true, attr ? attr : &s_default_attr, NULL);
+   }
    const int32_t result = check_create(nand, path, host, sizeof(host));
    if (result != WII_FS_OK) {
       return result;
@@ -509,6 +688,9 @@ wii_nand_create_file(wii_nand *nand, const char *path, const wii_nand_attr *attr
 
    if (!nand) {
       return WII_FS_EINVAL;
+   }
+   if (nand->image) {
+      return wii_nand_image_create(nand->image, path, false, attr ? attr : &s_default_attr, NULL);
    }
    const int32_t result = check_create(nand, path, host, sizeof(host));
    if (result != WII_FS_OK) {
@@ -529,6 +711,11 @@ wii_nand_delete(wii_nand *nand, const char *path)
 
    if (!nand) {
       return WII_FS_EINVAL;
+   }
+   if (nand->image) {
+      const int32_t result = wii_nand_image_remove(nand->image, path);
+      forget_removed(nand);
+      return result;
    }
    const int32_t valid = wii_nand_check_path(path, false);
    if (valid != WII_FS_OK) {
@@ -564,6 +751,11 @@ wii_nand_rename(wii_nand *nand, const char *from, const char *to)
    if (result != WII_FS_OK) {
       return result;
    }
+   if (nand->image) {
+      result = wii_nand_image_rename(nand->image, from, to);
+      forget_removed(nand);
+      return result == WII_FS_OK ? wii_nand_sync(nand) : result;
+   }
    if (!host_path(nand, from, host_from, sizeof(host_from)) ||
        !host_path(nand, to, host_to, sizeof(host_to))) {
       return WII_FS_EINVAL;
@@ -576,8 +768,8 @@ wii_nand_rename(wii_nand *nand, const char *from, const char *to)
    if (strcmp(from, to) == 0) {
       return WII_FS_OK;
    }
-   if (path_within(to, from)) {
-      return WII_FS_EINVAL;
+   if (path_within(to, from) || path_within(from, to)) {
+      return WII_FS_EINVAL; /* into itself, or over what it is in */
    }
    parent_path(to, parent);
    const wii_nand_host_kind parent_kind = stat_guest(nand, parent, NULL);
@@ -618,6 +810,16 @@ wii_nand_get_attr(wii_nand *nand, const char *path, wii_nand_attr *attr)
    if (stat_guest(nand, path, NULL) == WII_NAND_HOST_MISSING) {
       return WII_FS_ENOENT;
    }
+   if (nand->image) {
+      uint32_t node;
+      wii_nand_image_info info;
+      const int32_t result = wii_nand_image_find(nand->image, path, &node);
+      if (result == WII_FS_OK) {
+         (void) wii_nand_image_info_of(nand->image, node, &info);
+         *attr = info.attr;
+      }
+      return result;
+   }
    const wii_nand_attr_record *record = find_attr(nand, path);
    *attr = record ? record->attr : s_default_attr;
    return WII_FS_OK;
@@ -635,6 +837,11 @@ wii_nand_set_attr(wii_nand *nand, const char *path, const wii_nand_attr *attr)
    }
    if (stat_guest(nand, path, NULL) == WII_NAND_HOST_MISSING) {
       return WII_FS_ENOENT;
+   }
+   if (nand->image) {
+      uint32_t node;
+      const int32_t result = wii_nand_image_find(nand->image, path, &node);
+      return result == WII_FS_OK ? wii_nand_image_set_attr(nand->image, node, attr) : result;
    }
    store_attr(nand, path, attr);
    return WII_FS_OK;
@@ -681,10 +888,13 @@ wii_nand_list_dir(wii_nand *nand, const char *path, uint32_t max_count,
    if (valid != WII_FS_OK) {
       return valid;
    }
-   if (!host_path(nand, path, host, sizeof(host))) {
+   uint32_t node = 0;
+   if (nand->image) {
+      (void) wii_nand_image_find(nand->image, path, &node);
+   } else if (!host_path(nand, path, host, sizeof(host))) {
       return WII_FS_EINVAL;
    }
-   const wii_nand_host_kind kind = wii_nand_host_stat(host, NULL);
+   const wii_nand_host_kind kind = stat_guest(nand, path, NULL);
    if (kind == WII_NAND_HOST_MISSING) {
       return WII_FS_ENOENT;
    }
@@ -701,7 +911,8 @@ wii_nand_list_dir(wii_nand *nand, const char *path, uint32_t max_count,
       next.after = last;
       next.found = false;
       next.total = 0;
-      if (!wii_nand_host_list(host, consider_name, &next)) {
+      if (nand->image ? wii_nand_image_list(nand->image, node, consider_name, &next) != WII_FS_OK
+                      : !wii_nand_host_list(host, consider_name, &next)) {
          return WII_FS_EUNKNOWN;
       }
       if (!fn) {
@@ -760,10 +971,13 @@ wii_nand_get_usage(wii_nand *nand, const char *path, uint32_t *clusters,
    if (valid != WII_FS_OK) {
       return valid;
    }
-   if (!host_path(nand, path, host, sizeof(host))) {
+   uint32_t node = 0;
+   if (nand->image) {
+      (void) wii_nand_image_find(nand->image, path, &node);
+   } else if (!host_path(nand, path, host, sizeof(host))) {
       return WII_FS_EINVAL;
    }
-   const wii_nand_host_kind kind = wii_nand_host_stat(host, NULL);
+   const wii_nand_host_kind kind = stat_guest(nand, path, NULL);
    if (kind == WII_NAND_HOST_MISSING) {
       return WII_FS_ENOENT;
    }
@@ -771,6 +985,10 @@ wii_nand_get_usage(wii_nand *nand, const char *path, uint32_t *clusters,
       return WII_FS_EINVAL;
    }
 
+   if (nand->image) {
+      wii_nand_image_tree_usage(nand->image, node, clusters, inodes);
+      return WII_FS_OK;
+   }
    usage_ctx usage = { host, 0, 0, 0 };
    add_usage(&usage, host, 1u);
    *clusters = usage.clusters;
@@ -806,15 +1024,24 @@ static wii_nand_file *
 file_slot(wii_nand *nand, int handle)
 {
    if (!nand || handle < 0 || handle >= (int) WII_NAND_MAX_FILES ||
-       !nand->files[handle].stream) {
+       !nand->files[handle].open) {
       return NULL;
    }
    return &nand->files[handle];
 }
 
 static bool
-stream_size(FILE *stream, uint32_t *size)
+file_size(const wii_nand *nand, const wii_nand_file *file, uint32_t *size)
 {
+   if (nand->image) {
+      wii_nand_image_info info;
+      if (wii_nand_image_info_of(nand->image, file->node, &info) != WII_FS_OK) {
+         return false;
+      }
+      *size = info.size;
+      return true;
+   }
+   FILE *stream = file->stream;
    if (fseek(stream, 0, SEEK_END) != 0) {
       return false;
    }
@@ -838,10 +1065,10 @@ wii_nand_open(wii_nand *nand, const char *path, uint32_t mode, int *handle)
    if (valid != WII_FS_OK) {
       return valid;
    }
-   if (!host_path(nand, path, host, sizeof(host))) {
+   if (!nand->image && !host_path(nand, path, host, sizeof(host))) {
       return WII_FS_EINVAL;
    }
-   const wii_nand_host_kind kind = wii_nand_host_stat(host, NULL);
+   const wii_nand_host_kind kind = stat_guest(nand, path, NULL);
    if (kind == WII_NAND_HOST_MISSING) {
       return WII_FS_ENOENT;
    }
@@ -851,7 +1078,7 @@ wii_nand_open(wii_nand *nand, const char *path, uint32_t mode, int *handle)
 
    int slot = -1;
    for (int i = 0; i < (int) WII_NAND_MAX_FILES && slot < 0; i++) {
-      if (!nand->files[i].stream) {
+      if (!nand->files[i].open) {
          slot = i;
       }
    }
@@ -859,14 +1086,17 @@ wii_nand_open(wii_nand *nand, const char *path, uint32_t mode, int *handle)
       return WII_FS_EFDEXHAUSTED;
    }
 
-   /* "r+b" never truncates, matching IOS's write mode. */
-   FILE *stream = fopen(host, (mode & WII_NAND_MODE_WRITE) ? "r+b" : "rb");
-   if (!stream) {
-      return WII_FS_EACCESS;
+   wii_nand_file opened = { .open = true, .mode = mode };
+   if (nand->image) {
+      (void) wii_nand_image_find(nand->image, path, &opened.node);
+   } else {
+      /* "r+b" never truncates, matching IOS's write mode. */
+      opened.stream = fopen(host, (mode & WII_NAND_MODE_WRITE) ? "r+b" : "rb");
+      if (!opened.stream) {
+         return WII_FS_EACCESS;
+      }
    }
-   nand->files[slot].stream = stream;
-   nand->files[slot].mode = mode;
-   nand->files[slot].position = 0;
+   nand->files[slot] = opened;
    *handle = slot;
    return WII_FS_OK;
 }
@@ -878,9 +1108,12 @@ wii_nand_close(wii_nand *nand, int handle)
    if (!file) {
       return WII_FS_EINVAL;
    }
-   fclose(file->stream);
+   if (file->stream) {
+      fclose(file->stream);
+   }
+   const bool written = file->written;
    memset(file, 0, sizeof(*file));
-   return WII_FS_OK;
+   return written ? wii_nand_sync(nand) : WII_FS_OK;
 }
 
 int32_t
@@ -895,6 +1128,14 @@ wii_nand_read(wii_nand *nand, int handle, void *buffer, uint32_t length)
    }
    if (length > (uint32_t) INT32_MAX) {
       length = (uint32_t) INT32_MAX;
+   }
+   if (nand->image) {
+      const int32_t result =
+         wii_nand_image_read(nand->image, file->node, file->position, buffer, length);
+      if (result > 0) {
+         file->position += (uint32_t) result;
+      }
+      return result;
    }
    if (fseek(file->stream, (long) file->position, SEEK_SET) != 0) {
       return WII_FS_EUNKNOWN;
@@ -922,6 +1163,15 @@ wii_nand_write(wii_nand *nand, int handle, const void *buffer, uint32_t length)
        (uint64_t) file->position + length > UINT32_MAX) {
       return WII_FS_ENOSPC;
    }
+   if (nand->image) {
+      const int32_t result =
+         wii_nand_image_write(nand->image, file->node, file->position, buffer, length);
+      if (result >= 0) {
+         file->position += (uint32_t) result;
+         file->written = file->written || result > 0;
+      }
+      return result;
+   }
    if (fseek(file->stream, (long) file->position, SEEK_SET) != 0) {
       return WII_FS_EUNKNOWN;
    }
@@ -944,7 +1194,7 @@ wii_nand_seek(wii_nand *nand, int handle, int32_t offset, uint32_t whence)
    if (!file) {
       return WII_FS_EINVAL;
    }
-   if (!stream_size(file->stream, &size)) {
+   if (!file_size(nand, file, &size)) {
       return WII_FS_EUNKNOWN;
    }
 
@@ -977,7 +1227,7 @@ wii_nand_file_stats(wii_nand *nand, int handle, uint32_t *size, uint32_t *positi
    if (!file || !size || !position) {
       return WII_FS_EINVAL;
    }
-   if (!stream_size(file->stream, size)) {
+   if (!file_size(nand, file, size)) {
       return WII_FS_EUNKNOWN;
    }
    *position = file->position;
@@ -987,10 +1237,233 @@ wii_nand_file_stats(wii_nand *nand, int handle, uint32_t *size, uint32_t *positi
 int32_t
 wii_nand_wipe(wii_nand *nand)
 {
-   if (!nand || nand->root[0] == '\0') {
+   if (!nand || nand->image || nand->root[0] == '\0') {
       return WII_FS_EINVAL;
    }
    wii_nand_close_all(nand);
    memset(nand->attrs, 0, sizeof(nand->attrs));
    return empty_directory(nand->root) ? WII_FS_OK : WII_FS_EUNKNOWN;
+}
+
+/* ---- Copying ---------------------------------------------------------- */
+
+#define COPY_CHUNK 0x40000u
+#define COPY_NAMES 0x8000u
+#define COPY_SYNC  1024u /* clusters */
+
+typedef struct copy_job
+{
+   wii_nand *from;
+   wii_nand *to;
+   wii_nand_copy_fn fn;
+   void *ctx;
+   uint8_t *chunk;
+   uint32_t clusters;
+   uint32_t synced; /* clusters that are permanent */
+} copy_job;
+
+static int32_t
+copy_file(copy_job *job, const char *path)
+{
+   int in;
+   int out;
+   /* Anew, so that nothing is left of a longer one. */
+   int32_t result = wii_nand_delete(job->to, path);
+   if (result != WII_FS_OK && result != WII_FS_ENOENT) {
+      return result;
+   }
+   wii_nand_attr attr;
+   result = wii_nand_get_attr(job->from, path, &attr);
+   if (result == WII_FS_OK) {
+      result = wii_nand_create_file(job->to, path, &attr);
+   }
+   if (result == WII_FS_OK) {
+      result = wii_nand_open(job->from, path, WII_NAND_MODE_READ, &in);
+   }
+   if (result != WII_FS_OK) {
+      return result;
+   }
+   result = wii_nand_open(job->to, path, WII_NAND_MODE_WRITE, &out);
+   if (result != WII_FS_OK) {
+      wii_nand_close(job->from, in);
+      return result;
+   }
+   uint32_t size = 0;
+   uint32_t position = 0;
+   result = wii_nand_file_stats(job->from, in, &size, &position);
+   for (uint32_t done = 0; result == WII_FS_OK && done < size;) {
+      if (job->fn && !job->fn(job->ctx, job->clusters)) {
+         result = WII_FS_EACCESS;
+         break;
+      }
+      const uint32_t want = size - done < COPY_CHUNK ? size - done : COPY_CHUNK;
+      const int32_t count = wii_nand_read(job->from, in, job->chunk, want);
+      if (count != (int32_t) want) {
+         result = count < 0 ? count : WII_FS_ECORRUPT;
+         break;
+      }
+      const int32_t written = wii_nand_write(job->to, out, job->chunk, want);
+      if (written != (int32_t) want) {
+         result = written < 0 ? written : WII_FS_ENOSPC;
+      }
+      done += want;
+      job->clusters += (want + WII_NAND_CLUSTER_SIZE - 1u) / WII_NAND_CLUSTER_SIZE;
+   }
+   wii_nand_close(job->from, in);
+   /* Not after every small file: that is slow. */
+   job->to->files[out].written = false;
+   wii_nand_close(job->to, out);
+   if (result == WII_FS_OK && job->clusters - job->synced >= COPY_SYNC) {
+      job->synced = job->clusters;
+      result = wii_nand_sync(job->to);
+   }
+   return result;
+}
+
+static int32_t
+copy_directory(copy_job *job, const char *path)
+{
+   char *names = malloc(COPY_NAMES);
+   uint32_t count = 0;
+   if (!names) {
+      return WII_FS_EUNKNOWN;
+   }
+   int32_t result = wii_nand_read_dir(job->from, path, names, COPY_NAMES, UINT32_MAX, &count);
+   const char *name = names;
+   for (uint32_t i = 0; result == WII_FS_OK && i < count; i++, name += strlen(name) + 1u) {
+      char child[WII_NAND_PATH_MAX];
+      const int length =
+         snprintf(child, sizeof(child), "%s/%s", strcmp(path, "/") == 0 ? "" : path, name);
+      if (strncmp(name, "._", 2) == 0 || length < 0 || (size_t) length >= sizeof(child) ||
+          wii_nand_check_path(child, false) != WII_FS_OK) {
+         continue;
+      }
+      if (stat_guest(job->from, child, NULL) == WII_NAND_HOST_DIR) {
+         wii_nand_attr attr;
+         result = wii_nand_get_attr(job->from, child, &attr);
+         if (result == WII_FS_OK) {
+            result = wii_nand_create_dir(job->to, child, &attr);
+         }
+         if (result == WII_FS_OK || result == WII_FS_EEXIST) {
+            result = copy_directory(job, child);
+         }
+      } else {
+         result = copy_file(job, child);
+      }
+   }
+   free(names);
+   return result;
+}
+
+int32_t
+wii_nand_copy(wii_nand *from, wii_nand *to, wii_nand_copy_fn fn, void *ctx)
+{
+   if (!from || !to || from == to) {
+      return WII_FS_EINVAL;
+   }
+   copy_job job = { from, to, fn, ctx, malloc(COPY_CHUNK), 0, 0 };
+   if (!job.chunk) {
+      return WII_FS_EUNKNOWN;
+   }
+   const int32_t result = copy_directory(&job, "/");
+   free(job.chunk);
+   return result == WII_FS_OK ? wii_nand_sync(to) : result;
+}
+
+/* ---- Where a host keeps it -------------------------------------------- */
+
+static bool
+new_name(const char *file, char *name, size_t size)
+{
+   const int length = snprintf(name, size, "%s.new", file);
+   return length > 0 && (size_t) length < size;
+}
+
+/* Close a NAND file made under its other name, and give it its own. */
+static int32_t
+finish_new(wii_nand *nand, const char *name, const char *file, int32_t result)
+{
+   wii_nand_close_all(nand);
+   if (result == WII_FS_OK) {
+      result = nand->sync_error;
+   }
+   if (result == WII_FS_OK && !wii_nand_host_rename(name, file)) {
+      result = WII_FS_EUNKNOWN;
+   }
+   if (result != WII_FS_OK) {
+      (void) wii_nand_host_remove(name);
+   }
+   return result;
+}
+
+wii_nand_store
+wii_nand_open_store(wii_nand *nand, const char *file, const char *folder)
+{
+   char name[HOST_PATH_MAX];
+   uint32_t entries = 0;
+   if (!nand || !file || !folder || !new_name(file, name, sizeof(name))) {
+      return WII_NAND_STORE_NONE;
+   }
+   if (wii_nand_host_stat(file, NULL) != WII_NAND_HOST_MISSING) {
+      return wii_nand_open_image(nand, file, false, NULL) ? WII_NAND_STORE_FILE
+                                                          : WII_NAND_STORE_DAMAGED;
+   }
+   if (wii_nand_init(nand, folder) &&
+       wii_nand_list_dir(nand, "/", 0, NULL, NULL, &entries) == WII_FS_OK && entries > 0) {
+      return WII_NAND_STORE_FOLDER;
+   }
+   if (!wii_nand_open_image(nand, name, true, NULL) ||
+       finish_new(nand, name, file, WII_FS_OK) != WII_FS_OK ||
+       !wii_nand_open_image(nand, file, false, NULL)) {
+      return WII_NAND_STORE_NONE;
+   }
+   return WII_NAND_STORE_NEW;
+}
+
+int32_t
+wii_nand_move_in(const char *file, const char *folder, wii_nand_copy_fn fn, void *ctx)
+{
+   char name[HOST_PATH_MAX];
+   if (!file || !folder || !new_name(file, name, sizeof(name))) {
+      return WII_FS_EINVAL;
+   }
+   if (wii_nand_host_stat(file, NULL) != WII_NAND_HOST_MISSING) {
+      return WII_FS_EEXIST;
+   }
+   wii_nand *nands = calloc(2, sizeof(*nands));
+   if (!nands) {
+      return WII_FS_EUNKNOWN;
+   }
+   int32_t result = WII_FS_ENOENT;
+   if (wii_nand_init(&nands[0], folder)) {
+      result = WII_FS_EUNKNOWN;
+      if (wii_nand_open_image(&nands[1], name, true, NULL)) {
+         result = wii_nand_copy(&nands[0], &nands[1], fn, ctx);
+         result = finish_new(&nands[1], name, file, result);
+      }
+   }
+   free(nands);
+   return result;
+}
+
+uint8_t *
+wii_nand_load(wii_nand *nand, const char *path, size_t *size)
+{
+   int file;
+   uint32_t length = 0;
+   uint32_t position = 0;
+   uint8_t *data = NULL;
+   if (!size || wii_nand_open(nand, path, WII_NAND_MODE_READ, &file) != WII_FS_OK) {
+      return NULL;
+   }
+   if (wii_nand_file_stats(nand, file, &length, &position) == WII_FS_OK && length > 0) {
+      data = malloc(length);
+      if (data && wii_nand_read(nand, file, data, length) != (int32_t) length) {
+         free(data);
+         data = NULL;
+      }
+   }
+   wii_nand_close(nand, file);
+   *size = data ? length : 0;
+   return data;
 }

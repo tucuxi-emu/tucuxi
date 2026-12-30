@@ -1,13 +1,18 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /* Host tests for the NAND file (nand_image.c), above all: whenever the power
  * goes, what is there afterwards is a whole state, the old one or the new. */
+#define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE /* mkdtemp, on macOS */
+
 #include "test.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "nand_test_root.h"
 #include "wii/nand_image.h"
+#include "wii/sysconf.h"
 
 #define BLOCK WII_NAND_IMAGE_BLOCK
 
@@ -735,4 +740,377 @@ WII_TEST(nand_image_matches_a_plain_model)
    }
    wii_nand_image_close(image);
    free_card(&card);
+}
+
+/* ---- As the NAND that IOS uses ---- */
+
+typedef struct pair
+{
+   nand_test_root root; /* of the folder; the file is beside it */
+   char file[NAND_TEST_PATH_MAX];
+   wii_nand nands[2]; /* a folder and a file */
+} pair;
+
+static void
+open_pair(pair *pair)
+{
+   nand_test_root_create(&pair->root);
+   snprintf(pair->file, sizeof(pair->file), "%s.bin", pair->root.path);
+   WII_CHECK(wii_nand_init(&pair->nands[0], pair->root.path));
+   WII_CHECK(wii_nand_open_image(&pair->nands[1], pair->file, true, NULL));
+}
+
+static void
+close_pair(pair *pair)
+{
+   wii_nand_close_all(&pair->nands[0]);
+   wii_nand_close_all(&pair->nands[1]);
+   nand_test_root_destroy(&pair->root);
+   WII_CHECK(remove(pair->file) == 0);
+}
+
+static bool
+same_contents(wii_nand *a, wii_nand *b, const char *path)
+{
+   static char names[2][9][4096];
+   uint32_t counts[2] = { 0, 0 };
+   unsigned depth = 0;
+   for (const char *at = path; *at; at++) {
+      depth += *at == '/' && at[1] != '\0';
+   }
+   memset(names[0][depth], 0, sizeof(names[0][depth]));
+   memset(names[1][depth], 0, sizeof(names[1][depth]));
+   const int32_t listed[2] = {
+      wii_nand_read_dir(a, path, names[0][depth], sizeof(names[0][depth]), 1000, &counts[0]),
+      wii_nand_read_dir(b, path, names[1][depth], sizeof(names[1][depth]), 1000, &counts[1])
+   };
+   if (listed[0] != listed[1] || counts[0] != counts[1] ||
+       memcmp(names[0][depth], names[1][depth], sizeof(names[0][depth])) != 0) {
+      return false;
+   }
+   const char *name = names[0][depth];
+   for (uint32_t i = 0; i < counts[0]; i++, name += strlen(name) + 1u) {
+      char child[WII_NAND_PATH_MAX];
+      const int length =
+         snprintf(child, sizeof(child), "%s/%s", path[1] == '\0' ? "" : path, name);
+      if (length < 0 || (size_t) length >= sizeof(child)) {
+         return false;
+      }
+      int files[2];
+      const int32_t opened[2] = { wii_nand_open(a, child, WII_NAND_MODE_READ, &files[0]),
+                                  wii_nand_open(b, child, WII_NAND_MODE_READ, &files[1]) };
+      if (opened[0] != opened[1]) {
+         return false;
+      }
+      if (opened[0] != WII_FS_OK) {
+         if (!same_contents(a, b, child)) {
+            return false;
+         }
+         continue;
+      }
+      static uint8_t data[2][200000];
+      const int32_t sizes[2] = { wii_nand_read(a, files[0], data[0], sizeof(data[0])),
+                                 wii_nand_read(b, files[1], data[1], sizeof(data[1])) };
+      wii_nand_close(a, files[0]);
+      wii_nand_close(b, files[1]);
+      if (sizes[0] < 0 || sizes[0] != sizes[1] ||
+          memcmp(data[0], data[1], (size_t) sizes[0]) != 0) {
+         return false;
+      }
+   }
+   return true;
+}
+
+/* A path of one to three parts out of a few names, so that they often meet. */
+static void
+random_path(char *path)
+{
+   static const char *const names[] = { "a", "b", "save.bin", "tmp" };
+   path[0] = '\0';
+   for (uint32_t i = 1u + next_random() % 3u; i > 0; i--) {
+      strcat(strcat(path, "/"), names[next_random() % 4u]);
+   }
+}
+
+WII_TEST(nand_in_a_file_answers_like_one_in_a_folder)
+{
+   static pair pair;
+   static uint8_t data[2][40000];
+   int handles[4] = { -1, -1, -1, -1 };
+   int others[4] = { -1, -1, -1, -1 };
+   open_pair(&pair);
+   wii_nand *a = &pair.nands[0];
+   wii_nand *b = &pair.nands[1];
+   s_random = 99;
+   unsigned good = 0;
+   for (unsigned step = 0; step < 6000u; step++) {
+      char path[WII_NAND_PATH_MAX];
+      char to[WII_NAND_PATH_MAX];
+      random_path(path);
+      random_path(to);
+      const unsigned slot = next_random() % 4u;
+      int32_t result[2] = { 0, 0 };
+      uint32_t found[2][2] = { { 0, 0 }, { 0, 0 } };
+      wii_nand_attr attr[2];
+      memset(attr, 0, sizeof(attr));
+      const unsigned action = next_random() % 14u;
+      switch (action) {
+      case 0:
+      case 1:
+         result[0] = wii_nand_create_dir(a, path, &s_attr);
+         result[1] = wii_nand_create_dir(b, path, &s_attr);
+         break;
+      case 2:
+      case 3:
+         result[0] = wii_nand_create_file(a, path, NULL);
+         result[1] = wii_nand_create_file(b, path, NULL);
+         break;
+      case 4:
+         if (next_random() % 8u != 0) { /* seldom, so that things pile up */
+            break;
+         }
+         /* What reading an open file gives after it was removed differs: a
+          * host keeps it. So nothing is open then. */
+         for (unsigned i = 0; i < 4u; i++) {
+            wii_nand_close(a, handles[i]);
+            wii_nand_close(b, others[i]);
+            handles[i] = others[i] = -1;
+         }
+         if (next_random() % 2u == 0) {
+            result[0] = wii_nand_delete(a, path);
+            result[1] = wii_nand_delete(b, path);
+         } else {
+            result[0] = wii_nand_rename(a, path, to);
+            result[1] = wii_nand_rename(b, path, to);
+         }
+         break;
+      case 5:
+         result[0] = wii_nand_get_attr(a, path, &attr[0]);
+         result[1] = wii_nand_get_attr(b, path, &attr[1]);
+         break;
+      case 6:
+         result[0] = wii_nand_get_usage(a, path, &found[0][0], &found[0][1]);
+         result[1] = wii_nand_get_usage(b, path, &found[1][0], &found[1][1]);
+         break;
+      case 7:
+      case 8:
+         if (handles[slot] < 0) {
+            const uint32_t mode = next_random() % 4u;
+            result[0] = wii_nand_open(a, path, mode, &handles[slot]);
+            result[1] = wii_nand_open(b, path, mode, &others[slot]);
+         } else {
+            result[0] = wii_nand_close(a, handles[slot]);
+            result[1] = wii_nand_close(b, others[slot]);
+            handles[slot] = others[slot] = -1;
+         }
+         break;
+      case 9:
+      case 10: {
+         const uint32_t size = next_random() % (action == 9u ? 100u : sizeof(data[0]));
+         for (uint32_t i = 0; i < size; i++) {
+            data[0][i] = (uint8_t) next_random();
+         }
+         result[0] = wii_nand_write(a, handles[slot], data[0], size);
+         result[1] = wii_nand_write(b, others[slot], data[0], size);
+         break;
+      }
+      case 11: {
+         const uint32_t size = next_random() % sizeof(data[0]);
+         memset(data, 0, sizeof(data));
+         result[0] = wii_nand_read(a, handles[slot], data[0], size);
+         result[1] = wii_nand_read(b, others[slot], data[1], size);
+         WII_CHECK(memcmp(data[0], data[1], sizeof(data[0])) == 0);
+         break;
+      }
+      case 12: {
+         const int32_t offset = (int32_t) (next_random() % 60000u) - 20000;
+         const uint32_t whence = next_random() % 4u;
+         result[0] = wii_nand_seek(a, handles[slot], offset, whence);
+         result[1] = wii_nand_seek(b, others[slot], offset, whence);
+         break;
+      }
+      default:
+         result[0] = wii_nand_file_stats(a, handles[slot], &found[0][0], &found[0][1]);
+         result[1] = wii_nand_file_stats(b, others[slot], &found[1][0], &found[1][1]);
+         break;
+      }
+      WII_CHECK_U32((uint32_t) result[1], (uint32_t) result[0]);
+      WII_CHECK(memcmp(found[0], found[1], sizeof(found[0])) == 0);
+      WII_CHECK(memcmp(&attr[0], &attr[1], sizeof(attr[0])) == 0);
+      good += result[0] >= 0;
+      if (step % 200u == 0) {
+         WII_CHECK(same_contents(a, b, "/"));
+      }
+   }
+   WII_CHECK(good > 1000u);
+   wii_nand_close_all(b);
+   WII_CHECK(b->sync_error == WII_FS_OK);
+   WII_CHECK(wii_nand_open_image(b, pair.file, false, NULL));
+   WII_CHECK(same_contents(a, b, "/"));
+   close_pair(&pair);
+}
+
+WII_TEST(nand_file_gets_settings_and_a_remote)
+{
+   static pair pair;
+   static const uint8_t address[6] = { 1, 2, 3, 4, 5, 6 };
+   open_pair(&pair);
+   for (unsigned i = 0; i < 2u; i++) {
+      WII_CHECK(wii_nand_install_defaults(&pair.nands[i], NULL) == WII_FS_OK);
+      WII_CHECK(wii_nand_register_remote(&pair.nands[i], 0, address) == WII_FS_OK);
+      WII_CHECK(wii_nand_register_remote(&pair.nands[i], 0, address) == WII_FS_OK);
+   }
+   WII_CHECK(same_contents(&pair.nands[0], &pair.nands[1], "/"));
+   close_pair(&pair);
+}
+
+static void
+copy_host(const char *from, const char *to)
+{
+   static uint8_t data[0x100000];
+   FILE *file = fopen(from, "rb");
+   WII_CHECK(file != NULL);
+   const size_t size = file ? fread(data, 1, sizeof(data), file) : 0;
+   if (file) {
+      fclose(file);
+   }
+   WII_CHECK(size < sizeof(data) && nand_test_write_host(to, data, size));
+}
+
+WII_TEST(nand_file_keeps_a_save_when_it_is_closed)
+{
+   static pair pair;
+   open_pair(&pair);
+   wii_nand *nand = &pair.nands[1];
+   int file;
+   WII_CHECK(wii_nand_create_file(nand, "/save", NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_open(nand, "/save", WII_NAND_MODE_WRITE, &file) == WII_FS_OK);
+   WII_CHECK(wii_nand_write(nand, file, "first", 5) == 5);
+   wii_nand now;
+   char copy[NAND_TEST_PATH_MAX + 8]; /* as after the power went */
+   snprintf(copy, sizeof(copy), "%s.copy", pair.file);
+   WII_CHECK(!wii_nand_open_image(&now, pair.file, false, NULL)); /* one at a time */
+   copy_host(pair.file, copy);
+   uint32_t size = 9;
+   int seen;
+   WII_CHECK(wii_nand_open_image(&now, copy, false, NULL));
+   WII_CHECK(wii_nand_open(&now, "/save", WII_NAND_MODE_READ, &seen) == WII_FS_ENOENT);
+   wii_nand_close_all(&now);
+   WII_CHECK(wii_nand_close(nand, file) == WII_FS_OK);
+   copy_host(pair.file, copy);
+   WII_CHECK(wii_nand_open_image(&now, copy, false, NULL));
+   WII_CHECK(wii_nand_open(&now, "/save", WII_NAND_MODE_READ, &seen) == WII_FS_OK);
+   WII_CHECK(wii_nand_file_stats(&now, seen, &size, &(uint32_t) { 0 }) == WII_FS_OK && size == 5u);
+   wii_nand_close_all(&now);
+   WII_CHECK(remove(copy) == 0);
+
+   /* An open file that is removed is gone, whoever gets its place. */
+   WII_CHECK(wii_nand_open(nand, "/save", 3, &file) == WII_FS_OK);
+   WII_CHECK(wii_nand_delete(nand, "/save") == WII_FS_OK);
+   WII_CHECK(wii_nand_create_file(nand, "/other", NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_write(nand, file, "x", 1) == WII_FS_EINVAL);
+   WII_CHECK(wii_nand_close(nand, file) == WII_FS_OK);
+
+   /* Closed, it touches nothing: not the host's own files either. */
+   wii_nand_close_all(nand);
+   WII_CHECK(wii_nand_create_file(nand, "/other2", NULL) != WII_FS_OK);
+   WII_CHECK(wii_nand_open(nand, "/etc/hosts", WII_NAND_MODE_READ, &file) != WII_FS_OK);
+   close_pair(&pair);
+}
+
+/* Stops after some calls, or never. */
+static bool
+count_calls(void *ctx, uint32_t clusters)
+{
+   (void) clusters;
+   unsigned *left = ctx;
+   return *left == 0 || --*left != 0;
+}
+
+WII_TEST(nand_copies_a_folder_into_a_file)
+{
+   static pair pair;
+   open_pair(&pair);
+   wii_nand *folder = &pair.nands[0];
+   wii_nand *image = &pair.nands[1];
+   WII_CHECK(wii_nand_install_defaults(folder, NULL) == WII_FS_OK);
+   int file;
+   static uint8_t data[150000];
+   for (uint32_t i = 0; i < sizeof(data); i++) {
+      data[i] = (uint8_t) (i * 13u);
+   }
+   WII_CHECK(wii_nand_create_file(folder, "/title/00000001/big", &s_attr) == WII_FS_OK);
+   WII_CHECK(wii_nand_open(folder, "/title/00000001/big", 2, &file) == WII_FS_OK);
+   WII_CHECK(wii_nand_write(folder, file, data, sizeof(data)) == (int32_t) sizeof(data));
+   wii_nand_close(folder, file);
+   unsigned calls = 100;
+   WII_CHECK(wii_nand_copy(folder, image, count_calls, &calls) == WII_FS_OK);
+   WII_CHECK(calls < 98u);
+   WII_CHECK(same_contents(folder, image, "/"));
+   WII_CHECK(wii_nand_copy(folder, image, NULL, NULL) == WII_FS_OK); /* again, over it */
+   /* What macOS leaves on a card is no part of it. */
+   char path[NAND_TEST_PATH_MAX];
+   snprintf(path, sizeof(path), "%s/title/._big", pair.root.path);
+   WII_CHECK(nand_test_write_host(path, "x", 1));
+   WII_CHECK(wii_nand_copy(folder, image, NULL, NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_open(image, "/title/._big", 1, &file) == WII_FS_ENOENT);
+   WII_CHECK(remove(path) == 0);
+   wii_nand_close_all(image);
+   WII_CHECK(wii_nand_open_image(image, pair.file, false, NULL));
+   WII_CHECK(same_contents(folder, image, "/"));
+   close_pair(&pair);
+}
+
+WII_TEST(nand_moves_from_the_folder_to_the_file)
+{
+   static wii_nand nand;
+   static wii_nand moved;
+   nand_test_root root;
+   char file[NAND_TEST_PATH_MAX];
+   char beside[NAND_TEST_PATH_MAX + 8];
+   nand_test_root_create(&root);
+   snprintf(file, sizeof(file), "%s.bin", root.path);
+   snprintf(beside, sizeof(beside), "%s.new", file);
+
+   /* Nothing yet: a new file. The empty folder does not count. */
+   WII_CHECK(wii_nand_open_store(&nand, file, root.path) == WII_NAND_STORE_NEW);
+   wii_nand_close_all(&nand);
+   WII_CHECK(wii_nand_open_store(&nand, file, root.path) == WII_NAND_STORE_FILE);
+   wii_nand_close_all(&nand);
+   WII_CHECK(remove(file) == 0);
+
+   /* The folder counts as long as there is no file. */
+   WII_CHECK(wii_nand_init(&nand, root.path));
+   WII_CHECK(wii_nand_install_defaults(&nand, NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_create_file(&nand, "/tmp/left", NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_open_store(&moved, file, root.path) == WII_NAND_STORE_FOLDER);
+   wii_nand_close_all(&moved);
+   uint32_t size;
+   unsigned calls = 1; /* stopped at once */
+   WII_CHECK(wii_nand_move_in(file, root.path, count_calls, &calls) == WII_FS_EACCESS);
+   WII_CHECK(!nand_test_host_size(file, &size) && !nand_test_host_size(beside, &size));
+
+   WII_CHECK(wii_nand_move_in(file, root.path, NULL, NULL) == WII_FS_OK);
+   WII_CHECK(!nand_test_host_size(beside, &size));
+   WII_CHECK(wii_nand_move_in(file, root.path, NULL, NULL) == WII_FS_EEXIST);
+   WII_CHECK(wii_nand_open_store(&moved, file, root.path) == WII_NAND_STORE_FILE);
+   WII_CHECK(same_contents(&nand, &moved, "/"));
+   size_t length = 0;
+   uint8_t *settings = wii_nand_load(&moved, "/shared2/sys/SYSCONF", &length);
+   WII_CHECK(settings != NULL && length == 0x4000u);
+   free(settings);
+   WII_CHECK(wii_nand_load(&moved, "/shared2/sys", &length) == NULL);
+
+   /* /tmp is empty after a start. */
+   WII_CHECK(wii_nand_install_defaults(&moved, NULL) == WII_FS_OK);
+   WII_CHECK(wii_nand_list_dir(&moved, "/tmp", 0, NULL, NULL, &size) == WII_FS_OK && size == 0);
+   wii_nand_close_all(&moved);
+
+   /* A file that is no NAND is not replaced, nor is the old folder used. */
+   WII_CHECK(nand_test_write_host(file, "broken", 6));
+   WII_CHECK(wii_nand_open_store(&moved, file, root.path) == WII_NAND_STORE_DAMAGED);
+   WII_CHECK(nand_test_host_size(file, &size) && size == 6u);
+   WII_CHECK(remove(file) == 0);
+   wii_nand_close_all(&nand);
+   nand_test_root_destroy(&root);
 }
