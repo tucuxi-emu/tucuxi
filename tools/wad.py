@@ -36,6 +36,7 @@ import sys
 
 WAD_HEADER = struct.Struct(">IHHIIIIII")
 OTP_COMMON_KEY = 0x014      # Wii U OTP, bank 0 (Wii): after boot1's SHA-1
+OTP_OTHER_KEYS = (0x348, 0x0D0)  # the Korean key, and Wii mode's
 KEYS_BIN_COMMON_KEY = 0x114  # BootMii keys.bin: 0x100 text header, then the same layout
 CONTENT_SHARED = 0x8000      # TMD content type bit: the content lives in /shared1
 
@@ -287,6 +288,25 @@ def read_common_key(path, offset=None):
     return key
 
 
+def find_common_key(wad, path):
+    """The key in `path` that the WAD was made for.
+
+    The ticket has a number for it, but WADs that were packed again have
+    anything in its place. The smallest content's hash tells instead.
+    """
+    keys = [read_common_key(path)]
+    if os.path.getsize(path) == 1024:
+        keys += [read_common_key(path, offset) for offset in OTP_OTHER_KEYS]
+    content, blob = min((c for c in wad.encrypted_contents() if c[0].size),
+                        key=lambda c: c[0].size)
+    iv = struct.pack(">H", content.index) + bytes(14)
+    for key in keys:
+        plain = aes_cbc(wad.title_key(key), iv, blob)[:content.size]
+        if hashlib.sha1(plain).digest() == content.sha1:
+            return key
+    return keys[0]  # installing says what is wrong
+
+
 # ---------------------------------------------------------------------------
 # Installing.
 
@@ -371,7 +391,7 @@ def main(argv=None):
             wad = Wad(f.read())
         print(describe(wad))
         if args.command == "install":
-            written = install(wad, read_common_key(args.key), args.nand)
+            written = install(wad, find_common_key(wad, args.key), args.nand)
             print(f"installed {len(written)} contents into {args.nand}")
     except (OSError, WadError) as error:
         print(f"wad.py: {error}", file=sys.stderr)

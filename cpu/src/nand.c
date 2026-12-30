@@ -444,21 +444,52 @@ wii_nand_open_image(wii_nand *nand, const char *path, bool create, wii_nand_imag
    return true;
 }
 
+/* Back to the last permanent state. Open files are gone with it. */
+static int32_t
+undo(wii_nand *nand)
+{
+   for (unsigned i = 0; i < WII_NAND_MAX_FILES; i++) {
+      nand->files[i].node = UINT32_MAX;
+   }
+   return wii_nand_image_rollback(nand->image);
+}
+
 int32_t
 wii_nand_sync(wii_nand *nand)
 {
    if (!nand || !nand->image) {
       return nand ? WII_FS_OK : WII_FS_EINVAL;
    }
+   if (nand->grouped) {
+      return WII_FS_OK; /* with the rest, in wii_nand_end() */
+   }
    const int32_t result = wii_nand_image_commit(nand->image);
    if (result != WII_FS_OK) {
       nand->sync_error = result;
-      (void) wii_nand_image_rollback(nand->image);
-      for (unsigned i = 0; i < WII_NAND_MAX_FILES; i++) {
-         nand->files[i].node = UINT32_MAX;
-      }
+      (void) undo(nand);
    }
    return result;
+}
+
+int32_t
+wii_nand_begin(wii_nand *nand)
+{
+   if (!nand || !nand->image || nand->grouped) {
+      return WII_FS_EINVAL;
+   }
+   const int32_t result = wii_nand_sync(nand);
+   nand->grouped = result == WII_FS_OK;
+   return result;
+}
+
+int32_t
+wii_nand_end(wii_nand *nand, bool keep)
+{
+   if (!nand || !nand->grouped) {
+      return WII_FS_EINVAL;
+   }
+   nand->grouped = false;
+   return keep ? wii_nand_sync(nand) : undo(nand);
 }
 
 /* Open files that were removed or replaced: no other file may get their
@@ -485,6 +516,9 @@ wii_nand_close_all(wii_nand *nand)
       wii_nand_close(nand, i);
    }
    if (nand->image) {
+      if (nand->grouped) {
+         (void) wii_nand_end(nand, false);
+      }
       (void) wii_nand_sync(nand);
       wii_nand_image_close(nand->image);
       nand->image = NULL;

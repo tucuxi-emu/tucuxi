@@ -27,6 +27,8 @@ semantic versioning.
   title in the NAND by its path there, `nand:/title/...`.
 - Channels on the NAND tab have the picture they show in the Wii Menu: a still of
   the moment that shows the title, read from the channel itself.
+- `nand_tool install` puts a channel from a WAD into a NAND file: all of it, or
+  nothing. An update keeps the saves.
 
 ### Changed
 
@@ -54,6 +56,7 @@ semantic versioning.
 - The viewport's depth range is applied. A program that puts the depth back with
   a rectangle drawn at the far end lost what it drew next: a WiiWare title's
   message text was missing.
+- `tools/wad.py` installs WADs that need the Korean key or Wii mode's, too.
 - The Wii settings no longer allow EuRGB60, which only a PAL console has. A
   WiiWare title changed to it and the Wii's own video library stopped it before
   its first picture. A settings file already on the SD card is corrected.

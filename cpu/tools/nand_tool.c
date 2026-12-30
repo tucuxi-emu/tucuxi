@@ -8,6 +8,9 @@
  *     nand_tool check <nand.bin>     read all of it and compare the checksums
  *     nand_tool copy <from> <to>     copy everything into <to>
  *     nand_tool get <nand> <path>    write one file to the standard output
+ *     nand_tool install <nand.bin> <file.wad> <otp.bin>
+ *                                    install a channel, with the keys in your
+ *                                    own console's OTP dump
  *
  * A name that ends in .bin is a NAND file (wii/nand_image.h), any other a
  * folder. `copy` adds to what <to> has and makes it if it is missing.
@@ -19,7 +22,9 @@
 #include "nand_host.h"
 #include "wii/nand.h"
 #include "wii/nand_image.h"
+#include "wii/crypto.h"
 #include "wii/title.h"
+#include "wii/wad.h"
 
 static bool
 open_nand(wii_nand *nand, const char *path, bool create)
@@ -112,18 +117,63 @@ check(wii_nand *nand)
    return damaged != 0;
 }
 
+static bool
+read_wad(void *context, uint32_t offset, void *data, uint32_t size)
+{
+   FILE *file = context;
+   return fseek(file, (long) offset, SEEK_SET) == 0 && fread(data, 1, size, file) == size;
+}
+
+static int
+install(wii_nand *nand, const char *wad_path, const char *otp_path)
+{
+   uint8_t otp[WII_OTP_SIZE];
+   uint8_t key[16];
+   wii_wad wad;
+   FILE *otp_file = fopen(otp_path, "rb");
+   FILE *file = fopen(wad_path, "rb");
+   const bool have_otp = otp_file && fread(otp, 1, sizeof(otp), otp_file) == sizeof(otp);
+   if (otp_file) {
+      fclose(otp_file);
+   }
+   if (!have_otp || !file || fseek(file, 0, SEEK_END) != 0) {
+      fprintf(stderr, "cannot read %s\n", have_otp ? wad_path : otp_path);
+      if (file) {
+         fclose(file);
+      }
+      wii_wipe(otp, sizeof(otp));
+      return 1;
+   }
+   wii_wad_result result = wii_wad_open(&wad, read_wad, file, (uint32_t) ftell(file));
+   if (result == WII_WAD_OK) {
+      result = wii_wad_find_key(&wad, otp, key);
+   }
+   if (result == WII_WAD_OK) {
+      result = wii_wad_install(&wad, key, nand, NULL, NULL);
+   }
+   wii_wipe(otp, sizeof(otp));
+   wii_wipe(key, sizeof(key));
+   wii_wad_close(&wad);
+   fclose(file);
+   printf("%s: %s\n", wad_path, wii_wad_result_text(result));
+   return result != WII_WAD_OK;
+}
+
 int
 main(int argc, char **argv)
 {
    static wii_nand nands[2];
    const char *command = argc > 1 ? argv[1] : "";
    const bool two = strcmp(command, "copy") == 0 || strcmp(command, "get") == 0;
-   if (argc != (two ? 4 : 3)) {
-      fprintf(stderr, "usage: %s info|list|check <nand>, copy <from> <to>, get <nand> <path>\n",
+   const bool three = strcmp(command, "install") == 0;
+   if (argc != (three ? 5 : two ? 4 : 3)) {
+      fprintf(stderr,
+              "usage: %s info|list|check <nand>, copy <from> <to>, get <nand> <path>, "
+              "install <nand.bin> <file.wad> <otp.bin>\n",
               argv[0]);
       return 2;
    }
-   if (!open_nand(&nands[0], argv[2], false)) {
+   if (!open_nand(&nands[0], argv[2], three)) {
       return 1;
    }
    int status = 2;
@@ -141,6 +191,8 @@ main(int argc, char **argv)
       uint8_t *data = wii_nand_load(&nands[0], argv[3], &size);
       status = !data || fwrite(data, 1, size, stdout) != size;
       free(data);
+   } else if (three) {
+      status = install(&nands[0], argv[3], argv[4]);
    } else if (strcmp(command, "copy") == 0) {
       status = 1;
       if (open_nand(&nands[1], argv[3], true)) {

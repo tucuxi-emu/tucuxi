@@ -147,6 +147,8 @@ typedef struct wii_nand
    /** The NAND file, or NULL when it is in a host directory. */
    struct wii_nand_image *image;
    struct wii_nand_file_io *image_io;
+   /** Between wii_nand_begin() and wii_nand_end(). */
+   bool grouped;
    /** The last error in making a change permanent; its changes were lost. */
    int32_t sync_error;
    /** Host directory holding the NAND tree, without a trailing '/'. */
@@ -208,6 +210,26 @@ wii_nand_open_image(wii_nand *nand, const char *path, bool create,
  */
 int32_t
 wii_nand_sync(wii_nand *nand);
+
+/**
+ * @brief Make what follows one change: all of it, or nothing.
+ *
+ * Until wii_nand_end() nothing becomes permanent, also when a file is closed.
+ *
+ * @return ::WII_FS_EINVAL in a host directory, which cannot do this.
+ */
+int32_t
+wii_nand_begin(wii_nand *nand);
+
+/**
+ * @brief End what wii_nand_begin() began.
+ *
+ * @param keep  Make it permanent, or undo it. Closing the NAND undoes it too.
+ *
+ * @return As wii_nand_sync(); ::WII_FS_OK if it was undone.
+ */
+int32_t
+wii_nand_end(wii_nand *nand, bool keep);
 
 /** @brief Close every open file, and a NAND file itself after a last
  *  wii_nand_sync(). Call before discarding the NAND. */
