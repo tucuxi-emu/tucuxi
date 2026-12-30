@@ -148,7 +148,7 @@ Done so far: ISO and WBFS images with their encrypted partitions, the disc's
 loader ([the process](disc-images.md)), an installed title's contents through
 ES, and self-contained REL modules. The Wii U's menu
 lists images, and a game started from it on a Wii U is played past its title screen,
-at 40% of full speed (2026-12-30). Remaining work: speed, ES tickets and title lists,
+at 50 to 79% of full speed (2026-12-30). Remaining work: speed, ES tickets and title lists,
 other programs on a disc, and REL modules that import from others.
 
 ## M6 First release
