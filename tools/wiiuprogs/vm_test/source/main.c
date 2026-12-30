@@ -25,9 +25,9 @@
  * The user's settings are in sd:/wiiu/vm/config.ini (vm/config.h), written
  * with the defaults when it is missing.
  *
- * The guest NAND (/dev/fs and NAND file paths) is the SD card directory
- * sd:/wiiu/vm/nand, created on first run with a default SYSCONF and
- * setting.txt. The SD card stays mounted while the guest runs.
+ * The guest NAND (/dev/fs and NAND file paths) is the file
+ * sd:/wiiu/vm/nand.bin (ADR 0020), created on first run with a default SYSCONF
+ * and setting.txt, or the older folder sd:/wiiu/vm/nand. The SD card stays mounted while the guest runs.
  */
 
 #include <stdbool.h>
@@ -179,14 +179,19 @@ attach_nand(vm_machine *machine)
       WHBLogPrint("vm_test: no SD card (sd:/wiiu/vm/sd unusable)");
    }
    int32_t installed = WII_FS_OK;
-   if (!vm_machine_attach_sd_nand(machine, &installed)) {
-      WHBLogPrint("vm_test: no NAND (sd:/wiiu/vm/nand unusable)");
+   const OSTime start = OSGetSystemTime();
+   const wii_nand_store store = vm_machine_attach_sd_nand(machine, &installed);
+   if (store <= WII_NAND_STORE_DAMAGED) {
+      WHBLogPrintf("vm_test: no NAND (sd:%s %s)", VM_SD_NAND_FILE,
+                   store == WII_NAND_STORE_DAMAGED ? "is damaged" : "unusable");
       return;
    }
    if (installed != WII_FS_OK) {
       WHBLogPrintf("vm_test: SYSCONF install failed (%d)", (int)installed);
    }
-   WHBLogPrint("vm_test: NAND at sd:/wiiu/vm/nand");
+   WHBLogPrintf("vm_test: NAND at sd:%s, opened in %u ms",
+                store == WII_NAND_STORE_FOLDER ? VM_SD_NAND_DIR : VM_SD_NAND_FILE,
+                (unsigned)OSTicksToMilliseconds(OSGetSystemTime() - start));
 }
 
 /* What the program changed on the Wii's SD card, and what it was not allowed

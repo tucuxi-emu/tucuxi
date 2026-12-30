@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 /**
  * @file nand.h
- * @brief The Wii NAND filesystem, backed by a host directory.
+ * @brief The Wii NAND filesystem, in a host directory or in one file.
  *
  * @defgroup wii_nand NAND filesystem
  * @{
@@ -9,8 +9,13 @@
  * IOS's FS module serves the NAND through `/dev/fs` ioctls and through
  * descriptors opened on file paths. This module implements those operations
  * over a host directory (the "NAND root"): NAND path `/shared2/sys/SYSCONF`
- * is host file `<root>/shared2/sys/SYSCONF`. See ADR 0005 for why it is a
- * host tree rather than a NAND image.
+ * is host file `<root>/shared2/sys/SYSCONF` (ADR 0005). Or the NAND is in one
+ * checked file (wii/nand_image.h, ADR 0020), as on the Wii U. The operations
+ * and their results are the same.
+ *
+ * In a file, a change is permanent once wii_nand_sync() has run. That is done
+ * when a file that was written is closed, after a rename (how programs put a
+ * new save in place of the old one), and when the NAND is closed.
  *
  * Results are IOS FS result codes (::WII_FS_OK or a negative `WII_FS_E*`),
  * the values the guest sees, so the IOS front end passes them through.
@@ -25,10 +30,10 @@
  *   control characters are rejected with ::WII_FS_EINVAL, so no guest path
  *   can name anything outside the root.
  *
- * Not modelled: owner/permission enforcement (every caller has full access),
- * persistence of attributes across runs (they live in a fixed in-memory
- * table; untracked entries report ::WII_NAND_DEFAULT_PERM), and NAND
- * capacity limits.
+ * Not modelled: owner/permission enforcement (every caller has full access).
+ * A host directory also has no capacity limit, and does not keep attributes
+ * across runs (they live in a fixed in-memory table; untracked entries report
+ * ::WII_NAND_DEFAULT_PERM).
  */
 
 #pragma once
@@ -120,17 +125,32 @@ typedef struct wii_nand_attr_record
 /** @brief One open file. */
 typedef struct wii_nand_file
 {
-   /** Host stream, NULL when the slot is free. */
+   bool open;
+   /** Host stream, in a host directory. */
    FILE *stream;
+   /** The file's node in a NAND file, or UINT32_MAX once it was removed. */
+   uint32_t node;
+   bool written;
    /** WII_NAND_MODE_* bits the file was opened with. */
    uint32_t mode;
    /** Position IOS reports; the stream is moved here before each access. */
    uint32_t position;
 } wii_nand_file;
 
-/** @brief NAND state: the host root, open files and attribute records. */
+struct wii_nand_image;
+struct wii_nand_image_report;
+struct wii_nand_file_io;
+
+/** @brief NAND state: where it is, open files and attribute records. */
 typedef struct wii_nand
 {
+   /** The NAND file, or NULL when it is in a host directory. */
+   struct wii_nand_image *image;
+   struct wii_nand_file_io *image_io;
+   /** Between wii_nand_begin() and wii_nand_end(). */
+   bool grouped;
+   /** The last error in making a change permanent; its changes were lost. */
+   int32_t sync_error;
    /** Host directory holding the NAND tree, without a trailing '/'. */
    char root[WII_NAND_ROOT_MAX];
    wii_nand_file files[WII_NAND_MAX_FILES];
@@ -167,9 +187,119 @@ wii_nand_register_remote(wii_nand *nand, unsigned slot, const uint8_t bdaddr[6])
 bool
 wii_nand_init(wii_nand *nand, const char *root);
 
-/** @brief Close every open file. Call before discarding the NAND. */
+/**
+ * @brief Initialise the NAND on a NAND file.
+ *
+ * @param nand    NAND state.
+ * @param path    Host file.
+ * @param create  Make a new, empty NAND there. What the file held is lost.
+ * @param report  What opening found; may be NULL.
+ *
+ * @return false if there is no usable NAND in it, or another program on this
+ *         computer has it open.
+ */
+bool
+wii_nand_open_image(wii_nand *nand, const char *path, bool create,
+                    struct wii_nand_image_report *report);
+
+/**
+ * @brief Make every change so far permanent, in a NAND file.
+ *
+ * If that fails, everything since the last time is undone, open files answer
+ * with an error, and wii_nand::sync_error says why.
+ */
+int32_t
+wii_nand_sync(wii_nand *nand);
+
+/**
+ * @brief Make what follows one change: all of it, or nothing.
+ *
+ * Until wii_nand_end() nothing becomes permanent, also when a file is closed.
+ *
+ * @return ::WII_FS_EINVAL in a host directory, which cannot do this.
+ */
+int32_t
+wii_nand_begin(wii_nand *nand);
+
+/**
+ * @brief End what wii_nand_begin() began.
+ *
+ * @param keep  Make it permanent, or undo it. Closing the NAND undoes it too.
+ *
+ * @return As wii_nand_sync(); ::WII_FS_OK if it was undone.
+ */
+int32_t
+wii_nand_end(wii_nand *nand, bool keep);
+
+/** @brief Close every open file, and a NAND file itself after a last
+ *  wii_nand_sync(). Call before discarding the NAND. */
 void
 wii_nand_close_all(wii_nand *nand);
+
+/**
+ * @brief Called while copying, with the clusters done so far.
+ *
+ * @return false to stop; the copy then answers ::WII_FS_EACCESS.
+ */
+typedef bool (*wii_nand_copy_fn)(void *ctx, uint32_t clusters);
+
+/**
+ * @brief Copy everything from one NAND into another, and make it permanent.
+ *
+ * Files that are there already are written over. Names IOS could not hold,
+ * and the `._` files macOS leaves on a card, are left out. A NAND file reads
+ * back all it was given and checks it. This is not one change: what was copied
+ * before an error stays.
+ *
+ * @param fn  Called now and then; may be NULL.
+ */
+int32_t
+wii_nand_copy(wii_nand *from, wii_nand *to, wii_nand_copy_fn fn, void *ctx);
+
+/** @brief Where wii_nand_open_store() found the NAND. */
+typedef enum wii_nand_store
+{
+   WII_NAND_STORE_NONE = 0, /**< Neither can be used. */
+   WII_NAND_STORE_BUSY,     /**< There is a NAND file, but the system does not
+                             *   open it, as when it is open already. */
+   WII_NAND_STORE_DAMAGED,  /**< There is a file, but no NAND can be read in it. */
+   WII_NAND_STORE_FOLDER,   /**< In the folder: it is not in a file yet. */
+   WII_NAND_STORE_FILE,
+   WII_NAND_STORE_NEW       /**< There was none: a new, empty file. */
+} wii_nand_store;
+
+/**
+ * @brief Open the NAND a host keeps in @p file, or in @p folder before it was
+ *        moved into a file.
+ *
+ * A file that does not open is left as it is, for its saves may be recovered:
+ * the folder, older by then, is not used in its place.
+ *
+ * @return Whether the NAND is open: more than ::WII_NAND_STORE_DAMAGED.
+ */
+wii_nand_store
+wii_nand_open_store(wii_nand *nand, const char *file, const char *folder);
+
+/**
+ * @brief Make the NAND file from the folder.
+ *
+ * It is made beside @p file, under the name with `.new` added, and gets its
+ * name when all of it is there and was read back. The folder is only read.
+ *
+ * @return ::WII_FS_OK, ::WII_FS_EEXIST if there is a file already,
+ *         ::WII_FS_ENOENT without a folder, or what went wrong; there is then
+ *         no file.
+ */
+int32_t
+wii_nand_move_in(const char *file, const char *folder, wii_nand_copy_fn fn, void *ctx);
+
+/**
+ * @brief Read a whole file.
+ *
+ * @return Its contents, to be freed; NULL if it cannot be read or is empty.
+ */
+uint8_t *
+wii_nand_load(wii_nand *nand, const char *path, size_t *size);
 
 /**
  * @brief Create SYSCONF and setting.txt (and their directories) if missing.
@@ -341,9 +471,10 @@ wii_nand_file_stats(wii_nand *nand, int handle, uint32_t *size, uint32_t *positi
 /**
  * @brief Delete everything under the root, leaving the root itself.
  *
- * For tools that use a temporary NAND. Open files are closed first.
+ * For tools that use a temporary NAND in a host directory. Open files are
+ * closed first.
  *
- * @return ::WII_FS_OK, or ::WII_FS_EUNKNOWN if something could not be removed.
+ * @return ::WII_FS_OK, ::WII_FS_EINVAL for a NAND file, or ::WII_FS_EUNKNOWN if something could not be removed.
  */
 int32_t
 wii_nand_wipe(wii_nand *nand);

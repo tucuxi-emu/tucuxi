@@ -6,12 +6,10 @@
 #include <string.h>
 #include <strings.h>
 
-#include "nand_host.h"
+#include "wii/channel_icon.h"
 
 /** Titles bought in the Wii Shop: WiiWare and Virtual Console. */
 #define DOWNLOADED_TITLES 0x00010001u
-/** Longest host path built here. */
-#define PATH_MAX_LENGTH 1024u
 
 /* TMD fields (WiiBrew "Title metadata"). */
 #define TMD_COUNT        0x1DEu
@@ -102,14 +100,15 @@ wii_title_code(uint64_t id, char code[WII_TITLE_CODE])
 }
 
 static bool
-read_at(const char *path, long offset, void *data, size_t size)
+read_at(wii_nand *nand, const char *path, uint32_t offset, void *data, uint32_t size)
 {
-   FILE *file = fopen(path, "rb");
-   if (!file) {
+   int file;
+   if (wii_nand_open(nand, path, WII_NAND_MODE_READ, &file) != WII_FS_OK) {
       return false;
    }
-   const bool ok = fseek(file, offset, SEEK_SET) == 0 && fread(data, 1, size, file) == size;
-   fclose(file);
+   const bool ok = wii_nand_seek(nand, file, (int32_t) offset, 0) == (int32_t) offset &&
+                   wii_nand_read(nand, file, data, size) == (int32_t) size;
+   wii_nand_close(nand, file);
    return ok;
 }
 
@@ -167,46 +166,46 @@ read_name(const uint8_t *text, char *name, size_t size)
    name[used] = '\0';
 }
 
-/* The name in the banner at @p path; false if there is none. */
-static bool
-read_banner(const char *path, char *name, size_t size)
+_Static_assert(WII_TITLE_BANNER_HEAD == IMET_AT + IMET_NAMES + IMET_LANGUAGE * IMET_NAME,
+               "the head ends with the last name");
+
+bool
+wii_title_banner_name(const uint8_t *content, size_t size, char name[WII_TITLE_NAME])
 {
-   uint8_t header[IMET_NAMES + IMET_LANGUAGE * IMET_NAME];
-   if (!read_at(path, IMET_AT, header, sizeof(header)) || memcmp(header, "IMET", 4) != 0) {
+   name[0] = '\0';
+   if (size < WII_TITLE_BANNER_HEAD || memcmp(content + IMET_AT, "IMET", 4) != 0) {
       return false;
    }
-   read_name(header + IMET_NAMES + IMET_ENGLISH * IMET_NAME, name, size);
+   const uint8_t *names = content + IMET_AT + IMET_NAMES;
+   read_name(names + IMET_ENGLISH * IMET_NAME, name, WII_TITLE_NAME);
    for (unsigned i = 0; i < IMET_LANGUAGE && name[0] == '\0'; i++) {
-      read_name(header + IMET_NAMES + i * IMET_NAME, name, size);
+      read_name(names + i * IMET_NAME, name, WII_TITLE_NAME);
    }
    return name[0] != '\0';
 }
 
 typedef struct scan_state
 {
-   const char *root;
+   wii_nand *nand;
    wii_title *titles;
    unsigned max;
    unsigned count;
 } scan_state;
 
-/* The path of the content with @p index, below the NAND's root. */
+/* The path of the content with @p index. */
 static bool
-content_path(const char *root, const char *folder, uint32_t index, char *path, size_t size)
+content_path(wii_nand *nand, const char *folder, uint32_t index, char *path, size_t size)
 {
-   char tmd[PATH_MAX_LENGTH];
+   char tmd[WII_NAND_PATH_MAX];
    uint8_t record[TMD_CONTENT_SIZE];
-   const int length = snprintf(tmd, sizeof(tmd), "%s%s/title.tmd", root, folder);
-   if (length < 0 || (size_t) length >= sizeof(tmd)) {
-      return false;
-   }
+   snprintf(tmd, sizeof(tmd), "%s/title.tmd", folder);
    /* Contents are normally in the order of their index, but need not be. */
    uint8_t count[2];
-   if (!read_at(tmd, TMD_COUNT, count, sizeof(count))) {
+   if (!read_at(nand, tmd, TMD_COUNT, count, sizeof(count))) {
       return false;
    }
    for (uint32_t i = 0; i < load_be16(count); i++) {
-      if (!read_at(tmd, (long) (TMD_CONTENTS + i * TMD_CONTENT_SIZE), record, sizeof(record))) {
+      if (!read_at(nand, tmd, TMD_CONTENTS + i * TMD_CONTENT_SIZE, record, sizeof(record))) {
          return false;
       }
       if (load_be16(record + 4) == index) {
@@ -230,30 +229,30 @@ scan_entry(void *ctx, const char *name)
    }
    wii_title *title = &state->titles[state->count];
    char folder[48];
-   char path[PATH_MAX_LENGTH];
+   char path[WII_NAND_PATH_MAX];
+   wii_nand_attr attr;
    uint8_t boot[2];
    memset(title, 0, sizeof(*title));
    title->id = ((uint64_t) DOWNLOADED_TITLES << 32) | low;
    snprintf(folder, sizeof(folder), "/title/%08x/%08x/content", DOWNLOADED_TITLES,
             (unsigned) low);
 
-   const int length = snprintf(path, sizeof(path), "%s%s/title.tmd", state->root, folder);
-   if (length < 0 || (size_t) length >= sizeof(path) ||
-       !read_at(path, TMD_BOOT, boot, sizeof(boot)) ||
-       !content_path(state->root, folder, load_be16(boot), title->program,
+   snprintf(path, sizeof(path), "%s/title.tmd", folder);
+   if (!read_at(state->nand, path, TMD_BOOT, boot, sizeof(boot)) ||
+       !content_path(state->nand, folder, load_be16(boot), title->program,
                      sizeof(title->program))) {
       return true;
    }
-   snprintf(path, sizeof(path), "%s%s", state->root, title->program);
-   if (wii_nand_host_stat(path, NULL) != WII_NAND_HOST_FILE) {
+   if (wii_nand_get_attr(state->nand, title->program, &attr) != WII_FS_OK) {
       return true;
    }
    wii_title_code(title->id, title->code);
    char banner[64];
    bool named = false;
-   if (content_path(state->root, folder, 0, banner, sizeof(banner))) {
-      snprintf(path, sizeof(path), "%s%s", state->root, banner);
-      named = read_banner(path, title->name, sizeof(title->name));
+   uint8_t head[WII_TITLE_BANNER_HEAD];
+   if (content_path(state->nand, folder, 0, banner, sizeof(banner)) &&
+       read_at(state->nand, banner, 0, head, sizeof(head))) {
+      named = wii_title_banner_name(head, sizeof(head), title->name);
    }
    if (!named) {
       snprintf(title->name, sizeof(title->name), "%s", title->code);
@@ -272,19 +271,35 @@ compare_titles(const void *a, const void *b)
 }
 
 unsigned
-wii_title_scan(const char *nand_root, wii_title *titles, unsigned max)
+wii_title_scan(wii_nand *nand, wii_title *titles, unsigned max)
 {
-   if (!nand_root || !titles || max == 0) {
+   if (!nand || !titles || max == 0) {
       return 0;
    }
-   char path[PATH_MAX_LENGTH];
-   const int length =
-      snprintf(path, sizeof(path), "%s/title/%08x", nand_root, DOWNLOADED_TITLES);
-   scan_state state = { nand_root, titles, max, 0 };
-   if (length < 0 || (size_t) length >= sizeof(path) ||
-       !wii_nand_host_list(path, scan_entry, &state)) {
+   char path[32];
+   uint32_t count = 0;
+   scan_state state = { nand, titles, max, 0 };
+   snprintf(path, sizeof(path), "/title/%08x", DOWNLOADED_TITLES);
+   if (wii_nand_list_dir(nand, path, UINT32_MAX, scan_entry, &state, &count) != WII_FS_OK) {
       return 0;
    }
    qsort(titles, state.count, sizeof(titles[0]), compare_titles);
    return state.count;
+}
+
+bool
+wii_title_picture(wii_nand *nand, uint64_t id, uint8_t *rgba)
+{
+   char folder[48];
+   char path[WII_NAND_PATH_MAX];
+   size_t size = 0;
+   snprintf(folder, sizeof(folder), "/title/%08x/%08x/content", (unsigned) (id >> 32),
+            (unsigned) (uint32_t) id);
+   if (!nand || !content_path(nand, folder, 0, path, sizeof(path))) {
+      return false;
+   }
+   uint8_t *content = wii_nand_load(nand, path, &size);
+   const bool drawn = content && wii_channel_icon_draw(content, size, rgba);
+   free(content);
+   return drawn;
 }

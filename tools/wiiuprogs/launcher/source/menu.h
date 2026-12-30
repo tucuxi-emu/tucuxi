@@ -25,6 +25,9 @@
 /** @brief Icon size, as in the Homebrew Channel's app folders. */
 #define MENU_ICON_WIDTH 128u
 #define MENU_ICON_HEIGHT 48u
+/** @brief Size of a channel's picture, as in the Wii Menu. */
+#define MENU_PICTURE_WIDTH 170u
+#define MENU_PICTURE_HEIGHT 96u
 /** @brief Most lines kept of a long description. */
 #define MENU_DESCRIPTION_LINES 200u
 /** @brief Longest status or message at the top. */
@@ -44,6 +47,7 @@ enum
    MENU_PAGE_DOWN = 1u << 8, /**< ZR. */
    MENU_TAB_LEFT = 1u << 9,  /**< L: as left in the list. */
    MENU_TAB_RIGHT = 1u << 10, /**< R. */
+   MENU_ADD = 1u << 11, /**< Y (- on a Wii Remote): add channels. */
 };
 /** @brief The buttons that repeat while held. */
 #define MENU_DIRECTIONS                                                                    \
@@ -54,7 +58,11 @@ typedef enum menu_tab
 {
    MENU_TAB_NAND = 0, /**< Channels installed in the Wii's NAND. */
    MENU_TAB_SD,       /**< Homebrew: apps on the Wii's SD card, then .dol files. */
-   MENU_TABS
+   MENU_TABS,
+   /** The WADs that can be installed: a page that the NAND tab opens, in the
+    *  place of its list. */
+   MENU_PAGE_WADS = MENU_TABS,
+   MENU_LISTS
 } menu_tab;
 
 /** @brief What the controllers did since the last frame. */
@@ -79,6 +87,8 @@ typedef struct menu_item
    const compat_entry *rating; /**< How well it runs, or NULL for not shown. */
    menu_tab tab;            /**< Where it is listed. */
    bool app;                /**< An app folder, whose icon can be loaded. */
+   bool channel;            /**< A channel, whose picture can be loaded. */
+   const char *action;      /**< The details' first button; NULL: "Start". */
    bool has_icon;           /**< `icon_uv` holds its icon. */
    float icon_uv[4];        /**< In the image texture (vm_canvas_image()). */
 } menu_item;
@@ -88,7 +98,8 @@ typedef enum menu_view
 {
    MENU_LIST = 0,
    MENU_DETAILS,
-   MENU_STARTING /**< A program was chosen; nothing reacts any more. */
+   MENU_STARTING,  /**< A program was chosen; nothing reacts any more. */
+   MENU_INSTALLING /**< A channel is being installed; only B reacts. */
 } menu_view;
 
 /** @brief What the caller has to do after menu_update(). */
@@ -96,7 +107,10 @@ typedef enum menu_event
 {
    MENU_NONE = 0,
    MENU_START, /**< Start the selected program, then menu_starting(). */
-   MENU_RESCAN /**< Read the SD card again, then menu_set_items(). */
+   MENU_RESCAN, /**< Read the SD card again, then menu_set_items(). */
+   MENU_LIST_WADS, /**< The WAD page opened: look for them, menu_set_items(). */
+   MENU_INSTALL, /**< Install the selected WAD, then menu_installing(). */
+   MENU_STOP     /**< Stop installing, then menu_failed(). */
 } menu_event;
 
 /** @brief Something on the screen that can be touched. */
@@ -108,7 +122,8 @@ typedef enum menu_target_kind
    MENU_TARGET_START,  /**< The details' Start button. */
    MENU_TARGET_BACK,   /**< The details' Back button. */
    MENU_TARGET_OUTSIDE,/**< Beside the details. */
-   MENU_TARGET_RESCAN  /**< The hint for B under the list. */
+   MENU_TARGET_RESCAN, /**< The hint for B under the list. */
+   MENU_TARGET_ADD     /**< The hint for Y under the channels. */
 } menu_target_kind;
 
 /** @brief A touched thing. */
@@ -132,7 +147,7 @@ typedef struct menu
 {
    const menu_item *all; /**< Every tab's items. */
    uint32_t total;
-   menu_tab_state tabs[MENU_TABS];
+   menu_tab_state tabs[MENU_LISTS];
    menu_tab tab;         /**< The tab shown; the list below is its part. */
    float tab_highlight;  /**< Left edge of its mark, moving. */
 
@@ -163,6 +178,11 @@ typedef struct menu
    const char *version;     /**< Shown beside the title, or NULL. */
    char status[MENU_MESSAGE_SIZE];  /**< What went wrong in the last scan. */
    char message[MENU_MESSAGE_SIZE]; /**< Last result; empty for none. */
+   bool message_good;       /**< It says that something worked. */
+   bool looking;            /**< The WADs are being read. */
+   uint32_t percent;        /**< Of an install. */
+   bool stopping;           /**< It was asked to stop. */
+   char notice[MENU_MESSAGE_SIZE];  /**< What is being done; empty for none. */
 
    vm_text_line lines[MENU_DESCRIPTION_LINES]; /**< Wrapped description. */
    uint32_t line_count;
@@ -199,9 +219,17 @@ menu_items_changed(menu *menu);
 void
 menu_starting(menu *menu);
 
-/** @brief Show why nothing was started, and take input again. */
+/** @brief Show why nothing was started or installed, and take input again. */
 void
 menu_failed(menu *menu, const char *message);
+
+/** @brief Show that the selected WAD is being installed; set `percent`. */
+void
+menu_installing(menu *menu);
+
+/** @brief Leave the WAD page with good news, and take input again. */
+void
+menu_installed(menu *menu, const char *message);
 
 /**
  * @brief Move the menu on by one frame.
@@ -244,8 +272,8 @@ menu_visible_rows(const menu *menu, uint32_t *first, uint32_t *end);
  * @param tried  For each item of the whole list, whether its icon was asked
  *               for already.
  *
- * @return An app without a tried icon, in the whole list, or `total` when
- *         there is none.
+ * @return An app or a channel without a tried icon, in the whole list, or
+ *         `total` when there is none.
  */
 uint32_t
 menu_next_icon(const menu *menu, const bool *tried);

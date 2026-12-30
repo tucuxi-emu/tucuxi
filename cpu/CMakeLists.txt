@@ -14,10 +14,14 @@ add_library(wii_cpu STATIC
 	src/net.c
 	src/nand.c
 	src/nand_host.c
+	src/nand_image.c
 	src/sd.c
 	src/sd_rules.c
 	src/homebrew.c
 	src/title.c
+	src/channel_icon.c
+	src/crypto.c
+	src/wad.c
 	src/session.c
 	src/di.c
 	src/sysconf.c
@@ -53,6 +57,12 @@ target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(wii_cpu PUBLIC m)
 
 
+# Look into the guest's NAND, and copy between a folder and a NAND file.
+add_executable(nand_tool tools/nand_tool.c)
+target_include_directories(nand_tool PRIVATE src)
+target_link_libraries(nand_tool PRIVATE wii_cpu)
+target_compile_options(nand_tool PRIVATE -Wall -Wextra -Werror)
+
 add_executable(run_guest tools/run_guest.c tools/recomp_sim.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)
@@ -81,10 +91,13 @@ add_executable(wii_cpu_tests
 	tests/test_ios.c
 	tests/test_ios_net.c
 	tests/test_nand.c
+	tests/test_nand_image.c
 	tests/test_sd.c
 	tests/test_sd_rules.c
 	tests/test_homebrew.c
 	tests/test_title.c
+	tests/test_channel_icon.c
+	tests/test_wad.c
 	tests/test_session.c
 	tests/test_ios_fs.c
 	tests/test_ios_es.c

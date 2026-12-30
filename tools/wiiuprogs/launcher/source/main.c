@@ -29,6 +29,7 @@
 
 #include <coreinit/filesystem_fsa.h>
 #include <coreinit/memory.h>
+#include <coreinit/mutex.h>
 #include <coreinit/thread.h>
 #include <coreinit/time.h>
 #include <padscore/kpad.h>
@@ -42,6 +43,8 @@
 #include "compat_loader.h"
 #include "icon_loader.h"
 #include "menu.h"
+#include "nand_mover.h"
+#include "wad_installer.h"
 #include "vm/build.h"
 #include "vm/canvas_gx2.h"
 #include "vm/file.h"
@@ -54,6 +57,9 @@
 
 /** Folder under the SD mount path that is searched for programs. */
 #define LAUNCHER_DIR "/wiiu/vm"
+/** Where WADs are looked for, and the user's own dump of the console's keys. */
+#define LAUNCHER_WADS LAUNCHER_DIR "/wads"
+#define LAUNCHER_OTP LAUNCHER_DIR "/otp.bin"
 /** Most programs one folder can list. */
 #define LAUNCHER_MAX_PROGRAMS 64u
 /** Longest program name, from FSDirectoryEntry.name. */
@@ -65,16 +71,26 @@
 /** Image texture: the logo, and below it the icons in columns. Pictures are
  * kept one clear pixel apart, so that filtering does not mix them. */
 #define LAUNCHER_IMAGE_WIDTH 1024u
-#define LAUNCHER_IMAGE_HEIGHT 640u
+#define LAUNCHER_IMAGE_HEIGHT 3200u
 #define LAUNCHER_LOGO_SIDE 128u
 #define LAUNCHER_ICON_COLUMNS 7u
 #define LAUNCHER_ICON_STEP_X (MENU_ICON_WIDTH + 2u)
 #define LAUNCHER_ICON_STEP_Y (MENU_ICON_HEIGHT + 2u)
 #define LAUNCHER_ICONS_TOP (LAUNCHER_LOGO_SIDE + 8u)
+/** The channels' pictures, below the icons, then those of the WADs. */
+#define LAUNCHER_PICTURE_COLUMNS 5u
+#define LAUNCHER_PICTURE_STEP_X (MENU_PICTURE_WIDTH + 2u)
+#define LAUNCHER_PICTURE_STEP_Y (MENU_PICTURE_HEIGHT + 2u)
+#define LAUNCHER_PICTURES_TOP 640u
 _Static_assert(LAUNCHER_ICONS_TOP + (LAUNCHER_MAX_PROGRAMS + LAUNCHER_ICON_COLUMNS - 1u) /
                                        LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y <=
-                  LAUNCHER_IMAGE_HEIGHT,
+                  LAUNCHER_PICTURES_TOP,
                "every app's icon has a place in the image texture");
+_Static_assert(LAUNCHER_PICTURES_TOP + (2u * LAUNCHER_MAX_PROGRAMS + LAUNCHER_PICTURE_COLUMNS - 1u) /
+                                          LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_Y <=
+                  LAUNCHER_IMAGE_HEIGHT,
+               "every channel's picture has a place in the image texture");
+_Static_assert(WAD_INSTALLER_MAX <= LAUNCHER_MAX_PROGRAMS, "every WAD has an entry");
 /** Vertices for one screen; the busiest preview uses about 31000. */
 #define LAUNCHER_VERTICES 48000u
 /** The Tucuxi icon, in the bundle's content folder. */
@@ -102,8 +118,10 @@ typedef struct launcher_entry
 {
    /** Index into s_apps, or -1. */
    int app;
-   /** Index into s_titles, or -1. With `app` also -1: a DOL in LAUNCHER_DIR. */
+   /** Index into s_titles, or -1. All three -1: a DOL in LAUNCHER_DIR. */
    int title;
+   /** Index into s_installer.files, or -1. */
+   int wad;
    /** DOL file name in LAUNCHER_DIR when `app` is -1. */
    char file[LAUNCHER_NAME_SIZE];
    /** Path as the menu shows it. */
@@ -116,15 +134,30 @@ static uint32_t s_app_count;
 /** Installed titles (WiiWare), sorted by name. */
 static wii_title s_titles[LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_title_count;
-/** Apps first, then titles, then the DOLs in LAUNCHER_DIR sorted by name. */
-static launcher_entry s_programs[3u * LAUNCHER_MAX_PROGRAMS];
+/** Titles, then apps, then the DOLs in LAUNCHER_DIR sorted by name, then the
+ *  WADs once their page was opened. */
+static launcher_entry s_programs[4u * LAUNCHER_MAX_PROGRAMS];
 static uint32_t s_program_count;
 /** The same programs as the menu shows them, and whose icons were read. */
-static menu_item s_items[3u * LAUNCHER_MAX_PROGRAMS];
-static bool s_icon_tried[3u * LAUNCHER_MAX_PROGRAMS];
+static menu_item s_items[4u * LAUNCHER_MAX_PROGRAMS];
+static bool s_icon_tried[4u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
+/** Where the NAND is, and where versions up to 0.5.0 had it. */
+static char s_nand_file[LAUNCHER_PATH_SIZE];
+static char s_nand_folder[LAUNCHER_PATH_SIZE];
+/** Whether the NAND is still in a folder, and what moves it into its file. */
+static bool s_nand_in_folder;
+static nand_mover s_mover;
+/** Held by whoever has the NAND open: the Wii U opens it only once. */
+static OSMutex s_nand_mutex;
+/** The WADs that can be installed; whether they are in the list; and whether
+ *  one waits for the icon thread to let go of the NAND. */
+static wad_installer s_installer;
+static bool s_wads_listed;
+static bool s_install_waits;
+static char s_wad_texts[WAD_INSTALLER_MAX][2][512];
 /** How well the apps run: the list in use, and what each app's details say
  * with it (the result's notes, then the app's own description). */
 static compat_loader s_compat;
@@ -283,6 +316,7 @@ add_program(int app, int title, const char *file)
    memset(item, 0, sizeof(*item));
    entry->app = app;
    entry->title = title;
+   entry->wad = -1;
    snprintf(entry->file, sizeof(entry->file), "%s", file);
    if (app >= 0) {
       const wii_homebrew_app *found = &s_apps[app];
@@ -298,6 +332,7 @@ add_program(int app, int title, const char *file)
       const wii_title *found = &s_titles[title];
       snprintf(entry->location, sizeof(entry->location), "NAND title %s", found->code);
       item->tab = MENU_TAB_NAND;
+      item->channel = true;
       item->name = found->name;
       item->version = "";
       item->author = "";
@@ -315,19 +350,88 @@ add_program(int app, int title, const char *file)
    item->location = entry->location;
 }
 
-/* List the apps on the guest's card, the titles in its NAND, then the DOL
+/* Describe one WAD for the menu. */
+static void
+add_wad(uint32_t index)
+{
+   const wad_file *wad = &s_installer.files[index];
+   char *summary = s_wad_texts[index][0];
+   char *text = s_wad_texts[index][1];
+   const size_t size = sizeof(s_wad_texts[index][0]);
+   add_program(-1, -1, "");
+   launcher_entry *entry = &s_programs[s_program_count - 1u];
+   menu_item *item = &s_items[s_program_count - 1u];
+   entry->wad = (int) index;
+   snprintf(entry->location, sizeof(entry->location), "sd:%s/%.200s", LAUNCHER_WADS, wad->file);
+   item->tab = MENU_PAGE_WADS;
+   item->channel = wad->result == WII_WAD_OK;
+   item->name = wad->name;
+   item->summary = summary;
+   item->description = text;
+   item->action = !wad->installed ? "Install"
+                  : wad->installed_version == wad->version ? "Install again"
+                                                           : "Change version";
+   if (wad->result == WII_WAD_NO_KEY) {
+      snprintf(summary, size, "Cannot be installed: the console's keys are not available");
+      snprintf(text, size,
+               "To install a WAD, Tucuxi reads a key from this console with Aroma's Mocha, and "
+               "that did not work.\n\nYour own dump of the keys works too: sd:%s", LAUNCHER_OTP);
+   } else if (wad->result != WII_WAD_OK) {
+      snprintf(summary, size, "Cannot be installed: %s", wii_wad_result_text(wad->result));
+      snprintf(text, size, "%s cannot be installed: %s.", wad->file,
+               wii_wad_result_text(wad->result));
+   } else {
+      const unsigned megabytes = (unsigned) ((wad->bytes + 0xFFFFFu) >> 20);
+      if (!wad->installed) {
+         snprintf(summary, size, "Not installed, %u MB", megabytes);
+         snprintf(text, size, "%s, version %u, %u MB.\n\nIt goes into the Wii's NAND, and is "
+                  "then on the NAND tab. The WAD is not needed any more after that.", wad->code,
+                  (unsigned) wad->version, megabytes);
+      } else {
+         snprintf(summary, size, "Installed, version %u%s", (unsigned) wad->installed_version,
+                  wad->installed_version == wad->version ? "" : "; the WAD has another");
+         snprintf(text, size, "%s, version %u, %u MB. Version %u is installed.\n\nInstalling "
+                  "replaces the channel and keeps its saves.", wad->code,
+                  (unsigned) wad->version, megabytes, (unsigned) wad->installed_version);
+      }
+   }
+}
+
+/* The NAND's titles. It is closed again at once: the program that is started
+ * opens it next. */
+static void
+scan_nand(void)
+{
+   static wii_nand nand;
+   const OSTime start = OSGetSystemTime();
+   OSLockMutex(&s_nand_mutex);
+   const wii_nand_store store = wii_nand_open_store(&nand, s_nand_file, s_nand_folder);
+   s_nand_in_folder = store == WII_NAND_STORE_FOLDER;
+   s_title_count = 0;
+   if (store > WII_NAND_STORE_DAMAGED) {
+      s_title_count = wii_title_scan(&nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+      wii_nand_close_all(&nand);
+   } else if (store != WII_NAND_STORE_NONE) {
+      snprintf(s_menu.status, sizeof(s_menu.status), "The Wii's NAND %s: sd:%s",
+               store == WII_NAND_STORE_BUSY ? "could not be opened" : "is damaged",
+               VM_SD_NAND_FILE);
+   }
+   OSUnlockMutex(&s_nand_mutex);
+   log_line("scan: nand store=%d ms=%u", (int) store,
+            (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
+}
+
+/* List the titles in the guest's NAND, the apps on its card, then the DOL
  * files in sd:/wiiu/vm. */
 static void
-scan_programs(void)
+scan_tabs(void)
 {
    s_program_count = 0;
    s_scan++;
    s_menu.status[0] = '\0';
 
    /* In the order of the tabs. */
-   char nand[LAUNCHER_PATH_SIZE];
-   snprintf(nand, sizeof(nand), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
-   s_title_count = wii_title_scan(nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+   scan_nand();
    for (uint32_t i = 0; i < s_title_count; i++) {
       add_program(-1, (int) i, "");
    }
@@ -394,6 +498,15 @@ scan_programs(void)
    }
    log_line("scan: apps=%u titles=%u files=%u truncated=%d", s_app_count, s_title_count,
             file_count, truncated ? 1 : 0);
+}
+
+static void
+scan_programs(void)
+{
+   scan_tabs();
+   for (uint32_t i = 0; s_wads_listed && i < s_installer.count; i++) {
+      add_wad(i);
+   }
 }
 
 /* Give each app its rating, once there is a list. Loose DOLs get none: only
@@ -500,6 +613,36 @@ rescan(void)
    menu_set_items(&s_menu, s_items, s_program_count, selected);
 }
 
+/* An icon that was read goes to its place in the image texture. */
+static void
+place_icon(const launcher_entry *program, menu_item *item, const uint8_t *pixels)
+{
+   if (program->app >= 0) {
+      const uint32_t slot = (uint32_t) program->app;
+      put_image(pixels, slot % LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_X,
+                LAUNCHER_ICONS_TOP + slot / LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y,
+                MENU_ICON_WIDTH, MENU_ICON_HEIGHT, item->icon_uv);
+      item->has_icon = true;
+   } else if (program->title >= 0 || program->wad >= 0) {
+      const uint32_t slot = program->title >= 0 ? (uint32_t) program->title
+                                                : LAUNCHER_MAX_PROGRAMS + (uint32_t) program->wad;
+      put_image(pixels, slot % LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_X,
+                LAUNCHER_PICTURES_TOP + slot / LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_Y,
+                MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT, item->icon_uv);
+      item->has_icon = true;
+   }
+}
+
+/* The icon asked for with @p ticket has arrived; none if @p pixels is NULL. */
+static void
+take_icon(uint32_t ticket, const uint8_t *pixels)
+{
+   const uint32_t index = ticket & 0xFFFFu;
+   if (ticket >> 16 == (s_scan & 0xFFFFu) && index < s_program_count && pixels) {
+      place_icon(&s_programs[index], &s_items[index], pixels);
+   }
+}
+
 /* Take the icon that was read, and ask for the next. */
 static void
 load_icons(void)
@@ -508,25 +651,180 @@ load_icons(void)
    uint32_t ticket;
    const uint8_t *pixels;
    if (icon_loader_take(&s_loader, &ticket, &pixels)) {
-      const uint32_t index = ticket & 0xFFFFu;
-      if (ticket >> 16 == (s_scan & 0xFFFFu) && index < s_program_count &&
-          s_programs[index].app >= 0 && pixels) {
-         const uint32_t slot = (uint32_t) s_programs[index].app;
-         put_image(pixels, slot % LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_X,
-                   LAUNCHER_ICONS_TOP + slot / LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y,
-                   MENU_ICON_WIDTH, MENU_ICON_HEIGHT, s_items[index].icon_uv);
-         s_items[index].has_icon = true;
-      }
+      take_icon(ticket, pixels);
       icon_loader_done(&s_loader);
+   }
+   if (s_install_waits || s_menu.view == MENU_INSTALLING) {
+      return; /* the NAND is being changed */
    }
    const uint32_t next = menu_next_icon(&s_menu, s_icon_tried);
    if (next < s_menu.total) {
+      const uint32_t mark = (s_scan & 0xFFFFu) << 16 | next;
+      if (s_programs[next].wad >= 0) {
+         if (wad_installer_begin(&s_installer, WAD_JOB_PICTURE, (uint32_t) s_programs[next].wad,
+                                 mark)) {
+            s_icon_tried[next] = true;
+         }
+         return;
+      }
+      if (s_programs[next].title >= 0) {
+         if (icon_loader_request_channel(&s_loader, s_titles[s_programs[next].title].id, mark)) {
+            s_icon_tried[next] = true;
+         }
+         return;
+      }
       char path[LAUNCHER_PATH_SIZE];
       snprintf(path, sizeof(path), "%s%s/apps/%s/icon.png", card, VM_SD_CARD_DIR,
                s_apps[s_programs[next].app].folder);
-      if (icon_loader_request(&s_loader, path, (s_scan & 0xFFFFu) << 16 | next)) {
+      if (icon_loader_request(&s_loader, path, mark)) {
          s_icon_tried[next] = true;
       }
+   }
+}
+
+/* A NAND from an older version goes into its file while the menu runs. */
+static void
+move_nand(void)
+{
+   if (s_nand_in_folder && !s_mover.started) {
+      s_nand_in_folder = false; /* after an error, again with the next scan */
+      log_line("nand: moving started=%d",
+               nand_mover_start(&s_mover, s_nand_file, s_nand_folder) ? 1 : 0);
+   }
+   if (!s_mover.started) {
+      return;
+   }
+   uint32_t percent;
+   const nand_mover_state state = nand_mover_poll(&s_mover, &percent);
+   if (state == NAND_MOVER_MOVING) {
+      snprintf(s_menu.notice, sizeof(s_menu.notice),
+               "Moving the Wii's NAND into one file: %u%%", (unsigned) percent);
+      return;
+   }
+   nand_mover_stop(&s_mover);
+   s_menu.notice[0] = '\0';
+   log_line("nand: moved result=%d clusters=%u seconds=%u", (int) s_mover.result,
+            (unsigned) s_mover.total, (unsigned) s_mover.seconds);
+   if (state == NAND_MOVER_DONE) {
+      rescan();
+   } else {
+      char message[MENU_MESSAGE_SIZE];
+      snprintf(message, sizeof(message),
+               "The Wii's NAND was not moved into one file (error %d); its folder is still used",
+               (int) s_mover.result);
+      s_menu.message_good = false;
+      snprintf(s_menu.message, sizeof(s_menu.message), "%s", message);
+   }
+}
+
+/* The page for adding channels was opened. */
+static void
+list_wads(void)
+{
+   char folder[LAUNCHER_PATH_SIZE];
+   char dump[LAUNCHER_PATH_SIZE];
+   snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), LAUNCHER_WADS);
+   snprintf(dump, sizeof(dump), "%s%s", WHBGetSdCardMountPath(), LAUNCHER_OTP);
+   if (s_wads_listed) { /* from the last time */
+      s_wads_listed = false;
+      rescan();
+   }
+   if (!wad_installer_start(&s_installer, folder, dump, s_nand_file, &s_nand_mutex)) {
+      log_line("wads: no thread");
+      menu_failed(&s_menu, "The WADs cannot be read: no memory for it");
+      return;
+   }
+   s_menu.looking = true;
+}
+
+/* Start the install that was chosen, once nothing else uses the NAND. */
+static void
+begin_install(void)
+{
+   const launcher_entry *program = &s_programs[menu_selected(&s_menu)];
+   if (!icon_loader_idle(&s_loader) || !wad_installer_idle(&s_installer)) {
+      return; /* again with the next frame */
+   }
+   s_install_waits = false;
+   if (!wad_installer_begin(&s_installer, WAD_JOB_INSTALL, (uint32_t) program->wad, 0)) {
+      menu_failed(&s_menu, "The installer does not answer");
+   }
+}
+
+static void
+choose_install(void)
+{
+   const launcher_entry *program = &s_programs[menu_selected(&s_menu)];
+   const wad_file *wad = &s_installer.files[program->wad];
+   char message[MENU_MESSAGE_SIZE];
+   if (wad->result != WII_WAD_OK) {
+      snprintf(message, sizeof(message), "%.80s: %s", wad->name, wii_wad_result_text(wad->result));
+      menu_failed(&s_menu, message);
+      return;
+   }
+   if (s_nand_in_folder || s_mover.started) {
+      menu_failed(&s_menu, "Wait until the Wii's NAND is in one file");
+      return;
+   }
+   log_line("wads: installing %s version %u", wad->code, (unsigned) wad->version);
+   s_install_waits = true;
+   menu_installing(&s_menu);
+}
+
+static void
+finish_install(void)
+{
+   const wad_file *wad = &s_installer.files[s_installer.index];
+   const wii_wad_result result = s_installer.result;
+   char message[MENU_MESSAGE_SIZE];
+   log_line("wads: %s result=%d seconds=%u", wad->code, (int) result,
+            (unsigned) s_installer.seconds);
+   snprintf(message, sizeof(message), "%.80s: %s", wad->name, wii_wad_result_text(result));
+   if (result != WII_WAD_OK) {
+      menu_failed(&s_menu, message);
+      return;
+   }
+   char location[sizeof(s_programs[0].location)];
+   snprintf(location, sizeof(location), "NAND title %s", wad->code);
+   s_wads_listed = false;
+   scan_programs();
+   rate_programs();
+   menu_set_items(&s_menu, s_items, s_program_count, location);
+   menu_installed(&s_menu, message);
+}
+
+/* What the WAD thread has done, and what it does next. */
+static void
+follow_installer(void)
+{
+   const wad_job finished = wad_installer_finished(&s_installer);
+   if (finished == WAD_JOB_LIST) {
+      s_menu.looking = false;
+      s_wads_listed = true;
+      log_line("wads: %u listed, more=%d keys=%d seconds=%u", (unsigned) s_installer.count,
+               s_installer.more ? 1 : 0, s_installer.keys ? 1 : 0,
+               (unsigned) s_installer.seconds);
+      rescan();
+      if (s_installer.more) {
+         snprintf(s_menu.status, sizeof(s_menu.status), "sd:%s has more WADs than are listed",
+                  LAUNCHER_WADS);
+      }
+   } else if (finished == WAD_JOB_PICTURE) {
+      take_icon(s_installer.ticket, s_installer.loaded ? s_installer.pixels : NULL);
+   } else if (finished == WAD_JOB_INSTALL) {
+      finish_install();
+   }
+   if (finished != WAD_JOB_NONE) {
+      wad_installer_done(&s_installer);
+   }
+   if (s_menu.looking) {
+      (void) wad_installer_begin(&s_installer, WAD_JOB_LIST, 0, 0);
+   }
+   if (s_install_waits) {
+      begin_install();
+   }
+   if (s_menu.view == MENU_INSTALLING) {
+      s_menu.percent = wad_installer_percent(&s_installer);
    }
 }
 
@@ -570,8 +868,8 @@ launch_program(const launcher_entry *program)
       }
       request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
    } else if (title) {
-      snprintf(request.program, sizeof(request.program), "%s%s%s", WHBGetSdCardMountPath(),
-               VM_SD_NAND_DIR, title->program);
+      snprintf(request.program, sizeof(request.program), WII_TITLE_NAND_PREFIX "%s",
+               title->program);
    } else {
       snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
                LAUNCHER_DIR, program->file);
@@ -669,6 +967,7 @@ poll_gamepad(menu_input *input)
       { VPAD_BUTTON_A, MENU_ACCEPT },    { VPAD_BUTTON_B, MENU_CANCEL },
       { VPAD_BUTTON_PLUS, MENU_QUICK },  { VPAD_BUTTON_X, MENU_QUICK },
       { VPAD_BUTTON_L, MENU_TAB_LEFT },  { VPAD_BUTTON_R, MENU_TAB_RIGHT },
+      { VPAD_BUTTON_Y, MENU_ADD },       { VPAD_BUTTON_MINUS, MENU_ADD },
       { VPAD_BUTTON_ZL, MENU_PAGE_UP },  { VPAD_BUTTON_ZR, MENU_PAGE_DOWN },
    };
    const unsigned map_size = sizeof(map) / sizeof(map[0]);
@@ -709,7 +1008,7 @@ poll_remotes(menu_input *input)
       { WPAD_BUTTON_UP, MENU_UP },     { WPAD_BUTTON_DOWN, MENU_DOWN },
       { WPAD_BUTTON_LEFT, MENU_LEFT }, { WPAD_BUTTON_RIGHT, MENU_RIGHT },
       { WPAD_BUTTON_A, MENU_ACCEPT },  { WPAD_BUTTON_B, MENU_CANCEL },
-      { WPAD_BUTTON_PLUS, MENU_QUICK },
+      { WPAD_BUTTON_PLUS, MENU_QUICK }, { WPAD_BUTTON_MINUS, MENU_ADD },
    };
    const unsigned map_size = sizeof(map) / sizeof(map[0]);
    /* Buttons down at the last sample, inverted, so that zero means all: a
@@ -766,12 +1065,28 @@ menu_loop(void)
       case MENU_RESCAN:
          rescan();
          break;
+      case MENU_LIST_WADS:
+         list_wads();
+         break;
+      case MENU_INSTALL:
+         choose_install();
+         break;
+      case MENU_STOP:
+         if (s_install_waits) { /* it has not begun */
+            s_install_waits = false;
+            menu_failed(&s_menu, wii_wad_result_text(WII_WAD_STOPPED));
+         } else {
+            wad_installer_cancel(&s_installer);
+         }
+         break;
       case MENU_NONE:
       default:
          break;
       }
       load_icons();
       load_ratings();
+      move_nand();
+      follow_installer();
       draw_menu();
    }
 }
@@ -780,6 +1095,7 @@ int
 main(void)
 {
    WHBProcInit();
+   OSInitMutex(&s_nand_mutex);
    menu_init(&s_menu);
    s_menu.version = VM_BUILD_VERSION;
 
@@ -803,8 +1119,12 @@ main(void)
    }
 
    if (mounted) {
+      snprintf(s_nand_file, sizeof(s_nand_file), "%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_FILE);
+      snprintf(s_nand_folder, sizeof(s_nand_folder), "%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_DIR);
       rescan();
-      if (!icon_loader_start(&s_loader)) {
+      if (!icon_loader_start(&s_loader, s_nand_file, s_nand_folder, &s_nand_mutex)) {
          log_line("boot: no icon thread"); /* the menu shows its own tiles */
       }
       char path[LAUNCHER_PATH_SIZE];
@@ -818,7 +1138,11 @@ main(void)
    menu_loop();
    KPADShutdown();
    log_line("exit: Wii Remotes released");
-   compat_loader_stop(&s_compat); /* both before the card goes away */
+   wad_installer_stop(&s_installer); /* all four before the card goes away */
+   log_line("exit: WAD thread ended");
+   nand_mover_stop(&s_mover);
+   log_line("exit: NAND thread ended");
+   compat_loader_stop(&s_compat);
    log_line("exit: ratings thread ended");
    icon_loader_stop(&s_loader);
    log_line("exit: icon thread ended");

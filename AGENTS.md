@@ -242,7 +242,7 @@ binaries (`.dol`, `.elf`, `.rpx`, `.wuhb`) are build output: never commit them.
 | `WII_ARGV="<arg0> <arg1> ..."` | Pass a command line to `main()` the way the Homebrew Channel does (libogc's `_arg` record; space-separated, at most 32 arguments), e.g. `WII_ARGV="sd:/apps/foo/boot.dol --x"`. The `argv:` line says whether the program took it. |
 | `WII_SD_ROOT=<dir>` | Folder the guest's SD card holds (ADR 0012); the guest's changes are written back at the end of the run (`sd: synced ...`). Unset: an empty card that is thrown away. |
 | `WII_SD_RULES=<file>` | Apply a `permissions.yaml` (ADR 0019) to that card for the program `WII_ARGV` names (`sd:/apps/<folder>/...`), and print each change and rejection at the end. |
-| `WII_NAND_ROOT=<dir>` | Folder that holds the guest's NAND (ADR 0005). Unset: a temporary one, deleted after the run; `off`: no NAND. |
+| `WII_NAND_ROOT=<dir\|file.bin>` | Folder (ADR 0005) or file (ADR 0020) that holds the guest's NAND; `nand_tool` converts. Unset: a temporary folder, deleted after the run; `off`: no NAND. A title in it runs as `run_guest nand:/title/...` (`nand_tool info` lists them). |
 | `WII_DISC_IMAGE=<file>` | Raw ISO/GCM image served through `/dev/di`; encrypted partitions read as stored. |
 | `WII_GX_PACKET=<file>` | Write the last completed GX frame as a packet for `gx2_replay`. |
 | `WII_GX_DUMP=1` | Print the GX pipe bytes still waiting to be decoded at the halt, in hex. |

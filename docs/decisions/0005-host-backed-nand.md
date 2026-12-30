@@ -2,7 +2,8 @@
 
 Date: 2026-12-13
 Status: proposed; implemented. In use on a Wii U through `vm_test`, whose guests
-read the generated SYSCONF; `isfs_probe` has not been run there
+read the generated SYSCONF; `isfs_probe` has not been run there. On the Wii U a
+single file takes its place ([ADR 0020](0020-nand-file-and-installer.md))
 
 ## Context
 

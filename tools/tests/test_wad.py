@@ -145,6 +145,20 @@ class KeyFileTest(unittest.TestCase):
         with self.assertRaises(wadtool.WadError):
             self.read(bytes(100))
 
+    def test_finds_the_key_whatever_the_ticket_says(self):
+        blob = bytearray(build_wad(CONTENTS, boot_index=2))
+        ticket = wadtool.align(0x40 + 0x100)
+        blob[ticket + 0x1F1] = 0x99  # packed again: not a key's number
+        wad = wadtool.Wad(bytes(blob))
+        for place in (0x014, 0x348, 0x0D0):
+            otp = bytearray(range(256)) * 4
+            otp[place:place + 16] = FAKE_COMMON_KEY
+            with tempfile.TemporaryDirectory() as folder:
+                path = os.path.join(folder, "otp.bin")
+                with open(path, "wb") as f:
+                    f.write(otp)
+                self.assertEqual(wadtool.find_common_key(wad, path), FAKE_COMMON_KEY)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -18,10 +18,13 @@ set(GXTOGX2_DIR "${CMAKE_CURRENT_BINARY_DIR}/no-gxtogx2")
 add_executable(${PROJECT_NAME}
 	source/compat.c
 	source/compat_loader.c
+	source/console_keys.c
 	source/icon_loader.c
 	source/main.c
 	source/menu.c
 	source/menu_draw.c
+	source/nand_mover.c
+	source/wad_installer.c
 )
 
 # The app scan (wii/homebrew.h, in the portable VM), the hand-off

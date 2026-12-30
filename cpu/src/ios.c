@@ -726,13 +726,16 @@ fs_open(wii_ios *ios, const char *path, uint32_t mode)
    return (int32_t) handle->fd;
 }
 
-static void
+/* An error means that what was written could not be kept. */
+static int32_t
 fs_close(wii_ios *ios, wii_ios_fs_handle *handle)
 {
+   int32_t result = WII_FS_OK;
    if (handle->kind == WII_IOS_FS_FILE) {
-      wii_nand_close(ios->nand, handle->file);
+      result = wii_nand_close(ios->nand, handle->file);
    }
    memset(handle, 0, sizeof(*handle));
+   return result;
 }
 
 /* IOS_Read / IOS_Write on a NAND file: +12 buffer (physical), +16 length.
@@ -2702,9 +2705,7 @@ handle_request(wii_ios *ios)
          ios->sdio_fd = -1;
       }
       wii_ios_fs_handle *fs = find_fs_handle(ios, fd);
-      if (fs) {
-         fs_close(ios, fs);
-      }
+      const int32_t closed = fs ? fs_close(ios, fs) : WII_FS_OK;
       es_close_owned(ios, fd);
       if (ios->di_fd >= 0 && fd == (uint32_t) ios->di_fd) {
          ios->di_fd = -1;
@@ -2717,7 +2718,7 @@ handle_request(wii_ios *ios)
       if (stm_hook_closed) {
          ios->stm_eventhook_fd = -1;
       }
-      write_request_result(ios, request, 0);
+      write_request_result(ios, request, closed);
       if (stm_hook_closed && ios->stm_hook_request) {
          /* A hook still waiting fails; its reply follows the close reply. */
          queue_reply(ios, ios->ppcmsg);

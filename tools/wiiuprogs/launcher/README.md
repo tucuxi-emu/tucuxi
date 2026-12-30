@@ -3,7 +3,10 @@
 The Tucuxi menu, on the TV and the GamePad. It has a tab for each
 place programs come from:
 
-- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand`);
+- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand.bin`).
+  If it is still in the folder `sd:/wiiu/vm/nand`, the menu moves it into the file
+  in the background ([ADR 0020](../../../docs/decisions/0020-nand-file-and-installer.md)).
+  Each shows its picture from the Wii Menu, read from the channel itself;
 - **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
   their icons and the names from their `meta.xml`, then the `.dol` files in
   `sd:/wiiu/vm`.
@@ -29,11 +32,28 @@ upright. Directions repeat while held.
 | A | Show the details | Start or go back |
 | + (also X on the GamePad) | Start at once | Start |
 | B | Rescan the SD card | Back to the list |
+| Y, or - (on both) | On the NAND tab: add channels | — |
 | HOME | Leave | Leave |
 
 On the touchscreen: tap a tab to open it, tap a row to select it and again for its details, tap
 Start or Back, tap beside the details to close them, tap Rescan, or drag to
 scroll.
+
+## Installing channels
+
+Copy WADs of your own channels to `sd:/wiiu/vm/wads`, press Y (or - on a Wii
+Remote) on the NAND tab, choose one and press Install. B stops it.
+
+- A channel is installed completely or not at all: also when the card is full,
+  the WAD is damaged or the power goes, the Wii's NAND is as it was before.
+- Installing a channel that is there already replaces it and keeps its saves.
+- WADs are encrypted. The menu reads the key from the console through Aroma's
+  Mocha when it needs it, keeps it in memory only, and wipes it. If that does not
+  work, it uses your own dump of the console's OTP, `sd:/wiiu/vm/otp.bin`.
+- Channels and what they bought can be installed, but no parts of the Wii's
+  system.
+
+## Compatibility ratings
 
 Each app is labelled Runs, Boots, Broken or Untested, from the list at
 <https://compat.tucuxi-emu.app/api.html> (retail Wii U results). It is matched
@@ -48,7 +68,10 @@ screen cannot be set up, `sd:/launcher.txt` says so.
 | File | What |
 |---|---|
 | `source/main.c` | The console side: SD card, controllers, GX2 setup, foreground and hand-off |
-| `source/icon_loader.c` | A thread that reads and decodes icons |
+| `source/icon_loader.c` | A thread that reads and decodes icons and channel pictures |
+| `source/wad_installer.c` | A thread that lists WADs, reads their pictures and installs them (`wii/wad.h`) |
+| `source/console_keys.c` | Reads the console's keys for it |
+| `source/nand_mover.c` | A thread that moves the NAND's folder into its file |
 | `source/compat.c` | Reads the compatibility list and finds an app in it; portable |
 | `source/compat_loader.c` | A thread that gets the list: the SD card's copy, then the site's over HTTPS (libcurl) |
 | `source/menu.c`, `menu_layout.h` | What input does, and where things are; portable |

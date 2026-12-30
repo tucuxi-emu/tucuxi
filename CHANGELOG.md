@@ -11,11 +11,35 @@ semantic versioning.
 - `tools/sd_style.py` tells, without running a program, whether it can be
   misled about the type of the SD card.
 - The menu lists the WiiWare titles installed in the Wii's NAND
-  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. One
+  (filled by `tools/wad.py install` for now) and starts them. One
   plays on a Wii U, at about a third of full speed.
 - The menu has a tab for the channels in the Wii's NAND and one for the homebrew
   on the SD card. Left and right change the tab, ZL and ZR move five rows, and
   it opens at what was started last.
+- `vwii_probe`, a Wii U program that finds out whether channels can be installed
+  without a PC: it reads the channels in the console's Wii mode and says whether
+  the console's Wii keys can be read, without showing them.
+- A format for the Wii's NAND in one file (`wii/nand_image.h`): every block has a
+  checksum, a change is there completely or not at all, and a damaged newest state
+  is given up for the one before.
+- `nand_tool` lists and checks a NAND on a computer, and copies between a folder
+  and a NAND file. `run_guest` takes a file for `WII_NAND_ROOT`, and starts a
+  title in the NAND by its path there, `nand:/title/...`.
+- Channels on the NAND tab have the picture they show in the Wii Menu: a still of
+  the moment that shows the title, read from the channel itself.
+- Channels can be installed from the menu, without a PC: on the NAND tab, Y (or -
+  on a Wii Remote) lists the WADs in `sd:/wiiu/vm/wads` with their names and
+  pictures. The key is read from the console while it is needed and never saved.
+- `nand_tool install` puts a channel from a WAD into a NAND file: all of it, or
+  nothing. An update keeps the saves.
+
+### Changed
+
+- The Wii's NAND is one file on the SD card, `sd:/wiiu/vm/nand.bin`, instead of
+  the folder `sd:/wiiu/vm/nand`: a power cut or a full card leaves the state
+  before, and file attributes are kept. The menu moves an existing folder into it
+  and leaves the folder as it is.
+- `/tmp` in the NAND is empty when a program starts, as on a Wii.
 
 ### Fixed
 
@@ -35,6 +59,7 @@ semantic versioning.
 - The viewport's depth range is applied. A program that puts the depth back with
   a rectangle drawn at the far end lost what it drew next: a WiiWare title's
   message text was missing.
+- `tools/wad.py` installs WADs that need the Korean key or Wii mode's, too.
 - The Wii settings no longer allow EuRGB60, which only a PAL console has. A
   WiiWare title changed to it and the Wii's own video library stopped it before
   its first picture. A settings file already on the SD card is corrected.

@@ -38,7 +38,9 @@
 #include "wii/ios.h"
 #include "wii/memory.h"
 
-/** @brief Guest NAND directory on the SD card, under its mount path. */
+/** @brief The guest NAND on the SD card, under its mount path: one file. */
+#define VM_SD_NAND_FILE "/wiiu/vm/nand.bin"
+/** @brief The folder it was in before; used until the menu has moved it. */
 #define VM_SD_NAND_DIR "/wiiu/vm/nand"
 /** @brief Folder on the SD card that holds the guest's own SD card. */
 #define VM_SD_CARD_DIR "/wiiu/vm/sd"
@@ -108,9 +110,11 @@ bool
 vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t error_size);
 
 /**
- * @brief Put the guest NAND in sd:/wiiu/vm/nand and attach it to vIOS.
+ * @brief Attach the guest NAND in sd:/wiiu/vm/nand.bin to vIOS, or the one in
+ *        the folder sd:/wiiu/vm/nand if it was not moved into a file yet
+ *        (wii_nand_open_store()).
  *
- * Creates the directory and the default system files (SYSCONF,
+ * Creates the file and the default system files (SYSCONF,
  * setting.txt) on first use. The SD card must be mounted
  * (WHBMountSdCard()) and stay mounted while the guest runs.
  *
@@ -118,10 +122,10 @@ vm_machine_init(vm_machine *machine, const char *game_id, char *error, size_t er
  * @param[out] installed  Optional: the wii_nand_install_defaults() result
  *                        (WII_FS_OK, or the FS error; the NAND is still used).
  *
- * @return false if the directory is unusable; the guest then runs without
+ * @return Where it is; up to ::WII_NAND_STORE_DAMAGED the guest runs without
  *         a NAND.
  */
-bool
+wii_nand_store
 vm_machine_attach_sd_nand(vm_machine *machine, int32_t *installed);
 
 /**
@@ -143,7 +147,8 @@ vm_machine_attach_sd_card(vm_machine *machine, const wii_sd_rules *rules);
  *        file into guest memory.
  *
  * @param machine      Machine from vm_machine_init().
- * @param path         Host path of the DOL or ELF.
+ * @param path         Host path of the DOL or ELF, or ::WII_TITLE_NAND_PREFIX and
+ *                     a path in the attached NAND.
  * @param[out] entry   Receives the entry point on VM_LOAD_OK.
  * @param[out] error   Optional buffer for the reason on VM_LOAD_INVALID.
  * @param error_size   Size of `error`.

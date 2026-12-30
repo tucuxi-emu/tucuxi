@@ -63,8 +63,8 @@ touch(float x, float y, float to_y)
 static float
 row_y(uint32_t row)
 {
-   return menu_list_area.y + MENU_LIST_MARGIN + (float) row * MENU_ROW_STEP - s_menu.scroll +
-          MENU_ROW_HEIGHT * 0.5f;
+   return menu_list_area.y + MENU_LIST_MARGIN + (float) row * menu_row_step(s_menu.tab) - s_menu.scroll +
+          menu_row_height(s_menu.tab) * 0.5f;
 }
 
 WII_TEST(menu_up_and_down_go_round)
@@ -233,9 +233,9 @@ WII_TEST(menu_keeps_the_selected_row_on_the_screen)
    for (uint32_t i = 0; i < 2u * ITEMS; i++) {
       press(i < ITEMS + 3u ? MENU_DOWN : MENU_UP);
       wait(1.0f, 0);
-      const float top = row_y(s_menu.selected) - MENU_ROW_HEIGHT * 0.5f;
+      const float top = row_y(s_menu.selected) - menu_row_height(s_menu.tab) * 0.5f;
       WII_CHECK(top >= menu_list_area.y);
-      WII_CHECK(top + MENU_ROW_HEIGHT <= menu_list_area.y + menu_list_area.height);
+      WII_CHECK(top + menu_row_height(s_menu.tab) <= menu_list_area.y + menu_list_area.height);
       uint32_t first;
       uint32_t end;
       menu_visible_rows(&s_menu, &first, &end);
@@ -386,7 +386,8 @@ WII_TEST(menu_stick_has_a_dead_zone_and_keeps_its_direction)
 
 WII_TEST(menu_loads_the_icons_on_the_screen_first)
 {
-   open_menu(ITEMS); /* the last five are not apps */
+   open_menu(ITEMS); /* the last five are not apps... */
+   s_items[17].channel = true; /* ...but one is a channel */
    bool tried[ITEMS] = { false };
    press(MENU_PAGE_DOWN);
    press(MENU_PAGE_DOWN);
@@ -398,12 +399,12 @@ WII_TEST(menu_loads_the_icons_on_the_screen_first)
    uint32_t asked = 0;
    uint32_t next;
    while ((next = menu_next_icon(&s_menu, tried)) < ITEMS) {
-      WII_CHECK(s_items[next].app && !tried[next]);
+      WII_CHECK((s_items[next].app || s_items[next].channel) && !tried[next]);
       WII_CHECK(asked >= end - first || (next >= first && next < end));
       tried[next] = true;
       asked++;
    }
-   WII_CHECK_U32(asked, 15);
+   WII_CHECK_U32(asked, 16);
    open_menu(0);
    WII_CHECK_U32(menu_next_icon(&s_menu, tried), 0);
 }
@@ -453,7 +454,7 @@ WII_TEST(menu_draws_the_longest_texts_within_the_picture)
    static const uint32_t sizes[3][2] = { { 854, 480 }, { 1280, 720 }, { 1920, 1080 } };
    vm_canvas canvas;
    vm_canvas_init(&canvas, vertices, 48000);
-   for (unsigned step = 0; step < 4u; step++) {
+   for (unsigned step = 0; step < 5u; step++) {
       if (step == 1u) {
          press(MENU_ACCEPT);
          wait(1.0f, 0);
@@ -464,6 +465,9 @@ WII_TEST(menu_draws_the_longest_texts_within_the_picture)
          wait(1.0f, 0);
       } else if (step == 3u) {
          menu_starting(&s_menu);
+      } else if (step == 4u) {
+         menu_installing(&s_menu);
+         s_menu.percent = 100;
       }
       for (unsigned size = 0; size < 3u; size++) {
          const float width = (float) sizes[size][0];
@@ -513,4 +517,78 @@ WII_TEST(menu_shows_the_version_beside_the_title)
    WII_CHECK_U32(drawn_characters("0.5.0", "No card", ""), without + 5u + 6u);
    /* The last start matters more than the scan. */
    WII_CHECK_U32(drawn_characters("0.5.0", "No card", "Failed"), without + 5u + 6u);
+}
+
+/* Three channels, two apps and four WADs. */
+static void
+open_with_wads(void)
+{
+   open_menu(9);
+   for (uint32_t i = 0; i < 9u; i++) {
+      s_items[i].tab = i < 3u ? MENU_TAB_NAND : i < 5u ? MENU_TAB_SD : MENU_PAGE_WADS;
+   }
+   menu_init(&s_menu);
+   menu_set_items(&s_menu, s_items, 9, NULL);
+}
+
+WII_TEST(menu_adds_channels_from_the_nand_tab_only)
+{
+   open_with_wads();
+   press(MENU_TAB_RIGHT);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+   WII_CHECK_U32(press(MENU_ADD), MENU_NONE);
+   press(MENU_TAB_RIGHT); /* the WADs have no tab */
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK_U32(press(MENU_ADD), MENU_LIST_WADS);
+   WII_CHECK_U32(s_menu.tab, MENU_PAGE_WADS);
+   WII_CHECK_U32(s_menu.count, 4);
+   WII_CHECK_U32(menu_selected(&s_menu), 5);
+   wait(1.0f, 0);
+   WII_CHECK(s_menu.tab_highlight == 0.0f);
+
+   WII_CHECK_U32(press(MENU_CANCEL), MENU_NONE); /* back, not a rescan */
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   const float x = menu_add_hint.x + 20.0f;
+   const float y = menu_add_hint.y + 20.0f;
+   WII_CHECK_U32(touch(x, y, y), MENU_LIST_WADS);
+   WII_CHECK_U32(touch(x, y, y), MENU_NONE);
+   press(MENU_TAB_RIGHT);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_SD);
+}
+
+WII_TEST(menu_installs_after_the_details_and_can_stop)
+{
+   open_with_wads();
+   press(MENU_ADD);
+   WII_CHECK_U32(press(MENU_QUICK), MENU_NONE); /* a look at it first */
+   WII_CHECK_U32(s_menu.view, MENU_DETAILS);
+   WII_CHECK_U32(press(MENU_ACCEPT), MENU_INSTALL);
+   menu_installing(&s_menu);
+   WII_CHECK_U32(press(MENU_ACCEPT | MENU_ADD | MENU_TAB_LEFT), MENU_NONE);
+   WII_CHECK_U32(touch(640.0f, 300.0f, 300.0f), MENU_NONE);
+   WII_CHECK_U32(press(MENU_CANCEL), MENU_STOP);
+   WII_CHECK_U32(press(MENU_CANCEL), MENU_NONE); /* once is enough */
+   menu_failed(&s_menu, "stopped");
+   WII_CHECK_U32(s_menu.view, MENU_LIST);
+   WII_CHECK_U32(s_menu.tab, MENU_PAGE_WADS);
+   WII_CHECK(!s_menu.message_good);
+
+   menu_installing(&s_menu);
+   menu_installed(&s_menu, "installed");
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK(s_menu.message_good);
+   WII_CHECK(strcmp(s_menu.message, "installed") == 0);
+   menu_failed(&s_menu, "wrong");
+   WII_CHECK(!s_menu.message_good);
+}
+
+/* Only the WADs are there: the menu still opens, on a tab. */
+WII_TEST(menu_does_not_open_on_the_wad_page)
+{
+   open_menu(2);
+   s_items[0].tab = s_items[1].tab = MENU_PAGE_WADS;
+   menu_init(&s_menu);
+   menu_set_items(&s_menu, s_items, 2, NULL);
+   WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
+   WII_CHECK_U32(s_menu.count, 0);
 }

@@ -22,7 +22,7 @@
 
 #define GLYPH_SIDE 1024u
 #define IMAGE_WIDTH 1024u
-#define IMAGE_HEIGHT 640u
+#define IMAGE_HEIGHT 840u
 #define MAX_VERTICES 48000u
 
 static uint8_t s_glyphs[GLYPH_SIDE * GLYPH_SIDE];
@@ -232,6 +232,25 @@ make_icon(menu_item *item, uint32_t slot, const char *title, uint32_t top, uint3
    free(pixels);
 }
 
+/* A picture for a made-up channel. */
+static void
+make_picture(menu_item *item, uint32_t slot, const char *title, uint32_t top, uint32_t bottom)
+{
+   const vm_area all = { 0.0f, 0.0f, 170.0f, 96.0f };
+   const vm_text_style style = { 24.0f, true };
+   vm_canvas_begin(&s_canvas, &s_ttf.font, MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT, 170.0f, 96.0f);
+   vm_canvas_rect(&s_canvas, &all, vm_color_hex(top, 1.0f), vm_color_hex(top, 1.0f),
+                  vm_color_hex(bottom, 1.0f), vm_color_hex(bottom, 1.0f));
+   vm_canvas_disc(&s_canvas, 134.0f, 26.0f, 14.0f, vm_color_hex(0xFFF3C4u, 1.0f),
+                  vm_color_hex(0xFFE08Au, 1.0f));
+   vm_canvas_text(&s_canvas, 85.0f, 60.0f, style, VM_TEXT_CENTER, vm_color_hex(0xFFFFFFu, 1.0f),
+                  title, SIZE_MAX);
+   uint8_t *pixels = render(&s_canvas);
+   put_image(pixels, slot * 172u, 640u, MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT, item->icon_uv);
+   item->has_icon = true;
+   free(pixels);
+}
+
 static const compat_entry s_runs = { .status = COMPAT_RUNS, .speed = "96%", .build = "0.4.0" };
 static const compat_entry s_boots = { .status = COMPAT_BOOTS, .speed = "2\xE2\x80\x93" "16%",
                                       .build = "0.4.0" };
@@ -240,10 +259,10 @@ static const compat_entry s_untested = { .status = COMPAT_UNTESTED };
 
 static menu_item s_items[] = {
    { .name = "Harbor Lights", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_NAND, .summary = "Installed title (WiiWare)",
+     .tab = MENU_TAB_NAND, .channel = true, .summary = "Installed title (WiiWare)",
      .location = "NAND title WXAE" },
    { .name = "Paper Boats", .version = "", .author = "", .description = "",
-     .tab = MENU_TAB_NAND, .summary = "Installed title (WiiWare)",
+     .tab = MENU_TAB_NAND, .channel = true, .summary = "Installed title (WiiWare)",
      .location = "NAND title WXBE" },
    { .name = "Bubble Harbor", .version = "1.4", .author = "Example Author",
      .summary = "Match three bubbles before the tide comes in", .tab = MENU_TAB_SD, .app = true,
@@ -279,6 +298,19 @@ static menu_item s_items[] = {
    { .name = "wpad_test.dol", .version = "", .author = "", .description = "",
      .tab = MENU_TAB_SD,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/wpad_test.dol" },
+   { .name = "Harbor Lights", .version = "", .author = "", .tab = MENU_PAGE_WADS, .channel = true,
+     .summary = "Installed, version 1; the WAD has another", .action = "Change version",
+     .location = "sd:/wiiu/vm/wads/harbor.wad",
+     .description = "WXAE, version 2, 14 MB. Version 1 is installed.\n\nInstalling replaces the "
+                    "channel and keeps its saves." },
+   { .name = "Kite Season", .version = "", .author = "", .tab = MENU_PAGE_WADS, .channel = true,
+     .summary = "Not installed, 38 MB", .action = "Install",
+     .location = "sd:/wiiu/vm/wads/Kite Season.wad",
+     .description = "WXCE, version 1, 38 MB.\n\nIt goes into the Wii's NAND, and is then on the "
+                    "NAND tab. The WAD is not needed any more after that." },
+   { .name = "half_a_download", .version = "", .author = "", .tab = MENU_PAGE_WADS,
+     .summary = "Cannot be installed: not a WAD, or not all of it is there",
+     .location = "sd:/wiiu/vm/wads/half_a_download.wad", .description = "" },
 };
 #define ITEM_COUNT (sizeof(s_items) / sizeof(s_items[0]))
 
@@ -328,6 +360,10 @@ main(int argc, char **argv)
    make_icon(&s_items[6], 3, "synth", 0xE88B2Eu, 0xB03A2Eu);
    make_icon(&s_items[8], 4, "TILES", 0x444B55u, 0x20242Bu);
 
+   make_picture(&s_items[0], 0, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
+   make_picture(&s_items[11], 1, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
+   make_picture(&s_items[12], 2, "KITES", 0x4AA3D9u, 0xBFE4F2u);
+
    const char *folder = argv[3];
    menu_init(&s_menu);
    s_menu.version = "nightly-3fa91c2b";
@@ -342,6 +378,9 @@ main(int argc, char **argv)
    save_all(folder, "list_long_names");
    run(MENU_RIGHT, 1.0f);
    save_all(folder, "list_titles");
+   run(MENU_ACCEPT, 1.0f);
+   save_all(folder, "details_channel");
+   run(MENU_CANCEL, 0.5f);
    run(MENU_RIGHT, 1.0f);
    run(MENU_PAGE_DOWN, 1.0f);
    menu_failed(&s_menu, "console_demo.dol: Aroma's RPX loader is not available");
@@ -358,6 +397,19 @@ main(int argc, char **argv)
    menu_starting(&s_menu);
    run(0, 0.3f);
    save_all(folder, "starting");
+   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[0].location);
+   run(MENU_ADD, 0.5f);
+   run(MENU_DOWN, 1.0f);
+   save_all(folder, "wads");
+   run(MENU_ACCEPT, 1.0f);
+   save_all(folder, "wads_details");
+   menu_installing(&s_menu);
+   s_menu.percent = 43;
+   run(0, 0.5f);
+   save_all(folder, "wads_installing");
+   menu_installed(&s_menu, "Kite Season: installed");
+   run(0, 1.0f);
+   save_all(folder, "wads_installed");
    printf("most vertices: %u\n", s_most_vertices);
    vm_ttf_free(&s_ttf);
    free(font);

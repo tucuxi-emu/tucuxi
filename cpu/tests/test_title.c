@@ -10,7 +10,9 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include "channel_test.h"
 #include "nand_test_root.h"
+#include "wii/channel_icon.h"
 #include "wii/title.h"
 
 /* Write a file below the root, with the folders it needs. */
@@ -81,8 +83,10 @@ WII_TEST(title_scan_lists_what_can_start)
 {
    nand_test_root root;
    nand_test_root_create(&root);
+   static wii_nand nand;
+   WII_CHECK(wii_nand_init(&nand, root.path));
    wii_title titles[4];
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 4), 0); /* no /title yet */
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 4), 0); /* no /title yet */
 
    /* A banner with an accented English name on two lines. */
    static const uint16_t japanese[] = { 0x9006, 0x8EE2 };
@@ -114,13 +118,36 @@ WII_TEST(title_scan_lists_what_can_start)
    put_file(root.path, "/title/00010001/other/x", "x", 1);
    put_tmd(root.path, "/title/00000001/00000002/content", 1);
 
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 4), 3);
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 4), 3);
    WII_CHECK(strcmp(titles[0].name, "ABCD") == 0);
    WII_CHECK(strcmp(titles[1].name, "Z\xC3\xA9" "d Two") == 0);
    WII_CHECK(strcmp(titles[1].code, "TEST") == 0);
    WII_CHECK(titles[1].id == 0x0001000154455354ull);
    WII_CHECK(strcmp(titles[1].program, "/title/00010001/54455354/content/0000000b.app") == 0);
    WII_CHECK(strcmp(titles[2].name, "\xE9\x80\x86\xE8\xBB\xA2") == 0);
-   WII_CHECK_U32(wii_title_scan(root.path, titles, 1), 1);
+   WII_CHECK_U32(wii_title_scan(&nand, titles, 1), 1);
+   nand_test_root_destroy(&root);
+}
+
+WII_TEST(title_picture_comes_from_its_first_content)
+{
+   static channel_bytes channel;
+   static uint8_t picture[WII_CHANNEL_ICON_BYTES];
+   nand_test_root root;
+   nand_test_root_create(&root);
+   static wii_nand nand;
+   WII_CHECK(wii_nand_init(&nand, root.path));
+   channel_make(&channel, "Made up");
+   put_tmd(root.path, "/title/00010001/54455354/content", 1);
+   put_file(root.path, "/title/00010001/54455354/content/0000000a.app", channel.data,
+            channel.size);
+   put_file(root.path, "/title/00010001/54455354/content/0000000b.app", "dol", 3);
+   WII_CHECK(wii_title_picture(&nand, 0x0001000154455354ull, picture));
+   WII_CHECK_U32(picture[(38u * WII_CHANNEL_ICON_WIDTH + 70u) * 4u], 255);
+   WII_CHECK(!wii_title_picture(&nand, 0x0001000154455355ull, picture));
+
+   wii_title title;
+   WII_CHECK_U32(wii_title_scan(&nand, &title, 1), 1);
+   WII_CHECK(strcmp(title.name, "Made up") == 0);
    nand_test_root_destroy(&root);
 }
