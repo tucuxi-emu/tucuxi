@@ -6,11 +6,12 @@
  * to Wii mode), but no program we know of reads one there. This one looks at
  * what the drive says, opens each of its devices raw, and checks what it reads.
  *
- * It only reads: FSA's raw write and format requests are not in this file, and
- * the one request made to /dev/odm asks for the drive's state.
+ * It writes nothing: FSA's raw write and format requests are not in this file.
+ * /dev/odm is asked for the drive's state and, if a Wii disc cannot be read, to
+ * spin it: the drive does not read before (WiiUBrew, "Disc drive").
  *
  * Requests: wut's filesystem_fsa.h (raw open, read, close), WiiUBrew
- * "/dev/odm" (states). How the client is allowed to make them is described by
+ * "/dev/odm" (states, motor). How the client is allowed to make them is described by
  * libmocha's source, https://github.com/wiiu-env/libmocha. No code is copied.
  */
 
@@ -39,7 +40,13 @@
 #define MOCHA_UNLOCK_CLIENT 0x28u
 
 #define ODM_DEVICE "/dev/odm"
+#define ODM_AWAKE_MOTOR 0x02u
 #define ODM_GET_DRIVE_STATE 0x04u
+#define ODM_CONTROL_MOTOR 0x05u
+#define ODM_MOTOR_START 1u
+#define ODM_STATE_WII_DISC 5u
+
+#define WAKE_SECONDS 20u
 
 #define MAX_DEVICES 8u
 #define PATH_SIZE 32u
@@ -81,7 +88,8 @@ state_name(uint32_t state)
    return state < sizeof(names) / sizeof(names[0]) ? names[state] : "unknown";
 }
 
-static void
+/* Returns the state, or a negative error. */
+static int32_t
 probe_state(void)
 {
    /* How long the answer is, is not documented: ask in more than one way. */
@@ -96,16 +104,21 @@ probe_state(void)
    const IOSHandle odm = IOS_Open(ODM_DEVICE, IOS_OPEN_READ);
    if (odm < 0) {
       report("   %s: not opened (%d)", ODM_DEVICE, (int) odm);
-      return;
+      return odm;
    }
+   int32_t state = -1;
    for (unsigned i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++) {
       memset(buffer, 0, sizeof(buffer));
       const IOSError error = IOS_Ioctl(odm, ODM_GET_DRIVE_STATE, sizes[i].in ? buffer : NULL,
                                        sizes[i].in, buffer, sizes[i].out);
       report("   in %u out %u: %d, %u (%s)", (unsigned) sizes[i].in, (unsigned) sizes[i].out,
              (int) error, (unsigned) buffer[0], error < 0 ? "-" : state_name(buffer[0]));
+      if (error >= 0) {
+         state = (int32_t) buffer[0];
+      }
    }
    IOS_Close(odm);
+   return state;
 }
 
 /* ---- Its devices ---- */
@@ -329,8 +342,80 @@ probe_device(FSAClientHandle client, const char *path)
    return good;
 }
 
+/* Whether the first block can be read now; the error if not. */
+static int32_t
+try_read(FSAClientHandle client, const char *path)
+{
+   drive d = { .client = client, .handle = -1, .unit = 0x8000u };
+   const int32_t error = raw_open(client, path, &d.handle);
+   if (error < 0) {
+      return error;
+   }
+   const bool read = raw_read(&d, 0, 1, s_chunk);
+   raw_close(client, d.handle);
+   return read ? 0 : d.error;
+}
+
+/* Send one motor request, then try to read for WAKE_SECONDS. Reports what
+ * changes. */
+static bool
+wake_and_try(FSAClientHandle client, IOSHandle odm, uint32_t request, uint32_t command,
+             const char *name)
+{
+   static uint32_t buffer[0x10] ALIGNED;
+   static uint32_t answer[0x10] ALIGNED;
+
+   memset(buffer, 0, sizeof(buffer));
+   buffer[0] = command;
+   /* The sizes the dumpers of Wii U discs use for /dev/odm. */
+   const IOSError sent = IOS_Ioctl(odm, request, buffer, 0x14, buffer, 0x20);
+   report("   %s: %d", name, (int) sent);
+
+   uint32_t last_state = UINT32_MAX;
+   int32_t last_error = 1;
+   const OSTime start = OSGetTime();
+   while (WHBProcIsRunning()) {
+      const uint32_t ms = (uint32_t) OSTicksToMilliseconds(OSGetTime() - start);
+      memset(answer, 0, sizeof(answer));
+      const IOSError asked = IOS_Ioctl(odm, ODM_GET_DRIVE_STATE, NULL, 0, answer, 4);
+      const uint32_t state = asked < 0 ? (uint32_t) asked : answer[0];
+      const int32_t error = try_read(client, "/dev/odd01");
+      if (state != last_state || error != last_error) {
+         report("   %5u ms: %s, %s (%d)", (unsigned) ms, state_name(state),
+                error < 0 ? FSAGetStatusStr((FSError) error) : "read", (int) error);
+         last_state = state;
+         last_error = error;
+      }
+      if (error >= 0) {
+         return true;
+      }
+      if (ms >= WAKE_SECONDS * 1000u) {
+         report("   no change after %u s", WAKE_SECONDS);
+         return false;
+      }
+      OSSleepTicks(OSMillisecondsToTicks(250));
+   }
+   return false;
+}
+
+static bool
+probe_awake(FSAClientHandle client)
+{
+   report("4. the same with the disc spinning");
+   const IOSHandle odm = IOS_Open(ODM_DEVICE, IOS_OPEN_READ);
+   if (odm < 0) {
+      report("   %s: not opened (%d)", ODM_DEVICE, (int) odm);
+      return false;
+   }
+   const bool awake =
+      wake_and_try(client, odm, ODM_AWAKE_MOTOR, 0, "wake motor") ||
+      wake_and_try(client, odm, ODM_CONTROL_MOTOR, ODM_MOTOR_START, "start motor");
+   IOS_Close(odm);
+   return awake && probe_device(client, "/dev/odd01");
+}
+
 static void
-probe_drive(void)
+probe_drive(int32_t state)
 {
    static uint8_t unlock[0x40] ALIGNED;
 
@@ -350,6 +435,9 @@ probe_drive(void)
    bool good = false;
    for (unsigned i = 0; i < s_device_count && !good && WHBProcIsRunning(); i++) {
       good = probe_device(client, s_devices[i]);
+   }
+   if (!good && state == (int32_t) ODM_STATE_WII_DISC && WHBProcIsRunning()) {
+      good = probe_awake(client);
    }
    FSADelClient(client);
    report(good ? "RESULT: a Wii disc can be read in Wii U mode"
@@ -379,14 +467,14 @@ main(void)
    s_table = memalign(0x40, CHECK_BUFFER);
    FSAInit();
 
-   report("disc_probe: only reads the disc");
+   report("disc_probe 2: writes nothing to the disc");
    bool again = s_chunk && s_table;
    while (WHBProcIsRunning()) {
       if (again) {
          again = false;
-         probe_state();
+         const int32_t state = probe_state();
          list_devices();
-         probe_drive();
+         probe_drive(state);
          report("A: test again   HOME: leave");
       }
       again = s_chunk && s_table && pressed_a();

@@ -9,6 +9,7 @@ out, and measures the speed.
 | 1. drive state | Does the system know the disc? | `5 (a Wii disc)` in one of the lines |
 | 2. devices | Which devices does it list for the drive? | — |
 | 3. raw reads | Does one open, and is what it gives right? | `hash table: matches its TMD` |
+| 4. spinning | If not: does it work once the motor was woken? | the same |
 
 The check follows the disc from its header to the hash table of the game, and
 compares the table with the SHA-1 in the TMD. Both are stored unencrypted, so
@@ -17,10 +18,17 @@ disc. `source/check.c` has the check and does not depend on the Wii U.
 
 ## Safety
 
-It only reads. FSA's raw write and format requests are not in the source, and
-`/dev/odm` is only asked for the drive's state. No key is read.
+It writes nothing. FSA's raw write and format requests are not in the source.
+`/dev/odm` is asked for the drive's state and, when a Wii disc cannot be read, to
+start the motor. No key is read.
 
 The report has the disc's game ID.
+
+## Results
+
+On a Wii U with Aroma and a retail Wii disc (2026-12-30), without part 4: the state
+is `a Wii disc` and `/dev/odd01` opens, but it has no size and every read fails with
+`MEDIA_NOT_READY` (-196672).
 
 ## Build and run
 
