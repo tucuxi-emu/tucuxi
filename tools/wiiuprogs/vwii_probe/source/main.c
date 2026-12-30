@@ -301,10 +301,11 @@ probe_storage(void)
       FSADelClient(client);
       return;
    }
-   /* Another program (FTP) may have it mounted: use that, and leave it. */
+   /* A global mount, as libmocha makes: a local one is refused (permission).
+    * Another program (FTP) may have it mounted: use that, and leave it. */
    const FSError mounted =
-      FSAMount(client, WII_DEVICE, WII_MOUNT, FSA_MOUNT_FLAG_LOCAL_MOUNT, NULL, 0);
-   report("   mount: %d", (int) mounted);
+      FSAMount(client, WII_DEVICE, WII_MOUNT, FSA_MOUNT_FLAG_GLOBAL_MOUNT, NULL, 0);
+   report("   mount: %s (%d)", mounted < 0 ? FSAGetStatusStr(mounted) : "ok", (int) mounted);
    if (mounted < 0 && mounted != FS_ERROR_ALREADY_EXISTS) {
       FSADelClient(client);
       return;
@@ -318,7 +319,11 @@ probe_storage(void)
    report("   %u of %u titles whole, %u KB in %u ms", sum.good, sum.titles,
           (unsigned) (sum.bytes >> 10), (unsigned) ms);
    if (mounted >= 0) {
-      const FSError left = FSAUnmount(client, WII_MOUNT, FSA_UNMOUNT_FLAG_NONE);
+      /* It would outlive this program: do not leave it behind. */
+      FSError left = FSAUnmount(client, WII_MOUNT, FSA_UNMOUNT_FLAG_NONE);
+      if (left < 0) {
+         left = FSAUnmount(client, WII_MOUNT, FSA_UNMOUNT_FLAG_FORCE);
+      }
       report("   unmount: %d", (int) left);
    }
    FSADelClient(client);
