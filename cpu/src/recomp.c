@@ -295,6 +295,7 @@ wii_recomp_ends_block(uint32_t instruction)
    case 278:   /* dcbt */
    case 339:   /* mfspr */
    case 371:   /* mftb */
+   case 470:   /* dcbi: there is no data cache to lose lines from */
    case 595:   /* mfsr */
    case 598:   /* sync */
    case 854:   /* eieio */
@@ -307,7 +308,7 @@ wii_recomp_ends_block(uint32_t instruction)
                (spr >= 912u && spr <= 919u));
    }
    default:
-      /* tw, mtmsr, mtsr, dcbi, icbi. */
+      /* tw, mtmsr, mtsr, icbi. */
       return true;
    }
 }

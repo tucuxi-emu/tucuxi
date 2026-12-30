@@ -68,6 +68,8 @@ semantic versioning.
   WiiWare title spent 25% of its time there.
 - Recompiled `psq_l` and `psq_st` of the types and addresses that are not
   inline (integers, the locked cache) take less than half the time.
+- `dcbi`, `dcbt`, `dcbtst`, `sync`, `eieio` and `isync` cost nothing in
+  recompiled code, and `dcbi` no longer ends a block.
 
 ## [0.5.0] - 2026-12-28 (preview)
 

@@ -2121,6 +2121,13 @@ emit_opcode31(wii_recomp_emitter *emitter, uint32_t word)
    }
 
    switch (xo) {
+   case 246:   /* dcbtst */
+   case 278:   /* dcbt */
+   case 470:   /* dcbi */
+   case 598:   /* sync */
+   case 854:   /* eieio */
+      /* No data cache and no reordering to see: nothing to emit. */
+      return !record;
    case 339:   /* mfspr */
       return emit_spr(emitter, word, false);
    case 467:   /* mtspr */
@@ -2299,6 +2306,10 @@ emit_instruction(wii_recomp_emitter *emitter,
    case 59:
    case 63:
       return emit_fp_arithmetic(emitter, word);
+   case 19:
+      /* isync: a store into code is noticed at its icbi, which ends the
+       * block. */
+      return word == 0x4C00012Cu;
    default:
       /* Branches are emitted by the block end; opcode 19 also holds the CR
        * logical operations, which have no native form here. */
