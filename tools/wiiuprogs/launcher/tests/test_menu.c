@@ -257,6 +257,7 @@ WII_TEST(menu_shows_the_details_before_starting)
    WII_CHECK(s_menu.view == MENU_LIST);
    press(MENU_ACCEPT);
    press(MENU_RIGHT);
+   press(MENU_RIGHT);
    WII_CHECK(press(MENU_ACCEPT) == MENU_NONE);
    WII_CHECK(s_menu.view == MENU_LIST);
    /* The details open on Start again. */
@@ -334,10 +335,10 @@ WII_TEST(menu_tap_selects_then_opens_then_starts)
    WII_CHECK(touch(20.0f, 300.0f, 300.0f) == MENU_NONE);
    WII_CHECK(s_menu.view == MENU_LIST);
    press(MENU_ACCEPT);
-   WII_CHECK(touch(menu_start_button.x + 20.0f, menu_start_button.y + 20.0f,
-                   menu_start_button.y + 20.0f) == MENU_START);
-   WII_CHECK(touch(menu_back_button.x + 20.0f, menu_back_button.y + 20.0f,
-                   menu_back_button.y + 20.0f) == MENU_NONE);
+   const vm_area start = menu_button_area(s_menu.tab, MENU_BUTTON_START);
+   const vm_area back = menu_button_area(s_menu.tab, MENU_BUTTON_BACK);
+   WII_CHECK(touch(start.x + 20.0f, start.y + 20.0f, start.y + 20.0f) == MENU_START);
+   WII_CHECK(touch(back.x + 20.0f, back.y + 20.0f, back.y + 20.0f) == MENU_NONE);
    WII_CHECK(s_menu.view == MENU_LIST);
    WII_CHECK(touch(menu_rescan_hint.x + 20.0f, MENU_HINTS_Y, MENU_HINTS_Y) == MENU_RESCAN);
 }
@@ -591,4 +592,92 @@ WII_TEST(menu_does_not_open_on_the_wad_page)
    menu_set_items(&s_menu, s_items, 2, NULL);
    WII_CHECK_U32(s_menu.tab, MENU_TAB_NAND);
    WII_CHECK_U32(s_menu.count, 0);
+}
+
+static void
+open_settings(void)
+{
+   wii_config config;
+   wii_config_defaults(&config);
+   open_menu(3);
+   press(MENU_ACCEPT);
+   press(MENU_RIGHT);
+   WII_CHECK(s_menu.focused == MENU_BUTTON_SETTINGS);
+   WII_CHECK(press(MENU_ACCEPT) == MENU_CONFIGURE);
+   menu_settings(&s_menu, &config, &config);
+}
+
+WII_TEST(menu_settings_are_saved_when_left_after_a_change)
+{
+   open_settings();
+   WII_CHECK(press(MENU_CANCEL) == MENU_NONE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+
+   open_settings();
+   press(MENU_RIGHT);
+   WII_CHECK_U32(s_menu.settings.draw_limit, 3072);
+   WII_CHECK_U32(s_menu.general.draw_limit, 2048);
+   press(MENU_ACCEPT);
+   WII_CHECK_U32(s_menu.settings.draw_limit, 4096);
+   press(MENU_LEFT);
+   WII_CHECK_U32(s_menu.settings.draw_limit, 3072);
+   WII_CHECK(press(MENU_CANCEL) == MENU_SAVE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+
+   /* Y takes the general value back, which is a change too. */
+   const wii_config own = s_menu.settings;
+   const wii_config general = s_menu.general;
+   menu_settings(&s_menu, &own, &general);
+   press(MENU_ADD);
+   WII_CHECK_U32(s_menu.settings.draw_limit, 2048);
+   WII_CHECK(press(MENU_CANCEL) == MENU_SAVE);
+   menu_settings(&s_menu, &general, &general);
+   press(MENU_ADD);
+   WII_CHECK(press(MENU_CANCEL) == MENU_NONE);
+}
+
+WII_TEST(menu_settings_scroll_to_the_selected_one)
+{
+   open_settings();
+   for (uint32_t i = 0; i < wii_config_keys(); i++) {
+      WII_CHECK_U32(s_menu.setting, i);
+      const float top = menu_setting_top(i) - s_menu.settings_scroll_target;
+      WII_CHECK(top >= 0.0f && top + MENU_SETTING_STEP <= menu_settings_area.height);
+      press(MENU_DOWN);
+   }
+   WII_CHECK_U32(s_menu.setting, 0); /* round */
+   WII_CHECK(s_menu.settings_scroll_target == 0.0f);
+   press(MENU_UP);
+   WII_CHECK_U32(s_menu.setting, wii_config_keys() - 1u);
+}
+
+WII_TEST(menu_settings_can_be_touched)
+{
+   open_settings();
+   const float y = menu_settings_area.y + menu_setting_top(1) + 0.5f * MENU_SETTING_STEP;
+   const float more = MENU_VALUE_LEFT + MENU_VALUE_WIDTH - 10.0f;
+   touch(MENU_SETTING_LEFT + 50.0f, y, y);
+   WII_CHECK_U32(s_menu.setting, 1);
+   WII_CHECK(!s_menu.settings_changed);
+   touch(more, y, y);
+   WII_CHECK(s_menu.settings_changed && s_menu.settings.overlay.item[0]);
+   touch(MENU_VALUE_LEFT + 10.0f, y, y);
+   WII_CHECK(!s_menu.settings.overlay.item[0]);
+   touch(more, y, y - 200.0f); /* a drag scrolls and changes nothing */
+   WII_CHECK(!s_menu.settings.overlay.item[0] && s_menu.settings_scroll > 0.0f);
+   WII_CHECK(touch(20.0f, 300.0f, 300.0f) == MENU_SAVE);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+}
+
+WII_TEST(menu_a_wad_has_no_settings)
+{
+   open_menu(1);
+   s_items[0].tab = MENU_PAGE_WADS;
+   menu_set_items(&s_menu, s_items, 1, s_items[0].location);
+   press(MENU_ACCEPT);
+   WII_CHECK(s_menu.view == MENU_DETAILS);
+   press(MENU_RIGHT);
+   WII_CHECK(s_menu.focused == MENU_BUTTON_BACK);
+   press(MENU_LEFT);
+   WII_CHECK(s_menu.focused == MENU_BUTTON_START);
 }

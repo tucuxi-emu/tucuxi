@@ -105,4 +105,5 @@ every screen, so "-" means "not seen", not "not used".
   measured.
 
 No draw was dropped in any of these runs. The most draws in one frame were
-about 250 of the 512 a frame can hold, in Neverball.
+about 250 in Neverball. A frame takes 2048 unless `draw_limit` says otherwise
+(`docs/configuration.md`).

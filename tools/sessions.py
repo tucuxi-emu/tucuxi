@@ -39,6 +39,9 @@ METRICS = (
     ("speed", "speed, % of a Wii", "{:.1f}"),
     ("vertices_s", "vertices per second", "{:,.0f}"),
     ("vertices_frame", "vertices per frame", "{:,.0f}"),
+    ("draws_peak", "most draws in a frame", "{:,.0f}"),
+    ("draws_limit", "draw limit", "{:,.0f}"),
+    ("draws_dropped", "draws dropped", "{:,.0f}"),
     ("worker_us", "worker, us per vertex", "{:.2f}"),
     ("gx_ms_mb", "GX hand-over, ms per MB", "{:.2f}"),
     ("room_waits", "waits for ring room", "{:,.0f}"),
@@ -93,6 +96,12 @@ def metrics(test, profile):
     worker = (lines(test, "gx_thread") or [{}])[0]
     if gx.get("frames") and "vertices_frame" not in out:
         out["vertices_frame"] = gx["vertices"] / gx["frames"]
+    if "dropped_draws" in gx:
+        out["draws_dropped"] = gx["dropped_draws"]
+    draws = (lines(test, "gx_draws") or [{}])[0]
+    if "peak" in draws:
+        out["draws_peak"] = draws["peak"]
+        out["draws_limit"] = draws["limit"]
     if gx.get("vertices") and "busy_ms" in worker:
         out["worker_us"] = worker["busy_ms"] * 1000 / gx["vertices"]
     if worker.get("bytes") and windows:
@@ -111,6 +120,9 @@ class Store:
         self.db = sqlite3.connect(self.root / "sessions.db")
         self.db.row_factory = sqlite3.Row
         self.db.execute(SCHEMA)
+        columns = {c["name"] for c in self.db.execute("PRAGMA table_info(sessions)")}
+        if not {m[0] for m in METRICS} <= columns:
+            self.reindex()  # the index of an earlier version of this script
 
     def read(self, session, name):
         path = self.root / session / f"{name}.txt"
