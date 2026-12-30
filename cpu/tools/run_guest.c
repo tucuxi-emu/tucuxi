@@ -801,7 +801,7 @@ main(int argc, char **argv)
       }
       wii_ios_attach_di(&ios, &di);
       printf("disc: %s (%llu bytes)\n", disc_path,
-             (unsigned long long) di.size);
+             (unsigned long long) di.disc.size);
    } else {
       printf("disc: none\n");
    }

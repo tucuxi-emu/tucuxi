@@ -301,6 +301,25 @@ void
 wii_ios_set_title(wii_ios *ios, uint64_t title_id);
 
 /**
+ * @brief Run as the title of the disc's open partition.
+ *
+ * As IOS does when a partition is opened, this also gives the title its
+ * folders on the NAND, where it keeps its saves, and its TMD.
+ *
+ * @return false without a partition, or if the NAND cannot be written.
+ */
+bool
+wii_ios_set_disc_title(wii_ios *ios);
+
+/**
+ * @brief The IOS that the disc's open partition asks for.
+ *
+ * @p revision is as for wii_ios_title_ios(). @return false without a partition.
+ */
+bool
+wii_ios_disc_ios(wii_ios *ios, uint32_t *number, uint16_t *revision);
+
+/**
  * @brief The IOS the running title is launched under.
  *
  * @p number is the IOS named by the system version in the title's TMD

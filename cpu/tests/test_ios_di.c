@@ -17,6 +17,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "disc_test.h"
 #include "wii/di.h"
 #include "wii/ios.h"
 
@@ -24,6 +25,7 @@
 #define CMD_OPEN   1u
 #define CMD_CLOSE  2u
 #define CMD_IOCTL  6u
+#define CMD_IOCTLV 7u
 
 /* DI ioctls (Dolphin DIDevice::DIIoctl). */
 #define DI_INQUIRY            0x12u
@@ -32,15 +34,20 @@
 #define DI_GET_LENGTH         0x83u
 #define DI_GET_COVER_STATUS   0x88u
 #define DI_RESET              0x8Au
+#define DI_OPEN_PARTITION     0x8Bu
 #define DI_CLOSE_PARTITION    0x8Cu
+#define DI_REPORT_KEY         0xA4u
 #define DI_UNENCRYPTED_READ   0x8Du
 #define DI_SEEK               0xABu
 #define DI_REQUEST_ERROR      0xE0u
 
 /* DI results (Dolphin DIDevice::DIResult). */
 #define DI_SUCCESS          1u
+#define DI_DRIVE_ERROR      2u
 #define DI_READ_TIMED_OUT  16u
 #define DI_SECURITY_ERROR  32u
+#define DI_VERIFY_ERROR    64u
+#define DI_BAD_ARGUMENT   128u
 
 /* IPC result for an unsupported command or descriptor (ios.c). */
 #define IPC_RESULT_INVALID 0xFFFFFFFCu
@@ -446,4 +453,132 @@ WII_TEST(di_rejects_missing_image)
 
    WII_CHECK(!wii_di_init(&di, "/nonexistent/tucuxi-disc.iso"));
    WII_CHECK(!wii_di_init(NULL, "/tmp/x"));
+}
+
+/* ---- Partitions, on the made-up encrypted disc ------------------------- */
+
+#define VECTORS 0x90006000u
+#define TMD_OUT 0x90010000u
+#define ES_OUT  0x90007000u
+
+static int32_t
+open_partition(di_fixture *f, uint32_t fd, uint32_t offset, uint32_t count_in)
+{
+   const uint32_t vectors[10] = {
+      PHYS(INPUT), 0x20, 0, 0, 0, 0, PHYS(TMD_OUT), 0x49E4, PHYS(ES_OUT), 0x20,
+   };
+   set_command(f, offset >> 2, 0);
+   for (unsigned i = 0; i < 10; i++) {
+      WII_CHECK(wii_mem_write(&f->memory, VECTORS + i * 4u, 4, vectors[i]));
+   }
+   return send_request(f, CMD_IOCTLV, fd, DI_OPEN_PARTITION, count_in, 2, VECTORS, 0);
+}
+
+/* The disc in the drive, its device open. */
+static uint32_t
+insert_disc(di_fixture *f, bool keys)
+{
+   uint8_t *image = test_disc_make();
+   fixture_init(f, false);
+   test_disc_write(f->image_path, image, TEST_DISC_SIZE);
+   free(image);
+   WII_CHECK(wii_di_init(&f->di, f->image_path));
+   if (keys) {
+      wii_disc_keys given;
+      test_disc_keys(&given, 0);
+      wii_di_set_keys(&f->di, &given);
+   }
+   wii_ios_attach_di(&f->ios, &f->di);
+   const int32_t fd = open_di(f);
+   WII_CHECK(fd > 0);
+   return (uint32_t) fd;
+}
+
+static int32_t
+read_disc(di_fixture *f, uint32_t fd, uint32_t command, uint32_t offset, uint32_t size)
+{
+   set_command(f, size, offset >> 2);
+   return send_ioctl(f, fd, command, 0x20, PHYS(OUTPUT), size);
+}
+
+WII_TEST(di_reads_the_partition_that_is_open)
+{
+   di_fixture f;
+   const uint32_t fd = insert_disc(&f, true);
+
+   /* Nothing is readable but the system area until one is. */
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, 0x100, 0x40), DI_SECURITY_ERROR);
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_UNENCRYPTED_READ, 0x40000, 0x20), DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 2u);
+
+   WII_CHECK_U32((uint32_t) open_partition(&f, fd, TEST_DISC_PARTITION, 3), DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(&f, TMD_OUT + 0x188u), TEST_DISC_IOS);
+   WII_CHECK_U32(read_guest_u32(&f, ES_OUT), 0u);
+   WII_CHECK(f.ios.title_id == TEST_DISC_TITLE);
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, 0x7BF0, 0x40), DI_SUCCESS);
+   for (uint32_t i = 0; i < 0x40; i++) {
+      WII_CHECK_U32(read_guest_byte(&f, OUTPUT + i), test_disc_plain(0x7BF0u + i));
+   }
+   /* Past its end, which RequestError tells once. */
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, TEST_DISC_DATA, 0x20), DI_DRIVE_ERROR);
+   set_command(&f, 0, 0);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_REQUEST_ERROR, 0x20, PHYS(OUTPUT), 4),
+                 DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 0x00052100u);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_REQUEST_ERROR, 0x20, PHYS(OUTPUT), 4),
+                 DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 0u);
+
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_CLOSE_PARTITION, 0x20, 0, 0), DI_SUCCESS);
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, 0x100, 0x40), DI_SECURITY_ERROR);
+   /* A reset closes it too. */
+   WII_CHECK_U32((uint32_t) open_partition(&f, fd, TEST_DISC_PARTITION, 3), DI_SUCCESS);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_RESET, 0x20, 0, 0), DI_SUCCESS);
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, 0x100, 0x40), DI_SECURITY_ERROR);
+   fixture_free(&f);
+}
+
+WII_TEST(di_open_partition_fails_without_the_key_or_a_partition)
+{
+   di_fixture f;
+   uint32_t fd = insert_disc(&f, false);
+   WII_CHECK_U32((uint32_t) open_partition(&f, fd, TEST_DISC_PARTITION, 3), DI_VERIFY_ERROR);
+   WII_CHECK_U32((uint32_t) read_disc(&f, fd, DI_READ, 0x100, 0x40), DI_SECURITY_ERROR);
+   fixture_free(&f);
+
+   fd = insert_disc(&f, true);
+   WII_CHECK_U32((uint32_t) open_partition(&f, fd, TEST_DISC_SIZE, 3), DI_DRIVE_ERROR);
+   WII_CHECK_U32((uint32_t) open_partition(&f, fd, TEST_DISC_PARTITION, 2), DI_BAD_ARGUMENT);
+   /* It is no ioctl. */
+   set_command(&f, TEST_DISC_PARTITION >> 2, 0);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_OPEN_PARTITION, 0x20, 0, 0), DI_SECURITY_ERROR);
+   fixture_free(&f);
+}
+
+/* Games check that the disc ends where a real one does, and that the drive
+ * does not know the commands of a DVD player. */
+WII_TEST(di_answers_like_a_drive_with_a_real_disc)
+{
+   static const uint32_t past[] = { 0x460A0000u, 0x7ED40000u };
+   di_fixture f;
+   const uint32_t fd = insert_disc(&f, true);
+
+   for (unsigned i = 0; i < 2; i++) {
+      set_command(&f, 0x20, past[i]);
+      WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_UNENCRYPTED_READ, 0x20, PHYS(OUTPUT), 0x20),
+                    DI_DRIVE_ERROR);
+      WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_REQUEST_ERROR, 0x20, PHYS(OUTPUT), 4),
+                    DI_SUCCESS);
+      WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 0x00052100u);
+      set_command(&f, 0x24, past[i]);
+      WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_UNENCRYPTED_READ, 0x20, PHYS(OUTPUT), 0x24),
+                    DI_SECURITY_ERROR);
+   }
+   set_command(&f, 0, 0);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_REPORT_KEY, 0x20, PHYS(OUTPUT), 0x20),
+                 DI_DRIVE_ERROR);
+   WII_CHECK_U32((uint32_t) send_ioctl(&f, fd, DI_REQUEST_ERROR, 0x20, PHYS(OUTPUT), 4),
+                 DI_SUCCESS);
+   WII_CHECK_U32(read_guest_u32(&f, OUTPUT), 0x00052000u);
+   fixture_free(&f);
 }

@@ -6,12 +6,12 @@
  * @defgroup wii_di Disc interface
  * @{
  *
- * IOS's DI module serves the DVD drive through `/dev/di`. This module opens a
- * raw disc image (an ISO or GCM dump, sectors in order, no container) and
- * answers the commands needed to identify the disc and read its unencrypted
- * area. The image is read as stored: encrypted partition data comes back as
- * ciphertext, because partition opening, ticket handling and AES are not
- * modelled yet.
+ * IOS's DI module serves the DVD drive through `/dev/di`. This module holds
+ * the disc in the drive, an ISO or a WBFS (disc.h), and its open partition.
+ *
+ * On a disc with partitions, Read gives decrypted data of the open one and
+ * fails without one. Any other image, such as the one a homebrew program
+ * brings, has no partitions: Read gives it as it is.
  *
  * Command blocks and result codes follow Dolphin's `Core/IOS/DI/DI.cpp` and
  * the WiiBrew `/dev/di` documentation, which describe the retail IOS ABI. An
@@ -21,8 +21,8 @@
  * of a read is `position * 4`.
  *
  * Commands that only move the drive or report its state (Seek, Reset, cover
- * status, RequestError) succeed without touching the image, so software that
- * probes the drive works with any image attached.
+ * status) succeed without touching the image. What a retail disc's drive
+ * refuses fails with the drive's own error, which RequestError then tells.
  */
 
 #pragma once
@@ -30,7 +30,8 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdio.h>
+
+#include "wii/disc.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -47,20 +48,50 @@ extern "C" {
 /** @brief End of the unencrypted system area, in bytes (words 0-0x14000). */
 #define WII_DI_SYSTEM_AREA_SIZE 0x50000u
 
+/** @brief Drive error: no such command, or not on this disc. */
+#define WII_DI_ERROR_COMMAND 0x00052000u
+/** @brief Drive error: a read past the end of the disc. */
+#define WII_DI_ERROR_RANGE 0x00052100u
+/** @brief Drive error: a sector that cannot be read. */
+#define WII_DI_ERROR_READ 0x00031100u
+
 /** @brief `/dev/di` ioctl commands (Dolphin `DIDevice::DIIoctl`). */
 enum wii_di_command
 {
    WII_DI_INQUIRY = 0x12,
    WII_DI_READ_DISK_ID = 0x70,
    WII_DI_READ = 0x71,
+   WII_DI_WAIT_COVER_CLOSE = 0x79,
+   WII_DI_GET_COVER_REGISTER = 0x7A,
+   WII_DI_NOTIFY_RESET = 0x7E,
+   WII_DI_READ_PHYSICAL = 0x80,
+   WII_DI_READ_COPYRIGHT = 0x81,
+   WII_DI_READ_DISC_KEY = 0x82,
    WII_DI_GET_LENGTH = 0x83,
+   WII_DI_GET_IMMEDIATE = 0x84,
+   WII_DI_MASK_COVER = 0x85,
+   WII_DI_CLEAR_COVER = 0x86,
+   WII_DI_UNMASK_STATUS = 0x87,
    WII_DI_GET_COVER_STATUS = 0x88,
+   WII_DI_UNMASK_COVER = 0x89,
    WII_DI_RESET = 0x8A,
-   WII_DI_OPEN_PARTITION = 0x8B,
+   WII_DI_OPEN_PARTITION = 0x8B, /**< As an ioctlv only. */
    WII_DI_CLOSE_PARTITION = 0x8C,
    WII_DI_UNENCRYPTED_READ = 0x8D,
+   WII_DI_GET_STATUS_REGISTER = 0x95,
+   WII_DI_GET_CONTROL_REGISTER = 0x96,
+   WII_DI_REPORT_KEY = 0xA4,
    WII_DI_SEEK = 0xAB,
-   WII_DI_REQUEST_ERROR = 0xE0
+   WII_DI_READ_DVD = 0xD0,
+   WII_DI_READ_DVD_CONFIG = 0xD1,
+   WII_DI_STOP_LASER = 0xD2,
+   WII_DI_OFFSET = 0xD9,
+   WII_DI_REQUEST_DISC_STATUS = 0xDB,
+   WII_DI_REQUEST_RETRY_NUMBER = 0xDC,
+   WII_DI_SET_MAXIMUM_ROTATION = 0xDD,
+   WII_DI_REQUEST_ERROR = 0xE0,
+   WII_DI_STOP_MOTOR = 0xE3,
+   WII_DI_AUDIO_BUFFER_CONFIG = 0xE4
 };
 
 /** @brief `/dev/di` results (Dolphin `DIDevice::DIResult`). */
@@ -78,13 +109,18 @@ enum wii_di_result
 /** @brief An open disc image. */
 typedef struct wii_di
 {
-   FILE *image;           /**< Image file, or NULL when none is attached. */
-   uint64_t size;         /**< Image size in bytes. */
-   uint32_t last_length;  /**< Byte length of the last completed transfer. */
+   wii_disc disc;
+   wii_disc_info info;    /**< All clear when it is not a Wii disc. */
+   wii_disc_keys keys;    /**< To open partitions with. */
+   bool have_keys;
+   wii_disc_partition partition;
+   bool open;             /**< `partition` is one. */
+   uint32_t last_length;  /**< What GetLength tells. */
+   uint32_t last_error;   /**< What RequestError tells, once. */
 } wii_di;
 
 /**
- * @brief Open a raw disc image.
+ * @brief Put a disc image in the drive.
  *
  * @param di   State to initialise.
  * @param path Host path of the image.
@@ -113,6 +149,22 @@ wii_di_close(wii_di *di);
  */
 bool
 wii_di_read(wii_di *di, uint64_t offset, void *buffer, size_t length);
+
+/** @brief Give the keys for encrypted discs; NULL takes them back. */
+void
+wii_di_set_keys(wii_di *di, const wii_disc_keys *keys);
+
+/** @brief Whether the disc has partitions, so that Read needs one. */
+bool
+wii_di_partitioned(const wii_di *di);
+
+/** @brief Open the partition at byte @p offset, in place of any other. */
+wii_disc_result
+wii_di_open_partition(wii_di *di, uint64_t offset);
+
+/** @brief Close the open partition, if there is one. */
+void
+wii_di_close_partition(wii_di *di);
 
 #ifdef __cplusplus
 }
