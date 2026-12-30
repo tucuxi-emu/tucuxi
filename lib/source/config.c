@@ -31,7 +31,13 @@ write_new(const char *path, const char *text, size_t length)
    return true;
 }
 
-/* Read a settings file, or write @p defaults if it is not there. *text is
+static void
+title_path(char *path, size_t size, const char *id, const char *suffix)
+{
+   snprintf(path, size, "%s%s/%s%s", WHBGetSdCardMountPath(), VM_CONFIG_TITLES_DIR, id, suffix);
+}
+
+/* Read a settings file, or write @p defaults, if any, when it is not there. *text is
  * NULL unless there is something to parse, and the caller's to free. */
 static vm_config_status
 load_file(const char *path, const char *defaults, size_t length, char **text, size_t *size)
@@ -42,6 +48,9 @@ load_file(const char *path, const char *defaults, size_t length, char **text, si
    if (stat(path, &info) != 0) {
       if (errno != ENOENT) {
          return VM_CONFIG_UNREADABLE;
+      }
+      if (!defaults) {
+         return VM_CONFIG_NONE;
       }
       return write_new(path, defaults, length) ? VM_CONFIG_CREATED : VM_CONFIG_NOT_CREATED;
    }
@@ -73,6 +82,54 @@ vm_config_load(wii_config *config, wii_config_warnings *warnings)
       free(text);
    }
    return status;
+}
+
+vm_config_status
+vm_config_load_title(wii_config *config, const char *id, wii_config_warnings *warnings)
+{
+   memset(warnings, 0, sizeof(*warnings));
+   char path[512];
+   title_path(path, sizeof(path), id, ".ini");
+   char *text;
+   size_t size;
+   const vm_config_status status = load_file(path, NULL, 0, &text, &size);
+   if (text) {
+      wii_config_apply(config, text, size, warnings);
+      free(text);
+   }
+   return status;
+}
+
+bool
+vm_config_save_title(const wii_config *config, const wii_config *general, const char *id,
+                     const char *name)
+{
+   char path[512];
+   char fresh[512];
+   title_path(path, sizeof(path), id, ".ini");
+   title_path(fresh, sizeof(fresh), id, ".new");
+   bool differs = false;
+   for (unsigned key = 0; key < wii_config_keys(); key++) {
+      differs = differs || !wii_config_equal(config, general, key);
+   }
+   if (!differs) {
+      return remove(path) == 0 || errno == ENOENT;
+   }
+   char text[WII_CONFIG_FILE_MAX];
+   const size_t length = wii_config_format_changes(config, general, name, text, sizeof(text));
+   char dir[256];
+   snprintf(dir, sizeof(dir), "%s%s", WHBGetSdCardMountPath(), VM_CONFIG_TITLES_DIR);
+   mkdir(dir, 0777); /* fails if it is there, which is fine */
+   remove(fresh); /* left by an earlier failure */
+   if (!write_new(fresh, text, length)) {
+      return false;
+   }
+   /* The card's file system does not rename over a file. */
+   if (remove(path) != 0 && errno != ENOENT) {
+      remove(fresh);
+      return false;
+   }
+   return rename(fresh, path) == 0;
 }
 
 vm_config_status
@@ -111,6 +168,8 @@ vm_config_status_name(vm_config_status status)
       return "created";
    case VM_CONFIG_NOT_CREATED:
       return "missing-and-not-written";
+   case VM_CONFIG_NONE:
+      return "none";
    case VM_CONFIG_UNREADABLE:
    default:
       return "unreadable";

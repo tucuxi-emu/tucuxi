@@ -112,6 +112,17 @@ typedef struct vm_xfb_target
    bool failed;        /**< Not usable: the screen shows the clear colour. */
 } vm_xfb_target;
 
+/** @brief Something the program draws over the picture. */
+typedef struct vm_display_layer
+{
+   /** Called before each picture is drawn, while the GPU is idle. */
+   void (*describe)(void *ctx);
+   /** Called to draw it on the TV or the GamePad; NULL for no layer. */
+   void (*draw)(void *ctx, bool tv);
+   void *ctx;    /**< Argument for both. */
+   bool changed; /**< Draw again even if the guest's picture did not change. */
+} vm_display_layer;
+
 /** A completed frame on its way to the presenting thread. */
 typedef struct vm_display_slot
 {
@@ -194,6 +205,7 @@ typedef struct vm_display
                                       *   its XFB: what a Wii would show. */
    uint32_t gx_frames_taken;         /**< With a GX worker: frames seen (guest thread). */
    vm_gx_worker gx;                  /**< The optional decoding thread. */
+   vm_display_layer layer;           /**< Set by the presenting thread. */
 } vm_display;
 
 /**

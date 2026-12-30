@@ -395,7 +395,8 @@ void
 vm_display_present(vm_display *display, const float rgb[3])
 {
    OSMessage message;
-   bool changed = memcmp(display->shown_rgb, rgb, sizeof(display->shown_rgb)) != 0;
+   bool changed = display->layer.changed ||
+                  memcmp(display->shown_rgb, rgb, sizeof(display->shown_rgb)) != 0;
    /* The next frame waits while this one's copies are still to be made. */
    if (make_copies(display) &&
        OSReceiveMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_NONE)) {
@@ -443,6 +444,10 @@ vm_display_present(vm_display *display, const float rgb[3])
       return;
    }
    display->unchanged = 0;
+   display->layer.changed = false;
+   if (display->layer.draw) {
+      display->layer.describe(display->layer.ctx);
+   }
    memcpy(display->shown_rgb, rgb, sizeof(display->shown_rgb));
    const bool show_xfb = display->xfb_mode && display->xfb_current;
    bool shown = false;
@@ -461,6 +466,10 @@ vm_display_present(vm_display *display, const float rgb[3])
    } else if (display->have_renderer) {
       draw_efb(display, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), 854.0f / 480.0f);
    }
+   if (display->layer.draw) {
+      WHBGfxBeginRenderDRC(); /* the GPU state again: copying an XFB changes it */
+      display->layer.draw(display->layer.ctx, false);
+   }
    WHBGfxFinishRenderDRC();
    marks[1] = OSGetSystemTime();
    WHBGfxBeginRenderTV();
@@ -472,6 +481,10 @@ vm_display_present(vm_display *display, const float rgb[3])
       const bool wide = GX2GetSystemTVAspectRatio() == GX2_ASPECT_RATIO_16_9;
       draw_efb(display, WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(),
                wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+   }
+   if (display->layer.draw) {
+      WHBGfxBeginRenderTV();
+      display->layer.draw(display->layer.ctx, true);
    }
    WHBGfxFinishRenderTV();
    marks[2] = OSGetSystemTime();
@@ -507,11 +520,14 @@ vm_display_summary(const vm_display *display, char *out, size_t size)
    const int used = snprintf(out, size,
                    "gx primitives=%u vertices=%u lists=%u draw_done=%u frames=%u "
                    "unknown=%u lost=%u dropped_draws=%u\n"
+                   "gx_draws limit=%u peak=%u\n"
                    "vi interrupts=%u xfb_published=%u xfb_skipped=%u "
                    "xfb_unsupported=%u xfb_held=%u xfb_presented=%u xfb_fallback=%u%u\n",
                    c->primitives, c->vertices, c->lists, c->draw_done,
                    display->gpu.frames_completed, c->unknown,
-                   display->gpu.capture.lost_bytes, display->gpu.dropped_draws, vi->interrupts,
+                   display->gpu.capture.lost_bytes, display->gpu.dropped_draws,
+                   (unsigned) display->gpu.builder.draw_limit,
+                   (unsigned) display->gpu.builder.peak_draws, vi->interrupts,
                    display->xfb_published, display->xfb_skipped,
                    display->xfb_unsupported, display->xfb_held,
                    __atomic_load_n(&display->xfb_presented, __ATOMIC_ACQUIRE),

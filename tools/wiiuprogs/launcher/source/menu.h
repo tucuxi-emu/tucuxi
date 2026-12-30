@@ -18,6 +18,7 @@
 
 #include "compat.h"
 #include "vm/canvas.h"
+#include "wii/config.h"
 
 /** @brief Size of the picture the menu is laid out in. */
 #define MENU_WIDTH 1280.0f
@@ -47,7 +48,7 @@ enum
    MENU_PAGE_DOWN = 1u << 8, /**< ZR. */
    MENU_TAB_LEFT = 1u << 9,  /**< L: as left in the list. */
    MENU_TAB_RIGHT = 1u << 10, /**< R. */
-   MENU_ADD = 1u << 11, /**< Y (- on a Wii Remote): add channels. */
+   MENU_ADD = 1u << 11, /**< Y (- on a Wii Remote): add channels; reset a setting. */
 };
 /** @brief The buttons that repeat while held. */
 #define MENU_DIRECTIONS                                                                    \
@@ -98,6 +99,7 @@ typedef enum menu_view
 {
    MENU_LIST = 0,
    MENU_DETAILS,
+   MENU_SETTINGS,  /**< The selected program's settings, over its details. */
    MENU_STARTING,  /**< A program was chosen; nothing reacts any more. */
    MENU_INSTALLING /**< A channel is being installed; only B reacts. */
 } menu_view;
@@ -110,7 +112,9 @@ typedef enum menu_event
    MENU_RESCAN, /**< Read the SD card again, then menu_set_items(). */
    MENU_LIST_WADS, /**< The WAD page opened: look for them, menu_set_items(). */
    MENU_INSTALL, /**< Install the selected WAD, then menu_installing(). */
-   MENU_STOP     /**< Stop installing, then menu_failed(). */
+   MENU_STOP,    /**< Stop installing, then menu_failed(). */
+   MENU_CONFIGURE, /**< Read the program's settings, then menu_settings(). */
+   MENU_SAVE     /**< Its settings were changed and left: write `settings`. */
 } menu_event;
 
 /** @brief Something on the screen that can be touched. */
@@ -120,7 +124,11 @@ typedef enum menu_target_kind
    MENU_TARGET_ROW,    /**< Row `index` of the list. */
    MENU_TARGET_TAB,    /**< Tab `index`. */
    MENU_TARGET_START,  /**< The details' Start button. */
+   MENU_TARGET_SETTINGS, /**< The details' Settings button. */
    MENU_TARGET_BACK,   /**< The details' Back button. */
+   MENU_TARGET_SETTING, /**< Setting `index`. */
+   MENU_TARGET_LESS,   /**< The arrow left of its value. */
+   MENU_TARGET_MORE,   /**< The arrow right of it. */
    MENU_TARGET_OUTSIDE,/**< Beside the details. */
    MENU_TARGET_RESCAN, /**< The hint for B under the list. */
    MENU_TARGET_ADD     /**< The hint for Y under the channels. */
@@ -132,6 +140,14 @@ typedef struct menu_target
    menu_target_kind kind;
    uint32_t index;
 } menu_target;
+
+/** @brief The details' buttons, from left to right. */
+typedef enum menu_button
+{
+   MENU_BUTTON_START = 0,
+   MENU_BUTTON_SETTINGS, /**< Not for a WAD. */
+   MENU_BUTTON_BACK
+} menu_button;
 
 /** @brief One tab's part of the items, and where it was left. */
 typedef struct menu_tab_state
@@ -155,7 +171,14 @@ typedef struct menu
    uint32_t count;
    uint32_t selected; /**< In `items`; see menu_selected(). */
    menu_view view;
-   bool back_focused;       /**< In the details: Back, not Start. */
+   menu_button focused;     /**< In the details. */
+
+   wii_config settings;     /**< The program's, being changed. */
+   wii_config general;      /**< What it has without any of its own. */
+   bool settings_changed;   /**< Since they were read or written. */
+   uint32_t setting;        /**< The selected one: a key of wii/config.h. */
+   float settings_scroll;   /**< Moving towards settings_scroll_target. */
+   float settings_scroll_target;
 
    float scroll;            /**< Of the list, moving towards scroll_target. */
    float scroll_target;
@@ -226,6 +249,16 @@ menu_failed(menu *menu, const char *message);
 /** @brief Show that the selected WAD is being installed; set `percent`. */
 void
 menu_installing(menu *menu);
+
+/**
+ * @brief Open the settings page for the selected program.
+ *
+ * @param menu      The menu.
+ * @param settings  The program's settings.
+ * @param general   Those it has without a file of its own.
+ */
+void
+menu_settings(menu *menu, const wii_config *settings, const wii_config *general);
 
 /** @brief Leave the WAD page with good news, and take input again. */
 void

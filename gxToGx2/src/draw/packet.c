@@ -86,6 +86,22 @@ gx_frame_clear(gx_frame *frame)
    }
 }
 
+void
+gx_frame_builder_set_draw_limit(gx_frame_builder *builder, uint32_t limit)
+{
+   builder->draw_limit = limit == 0u                 ? GX_FRAME_DEFAULT_DRAWS
+                         : limit > GX_FRAME_MAX_DRAWS ? GX_FRAME_MAX_DRAWS
+                                                      : limit;
+}
+
+static void
+note_draws(gx_frame_builder *builder, uint32_t draws)
+{
+   if (draws > builder->peak_draws) {
+      builder->peak_draws = draws;
+   }
+}
+
 bool
 gx_frame_copies_to_texture(const gx_frame *frame)
 {
@@ -240,6 +256,8 @@ gx_frame_builder_init(gx_frame_builder *builder,
    builder->lighting_current = false;
    builder->general_only = false;
    builder->states_built = 0;
+   builder->draw_limit = GX_FRAME_DEFAULT_DRAWS;
+   builder->peak_draws = 0;
    gx_xf_reset(&builder->xf);
    gx_bp_reset(&builder->bp);
    gx_frame_clear(frame);
@@ -991,18 +1009,19 @@ gx_frame_builder_on_primitive(void *user,
    gx_frame_draw *last = mergeable_draw(frame, command->primitive, first, texcoord_first);
    bool same = false;
    uint32_t state = 0;
-   if (last || frame->draw_count < GX_FRAME_MAX_DRAWS) {
+   if (last || frame->draw_count < builder->draw_limit) {
       state = draw_state_index(builder, frame, &same);
    }
    if (last && same && last->state == state) {
       last->count += command->count;
-   } else if (frame->draw_count < GX_FRAME_MAX_DRAWS) {
+   } else if (frame->draw_count < builder->draw_limit) {
       gx_frame_draw *draw = &frame->draws[frame->draw_count++];
       draw->primitive = command->primitive;
       draw->first = first;
       draw->count = command->count;
       draw->state = state;
       draw->texcoord_first = texcoord_first;
+      note_draws(builder, frame->draw_count);
    } else {
       /* No room for a draw of its own: undo the state entry and vertices. */
       if (last && !same) {
@@ -1012,6 +1031,7 @@ gx_frame_builder_on_primitive(void *user,
       frame->vertex_count = first;
       frame->texcoord_count = texcoord_first;
       frame->dropped_draws++;
+      note_draws(builder, frame->draw_count + frame->dropped_draws);
       builder->last_error = GX_VERTEX_SHORT;
       return;
    }
