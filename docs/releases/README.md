@@ -2,7 +2,7 @@
 
 Release notes, one file per version: [0.1.0](0.1.0.md), [0.2.0](0.2.0.md),
 [0.2.1](0.2.1.md), [0.3.0](0.3.0.md), [0.4.0](0.4.0.md),
-[0.4.1](0.4.1.md), [0.5.0](0.5.0.md). 0.1.1 only repaired
+[0.4.1](0.4.1.md), [0.5.0](0.5.0.md), [0.6.0](0.6.0.md). 0.1.1 only repaired
 0.1.0's source code and has no file of its own.
 
 ## The release package
@@ -37,7 +37,7 @@ wiiu/vm/docs/VERSION.txt                 version, commit, build options
 ```
 
 Nothing is placed outside `wiiu/apps` and `wiiu/vm`, and nothing the user
-creates is overwritten: the guest NAND (`wiiu/vm/nand`), `test.dol`, the
+creates is overwritten: the guest NAND (`wiiu/vm/nand.bin`), `test.dol`, the
 shader store and the user's own apps in `wiiu/vm/sd/apps` are not in the
 package. Updating is extracting the new package over the old one.
 
@@ -48,7 +48,7 @@ The two `.wuhb` files must keep their names: the launcher starts
 ## Building it
 
 ```sh
-tools/release/package.sh 0.5.0
+tools/release/package.sh 0.6.0
 ```
 
 The script builds `vm_test` (with the recompiler, as in every
