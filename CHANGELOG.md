@@ -27,6 +27,9 @@ semantic versioning.
   title in the NAND by its path there, `nand:/title/...`.
 - Channels on the NAND tab have the picture they show in the Wii Menu: a still of
   the moment that shows the title, read from the channel itself.
+- Channels can be installed from the menu, without a PC: on the NAND tab, Y (or -
+  on a Wii Remote) lists the WADs in `sd:/wiiu/vm/wads` with their names and
+  pictures. The key is read from the console while it is needed and never saved.
 - `nand_tool install` puts a channel from a WAD into a NAND file: all of it, or
   nothing. An update keeps the saves.
 

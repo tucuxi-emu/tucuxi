@@ -243,8 +243,8 @@ static void
 draw_message(vm_canvas *canvas, const menu *menu)
 {
    const char *text = menu->message[0] != '\0' ? menu->message : menu->status;
-   const bool wrong = text[0] != '\0';
-   if (!wrong) {
+   const bool wrong = text[0] != '\0' && !(menu->message[0] != '\0' && menu->message_good);
+   if (text[0] == '\0') {
       text = menu->notice;
    }
    if (text[0] == '\0') {
@@ -321,7 +321,7 @@ draw_picture(vm_canvas *canvas, const menu_item *item, float cx, float cy, float
    vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x4C8FA3u, 1.0f),
                         vm_color_hex(0x2A6276u, 1.0f));
    vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER,
-                  vm_color_hex(0xFFFFFFu, 0.96f), "WiiWare", SIZE_MAX);
+                  vm_color_hex(0xFFFFFFu, 0.96f), item->tab == MENU_PAGE_WADS ? "WAD" : "WiiWare", SIZE_MAX);
 }
 
 /* How well an app runs: a coloured label with its middle at (x, y). The word
@@ -345,11 +345,11 @@ draw_row(vm_canvas *canvas, const menu_item *item, float height, float y, bool s
 {
    const float middle = y + height * 0.5f;
    float right = MENU_ROW_LEFT + MENU_ROW_WIDTH - 28.0f;
-   const float text_x = MENU_ROW_LEFT + (item->channel ? 208.0f : 200.0f);
+   const float text_x = MENU_ROW_LEFT + (item->tab != MENU_TAB_SD ? 208.0f : 200.0f);
    const vm_color strong = selected ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f);
    const vm_color soft = selected ? vm_color_hex(INK_SOFT, 1.0f) : vm_color_hex(SOFT_TEXT, 1.0f);
    const float icon_x = MENU_ROW_LEFT + 18.0f + 80.0f;
-   if (item->channel) {
+   if (item->tab != MENU_TAB_SD) {
       draw_picture(canvas, item, icon_x, middle, 1.0f);
    } else {
       draw_icon(canvas, item, icon_x - 80.0f, middle - 30.0f, 1.25f);
@@ -442,20 +442,25 @@ draw_list(vm_canvas *canvas, const menu *menu)
    }
 }
 
-/* What to do about a tab with nothing in it. */
+/* What to do about a list with nothing in it. */
 static void
-draw_empty(vm_canvas *canvas, menu_tab tab)
+draw_empty(vm_canvas *canvas, const menu *menu)
 {
    static const struct
    {
       const char *title;
       const char *before;
       const char *path;
-   } texts[MENU_TABS] = {
-      { "No channels yet", "Channels installed in the Wii's NAND are listed here:",
-        "sd:/wiiu/vm/nand.bin" },
-      { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol" },
+      const char *after;
+   } texts[MENU_LISTS] = {
+      { "No channels yet", "To install one from a WAD, press Y,", "or - on a Wii Remote.", "" },
+      { "No homebrew yet", "Copy apps to", "sd:/wiiu/vm/sd/apps/<name>/boot.dol",
+        "Then press B to look again." },
+      { "No WADs here", "Copy WADs of your own channels to", "sd:/wiiu/vm/wads",
+        "Then open this page again." },
    };
+   const menu_tab tab = menu->tab;
+   const bool looking = tab == MENU_PAGE_WADS && menu->looking;
    const vm_area panel = { 190.0f, 176.0f, 900.0f, 344.0f };
    vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(0x0A4155u, 0.78f),
                         vm_color_hex(0x062F40u, 0.78f));
@@ -465,13 +470,15 @@ draw_empty(vm_canvas *canvas, menu_tab tab)
    draw_bubble(canvas, cx - 50.0f, 222.0f, 12.0f, 1.3f);
    const vm_color white = vm_color_hex(0xFFFFFFu, 1.0f);
    const vm_color soft = vm_color_hex(SOFT_TEXT, 1.0f);
-   vm_canvas_text(canvas, cx, 346.0f, s_heading, VM_TEXT_CENTER, white, texts[tab].title,
-                  SIZE_MAX);
+   vm_canvas_text(canvas, cx, 346.0f, s_heading, VM_TEXT_CENTER, white,
+                  looking ? "Looking for WADs" : texts[tab].title, SIZE_MAX);
+   if (looking) {
+      return;
+   }
    vm_canvas_text(canvas, cx, 400.0f, s_body, VM_TEXT_CENTER, soft, texts[tab].before,
                   SIZE_MAX);
    vm_canvas_text(canvas, cx, 434.0f, s_body, VM_TEXT_CENTER, white, texts[tab].path, SIZE_MAX);
-   vm_canvas_text(canvas, cx, 474.0f, s_body, VM_TEXT_CENTER, soft,
-                  "Then press B to look again.", SIZE_MAX);
+   vm_canvas_text(canvas, cx, 474.0f, s_body, VM_TEXT_CENTER, soft, texts[tab].after, SIZE_MAX);
 }
 
 /* A button's picture and what it does; returns where the next one goes. */
@@ -504,27 +511,34 @@ draw_hints(vm_canvas *canvas, const menu *menu)
    float x = MENU_ROW_LEFT;
    if (menu->view == MENU_DETAILS) {
       x = draw_hint(canvas, x, "A", "Select");
-      x = draw_hint(canvas, x, "+", "Start");
+      x = draw_hint(canvas, x, "+", menu->tab == MENU_PAGE_WADS ? "Install" : "Start");
       x = draw_hint(canvas, x, "B", "Back");
       if ((float) menu->line_count * MENU_LINE_STEP > menu_description.height) {
          draw_hint(canvas, x, "Up / Down", "Scroll");
       }
    } else if (menu->view == MENU_LIST) {
+      const bool wads = menu->tab == MENU_PAGE_WADS;
       if (menu->count > 0) {
          x = draw_hint(canvas, x, "A", "Details");
-         draw_hint(canvas, x, "+", "Start");
+         if (!wads) {
+            draw_hint(canvas, x, "+", "Start");
+         }
       }
-      draw_hint(canvas, menu_rescan_hint.x + 14.0f, "B", "Rescan");
+      draw_hint(canvas, menu_rescan_hint.x + 14.0f, "B", wads ? "Back" : "Rescan");
       draw_hint(canvas, menu_rescan_hint.x + 190.0f, "Left / Right", "Tabs");
-      if (menu->count > 0) {
+      if (menu->tab == MENU_TAB_NAND) { /* the tab says how many there are */
+         draw_hint(canvas, menu_add_hint.x + 14.0f, "Y / -", "Add channels");
+      } else if (menu->count > 0) {
          char place[32];
          snprintf(place, sizeof(place), "%u / %u", (unsigned) menu->selected + 1u,
                   (unsigned) menu->count);
          vm_canvas_text(canvas, 900.0f, centred(MENU_HINTS_Y, s_small), s_small, VM_TEXT_CENTER,
                         vm_color_hex(SOFT_TEXT, 1.0f), place, SIZE_MAX);
       }
+   } else if (menu->view == MENU_INSTALLING && !menu->stopping) {
+      draw_hint(canvas, x, "B", "Stop");
    }
-   if (menu->view != MENU_STARTING) {
+   if (menu->view == MENU_LIST || menu->view == MENU_DETAILS) {
       draw_hint(canvas, 1050.0f, "HOME", "Exit");
    }
 }
@@ -592,7 +606,7 @@ draw_details(vm_canvas *canvas, menu *menu)
 
    const float left = menu_description.x;
    const float right = left + menu_description.width;
-   if (item->channel) {
+   if (item->tab != MENU_TAB_SD) {
       draw_picture(canvas, item, left + 100.0f, 164.0f, 1.06f);
    } else {
       draw_icon(canvas, item, left + 4.0f, 124.0f, 1.5f);
@@ -658,14 +672,16 @@ draw_details(vm_canvas *canvas, menu *menu)
       vm_canvas_round_rect(canvas, &thumb, 3.0f, 0.0f, vm_color_hex(FOAM, 0.85f),
                            vm_color_hex(FOAM, 0.85f));
    }
-   draw_panel_button(canvas, &menu_start_button, "Start", !menu->back_focused);
+   draw_panel_button(canvas, &menu_start_button, item->action ? item->action : "Start",
+                     !menu->back_focused);
    draw_panel_button(canvas, &menu_back_button, "Back", menu->back_focused);
    canvas->alpha = 1.0f;
 }
 
 static void
-draw_starting(vm_canvas *canvas, const menu *menu)
+draw_working(vm_canvas *canvas, const menu *menu)
 {
+   const bool installing = menu->view == MENU_INSTALLING;
    draw_shade(canvas, 0.72f);
    const vm_area panel = { 290.0f, 250.0f, 700.0f, 220.0f };
    vm_canvas_round_rect(canvas, &panel, 28.0f, 0.0f, vm_color_hex(PANEL_TOP, 1.0f),
@@ -677,29 +693,43 @@ draw_starting(vm_canvas *canvas, const menu *menu)
       draw_bubble(canvas, cx + 46.0f * ((float) i - 1.0f), 312.0f - 9.0f * lift, 15.0f, 1.5f);
    }
    vm_canvas_text(canvas, cx, 384.0f, s_body, VM_TEXT_CENTER, vm_color_hex(SOFT_TEXT, 1.0f),
-                  "Starting", SIZE_MAX);
-   vm_canvas_text_fit(canvas, cx, 428.0f, s_name, VM_TEXT_CENTER, vm_color_hex(0xFFFFFFu, 1.0f),
+                  !installing ? "Starting" : menu->stopping ? "Stopping" : "Installing", SIZE_MAX);
+   vm_canvas_text_fit(canvas, cx, installing ? 420.0f : 428.0f, s_name, VM_TEXT_CENTER, vm_color_hex(0xFFFFFFu, 1.0f),
                       menu->items[menu->selected].name, panel.width - 64.0f);
+   if (installing) {
+      const uint32_t percent = menu->percent < 100u ? menu->percent : 100u;
+      const vm_area track = { panel.x + 48.0f, 440.0f, panel.width - 96.0f, 12.0f };
+      vm_area done = track;
+      done.width = 12.0f + (track.width - 12.0f) * (float) percent / 100.0f;
+      vm_canvas_round_rect(canvas, &track, 6.0f, 0.0f, vm_color_hex(INK, 0.6f),
+                           vm_color_hex(INK, 0.6f));
+      vm_canvas_round_rect(canvas, &done, 6.0f, 0.0f, vm_color_hex(FOAM, 1.0f),
+                           vm_color_hex(0x9BE6F0u, 1.0f));
+   }
 }
 
 void
 menu_draw(menu *menu, vm_canvas *canvas, const menu_images *images)
 {
+   const bool working = menu->view == MENU_STARTING || menu->view == MENU_INSTALLING;
    draw_water(canvas, menu->time);
    draw_header(canvas, menu, images);
    if (menu->count == 0) {
-      draw_empty(canvas, menu->tab);
+      draw_empty(canvas, menu);
    } else {
       draw_list(canvas, menu);
    }
    if (menu->view == MENU_LIST) {
       draw_message(canvas, menu);
    }
-   if (menu->count > 0 && menu->details_shown > 0.0f && menu->view != MENU_STARTING) {
+   if (menu->count > 0 && menu->details_shown > 0.0f && !working) {
       draw_details(canvas, menu);
+   }
+   if (menu->count > 0 && menu->view == MENU_INSTALLING) { /* its hint is not in the shade */
+      draw_working(canvas, menu);
    }
    draw_hints(canvas, menu);
    if (menu->count > 0 && menu->view == MENU_STARTING) {
-      draw_starting(canvas, menu);
+      draw_working(canvas, menu);
    }
 }

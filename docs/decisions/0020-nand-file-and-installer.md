@@ -1,6 +1,6 @@
 # 0020: The NAND is one checked file, managed from the menu
 
-Status: proposed; the file is implemented and the installer is not. Replaces the
+Status: proposed; the file and installing from WADs are implemented. Replaces the
 host directory of [ADR 0005](0005-host-backed-nand.md) on the Wii U.
 
 ## Context
@@ -33,8 +33,9 @@ on the NAND tab.
    along. We only ever read there: the app has no code that writes to it.
 2. **From a WAD** in `sd:/wiiu/vm/wads`. The key comes from the console at that
    moment (Mocha's OTP request), is kept in memory, never logged or saved, and
-   wiped. The ticket says which of the three keys it is (normal, Korean, Wii
-   mode). If the console cannot give it, an `otp.bin` of the user's is used.
+   wiped. Which of the three keys it is (normal, Korean, Wii mode) shows in the
+   hash of a decrypted content: WADs that were packed again have anything in
+   the ticket's place for it. If the console cannot give it, an `otp.bin` of the user's is used.
 
 Nothing is downloaded from Nintendo. Every content must match the SHA-1 in the
 title's TMD before it is stored. The installer is a library with host tests; the
@@ -108,4 +109,6 @@ guest is told so when it closes the file.
 3. The VM on the new file, and moving the folder in: done. On a Wii U on
    2026-12-29 a folder with six titles moved into a file of 175 MB; every block
    was good after playing, and a save was there at the next start.
-4. The installer and its screens: Wii mode, WADs, removing, saves.
+4. The installer and its screens. WADs: done, with the page that Y opens on the
+   NAND tab; seven titles give the same files as `tools/wad.py`. To do: Wii mode,
+   removing, saves.

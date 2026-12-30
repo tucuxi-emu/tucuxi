@@ -165,7 +165,8 @@ natively, except what ADR 0009 lists.
 - [ ] Install channels from the menu, into a NAND kept in one checked file
   ([ADR 0020](decisions/0020-nand-file-and-installer.md)). The VM and the menu
   use the file, and the menu moves an existing folder into it. The console's Wii mode channels and keys can be read
-  (`vwii_probe`). The installer for WADs works (`cpu/src/wad.c`). Next:
+  (`vwii_probe`). The menu installs WADs (`cpu/src/wad.c`); not
+  yet run on a Wii U. Next:
   Wii mode, removing, and taking saves out and in.
 - [ ] Find out what leaves out draws in a WiiWare title (WR9E): 1510 of about 7
   million shapes in 200 s on a Wii U. Probably the limit of 512 draws in a frame;

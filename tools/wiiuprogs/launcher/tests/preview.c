@@ -298,6 +298,19 @@ static menu_item s_items[] = {
    { .name = "wpad_test.dol", .version = "", .author = "", .description = "",
      .tab = MENU_TAB_SD,
      .summary = "Program in sd:/wiiu/vm", .location = "sd:/wiiu/vm/wpad_test.dol" },
+   { .name = "Harbor Lights", .version = "", .author = "", .tab = MENU_PAGE_WADS, .channel = true,
+     .summary = "Installed, version 1; the WAD has another", .action = "Change version",
+     .location = "sd:/wiiu/vm/wads/harbor.wad",
+     .description = "WXAE, version 2, 14 MB. Version 1 is installed.\n\nInstalling replaces the "
+                    "channel and keeps its saves." },
+   { .name = "Kite Season", .version = "", .author = "", .tab = MENU_PAGE_WADS, .channel = true,
+     .summary = "Not installed, 38 MB", .action = "Install",
+     .location = "sd:/wiiu/vm/wads/Kite Season.wad",
+     .description = "WXCE, version 1, 38 MB.\n\nIt goes into the Wii's NAND, and is then on the "
+                    "NAND tab. The WAD is not needed any more after that." },
+   { .name = "half_a_download", .version = "", .author = "", .tab = MENU_PAGE_WADS,
+     .summary = "Cannot be installed: not a WAD, or not all of it is there",
+     .location = "sd:/wiiu/vm/wads/half_a_download.wad", .description = "" },
 };
 #define ITEM_COUNT (sizeof(s_items) / sizeof(s_items[0]))
 
@@ -348,6 +361,8 @@ main(int argc, char **argv)
    make_icon(&s_items[8], 4, "TILES", 0x444B55u, 0x20242Bu);
 
    make_picture(&s_items[0], 0, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
+   make_picture(&s_items[11], 1, "HARBOR", 0x101B3Au, 0x3D6E9Eu);
+   make_picture(&s_items[12], 2, "KITES", 0x4AA3D9u, 0xBFE4F2u);
 
    const char *folder = argv[3];
    menu_init(&s_menu);
@@ -382,6 +397,19 @@ main(int argc, char **argv)
    menu_starting(&s_menu);
    run(0, 0.3f);
    save_all(folder, "starting");
+   menu_set_items(&s_menu, s_items, ITEM_COUNT, s_items[0].location);
+   run(MENU_ADD, 0.5f);
+   run(MENU_DOWN, 1.0f);
+   save_all(folder, "wads");
+   run(MENU_ACCEPT, 1.0f);
+   save_all(folder, "wads_details");
+   menu_installing(&s_menu);
+   s_menu.percent = 43;
+   run(0, 0.5f);
+   save_all(folder, "wads_installing");
+   menu_installed(&s_menu, "Kite Season: installed");
+   run(0, 1.0f);
+   save_all(folder, "wads_installed");
    printf("most vertices: %u\n", s_most_vertices);
    vm_ttf_free(&s_ttf);
    free(font);
