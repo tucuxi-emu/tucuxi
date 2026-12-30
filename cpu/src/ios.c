@@ -113,6 +113,13 @@ write_request_result(wii_ios *ios, uint32_t request, uint32_t result)
 {
    uint32_t command = 0;
    wii_mem_read(ios->memory, request, 4, &command);
+   if (ios->request_fn) {
+      uint32_t words[8] = { 0 };
+      for (unsigned i = 0; i < 8u; i++) {
+         wii_mem_read(ios->memory, request + i * 4u, 4, &words[i]);
+      }
+      ios->request_fn(ios->request_ctx, words, (int32_t) result);
+   }
    wii_mem_write(ios->memory, request + 4u, 4, result);
    wii_mem_write(ios->memory, request + 8u, 4, command);
    wii_mem_write(ios->memory, request, 4, IPC_CMD_REPLY);
@@ -2314,6 +2321,12 @@ handle_bt_ioctlv(wii_ios *ios, uint32_t request, uint32_t ioctl,
 #define ES_IOCTLV_OPENCONTENT  0x09u /* "i:"   index -> cfd */
 #define ES_IOCTLV_READCONTENT  0x0Au /* "i:d"  cfd, buffer -> bytes */
 #define ES_IOCTLV_CLOSECONTENT 0x0Bu /* "i:"   cfd */
+#define ES_IOCTLV_GETVIEWCOUNT 0x12u /* "q:i"  title, count */
+#define ES_IOCTLV_GETVIEWS     0x13u /* "qi:d" title, count, views */
+#define ES_IOCTLV_GETCONSUMPTION 0x16u /* "q:di" ticket, records, count */
+#define ES_IOCTLV_DIGETTMDSIZE 0x39u /* ":i"   size */
+#define ES_IOCTLV_DIGETTMD     0x3Au /* "i:d"  size, TMD */
+#define ES_IOCTLV_DIGETVIEW    0x1Bu /* "d:d"  ticket or nothing, view */
 #define ES_IOCTLV_GETDATADIR   0x1Du /* "q:d"  title, path[30] */
 #define ES_IOCTLV_SEEKCONTENT  0x23u /* "iii:" cfd, offset, whence -> position */
 
@@ -2572,6 +2585,193 @@ es_get_data_dir(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vec
    return wii_mem_write_bytes(ios->memory, out, path, sizeof(path)) ? 0 : ES_EINVAL;
 }
 
+/* ---- Ticket views ------------------------------------------------------- *
+ * What a program may know of a ticket: its version, as 32 bits, and the part
+ * from the ticket ID on (WiiBrew "Ticket"). */
+
+#define TICKET_VERSION 0x1BCu
+#define TICKET_ID      0x1D0u
+#define VIEW_SIZE      0xD8u
+#define VIEW_TITLE     0x10u
+/* More tickets than a title has. */
+#define MAX_VIEWS      16u
+
+static void
+make_ticket_view(const uint8_t *ticket, uint8_t *view)
+{
+   memset(view, 0, 4);
+   view[0] = ticket[TICKET_VERSION];
+   memcpy(view + 4, ticket + TICKET_ID, VIEW_SIZE - 4u);
+}
+
+/* The views of the tickets for @p title; @p views may be NULL to count. */
+static uint32_t
+es_ticket_views(wii_ios *ios, uint64_t title, uint8_t (*views)[VIEW_SIZE], uint32_t room)
+{
+   if (ios->have_disc_ticket && title == ios->title_id) {
+      if (views && room > 0) {
+         make_ticket_view(ios->disc_ticket, views[0]);
+      }
+      return 1;
+   }
+   char path[WII_NAND_PATH_MAX];
+   uint8_t ticket[WII_DISC_TICKET_SIZE];
+   uint32_t count = 0;
+   int file = -1;
+   snprintf(path, sizeof(path), "/ticket/%08x/%08x.tik", (unsigned) (title >> 32),
+            (unsigned) (uint32_t) title);
+   if (ios->nand && wii_nand_open(ios->nand, path, WII_NAND_MODE_READ, &file) == WII_FS_OK) {
+      while (count < MAX_VIEWS && nand_read_exact(ios->nand, file, ticket, sizeof(ticket))) {
+         if (views && count < room) {
+            make_ticket_view(ticket, views[count]);
+         }
+         count++;
+      }
+      wii_nand_close(ios->nand, file);
+   }
+   /* Every IOS counts as installed (default_ios_revision()). */
+   if (count == 0 && title >> 32 == 1u && (uint32_t) title > 2u && (uint32_t) title < 256u) {
+      if (views && room > 0) {
+         memset(views[0], 0, VIEW_SIZE);
+         views[0][VIEW_TITLE + 3u] = 1u;
+         views[0][VIEW_TITLE + 7u] = (uint8_t) title;
+      }
+      count = 1;
+   }
+   return count;
+}
+
+static bool
+es_input_title(wii_ios *ios, uint32_t vectors, uint64_t *title)
+{
+   uint32_t in = 0;
+   uint32_t length = 0;
+   uint32_t high = 0;
+   uint32_t low = 0;
+   if (!read_mapped_vector(ios->memory, vectors, 0, &in, &length) || length != 8 ||
+       !wii_mem_read(ios->memory, in, 4, &high) || !wii_mem_read(ios->memory, in + 4u, 4, &low)) {
+      return false;
+   }
+   *title = (uint64_t) high << 32 | low;
+   return true;
+}
+
+static int32_t
+es_get_view_count(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint64_t title = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 1 || !es_input_title(ios, vectors, &title) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write(ios->memory, out, 4, es_ticket_views(ios, title, NULL, 0)) ? 0
+                                                                                  : ES_EINVAL;
+}
+
+static int32_t
+es_get_views(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint8_t views[MAX_VIEWS][VIEW_SIZE];
+   uint64_t title = 0;
+   uint32_t wanted = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 2 || count_io != 1 || !es_input_title(ios, vectors, &title) ||
+       !es_input_u32(ios, vectors, 1, &wanted) || wanted == 0 || wanted > MAX_VIEWS ||
+       !read_mapped_vector(ios->memory, vectors, 2, &out, &length) ||
+       length != wanted * VIEW_SIZE || es_ticket_views(ios, title, views, wanted) < wanted) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write_bytes(ios->memory, out, views, length) ? 0 : ES_EINVAL;
+}
+
+/* The view of a ticket that is given, or else of the running title's. */
+static int32_t
+es_di_get_view(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint8_t view[1][VIEW_SIZE];
+   uint8_t ticket[WII_DISC_TICKET_SIZE];
+   uint32_t in = 0;
+   uint32_t in_length = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 1 || !read_vector(ios->memory, vectors, &in, &in_length) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != VIEW_SIZE) {
+      return ES_EINVAL;
+   }
+   if (in_length == 0) {
+      if (es_ticket_views(ios, ios->title_id, view, 1) == 0) {
+         return ES_EINVAL;
+      }
+   } else {
+      const uint32_t guest = physical_to_guest(in);
+      if (in_length != sizeof(ticket) || !guest ||
+          !wii_mem_read_bytes(ios->memory, guest, ticket, sizeof(ticket))) {
+         return ES_EINVAL;
+      }
+      make_ticket_view(ticket, view[0]);
+   }
+   return wii_mem_write_bytes(ios->memory, out, view, VIEW_SIZE) ? 0 : ES_EINVAL;
+}
+
+/* What was used of a ticket with a time limit: none has one here. */
+static int32_t
+es_get_consumption(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t out = 0;
+   uint32_t length = 0;
+   if (count_in != 1 || count_io != 2 ||
+       !read_mapped_vector(ios->memory, vectors, 2, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   return wii_mem_write(ios->memory, out, 4, 0u) ? 0 : ES_EINVAL;
+}
+
+/* The running title's TMD, which its folder has. free() it. */
+static uint8_t *
+es_running_tmd(wii_ios *ios, size_t *size)
+{
+   char path[WII_NAND_PATH_MAX];
+   snprintf(path, sizeof(path), "/title/%08x/%08x/content/title.tmd",
+            (unsigned) (ios->title_id >> 32), (unsigned) (uint32_t) ios->title_id);
+   return ios->nand ? wii_nand_load(ios->nand, path, size) : NULL;
+}
+
+static int32_t
+es_di_get_tmd_size(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t out = 0;
+   uint32_t length = 0;
+   size_t size = 0;
+   if (count_in != 0 || count_io != 1 ||
+       !read_mapped_vector(ios->memory, vectors, 0, &out, &length) || length != 4) {
+      return ES_EINVAL;
+   }
+   uint8_t *tmd = es_running_tmd(ios, &size);
+   const bool ok = tmd && wii_mem_write(ios->memory, out, 4, (uint32_t) size);
+   free(tmd);
+   return ok ? 0 : ES_EINVAL;
+}
+
+static int32_t
+es_di_get_tmd(wii_ios *ios, uint32_t count_in, uint32_t count_io, uint32_t vectors)
+{
+   uint32_t wanted = 0;
+   uint32_t out = 0;
+   uint32_t length = 0;
+   size_t size = 0;
+   if (count_in != 1 || count_io != 1 || !es_input_u32(ios, vectors, 0, &wanted) ||
+       !read_mapped_vector(ios->memory, vectors, 1, &out, &length) || length != wanted) {
+      return ES_EINVAL;
+   }
+   uint8_t *tmd = es_running_tmd(ios, &size);
+   const bool ok = tmd && size == wanted && wii_mem_write_bytes(ios->memory, out, tmd, size);
+   free(tmd);
+   return ok ? 0 : ES_EINVAL;
+}
+
 /* The ES ioctlvs above, or false for one they do not cover. */
 static bool
 es_ioctlv(wii_ios *ios, uint32_t fd, uint32_t ioctl, uint32_t count_in, uint32_t count_io,
@@ -2589,6 +2789,24 @@ es_ioctlv(wii_ios *ios, uint32_t fd, uint32_t ioctl, uint32_t count_in, uint32_t
       return true;
    case ES_IOCTLV_CLOSECONTENT:
       *result = es_close_content(ios, fd, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETVIEWCOUNT:
+      *result = es_get_view_count(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETVIEWS:
+      *result = es_get_views(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_GETCONSUMPTION:
+      *result = es_get_consumption(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETTMDSIZE:
+      *result = es_di_get_tmd_size(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETTMD:
+      *result = es_di_get_tmd(ios, count_in, count_io, vectors);
+      return true;
+   case ES_IOCTLV_DIGETVIEW:
+      *result = es_di_get_view(ios, count_in, count_io, vectors);
       return true;
    case ES_IOCTLV_GETDATADIR:
       *result = es_get_data_dir(ios, count_in, count_io, vectors);
@@ -3128,10 +3346,20 @@ wii_ios_title_ios(wii_ios *ios, uint32_t *number, uint16_t *revision)
 }
 
 void
+wii_ios_set_request_fn(wii_ios *ios, wii_ios_request_fn fn, void *ctx)
+{
+   if (ios) {
+      ios->request_fn = fn;
+      ios->request_ctx = ctx;
+   }
+}
+
+void
 wii_ios_set_title(wii_ios *ios, uint64_t title_id)
 {
    if (ios) {
       ios->title_id = title_id;
+      ios->have_disc_ticket = false;
    }
 }
 
@@ -3163,6 +3391,8 @@ wii_ios_set_disc_title(wii_ios *ios)
    }
    const wii_disc_partition *partition = &ios->di->partition;
    ios->title_id = partition->title;
+   memcpy(ios->disc_ticket, partition->ticket, sizeof(ios->disc_ticket));
+   ios->have_disc_ticket = true;
    if (!ios->nand) {
       return true;
    }

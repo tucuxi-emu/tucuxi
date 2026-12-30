@@ -662,6 +662,70 @@ audio_dump_close(audio_dump *dump)
    }
 }
 
+/* The callers of what runs now: each frame has the one before it at +0 and
+ * its caller's return address at +4 of that. */
+static void
+print_callers(const wii_cpu *cpu)
+{
+   uint32_t frame = cpu->gpr[1];
+   printf("callers: %08X", (unsigned) cpu->lr);
+   for (unsigned i = 0; i < 16u; i++) {
+      uint32_t next = 0;
+      uint32_t lr = 0;
+      if (!wii_mem_read(cpu->memory, frame, 4, &next) || next <= frame ||
+          !wii_mem_read(cpu->memory, next + 4u, 4, &lr)) {
+         break;
+      }
+      printf(" %08X", (unsigned) lr);
+      frame = next;
+   }
+   printf("\n");
+}
+
+/* WII_IPC_TRACE=1: a line for each request to IOS, with its first words;
+ * 2: and the guest's calls that led to it. */
+static const wii_cpu *s_trace_cpu;
+
+static void
+print_request(void *ctx, const uint32_t words[8], int32_t result)
+{
+   static const char *const commands[] = { "?",    "open",  "close",  "read",
+                                           "write", "seek", "ioctl", "ioctlv" };
+   static char names[64][24]; /* by descriptor */
+   wii_memory *memory = ctx;
+   const uint32_t fd = words[2];
+   if (s_trace_cpu) {
+      print_callers(s_trace_cpu);
+   }
+   if (words[0] == 1u) {
+      char path[64] = "";
+      for (unsigned i = 0; i < sizeof(path) - 1u; i++) {
+         uint32_t letter = 0;
+         if (!wii_mem_read(memory, (words[3] | 0x80000000u) + i, 1, &letter) || letter == 0) {
+            break;
+         }
+         path[i] = (char) letter;
+      }
+      if (result >= 0 && result < 64) {
+         snprintf(names[result], sizeof(names[0]), "%.23s", path);
+      }
+      printf("ipc: open %s = %d\n", path, (int) result);
+      return;
+   }
+   const uint32_t at = words[0] == 7u ? words[6] : words[4];
+   uint32_t in[4] = { 0 };
+   uint32_t first = 0;
+   (void) wii_mem_read(memory, at | 0x80000000u, 4, &first);
+   for (unsigned i = 0; words[0] >= 6u && i < 4u; i++) {
+      const uint32_t from = words[0] == 7u ? first : at;
+      (void) (from != 0 && wii_mem_read(memory, (from | 0x80000000u) + i * 4u, 4, &in[i]));
+   }
+   printf("ipc: %s %s(%u) %x %x %x %x [%x %x %x %x] = %d\n",
+          commands[words[0] < 8u ? words[0] : 0u], fd < 64u ? names[fd] : "", (unsigned) fd,
+          (unsigned) words[3], (unsigned) words[4], (unsigned) words[5], (unsigned) words[6],
+          (unsigned) in[0], (unsigned) in[1], (unsigned) in[2], (unsigned) in[3], (int) result);
+}
+
 /* Put the keys of the OTP dump that WII_OTP names in the drive. */
 static void
 load_disc_keys(wii_di *di)
@@ -778,6 +842,9 @@ main(int argc, char **argv)
    wii_dsp_init(&dsp);
    wii_dsp_attach_memory(&dsp, &memory);
    wii_ios_init(&ios, &memory);
+   if (getenv("WII_IPC_TRACE")) {
+      wii_ios_set_request_fn(&ios, print_request, &memory);
+   }
    wii_ios_attach_irq(&ios, &irq);
    wii_ios_attach_dsp(&ios, &dsp);
    wii_si si;
@@ -1022,6 +1089,8 @@ main(int argc, char **argv)
 
    wii_cpu cpu;
    wii_cpu_init(&cpu, &memory, info.entry);
+   const char *ipc_trace = getenv("WII_IPC_TRACE");
+   s_trace_cpu = ipc_trace && ipc_trace[0] == '2' ? &cpu : NULL;
    wii_bt_set_timebase(&bt, &cpu.tb);
    wii_cpu_set_guest_mode(&cpu, true);
    /* By default only an exit sc ends the run (r0 = WII_SC_EXIT_MARKER, or no
@@ -1187,6 +1256,7 @@ main(int argc, char **argv)
             printf("f%-2u=%-13g%s", i, cpu.fpr[i], (i % 8 == 7) ? "\n" : " ");
          }
          printf("cr=%08X fpscr=%08X\n", cpu.cr, cpu.fpscr);
+         print_callers(&cpu);
          break;
       }
       if (trace_size != 0 && !(cpu.pc >= ignore_lo && cpu.pc <= ignore_hi)) {

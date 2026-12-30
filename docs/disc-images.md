@@ -378,7 +378,22 @@ apploader's boot-information setup (arena low/high, FST pointer, BI2,
 exception vectors), or the real apploader. The fixed values in
 `wii_init_boot_info` are for the test fixtures, not for a retail DOL.
 
-### 4.4 What the title needs
+### 4.4 How far it gets (2026-12-30)
+
+With `run_guest`, the real apploader and the console's own key, the game starts,
+pairs the virtual remote, draws about 170 draws a frame and plays sound. It then
+shows its own message that asks for a Wii MotionPlus and a Nunchuk, and waits.
+What it needed on the way, all of it general:
+
+- ES ticket views and the running title's TMD (ioctlvs `0x12`, `0x13`, `0x16`,
+  `0x1B`, `0x39`, `0x3A`).
+- The SYSCONF item `MPLS.MOVIE`, a boolean. Without it the game starts
+  `/sys/mpls_movie/player.dol`, a second program on the disc, through
+  `ES_LaunchTitle`, which is not emulated.
+- Display lists recorded at run time, through the PI FIFO registers.
+- Error 7 for the registers of a MotionPlus that is not there.
+
+### 4.5 What the title needs
 
 - **IOS 56.** The TMD's system version is `0x0000000100000038`; the low word is
   56. The boot information's running/title IOS words must both report IOS 56
@@ -391,8 +406,8 @@ exception vectors), or the real apploader. The fixed values in
 - **GX.** Textures, TEV stages, lighting, EFB copies and XFB output are all
   used. Lighting and several kinds of EFB copy are still missing (see the
   [graphics list](graphics.md)).
-- **Audio.** The SDK's AX lists are emulated and homebrew plays with sound; this
-  title has not been tried.
+- **Audio.** The SDK's AX lists are emulated, and this title's are mixed without an
+  unknown command.
 - **Save file.** The game expects a NAND save directory for
   `00010000/534F5550`; the host NAND backend can provide it.
 - **Performance.** The interpreter is far below 729 MHz; the recompiler is

@@ -132,7 +132,9 @@ natively, except what ADR 0009 lists.
 - [ ] Check on a Wii U that sideways tilt feels right.
 - [ ] Settings for one program, so that one can do without the Nunchuk.
 - [ ] Wii MotionPlus in the virtual remote, for the gyroscopes of the GamePad
-      and of real remotes.
+      and of real remotes. Skyward Sword does not go on without one.
+- [ ] The virtual remote's memory: keep what a program writes there, and give the
+      calibration its checksum.
 - [ ] Classic Controller.
 - [ ] More than one Wii Remote: all four channels are read, but only slot 0 has a
       virtual remote the guest can see.
@@ -150,13 +152,15 @@ natively, except what ADR 0009 lists.
 - [ ] Run `isfs_probe` on a Wii U against the SD-card NAND (issue #17).
 - [ ] `/dev/fs`: owner and permission checks, and attributes that persist
       across runs.
-- [ ] Disc images (issues #22 and #23, [disc images](disc-images.md)): try a real
-      disc. ISO and WBFS, partitions, `/dev/di` and the apploader work with
-      made-up discs, in host tests and `run_guest`.
+- [ ] Disc images (issues #22 and #23, [disc images](disc-images.md)): ISO and
+      WBFS, partitions, `/dev/di` and the apploader work in `run_guest`. Skyward
+      Sword draws and plays sound there, and asks for a Wii MotionPlus.
+- [ ] `ES_LaunchTitle`: load another IOS, and start another program of the same
+      disc, as games do for the Wii MotionPlus video. It fails now.
 - [ ] Discs on the Wii U: the keys in the VM, a folder for images and a tab in the
       menu. Then measure how long reads hold up the game.
-- [ ] ES: title lists, TMD and ticket views (issue #25). The title ID and
-      device ID, the data directory and an installed title's contents work.
+- [ ] ES: title lists and TMD views (issue #25). The title ID and device ID, the
+      data directory, ticket views and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
 - [ ] USB storage.

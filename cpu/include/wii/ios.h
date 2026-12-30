@@ -124,6 +124,12 @@ typedef struct wii_ios_usb_endpoint
    unsigned count;
 } wii_ios_usb_endpoint;
 
+/**
+ * @brief A request that was answered: its eight words (command, result,
+ *        descriptor, then what the command has) and the result.
+ */
+typedef void (*wii_ios_request_fn)(void *ctx, const uint32_t words[8], int32_t result);
+
 /** @brief ES content descriptors open at once (ES_OpenContent). */
 #define WII_IOS_ES_CONTENTS 16u
 
@@ -160,6 +166,9 @@ typedef struct wii_ios
    uint32_t armctrl;
    /** Next file descriptor to hand out. */
    int next_fd;
+   /** Told about each answered request, or NULL (wii_ios_set_request_fn()). */
+   wii_ios_request_fn request_fn;
+   void *request_ctx;
    /** Number of requests handled. */
    uint32_t request_count;
    /** Last opened path, for diagnostics. */
@@ -226,6 +235,9 @@ typedef struct wii_ios
    /** The title the guest runs as: ES_GetTitleId reports it and
     *  ES_OpenContent reads its installed contents. */
    uint64_t title_id;
+   /** The ticket of a title started from a disc; the NAND has none for it. */
+   uint8_t disc_ticket[WII_DISC_TICKET_SIZE];
+   bool have_disc_ticket;
    /** ES content descriptors, by number. */
    wii_ios_es_content es_contents[WII_IOS_ES_CONTENTS];
    /** Physical request addresses whose replies are waiting to be published. */
@@ -288,6 +300,10 @@ typedef struct wii_ios
  */
 bool
 wii_ios_init(wii_ios *ios, wii_memory *memory);
+
+/** @brief Have @p fn told about each request, for a log; NULL to stop. */
+void
+wii_ios_set_request_fn(wii_ios *ios, wii_ios_request_fn fn, void *ctx);
 
 /**
  * @brief Set the title the guest runs as.
