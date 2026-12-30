@@ -19,6 +19,9 @@ semantic versioning.
 - `vwii_probe`, a Wii U program that finds out whether channels can be installed
   without a PC: it reads the channels in the console's Wii mode and says whether
   the console's Wii keys can be read, without showing them.
+- A format for the Wii's NAND in one file (`wii/nand_image.h`): every block has a
+  checksum, a change is there completely or not at all, and a damaged newest state
+  is given up for the one before. The VM does not use it yet.
 
 ### Fixed
 

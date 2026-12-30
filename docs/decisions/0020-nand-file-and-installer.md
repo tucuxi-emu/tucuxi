@@ -55,6 +55,13 @@ flash memory, and neither helps us.
 - **A change never writes over data in use.** New data goes to free clusters and
   is flushed, then the new table, then the older of the two headers. Until that
   last write the old state is what is there; after it, the new one.
+- **Header of a block,** after btrfs's `btrfs_header`: checksum, ID of the NAND,
+  own place, generation and owner. A block's checksum is also kept by what refers
+  to it, so an old block in the right place is noticed.
+- **No balanced trees.** The tree has a fixed shape (header, table, nodes, block
+  lists, data), as a Wii's NAND has at most 32,768 clusters: the whole index is
+  about half a megabyte and is kept in memory, and free blocks are found by
+  walking it.
 - **At start** the newest header and its table are checked. If either is wrong,
   the other header is used: that is the rollback. Clusters of the previous state
   are not reused until the new one has been read back successfully.
@@ -88,7 +95,9 @@ one or the new one.
 
 ## Order of work
 
-1. `vwii_probe`: can we read Wii mode's channels, and the keys?
-2. The file format with host tests, including a cut at every write.
+1. `vwii_probe`: can we read Wii mode's channels, and the keys? The keys: yes, on
+   2026-12-29, all three.
+2. The file format with host tests, including a cut at every write: done
+   (`cpu/src/nand_image.c`).
 3. The VM on the new file, and moving the folder in.
 4. The installer and its screens: Wii mode, WADs, removing, saves.

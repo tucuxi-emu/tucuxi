@@ -34,6 +34,7 @@ add_library(tucuxi_wii STATIC
 	${CPU_DIR}/src/net.c
 	${CPU_DIR}/src/nand.c
 	${CPU_DIR}/src/nand_host.c
+	${CPU_DIR}/src/nand_image.c
 	${CPU_DIR}/src/sd.c
 	${CPU_DIR}/src/sd_rules.c
 	${CPU_DIR}/src/homebrew.c
