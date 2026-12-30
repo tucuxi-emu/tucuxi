@@ -121,7 +121,8 @@ natively, except what ADR 0009 lists.
 ## Open: input and settings
 
 - [ ] Hexaswiiper lost 24 shapes in 733 frames (`dropped_draws`, 2026-12-27),
-      probably at the limit of 512 draws a frame (`GX_FRAME_MAX_DRAWS`).
+      probably at the old limit of 512 draws a frame. It is 2048 now: play it
+      again and read `gx_draws` in `vm_test.txt`.
 - [ ] YahtzWii's buttons show parts of other labels (2026-12-27). Likely cause:
       it writes several labels to one texture in a frame, and each texture is
       read once, when the frame is complete.
@@ -169,8 +170,9 @@ natively, except what ADR 0009 lists.
   8 s on a Wii U. Next:
   Wii mode, removing, and taking saves out and in.
 - [ ] Find out what leaves out draws in a WiiWare title (WR9E): 1510 of about 7
-  million shapes in 200 s on a Wii U. Probably the limit of 512 draws in a frame;
-  nothing was seen to be missing.
+  million shapes in 200 s on a Wii U, and 14128 in a stage where the picture then shrank
+  into a corner. Probably the old limit of 512 draws in a frame. It is 2048 now:
+  play that stage again.
 - [ ] Provide the system font. Two WiiWare titles draw their save prompts with
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI

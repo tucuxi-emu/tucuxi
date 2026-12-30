@@ -40,6 +40,10 @@ semantic versioning.
   before, and file attributes are kept. The menu moves an existing folder into it
   and leaves the folder as it is.
 - `/tmp` in the NAND is empty when a program starts, as on a Wii.
+- A frame takes 2048 draws instead of 512, and the limit is a setting
+  (`draw_limit` in `[graphics]`, up to 4096). WiiWare titles went over it and lost
+  what they drew last. `vm_test.txt` and `tools/sessions.py` say how many draws a
+  title's busiest frame wanted.
 
 ### Fixed
 
