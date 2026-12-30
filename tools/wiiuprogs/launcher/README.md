@@ -3,7 +3,9 @@
 The Tucuxi menu, on the TV and the GamePad. It has a tab for each
 place programs come from:
 
-- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand`);
+- **NAND**: the channels installed in the Wii's NAND (`sd:/wiiu/vm/nand.bin`).
+  If it is still in the folder `sd:/wiiu/vm/nand`, the menu moves it into the file
+  in the background ([ADR 0020](../../../docs/decisions/0020-nand-file-and-installer.md));
 - **SD**: the homebrew apps on the guest's SD card (`sd:/wiiu/vm/sd/apps`), with
   their icons and the names from their `meta.xml`, then the `.dol` files in
   `sd:/wiiu/vm`.

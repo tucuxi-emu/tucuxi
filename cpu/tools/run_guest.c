@@ -328,7 +328,8 @@ guest_title_id(const char *program, uint64_t *title_id)
 /* The guest NAND. WII_NAND_ROOT selects it:
  *   unset    a fresh temporary directory, deleted when the run ends;
  *   "off"    no NAND: /dev/fs opens but its ioctls fail, as before FS existed;
- *   a path   a persistent directory, created if missing.
+ *   a path   a persistent directory, created if missing, or if it ends in
+ *            .bin a NAND file (ADR 0020), as on the Wii U.
  * Missing SYSCONF and setting.txt are generated into the root either way. */
 typedef struct nand_setup
 {
@@ -336,6 +337,36 @@ typedef struct nand_setup
    bool enabled;
    bool temporary;
 } nand_setup;
+
+static bool
+is_nand_file(const char *path)
+{
+   const size_t length = strlen(path);
+   return length > 4u && strcmp(path + length - 4u, ".bin") == 0;
+}
+
+/* The program: a host file, or nand:/title/... in the NAND. */
+static uint8_t *
+read_program(const char *path, size_t *size)
+{
+   static wii_nand nand;
+   const size_t prefix = strlen(WII_TITLE_NAND_PREFIX);
+   if (strncmp(path, WII_TITLE_NAND_PREFIX, prefix) != 0) {
+      return read_file(path, size);
+   }
+   const char *root = getenv("WII_NAND_ROOT");
+   if (!root || !(is_nand_file(root) ? wii_nand_open_image(&nand, root, false, NULL)
+                                     : wii_nand_init(&nand, root))) {
+      fprintf(stderr, "%s: WII_NAND_ROOT is no NAND\n", path);
+      return NULL;
+   }
+   uint8_t *data = wii_nand_load(&nand, path + prefix, size);
+   wii_nand_close_all(&nand);
+   if (!data) {
+      fprintf(stderr, "%s: not in the NAND\n", path);
+   }
+   return data;
+}
 
 static bool
 nand_setup_open(nand_setup *setup)
@@ -358,13 +389,16 @@ nand_setup_open(nand_setup *setup)
       }
       root = temporary;
       setup->temporary = true;
-   } else if (mkdir(root, 0777) != 0 && errno != EEXIST) {
+   } else if (!is_nand_file(root) && mkdir(root, 0777) != 0 && errno != EEXIST) {
       perror(root);
       return false;
    }
 
-   if (!wii_nand_init(&setup->nand, root)) {
-      fprintf(stderr, "nand: %s is not a usable directory\n", root);
+   const bool file = is_nand_file(root);
+   if (file ? !wii_nand_open_image(&setup->nand, root, access(root, F_OK) != 0, NULL)
+            : !wii_nand_init(&setup->nand, root)) {
+      fprintf(stderr, "nand: %s is not a usable %s\n", root,
+              file ? "NAND file, or is in use" : "directory");
       return false;
    }
    setup->enabled = true;
@@ -372,7 +406,7 @@ nand_setup_open(nand_setup *setup)
    if (installed != WII_FS_OK) {
       fprintf(stderr, "nand: could not install SYSCONF (%d)\n", (int) installed);
    }
-   printf("nand: %s (%s)\n", setup->nand.root, setup->temporary ? "temporary" : "persistent");
+   printf("nand: %s (%s)\n", root, setup->temporary ? "temporary" : "persistent");
    return true;
 }
 
@@ -383,6 +417,9 @@ nand_setup_close(nand_setup *setup)
       return;
    }
    wii_nand_close_all(&setup->nand);
+   if (setup->nand.sync_error != WII_FS_OK) {
+      fprintf(stderr, "nand: changes were lost (%d)\n", (int) setup->nand.sync_error);
+   }
    if (setup->temporary) {
       if (wii_nand_wipe(&setup->nand) != WII_FS_OK || rmdir(setup->nand.root) != 0) {
          fprintf(stderr, "nand: could not remove %s\n", setup->nand.root);
@@ -649,7 +686,7 @@ main(int argc, char **argv)
    }
 
    size_t file_size = 0;
-   uint8_t *file_data = read_file(argv[1], &file_size);
+   uint8_t *file_data = read_program(argv[1], &file_size);
    if (!file_data) {
       return 2;
    }

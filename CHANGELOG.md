@@ -11,7 +11,7 @@ semantic versioning.
 - `tools/sd_style.py` tells, without running a program, whether it can be
   misled about the type of the SD card.
 - The menu lists the WiiWare titles installed in the Wii's NAND
-  (`sd:/wiiu/vm/nand`, filled by `tools/wad.py install`) and starts them. One
+  (filled by `tools/wad.py install` for now) and starts them. One
   plays on a Wii U, at about a third of full speed.
 - The menu has a tab for the channels in the Wii's NAND and one for the homebrew
   on the SD card. Left and right change the tab, ZL and ZR move five rows, and
@@ -21,7 +21,18 @@ semantic versioning.
   the console's Wii keys can be read, without showing them.
 - A format for the Wii's NAND in one file (`wii/nand_image.h`): every block has a
   checksum, a change is there completely or not at all, and a damaged newest state
-  is given up for the one before. The VM does not use it yet.
+  is given up for the one before.
+- `nand_tool` lists and checks a NAND on a computer, and copies between a folder
+  and a NAND file. `run_guest` takes a file for `WII_NAND_ROOT`, and starts a
+  title in the NAND by its path there, `nand:/title/...`.
+
+### Changed
+
+- The Wii's NAND is one file on the SD card, `sd:/wiiu/vm/nand.bin`, instead of
+  the folder `sd:/wiiu/vm/nand`: a power cut or a full card leaves the state
+  before, and file attributes are kept. The menu moves an existing folder into it
+  and leaves the folder as it is.
+- `/tmp` in the NAND is empty when a program starts, as on a Wii.
 
 ### Fixed
 

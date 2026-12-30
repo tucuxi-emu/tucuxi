@@ -163,9 +163,10 @@ natively, except what ADR 0009 lists.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.
 - [ ] Use the profile of a WiiWare title on a Wii U for the recompiler.
 - [ ] Install channels from the menu, into a NAND kept in one checked file
-  ([ADR 0020](decisions/0020-nand-file-and-installer.md)). The file format is
-  done (`cpu/src/nand_image.c`). Next: the channels in `vwii_probe` on a Wii U,
-  then the VM on the new file. `tools/wad.py` should also use
+  ([ADR 0020](decisions/0020-nand-file-and-installer.md)). The VM and the menu
+  use the file, and the menu moves an existing folder into it; both still have to
+  be tried on a Wii U. The console's Wii mode channels and keys can be read
+  (`vwii_probe`). Next: the installer. `tools/wad.py` should also use
   the key that the ticket names; it always uses the normal one.
 - [ ] Provide the system font. Two WiiWare titles draw their save prompts with
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they

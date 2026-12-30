@@ -54,6 +54,12 @@ target_compile_options(wii_cpu PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(wii_cpu PUBLIC m)
 
 
+# Look into the guest's NAND, and copy between a folder and a NAND file.
+add_executable(nand_tool tools/nand_tool.c)
+target_include_directories(nand_tool PRIVATE src)
+target_link_libraries(nand_tool PRIVATE wii_cpu)
+target_compile_options(nand_tool PRIVATE -Wall -Wextra -Werror)
+
 add_executable(run_guest tools/run_guest.c tools/recomp_sim.c)
 target_link_libraries(run_guest PRIVATE wii_cpu)
 target_compile_options(run_guest PRIVATE -Wall -Wextra -Werror)

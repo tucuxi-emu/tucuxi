@@ -5,9 +5,8 @@
  *
  * The Wii Menu lists the titles under `/title/00010001`, names each from the
  * banner in its first content, and starts the content its TMD marks as the
- * boot one. These helpers do the same against the host folder that backs the
- * NAND (wii/nand.h, filled by `tools/wad.py install`), so a menu can show
- * the titles and hand the chosen one to the VM host by its path.
+ * boot one. These helpers do the same (wii/nand.h), so a menu can show the titles
+ * and hand the chosen one to the VM host by its path.
  *
  * Layouts: WiiBrew "Title metadata" and "Opening.bnr".
  *
@@ -19,6 +18,8 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "wii/nand.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +43,9 @@ typedef struct wii_title
    char program[64];
 } wii_title;
 
+/** @brief Before a path in the NAND, where a host's path could be meant. */
+#define WII_TITLE_NAND_PREFIX "nand:"
+
 /**
  * @brief The title a program belongs to, from where it is installed.
  *
@@ -60,12 +64,12 @@ wii_title_code(uint64_t id, char code[WII_TITLE_CODE]);
  *
  * A title without a readable TMD or without its boot content is left out.
  *
- * @param nand_root Host folder backing the NAND.
- * @param titles    Receives up to @p max titles.
+ * @param nand   The NAND.
+ * @param titles Receives up to @p max titles.
  * @return Titles found (at most @p max).
  */
 unsigned
-wii_title_scan(const char *nand_root, wii_title *titles, unsigned max);
+wii_title_scan(wii_nand *nand, wii_title *titles, unsigned max);
 
 #ifdef __cplusplus
 }

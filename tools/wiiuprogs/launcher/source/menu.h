@@ -163,6 +163,7 @@ typedef struct menu
    const char *version;     /**< Shown beside the title, or NULL. */
    char status[MENU_MESSAGE_SIZE];  /**< What went wrong in the last scan. */
    char message[MENU_MESSAGE_SIZE]; /**< Last result; empty for none. */
+   char notice[MENU_MESSAGE_SIZE];  /**< What is being done; empty for none. */
 
    vm_text_line lines[MENU_DESCRIPTION_LINES]; /**< Wrapped description. */
    uint32_t line_count;

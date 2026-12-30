@@ -42,6 +42,7 @@
 #include "compat_loader.h"
 #include "icon_loader.h"
 #include "menu.h"
+#include "nand_mover.h"
 #include "vm/build.h"
 #include "vm/canvas_gx2.h"
 #include "vm/file.h"
@@ -125,6 +126,9 @@ static bool s_icon_tried[3u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
+/** Whether the NAND is still in a folder, and what moves it into its file. */
+static bool s_nand_in_folder;
+static nand_mover s_mover;
 /** How well the apps run: the list in use, and what each app's details say
  * with it (the result's notes, then the app's own description). */
 static compat_loader s_compat;
@@ -315,6 +319,31 @@ add_program(int app, int title, const char *file)
    item->location = entry->location;
 }
 
+/* The NAND's titles. It is closed again at once: the program that is started
+ * opens it next. */
+static void
+scan_nand(void)
+{
+   static wii_nand nand;
+   char file[LAUNCHER_PATH_SIZE];
+   char folder[LAUNCHER_PATH_SIZE];
+   snprintf(file, sizeof(file), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_FILE);
+   snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
+   const OSTime start = OSGetSystemTime();
+   const wii_nand_store store = wii_nand_open_store(&nand, file, folder);
+   s_nand_in_folder = store == WII_NAND_STORE_FOLDER;
+   s_title_count = 0;
+   if (store > WII_NAND_STORE_DAMAGED) {
+      s_title_count = wii_title_scan(&nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+      wii_nand_close_all(&nand);
+   } else if (store == WII_NAND_STORE_DAMAGED) {
+      snprintf(s_menu.status, sizeof(s_menu.status), "The Wii's NAND is damaged: sd:%s",
+               VM_SD_NAND_FILE);
+   }
+   log_line("scan: nand store=%d ms=%u", (int) store,
+            (unsigned) OSTicksToMilliseconds(OSGetSystemTime() - start));
+}
+
 /* List the apps on the guest's card, the titles in its NAND, then the DOL
  * files in sd:/wiiu/vm. */
 static void
@@ -325,9 +354,7 @@ scan_programs(void)
    s_menu.status[0] = '\0';
 
    /* In the order of the tabs. */
-   char nand[LAUNCHER_PATH_SIZE];
-   snprintf(nand, sizeof(nand), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
-   s_title_count = wii_title_scan(nand, s_titles, LAUNCHER_MAX_PROGRAMS);
+   scan_nand();
    for (uint32_t i = 0; i < s_title_count; i++) {
       add_program(-1, (int) i, "");
    }
@@ -530,6 +557,43 @@ load_icons(void)
    }
 }
 
+/* A NAND from an older version goes into its file while the menu runs. */
+static void
+move_nand(void)
+{
+   if (s_nand_in_folder && !s_mover.started) {
+      char file[LAUNCHER_PATH_SIZE];
+      char folder[LAUNCHER_PATH_SIZE];
+      snprintf(file, sizeof(file), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_FILE);
+      snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
+      s_nand_in_folder = false; /* after an error, again with the next scan */
+      log_line("nand: moving started=%d", nand_mover_start(&s_mover, file, folder) ? 1 : 0);
+   }
+   if (!s_mover.started) {
+      return;
+   }
+   uint32_t percent;
+   const nand_mover_state state = nand_mover_poll(&s_mover, &percent);
+   if (state == NAND_MOVER_MOVING) {
+      snprintf(s_menu.notice, sizeof(s_menu.notice),
+               "Moving the Wii's NAND into one file: %u%%", (unsigned) percent);
+      return;
+   }
+   nand_mover_stop(&s_mover);
+   s_menu.notice[0] = '\0';
+   log_line("nand: moved result=%d clusters=%u seconds=%u", (int) s_mover.result,
+            (unsigned) s_mover.total, (unsigned) s_mover.seconds);
+   if (state == NAND_MOVER_DONE) {
+      rescan();
+   } else {
+      char message[MENU_MESSAGE_SIZE];
+      snprintf(message, sizeof(message),
+               "The Wii's NAND was not moved into one file (error %d); its folder is still used",
+               (int) s_mover.result);
+      snprintf(s_menu.message, sizeof(s_menu.message), "%s", message);
+   }
+}
+
 /* Append one line to sd:/launcher.txt; the SD card is mounted while the menu
  * runs. */
 static void
@@ -570,8 +634,8 @@ launch_program(const launcher_entry *program)
       }
       request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
    } else if (title) {
-      snprintf(request.program, sizeof(request.program), "%s%s%s", WHBGetSdCardMountPath(),
-               VM_SD_NAND_DIR, title->program);
+      snprintf(request.program, sizeof(request.program), WII_TITLE_NAND_PREFIX "%s",
+               title->program);
    } else {
       snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
                LAUNCHER_DIR, program->file);
@@ -772,6 +836,7 @@ menu_loop(void)
       }
       load_icons();
       load_ratings();
+      move_nand();
       draw_menu();
    }
 }
@@ -818,7 +883,9 @@ main(void)
    menu_loop();
    KPADShutdown();
    log_line("exit: Wii Remotes released");
-   compat_loader_stop(&s_compat); /* both before the card goes away */
+   nand_mover_stop(&s_mover); /* all three before the card goes away */
+   log_line("exit: NAND thread ended");
+   compat_loader_stop(&s_compat);
    log_line("exit: ratings thread ended");
    icon_loader_stop(&s_loader);
    log_line("exit: icon thread ended");
