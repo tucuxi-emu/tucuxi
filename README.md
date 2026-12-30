@@ -4,7 +4,7 @@
 
 **Run Wii software in Wii U mode, without switching to vWii.**
 
-Website: <https://www.tucuxi-emu.app>
+Website: <https://www.tucuxi-emu.app> · Videos: [Tucuxi on YouTube](https://www.youtube.com/@tucuxi-emu)
 
 Tucuxi (*too-KOO-shee*) is an experimental compatibility layer for the Wii U.
 It runs Wii programs inside an ordinary Wii U application: a Broadway
@@ -16,6 +16,10 @@ for PCs; this project tries to do something similar on the console itself.
 > **Status: 0.6.0 preview. Tucuxi runs Wii homebrew, and the first few commercial
 > games**, which are still slow. Most programs run slower than on a Wii. If you want to play
 > Wii games today, use vWii or Dolphin.
+
+[![Watch the video on YouTube: Wii apps in Wii U mode, with SuperTux Wii being played](https://i.ytimg.com/vi/q0YcCwceX94/maxresdefault.jpg)](https://www.youtube.com/watch?v=q0YcCwceX94)
+
+*Select the picture to watch the video on YouTube. It was recorded on a real Wii U.*
 
 ![The Tucuxi menu on a TV: a list of Wii homebrew with icons, versions and labels such as Runs, 71%](docs/images/wiiu-menu.jpg)
 
