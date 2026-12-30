@@ -17,8 +17,9 @@ semantic versioning.
 
 - The sound mixer for software that uses Nintendo's sound library is 6 to 40 times
   faster on a PC, with the same output: it passes over the voices that are not
-  playing and copies its blocks straight from memory. It took 16% of the time in
-  one disc game and about 10% in one WiiWare title on a Wii U.
+  playing and copies its blocks straight from memory. On a Wii U it took 16% of the
+  time in one disc game and now takes 2%; a scene there went from 70% to 84% of full
+  speed.
 
 ## [0.6.0] - 2026-12-30 (preview)
 
