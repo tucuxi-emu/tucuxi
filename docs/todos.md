@@ -169,6 +169,8 @@ natively, except what ADR 0009 lists.
 - [ ] REL modules: imports from other modules, exports by name and
       `OSLinkFixed`. Self-contained modules link and run (`rel_probe`).
 - [ ] USB storage.
+- [ ] Playing from the console's own disc drive: `disc_probe` finds out whether
+      Wii U mode gives the sectors of a Wii disc.
 - [ ] Network: `poll`/`select` (not implemented), IPv6, `/dev/net/wd`, and name
       lookups, which block the emulator while the host's resolver answers.
 - [ ] Sound: GameCube AX lists and the AI's own interrupt.

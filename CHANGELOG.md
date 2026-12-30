@@ -6,6 +6,11 @@ semantic versioning.
 
 ## [Unreleased]
 
+### Added
+
+- `disc_probe`, a Wii U program that finds out whether a Wii disc in the console's
+  drive can be read in Wii U mode.
+
 ### Fixed
 
 - The frame rate in the debug overlay, the reports and `tools/sessions.py` counts
