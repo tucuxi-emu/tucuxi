@@ -73,6 +73,9 @@
 #include "shader_bench.h"
 #include "vm/shader_compiler.h"
 #endif
+#ifdef VM_TEST_OVERLAY
+#include "debug_overlay.h"
+#endif
 
 /* The source this was built from (tools/dev-build.sh). */
 #ifndef TUCUXI_COMMIT
@@ -205,23 +208,48 @@ log_sd_change(void *ctx, wii_sd_change change, const char *path)
 }
 
 /* The settings in use and the mistakes in their file, for the report. */
-static char s_config_text[1536];
+static char s_config_text[4096];
+static wii_config s_config;
 
-/* Read sd:/wiiu/vm/config.ini, or write it, and apply it. */
+/* Add to s_config_text what the program's own settings file is and has wrong,
+ * after reading it over the general settings. */
+static void
+load_title_config(void)
+{
+   char id[WII_CONFIG_TITLE_ID_MAX];
+   if (!s_launched || !wii_config_title_id(s_launch.program, id, sizeof(id))) {
+      return;
+   }
+   wii_config_warnings warnings;
+   const vm_config_status status = vm_config_load_title(&s_config, id, &warnings);
+   size_t used = strlen(s_config_text);
+   snprintf(s_config_text + used, sizeof(s_config_text) - used,
+            "config title=%s file=%s warnings=%u\n", id, vm_config_status_name(status),
+            warnings.count);
+   for (unsigned i = 0; i < warnings.count && i < WII_CONFIG_WARNINGS_KEPT; i++) {
+      used = strlen(s_config_text);
+      snprintf(s_config_text + used, sizeof(s_config_text) - used,
+               "config title warning line %u: %s\n", warnings.entry[i].line,
+               warnings.entry[i].text);
+   }
+}
+
+/* Read sd:/wiiu/vm/config.ini, or write it, then the program's own settings,
+ * and apply them. */
 static void
 load_config(void)
 {
-   wii_config config;
    wii_config_warnings warnings;
-   const vm_config_status status = vm_config_load(&config, &warnings);
-   vm_wpad_set_gamepad_map(&config.gamepad);
-   const int used = snprintf(s_config_text,
-                             sizeof(s_config_text),
-                             "config file=%s warnings=%u\n",
-                             vm_config_status_name(status),
-                             warnings.count);
-   wii_config_summary(
-       &config, &warnings, s_config_text + used, sizeof(s_config_text) - (size_t)used);
+   const vm_config_status status = vm_config_load(&s_config, &warnings);
+   snprintf(s_config_text,
+            sizeof(s_config_text),
+            "config file=%s warnings=%u\n",
+            vm_config_status_name(status),
+            warnings.count);
+   load_title_config();
+   vm_wpad_set_gamepad_map(&s_config.gamepad);
+   const size_t used = strlen(s_config_text);
+   wii_config_summary(&s_config, &warnings, s_config_text + used, sizeof(s_config_text) - used);
    WHBLogPrintf("vm_test: sd:%s", VM_CONFIG_FILE);
    WHBLogPrint(s_config_text);
 }
@@ -788,6 +816,8 @@ run_with_graphics(vm_machine *machine, bool loaded)
    if (!vm_display_init(&display, machine, "/vol/content/pos_col_shader.gsh")) {
       WHBLogPrint("vm_test: GX2 renderer unavailable; running without a picture");
    }
+   /* 0, when no card was there to read settings from, is the default. */
+   gx_frame_builder_set_draw_limit(&display.gpu.builder, s_config.draw_limit);
    WHBLogPrint("vm_test: display ready");
    run.machine = machine;
    run.display = &display;
@@ -822,6 +852,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
 
 #ifdef VM_HAVE_CAFEGLSL
    static gx_shader_cache shaders;
+#ifdef VM_TEST_OVERLAY
+   debug_overlay_request(&s_compiler, &s_config.overlay);
+#endif
    bench_start(&shaders, guest_core);
 #endif
 
@@ -867,6 +900,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
       }
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);
+#ifdef VM_TEST_OVERLAY
+      debug_overlay_update();
+#endif
       vm_display_present(&display, rgb);
 #ifdef VM_HAVE_CAFEGLSL
       bench_present();
@@ -879,6 +915,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
          s_bench.tev_ok = vm_display_set_shaders(&display, &shaders, s_compiler.vertex,
                                                s_compiler.copy);
          WHBLogPrintf("vm_test: TEV shaders %s", s_bench.tev_ok ? "on" : "unavailable");
+#ifdef VM_TEST_OVERLAY
+         debug_overlay_start(&s_compiler, &display, &s_profiler);
+#endif
       }
       const uint32_t pump_us = (uint32_t)OSTicksToMicroseconds(OSGetSystemTime() - pump_start);
       if (pump_us > s_bench.max_pump_us) {
@@ -922,6 +961,9 @@ run_with_graphics(vm_machine *machine, bool loaded)
 #endif
    /* The display first: it waits for the GPU, which may still use shaders. */
    vm_display_free(&display);
+#ifdef VM_TEST_OVERLAY
+   debug_overlay_free();
+#endif
    WHBLogPrint("vm_test: exit: display freed");
 #ifdef VM_HAVE_CAFEGLSL
    vm_shader_compiler_free_all(&shaders);

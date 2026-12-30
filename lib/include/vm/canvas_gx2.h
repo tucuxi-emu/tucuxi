@@ -74,6 +74,19 @@ bool
 vm_canvas_gx2_init(vm_canvas_gx2 *gx2, uint32_t glyph_side, uint32_t image_width,
                    uint32_t image_height, char *error, size_t error_size);
 
+/** @brief The shader pair's GLSL, for a program that compiles it itself. */
+extern const char vm_canvas_vertex_glsl[];
+extern const char vm_canvas_pixel_glsl[];
+
+/**
+ * @brief As vm_canvas_gx2_init(), with the shaders already compiled from the
+ *        sources above. They become the drawer's, also on failure.
+ */
+bool
+vm_canvas_gx2_init_compiled(vm_canvas_gx2 *gx2, GX2VertexShader *vertex, GX2PixelShader *pixel,
+                            uint32_t glyph_side, uint32_t image_width, uint32_t image_height,
+                            char *error, size_t error_size);
+
 /** @brief Vertex memory the GPU can read, for vm_canvas_init(); free it with
  *         vm_canvas_gx2_free_vertices(). NULL if there is none. */
 vm_canvas_vertex *

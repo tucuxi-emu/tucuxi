@@ -32,6 +32,12 @@ semantic versioning.
   pictures. The key is read from the console while it is needed and never saved.
 - `nand_tool install` puts a channel from a WAD into a NAND file: all of it, or
   nothing. An update keeps the saves.
+- Each title can have its own settings: in the menu, choose Settings in its
+  details. They are kept in `sd:/wiiu/vm/titles` and hold only what differs from
+  `config.ini`.
+- A debug overlay: frames per second, speed, draws, vertices and where the
+  processor's time goes, over the picture. Each line, the corner and the screens
+  are settings (`[overlay]`), for every title or for one.
 
 ### Changed
 
