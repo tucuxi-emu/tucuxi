@@ -66,16 +66,25 @@
 /** Image texture: the logo, and below it the icons in columns. Pictures are
  * kept one clear pixel apart, so that filtering does not mix them. */
 #define LAUNCHER_IMAGE_WIDTH 1024u
-#define LAUNCHER_IMAGE_HEIGHT 640u
+#define LAUNCHER_IMAGE_HEIGHT 1920u
 #define LAUNCHER_LOGO_SIDE 128u
 #define LAUNCHER_ICON_COLUMNS 7u
 #define LAUNCHER_ICON_STEP_X (MENU_ICON_WIDTH + 2u)
 #define LAUNCHER_ICON_STEP_Y (MENU_ICON_HEIGHT + 2u)
 #define LAUNCHER_ICONS_TOP (LAUNCHER_LOGO_SIDE + 8u)
+/** The channels' pictures, below the icons. */
+#define LAUNCHER_PICTURE_COLUMNS 5u
+#define LAUNCHER_PICTURE_STEP_X (MENU_PICTURE_WIDTH + 2u)
+#define LAUNCHER_PICTURE_STEP_Y (MENU_PICTURE_HEIGHT + 2u)
+#define LAUNCHER_PICTURES_TOP 640u
 _Static_assert(LAUNCHER_ICONS_TOP + (LAUNCHER_MAX_PROGRAMS + LAUNCHER_ICON_COLUMNS - 1u) /
                                        LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y <=
-                  LAUNCHER_IMAGE_HEIGHT,
+                  LAUNCHER_PICTURES_TOP,
                "every app's icon has a place in the image texture");
+_Static_assert(LAUNCHER_PICTURES_TOP + (LAUNCHER_MAX_PROGRAMS + LAUNCHER_PICTURE_COLUMNS - 1u) /
+                                          LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_Y <=
+                  LAUNCHER_IMAGE_HEIGHT,
+               "every channel's picture has a place in the image texture");
 /** Vertices for one screen; the busiest preview uses about 31000. */
 #define LAUNCHER_VERTICES 48000u
 /** The Tucuxi icon, in the bundle's content folder. */
@@ -126,6 +135,9 @@ static bool s_icon_tried[3u * LAUNCHER_MAX_PROGRAMS];
 /** Counts scans, so that an icon read for an older list is not used. */
 static uint32_t s_scan;
 static icon_loader s_loader;
+/** Where the NAND is, and where versions up to 0.5.0 had it. */
+static char s_nand_file[LAUNCHER_PATH_SIZE];
+static char s_nand_folder[LAUNCHER_PATH_SIZE];
 /** Whether the NAND is still in a folder, and what moves it into its file. */
 static bool s_nand_in_folder;
 static nand_mover s_mover;
@@ -302,6 +314,7 @@ add_program(int app, int title, const char *file)
       const wii_title *found = &s_titles[title];
       snprintf(entry->location, sizeof(entry->location), "NAND title %s", found->code);
       item->tab = MENU_TAB_NAND;
+      item->channel = true;
       item->name = found->name;
       item->version = "";
       item->author = "";
@@ -325,12 +338,8 @@ static void
 scan_nand(void)
 {
    static wii_nand nand;
-   char file[LAUNCHER_PATH_SIZE];
-   char folder[LAUNCHER_PATH_SIZE];
-   snprintf(file, sizeof(file), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_FILE);
-   snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
    const OSTime start = OSGetSystemTime();
-   const wii_nand_store store = wii_nand_open_store(&nand, file, folder);
+   const wii_nand_store store = wii_nand_open_store(&nand, s_nand_file, s_nand_folder);
    s_nand_in_folder = store == WII_NAND_STORE_FOLDER;
    s_title_count = 0;
    if (store > WII_NAND_STORE_DAMAGED) {
@@ -527,6 +536,25 @@ rescan(void)
    menu_set_items(&s_menu, s_items, s_program_count, selected);
 }
 
+/* An icon that was read goes to its place in the image texture. */
+static void
+place_icon(const launcher_entry *program, menu_item *item, const uint8_t *pixels)
+{
+   if (program->app >= 0) {
+      const uint32_t slot = (uint32_t) program->app;
+      put_image(pixels, slot % LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_X,
+                LAUNCHER_ICONS_TOP + slot / LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y,
+                MENU_ICON_WIDTH, MENU_ICON_HEIGHT, item->icon_uv);
+      item->has_icon = true;
+   } else if (program->title >= 0) {
+      const uint32_t slot = (uint32_t) program->title;
+      put_image(pixels, slot % LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_X,
+                LAUNCHER_PICTURES_TOP + slot / LAUNCHER_PICTURE_COLUMNS * LAUNCHER_PICTURE_STEP_Y,
+                MENU_PICTURE_WIDTH, MENU_PICTURE_HEIGHT, item->icon_uv);
+      item->has_icon = true;
+   }
+}
+
 /* Take the icon that was read, and ask for the next. */
 static void
 load_icons(void)
@@ -537,21 +565,25 @@ load_icons(void)
    if (icon_loader_take(&s_loader, &ticket, &pixels)) {
       const uint32_t index = ticket & 0xFFFFu;
       if (ticket >> 16 == (s_scan & 0xFFFFu) && index < s_program_count &&
-          s_programs[index].app >= 0 && pixels) {
-         const uint32_t slot = (uint32_t) s_programs[index].app;
-         put_image(pixels, slot % LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_X,
-                   LAUNCHER_ICONS_TOP + slot / LAUNCHER_ICON_COLUMNS * LAUNCHER_ICON_STEP_Y,
-                   MENU_ICON_WIDTH, MENU_ICON_HEIGHT, s_items[index].icon_uv);
-         s_items[index].has_icon = true;
+          pixels) {
+         place_icon(&s_programs[index], &s_items[index], pixels);
       }
       icon_loader_done(&s_loader);
    }
    const uint32_t next = menu_next_icon(&s_menu, s_icon_tried);
    if (next < s_menu.total) {
+      const uint32_t mark = (s_scan & 0xFFFFu) << 16 | next;
+      if (s_programs[next].title >= 0) {
+         if (icon_loader_request_channel(&s_loader, s_titles[s_programs[next].title].id, s_scan,
+                                         mark)) {
+            s_icon_tried[next] = true;
+         }
+         return;
+      }
       char path[LAUNCHER_PATH_SIZE];
       snprintf(path, sizeof(path), "%s%s/apps/%s/icon.png", card, VM_SD_CARD_DIR,
                s_apps[s_programs[next].app].folder);
-      if (icon_loader_request(&s_loader, path, (s_scan & 0xFFFFu) << 16 | next)) {
+      if (icon_loader_request(&s_loader, path, mark)) {
          s_icon_tried[next] = true;
       }
    }
@@ -562,12 +594,9 @@ static void
 move_nand(void)
 {
    if (s_nand_in_folder && !s_mover.started) {
-      char file[LAUNCHER_PATH_SIZE];
-      char folder[LAUNCHER_PATH_SIZE];
-      snprintf(file, sizeof(file), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_FILE);
-      snprintf(folder, sizeof(folder), "%s%s", WHBGetSdCardMountPath(), VM_SD_NAND_DIR);
       s_nand_in_folder = false; /* after an error, again with the next scan */
-      log_line("nand: moving started=%d", nand_mover_start(&s_mover, file, folder) ? 1 : 0);
+      log_line("nand: moving started=%d",
+               nand_mover_start(&s_mover, s_nand_file, s_nand_folder) ? 1 : 0);
    }
    if (!s_mover.started) {
       return;
@@ -868,8 +897,12 @@ main(void)
    }
 
    if (mounted) {
+      snprintf(s_nand_file, sizeof(s_nand_file), "%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_FILE);
+      snprintf(s_nand_folder, sizeof(s_nand_folder), "%s%s", WHBGetSdCardMountPath(),
+               VM_SD_NAND_DIR);
       rescan();
-      if (!icon_loader_start(&s_loader)) {
+      if (!icon_loader_start(&s_loader, s_nand_file, s_nand_folder)) {
          log_line("boot: no icon thread"); /* the menu shows its own tiles */
       }
       char path[LAUNCHER_PATH_SIZE];

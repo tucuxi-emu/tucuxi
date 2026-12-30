@@ -5,7 +5,8 @@
  *        of rows, the details of one program.
  *
  * The colours are those of the project's icon. Everything is drawn from
- * shapes and the font; the only pictures are the apps' icons and the logo.
+ * shapes and the font; the only pictures are those of the apps and channels, and
+ * the logo.
  */
 #include "menu.h"
 
@@ -281,12 +282,11 @@ draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scal
    const float cy = y + height * 0.5f;
    const vm_color text = vm_color_hex(0xFFFFFFu, 0.96f);
    if (!item->app) {
-      const bool title = item->tab == MENU_TAB_NAND;
-      const vm_text_style style = { height * (title ? 0.40f : 0.44f), true };
-      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(title ? 0x4C8FA3u : 0x35606Fu, 1.0f),
-                           vm_color_hex(title ? 0x2A6276u : 0x204856u, 1.0f));
-      vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text,
-                     title ? "WiiWare" : ".dol", SIZE_MAX);
+      const vm_text_style style = { height * 0.44f, true };
+      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x35606Fu, 1.0f),
+                           vm_color_hex(0x204856u, 1.0f));
+      vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text, ".dol",
+                     SIZE_MAX);
       return;
    }
    const vm_text_style style = { height * 0.62f, true };
@@ -301,6 +301,27 @@ draw_icon(vm_canvas *canvas, const menu_item *item, float x, float y, float scal
    const char capital = (char) (code >= 'a' && code <= 'z' ? code - 'a' + 'A' : code);
    vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER, text,
                   code < 0x80u ? &capital : item->name, code < 0x80u ? 1u : length);
+}
+
+/* A channel's picture with its middle at (cx, cy), or a tile for one without. */
+static void
+draw_picture(vm_canvas *canvas, const menu_item *item, float cx, float cy, float scale)
+{
+   const float width = (float) MENU_PICTURE_WIDTH * scale;
+   const float height = (float) MENU_PICTURE_HEIGHT * scale;
+   const vm_area area = { cx - width * 0.5f, cy - height * 0.5f, width, height };
+   const vm_area tile = { area.x - 3.0f, area.y - 3.0f, width + 6.0f, height + 6.0f };
+   if (item->has_icon) {
+      vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(INK, 0.85f),
+                           vm_color_hex(INK, 0.85f));
+      vm_canvas_image(canvas, &area, item->icon_uv, vm_color_hex(0xFFFFFFu, 1.0f));
+      return;
+   }
+   const vm_text_style style = { 26.0f * scale, true };
+   vm_canvas_round_rect(canvas, &tile, 9.0f, 0.0f, vm_color_hex(0x4C8FA3u, 1.0f),
+                        vm_color_hex(0x2A6276u, 1.0f));
+   vm_canvas_text(canvas, cx, centred(cy, style), style, VM_TEXT_CENTER,
+                  vm_color_hex(0xFFFFFFu, 0.96f), "WiiWare", SIZE_MAX);
 }
 
 /* How well an app runs: a coloured label with its middle at (x, y). The word
@@ -320,21 +341,26 @@ draw_rating(vm_canvas *canvas, const compat_entry *rating, float x, float y)
 }
 
 static void
-draw_row(vm_canvas *canvas, const menu_item *item, float y, bool selected)
+draw_row(vm_canvas *canvas, const menu_item *item, float height, float y, bool selected)
 {
-   const float middle = y + MENU_ROW_HEIGHT * 0.5f;
+   const float middle = y + height * 0.5f;
    float right = MENU_ROW_LEFT + MENU_ROW_WIDTH - 28.0f;
-   const float text_x = MENU_ROW_LEFT + 200.0f;
+   const float text_x = MENU_ROW_LEFT + (item->channel ? 208.0f : 200.0f);
    const vm_color strong = selected ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f);
    const vm_color soft = selected ? vm_color_hex(INK_SOFT, 1.0f) : vm_color_hex(SOFT_TEXT, 1.0f);
-   draw_icon(canvas, item, MENU_ROW_LEFT + 18.0f, middle - 30.0f, 1.25f);
+   const float icon_x = MENU_ROW_LEFT + 18.0f + 80.0f;
+   if (item->channel) {
+      draw_picture(canvas, item, icon_x, middle, 1.0f);
+   } else {
+      draw_icon(canvas, item, icon_x - 80.0f, middle - 30.0f, 1.25f);
+   }
 
    if (item->rating) {
       const float x = MENU_ROW_LEFT + MENU_ROW_WIDTH - 20.0f - MENU_RATING_WIDTH * 0.5f;
       const bool speed = item->rating->speed[0] != '\0';
-      draw_rating(canvas, item->rating, x, speed ? y + 29.0f : middle);
+      draw_rating(canvas, item->rating, x, speed ? middle - 14.0f : middle);
       if (speed) {
-         vm_canvas_text_fit(canvas, x, y + 68.0f, s_small, VM_TEXT_CENTER, soft,
+         vm_canvas_text_fit(canvas, x, middle + 25.0f, s_small, VM_TEXT_CENTER, soft,
                             item->rating->speed, MENU_RATING_WIDTH);
       }
       right -= MENU_RATING_WIDTH + 20.0f;
@@ -342,8 +368,8 @@ draw_row(vm_canvas *canvas, const menu_item *item, float y, bool selected)
 
    /* Alone on the row, the name goes in the middle. */
    const bool alone = item->summary[0] == '\0' && item->author[0] == '\0';
-   const float name_y = alone ? centred(middle, s_name) : y + 38.0f;
-   const float second_y = y + 68.0f;
+   const float name_y = alone ? centred(middle, s_name) : middle - 5.0f;
+   const float second_y = middle + 25.0f;
    float name_right = right;
    if (item->version[0] != '\0') {
       name_right -= 28.0f + vm_canvas_text_fit(canvas, right, name_y, s_small, VM_TEXT_RIGHT,
@@ -366,12 +392,14 @@ draw_list(vm_canvas *canvas, const menu *menu)
    uint32_t first;
    uint32_t end;
    menu_visible_rows(menu, &first, &end);
+   const float step = menu_row_step(menu->tab);
+   const float height = menu_row_height(menu->tab);
    vm_canvas_clip(canvas, &menu_list_area);
 
    const float origin = menu_list_area.y + MENU_LIST_MARGIN - menu->scroll;
    for (uint32_t i = first; i < end; i++) {
-      const vm_area row = { MENU_ROW_LEFT, origin + (float) i * MENU_ROW_STEP, MENU_ROW_WIDTH,
-                            MENU_ROW_HEIGHT };
+      const vm_area row = { MENU_ROW_LEFT, origin + (float) i * step, MENU_ROW_WIDTH,
+                            height };
       vm_canvas_round_rect(canvas, &row, 16.0f, 0.0f, vm_color_hex(0x0A4155u, 0.62f),
                            vm_color_hex(0x062F40u, 0.62f));
       vm_canvas_round_frame(canvas, &row, 16.0f, 1.5f, vm_color_hex(0x7CC4D2u, 0.22f));
@@ -379,7 +407,7 @@ draw_list(vm_canvas *canvas, const menu *menu)
 
    /* The selection slides from row to row. */
    const vm_area bar = { MENU_ROW_LEFT, origin + menu->highlight, MENU_ROW_WIDTH,
-                         MENU_ROW_HEIGHT };
+                         height };
    const vm_area glow = { bar.x - 2.0f, bar.y - 2.0f, bar.width + 4.0f, bar.height + 4.0f };
    const float pulse = 0.38f + 0.10f * swing(menu->time, 3.2f, 0.0f);
    vm_canvas_round_rect(canvas, &glow, 20.0f, 16.0f, vm_color_hex(0x9BE6F0u, pulse),
@@ -389,16 +417,16 @@ draw_list(vm_canvas *canvas, const menu *menu)
    vm_canvas_round_frame(canvas, &bar, 16.0f, 3.0f, vm_color_hex(DOLPHIN, 1.0f));
 
    for (uint32_t i = first; i < end; i++) {
-      const float y = origin + (float) i * MENU_ROW_STEP;
+      const float y = origin + (float) i * step;
       /* Dark text as soon as most of the bar is under the row. */
-      const bool under = fabsf((float) i * MENU_ROW_STEP - menu->highlight) <
-                         MENU_ROW_STEP * 0.5f;
-      draw_row(canvas, &menu->items[i], y, under);
+      const bool under = fabsf((float) i * step - menu->highlight) <
+                         step * 0.5f;
+      draw_row(canvas, &menu->items[i], height, y, under);
    }
    vm_canvas_clip(canvas, NULL);
 
    const float whole =
-      (float) menu->count * MENU_ROW_STEP + 2.0f * MENU_LIST_MARGIN - 11.0f;
+      (float) menu->count * step + 2.0f * MENU_LIST_MARGIN - MENU_ROW_GAP;
    if (whole > menu_list_area.height) {
       const vm_area track = { 1212.0f, menu_list_area.y + 12.0f, 8.0f,
                               menu_list_area.height - 24.0f };
@@ -564,7 +592,11 @@ draw_details(vm_canvas *canvas, menu *menu)
 
    const float left = menu_description.x;
    const float right = left + menu_description.width;
-   draw_icon(canvas, item, left + 4.0f, 124.0f, 1.5f);
+   if (item->channel) {
+      draw_picture(canvas, item, left + 100.0f, 164.0f, 1.06f);
+   } else {
+      draw_icon(canvas, item, left + 4.0f, 124.0f, 1.5f);
+   }
    const float text_x = left + 226.0f;
    vm_canvas_text_fit(canvas, text_x, 154.0f, s_heading, VM_TEXT_LEFT, white, item->name,
                       right - text_x);

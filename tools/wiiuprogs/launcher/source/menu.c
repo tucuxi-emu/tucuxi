@@ -42,7 +42,7 @@ static float
 scroll_most(const menu *menu)
 {
    const float height =
-      (float) menu->count * MENU_ROW_STEP - (MENU_ROW_STEP - MENU_ROW_HEIGHT) +
+      (float) menu->count * menu_row_step(menu->tab) - MENU_ROW_GAP +
       2.0f * MENU_LIST_MARGIN;
    return height > menu_list_area.height ? height - menu_list_area.height : 0.0f;
 }
@@ -58,9 +58,9 @@ details_scroll_most(const menu *menu)
 static void
 show_selected(menu *menu)
 {
-   const float peek = MENU_ROW_STEP * 0.5f;
-   const float top = (float) menu->selected * MENU_ROW_STEP;
-   const float bottom = top + MENU_ROW_HEIGHT + 2.0f * MENU_LIST_MARGIN;
+   const float peek = menu_row_step(menu->tab) * 0.5f;
+   const float top = (float) menu->selected * menu_row_step(menu->tab);
+   const float bottom = top + menu_row_height(menu->tab) + 2.0f * MENU_LIST_MARGIN;
    if (menu->scroll_target > top - peek) {
       menu->scroll_target = top - peek;
    }
@@ -95,7 +95,7 @@ show_tab(menu *menu, menu_tab tab)
    menu->scroll_target = state->scroll;
    show_selected(menu);
    menu->scroll = menu->scroll_target;
-   menu->highlight = (float) menu->selected * MENU_ROW_STEP;
+   menu->highlight = (float) menu->selected * menu_row_step(menu->tab);
 }
 
 static void
@@ -186,8 +186,8 @@ menu_stick(float x, float y, uint32_t previous)
 void
 menu_visible_rows(const menu *menu, uint32_t *first, uint32_t *end)
 {
-   const float top = (menu->scroll - MENU_LIST_MARGIN - MENU_ROW_HEIGHT) / MENU_ROW_STEP;
-   const float bottom = (menu->scroll - MENU_LIST_MARGIN + menu_list_area.height) / MENU_ROW_STEP;
+   const float top = (menu->scroll - MENU_LIST_MARGIN - menu_row_height(menu->tab)) / menu_row_step(menu->tab);
+   const float bottom = (menu->scroll - MENU_LIST_MARGIN + menu_list_area.height) / menu_row_step(menu->tab);
    *first = top > 0.0f ? (uint32_t) top : 0u;
    *end = bottom > 0.0f ? (uint32_t) bottom + 1u : 0u;
    if (*end > menu->count) {
@@ -208,7 +208,7 @@ menu_next_icon(const menu *menu, const bool *tried)
    /* From the first row on the screen to the end, then from the start. */
    for (uint32_t i = 0; i < menu->total; i++) {
       const uint32_t index = (first + i) % menu->total;
-      if (menu->all[index].app && !tried[index]) {
+      if ((menu->all[index].app || menu->all[index].channel) && !tried[index]) {
          return index;
       }
    }
@@ -244,8 +244,8 @@ menu_hit(const menu *menu, float x, float y)
               x < MENU_ROW_LEFT + MENU_ROW_WIDTH) {
       const float at = y - menu_list_area.y - MENU_LIST_MARGIN + menu->scroll;
       if (at >= 0.0f) {
-         const uint32_t row = (uint32_t) (at / MENU_ROW_STEP);
-         if (row < menu->count && at - (float) row * MENU_ROW_STEP < MENU_ROW_HEIGHT) {
+         const uint32_t row = (uint32_t) (at / menu_row_step(menu->tab));
+         if (row < menu->count && at - (float) row * menu_row_step(menu->tab) < menu_row_height(menu->tab)) {
             target.kind = MENU_TARGET_ROW;
             target.index = row;
          }
@@ -467,7 +467,7 @@ menu_update(menu *menu, const menu_input *input, float seconds)
 
    menu->scroll = settle(menu->scroll, menu->scroll_target, seconds);
    menu->highlight =
-      settle(menu->highlight, (float) menu->selected * MENU_ROW_STEP, seconds);
+      settle(menu->highlight, (float) menu->selected * menu_row_step(menu->tab), seconds);
    menu->tab_highlight =
       settle(menu->tab_highlight, (float) menu->tab * MENU_TAB_STEP, seconds);
    menu->details_scroll = settle(menu->details_scroll, menu->details_scroll_target, seconds);

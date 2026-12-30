@@ -17,6 +17,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #include "wii/nand.h"
@@ -29,6 +30,8 @@ extern "C" {
 #define WII_TITLE_NAME 136u
 /** @brief Size of a title's code: four characters, or eight hex digits. */
 #define WII_TITLE_CODE 9u
+/** @brief Bytes at the start of a channel's content 0 that hold its names. */
+#define WII_TITLE_BANNER_HEAD 0x3E4u
 
 /** @brief One title in the NAND. */
 typedef struct wii_title
@@ -70,6 +73,27 @@ wii_title_code(uint64_t id, char code[WII_TITLE_CODE]);
  */
 unsigned
 wii_title_scan(wii_nand *nand, wii_title *titles, unsigned max);
+
+/**
+ * @brief Read the English name from the start of a channel's content 0, or the
+ *        first name there is.
+ *
+ * @param content  The content, or its first ::WII_TITLE_BANNER_HEAD bytes.
+ * @return false if it has none; @p name is then empty.
+ */
+bool
+wii_title_banner_name(const uint8_t *content, size_t size, char name[WII_TITLE_NAME]);
+
+/**
+ * @brief Draw the picture a title has in the Wii Menu (wii/channel_icon.h).
+ *
+ * @param nand  The NAND.
+ * @param id    The title.
+ * @param rgba  ::WII_CHANNEL_ICON_BYTES; unchanged on failure.
+ * @return false if the title has none that can be drawn.
+ */
+bool
+wii_title_picture(wii_nand *nand, uint64_t id, uint8_t *rgba);
 
 #ifdef __cplusplus
 }

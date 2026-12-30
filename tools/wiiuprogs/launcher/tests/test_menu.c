@@ -63,8 +63,8 @@ touch(float x, float y, float to_y)
 static float
 row_y(uint32_t row)
 {
-   return menu_list_area.y + MENU_LIST_MARGIN + (float) row * MENU_ROW_STEP - s_menu.scroll +
-          MENU_ROW_HEIGHT * 0.5f;
+   return menu_list_area.y + MENU_LIST_MARGIN + (float) row * menu_row_step(s_menu.tab) - s_menu.scroll +
+          menu_row_height(s_menu.tab) * 0.5f;
 }
 
 WII_TEST(menu_up_and_down_go_round)
@@ -233,9 +233,9 @@ WII_TEST(menu_keeps_the_selected_row_on_the_screen)
    for (uint32_t i = 0; i < 2u * ITEMS; i++) {
       press(i < ITEMS + 3u ? MENU_DOWN : MENU_UP);
       wait(1.0f, 0);
-      const float top = row_y(s_menu.selected) - MENU_ROW_HEIGHT * 0.5f;
+      const float top = row_y(s_menu.selected) - menu_row_height(s_menu.tab) * 0.5f;
       WII_CHECK(top >= menu_list_area.y);
-      WII_CHECK(top + MENU_ROW_HEIGHT <= menu_list_area.y + menu_list_area.height);
+      WII_CHECK(top + menu_row_height(s_menu.tab) <= menu_list_area.y + menu_list_area.height);
       uint32_t first;
       uint32_t end;
       menu_visible_rows(&s_menu, &first, &end);
@@ -386,7 +386,8 @@ WII_TEST(menu_stick_has_a_dead_zone_and_keeps_its_direction)
 
 WII_TEST(menu_loads_the_icons_on_the_screen_first)
 {
-   open_menu(ITEMS); /* the last five are not apps */
+   open_menu(ITEMS); /* the last five are not apps... */
+   s_items[17].channel = true; /* ...but one is a channel */
    bool tried[ITEMS] = { false };
    press(MENU_PAGE_DOWN);
    press(MENU_PAGE_DOWN);
@@ -398,12 +399,12 @@ WII_TEST(menu_loads_the_icons_on_the_screen_first)
    uint32_t asked = 0;
    uint32_t next;
    while ((next = menu_next_icon(&s_menu, tried)) < ITEMS) {
-      WII_CHECK(s_items[next].app && !tried[next]);
+      WII_CHECK((s_items[next].app || s_items[next].channel) && !tried[next]);
       WII_CHECK(asked >= end - first || (next >= first && next < end));
       tried[next] = true;
       asked++;
    }
-   WII_CHECK_U32(asked, 15);
+   WII_CHECK_U32(asked, 16);
    open_menu(0);
    WII_CHECK_U32(menu_next_icon(&s_menu, tried), 0);
 }

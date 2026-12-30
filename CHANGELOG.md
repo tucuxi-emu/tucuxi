@@ -25,6 +25,8 @@ semantic versioning.
 - `nand_tool` lists and checks a NAND on a computer, and copies between a folder
   and a NAND file. `run_guest` takes a file for `WII_NAND_ROOT`, and starts a
   title in the NAND by its path there, `nand:/title/...`.
+- Channels on the NAND tab have the picture they show in the Wii Menu: a still of
+  the moment that shows the title, read from the channel itself.
 
 ### Changed
 

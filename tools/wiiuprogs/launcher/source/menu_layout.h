@@ -9,6 +9,7 @@
  */
 #pragma once
 
+#include "menu.h"
 #include "vm/canvas.h"
 
 /** The tabs, in the header at the right. */
@@ -18,9 +19,19 @@ static const vm_area menu_tab_bar = { 790.0f, 28.0f, 402.0f, 48.0f };
 
 /** The part of the picture the rows scroll in. */
 static const vm_area menu_list_area = { 0.0f, 118.0f, 1280.0f, 494.0f };
-/** From one row's top to the next, and a row's height. */
-#define MENU_ROW_STEP 97.0f
-#define MENU_ROW_HEIGHT 86.0f
+/** A row's height, and the space to the next. A channel's row has room for its
+ *  picture. */
+#define MENU_ROW_GAP 11.0f
+static inline float
+menu_row_height(menu_tab tab)
+{
+   return tab == MENU_TAB_NAND ? (float) MENU_PICTURE_HEIGHT + 14.0f : 86.0f;
+}
+static inline float
+menu_row_step(menu_tab tab)
+{
+   return menu_row_height(tab) + MENU_ROW_GAP;
+}
 /** Clear space above the first row and under the last. */
 #define MENU_LIST_MARGIN 10.0f
 #define MENU_ROW_LEFT 64.0f

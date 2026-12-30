@@ -25,6 +25,9 @@
 /** @brief Icon size, as in the Homebrew Channel's app folders. */
 #define MENU_ICON_WIDTH 128u
 #define MENU_ICON_HEIGHT 48u
+/** @brief Size of a channel's picture, as in the Wii Menu. */
+#define MENU_PICTURE_WIDTH 170u
+#define MENU_PICTURE_HEIGHT 96u
 /** @brief Most lines kept of a long description. */
 #define MENU_DESCRIPTION_LINES 200u
 /** @brief Longest status or message at the top. */
@@ -79,6 +82,7 @@ typedef struct menu_item
    const compat_entry *rating; /**< How well it runs, or NULL for not shown. */
    menu_tab tab;            /**< Where it is listed. */
    bool app;                /**< An app folder, whose icon can be loaded. */
+   bool channel;            /**< A channel, whose picture can be loaded. */
    bool has_icon;           /**< `icon_uv` holds its icon. */
    float icon_uv[4];        /**< In the image texture (vm_canvas_image()). */
 } menu_item;
@@ -245,8 +249,8 @@ menu_visible_rows(const menu *menu, uint32_t *first, uint32_t *end);
  * @param tried  For each item of the whole list, whether its icon was asked
  *               for already.
  *
- * @return An app without a tried icon, in the whole list, or `total` when
- *         there is none.
+ * @return An app or a channel without a tried icon, in the whole list, or
+ *         `total` when there is none.
  */
 uint32_t
 menu_next_icon(const menu *menu, const bool *tried);

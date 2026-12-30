@@ -50,7 +50,7 @@ screen cannot be set up, `sd:/launcher.txt` says so.
 | File | What |
 |---|---|
 | `source/main.c` | The console side: SD card, controllers, GX2 setup, foreground and hand-off |
-| `source/icon_loader.c` | A thread that reads and decodes icons |
+| `source/icon_loader.c` | A thread that reads and decodes icons and channel pictures |
 | `source/compat.c` | Reads the compatibility list and finds an app in it; portable |
 | `source/compat_loader.c` | A thread that gets the list: the SD card's copy, then the site's over HTTPS (libcurl) |
 | `source/menu.c`, `menu_layout.h` | What input does, and where things are; portable |
