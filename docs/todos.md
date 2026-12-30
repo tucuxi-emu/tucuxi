@@ -158,8 +158,11 @@ natively, except what ADR 0009 lists.
       game reaches its title and file menu.
 - [ ] `ES_LaunchTitle`: load another IOS, and start another program of the same
       disc, as games do for the Wii MotionPlus video. It fails now.
-- [ ] Discs on the Wii U: the menu's tab and the VM's start are written; run a
-      game, and measure how long reads hold it up (`disc` line of the report).
+- [x] Discs on the Wii U (2026-12-30): a game started from the menu's tab saves and
+      plays into its first test with correct pictures, at 40% of full speed.
+      Reading and decrypting 16 MB took 2 of 382 seconds.
+- [ ] Speed of disc titles: measure again after the texture fix (it took 43%), then
+      polling the DSP's mailbox (`CC005002`, 11%).
 - [ ] ES: title lists and TMD views (issue #25). The title ID and device ID, the
       data directory, ticket views and an installed title's contents work.
 - [ ] REL modules: imports from other modules, exports by name and

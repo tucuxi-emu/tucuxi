@@ -400,6 +400,9 @@ What it needed on the way, all of it general:
 
 A second game, for America, reaches its title and the menu for its save files,
 with sound and the pointer. It needed a drive that takes its time (ADR 0022).
+On a Wii U it saves and plays on into its first rhythm test. The pictures are right;
+it ran at 40% of full speed. The disc is not what holds it up: 250 reads of
+16 MB in all took 1.2 s to read and 0.8 s to decrypt, in a session of 382 s.
 
 ### 4.5 What the title needs
 

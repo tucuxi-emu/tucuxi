@@ -58,7 +58,7 @@ Two rules keep the releases apart without blocking either:
 | [M2 Speed](#m2-speed) | A same-ISA recompiler; the CPU benchmark at 60 fps | started |
 | [M3 Wii Remote input](#m3-wii-remote-input) | Guest WPAD reads a Wii Remote through the emulated Bluetooth stack | done |
 | [M4 Homebrew compatibility](#m4-homebrew-compatibility) | Real open-source homebrew runs: threads, storage, audio | exit criterion met in 0.4.0; three issues and some faults open |
-| [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | planned |
+| [M5 Disc boot](#m5-disc-boot) | A disc image you own boots to its title screen | in progress: one game runs on a Wii U |
 | [M6 First release](#m6-first-release) | Something people can install and use | done |
 
 ## M0 Foundations
@@ -146,9 +146,10 @@ screen. (The image is never part of the project or its tests.)
 
 Done so far: ISO and WBFS images with their encrypted partitions, the disc's
 loader ([the process](disc-images.md)), an installed title's contents through
-ES, and self-contained REL modules. A real disc reaches its title screen on a PC, and
-the Wii U's menu lists images. Remaining work: running them on the Wii U, ES tickets
-and title lists, and REL modules that import from others.
+ES, and self-contained REL modules. The Wii U's menu
+lists images, and a game started from it on a Wii U is played past its title screen,
+at 40% of full speed (2026-12-30). Remaining work: speed, ES tickets and title lists,
+other programs on a disc, and REL modules that import from others.
 
 ## M6 First release
 
