@@ -76,7 +76,8 @@ typedef struct wii_nand_image_header
 typedef struct wii_nand_image_io
 {
    void *context;
-   bool (*read)(void *context, uint32_t block, void *data);
+   /** Read @p count blocks that follow each other. */
+   bool (*read)(void *context, uint32_t block, uint32_t count, void *data);
    /** Writing past the end makes the file longer. */
    bool (*write)(void *context, uint32_t block, const void *data);
    /** Return once everything written so far is on the card. */
@@ -144,7 +145,8 @@ wii_nand_image_find(const wii_nand_image *image, const char *path, uint32_t *nod
 int32_t
 wii_nand_image_info_of(const wii_nand_image *image, uint32_t node, wii_nand_image_info *info);
 
-/** @brief Create an empty file or a directory in an existing directory. */
+/** @brief Create an empty file or a directory in an existing directory: its
+ *  parent is ::WII_FS_ENOENT when missing and ::WII_FS_EINVAL when a file. */
 int32_t
 wii_nand_image_create(wii_nand_image *image, const char *path, bool directory,
                       const wii_nand_attr *attr, uint32_t *node);
@@ -152,6 +154,11 @@ wii_nand_image_create(wii_nand_image *image, const char *path, bool directory,
 /** @brief Change a node's attributes. */
 int32_t
 wii_nand_image_set_attr(wii_nand_image *image, uint32_t node, const wii_nand_attr *attr);
+
+/** @brief Blocks of data and nodes in a tree, with @p node itself. */
+void
+wii_nand_image_tree_usage(const wii_nand_image *image, uint32_t node, uint32_t *blocks,
+                          uint32_t *nodes);
 
 /** @brief Remove a file, or a directory with everything in it. */
 int32_t
@@ -177,6 +184,9 @@ wii_nand_image_read(wii_nand_image *image, uint32_t node, uint32_t position, voi
 
 /**
  * @brief Write to a file, from at most its end.
+ *
+ * The last block is kept in memory until another one is needed, so that many
+ * small writes are one on the card.
  *
  * @return @p size or an error, ::WII_FS_ENOSPC when full. An error may leave
  *         part of the change; roll back or go on.

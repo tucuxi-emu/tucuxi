@@ -22,6 +22,7 @@ typedef struct card
    uint8_t *seen; /* what reads return */
    bool *pending;
    uint32_t blocks;
+   uint32_t forgets; /* blocks past `blocks` that take data but do not keep it */
    uint32_t writes;
    int32_t operations_left; /* until the power goes; -1: it stays */
 } card;
@@ -42,7 +43,7 @@ static card
 new_card(uint32_t blocks)
 {
    card made = { calloc(blocks, BLOCK), calloc(blocks, BLOCK), calloc(blocks, sizeof(bool)),
-                 blocks, 0, -1 };
+                 blocks, 0, 0, -1 };
    return made;
 }
 
@@ -78,13 +79,13 @@ has_power(card *card)
 }
 
 static bool
-card_read(void *context, uint32_t block, void *data)
+card_read(void *context, uint32_t block, uint32_t count, void *data)
 {
    card *card = context;
-   if (block >= card->blocks || card->operations_left == 0) {
+   if (block >= card->blocks || count > card->blocks - block || card->operations_left == 0) {
       return false;
    }
-   memcpy(data, card->seen + (size_t) block * BLOCK, BLOCK);
+   memcpy(data, card->seen + (size_t) block * BLOCK, (size_t) count * BLOCK);
    return true;
 }
 
@@ -94,6 +95,9 @@ card_write(void *context, uint32_t block, const void *data)
    card *card = context;
    /* The write that loses power can still have reached the card in part. */
    const bool power = has_power(card);
+   if (block >= card->blocks && block - card->blocks < card->forgets) {
+      return power;
+   }
    if (block >= card->blocks) {
       return false;
    }
@@ -265,6 +269,8 @@ WII_TEST(nand_image_keeps_files_and_attributes)
    WII_CHECK(wii_nand_image_create(image, "/title", true, &s_attr, NULL) == WII_FS_EEXIST);
    WII_CHECK(wii_nand_image_create(image, "/title/save.bin", false, &s_attr, &node) == WII_FS_OK);
    WII_CHECK(wii_nand_image_create(image, "/title/save.bin/x", false, &s_attr, NULL) ==
+             WII_FS_EINVAL);
+   WII_CHECK(wii_nand_image_create(image, "/title/save.bin/x/y", false, &s_attr, NULL) ==
              WII_FS_ENOENT);
    /* In pieces, over a block's end, then in the middle. */
    static uint8_t data[40000];
@@ -272,9 +278,11 @@ WII_TEST(nand_image_keeps_files_and_attributes)
    for (uint32_t i = 0; i < sizeof(data); i++) {
       data[i] = (uint8_t) (i * 7u);
    }
+   card.writes = 0;
    for (uint32_t at = 0; at < sizeof(data); at += 1000u) {
       WII_CHECK(wii_nand_image_write(image, node, at, data + at, 1000) == 1000);
    }
+   WII_CHECK_U32(card.writes, 2); /* 40 small ones; the third block is held */
    WII_CHECK(wii_nand_image_write(image, node, 16380, "abcdefgh", 8) == 8);
    memcpy(data + 16380, "abcdefgh", 8);
    WII_CHECK(wii_nand_image_write(image, node, 40001, "x", 1) == WII_FS_EINVAL);
@@ -609,7 +617,9 @@ WII_TEST(nand_image_does_not_commit_what_does_not_read_back)
 
 WII_TEST(nand_image_full_is_an_error_and_not_damage)
 {
-   card card = new_card(WII_NAND_IMAGE_MAX_BLOCKS);
+   /* Half a gigabyte that is never read: the card does not keep it. */
+   card card = new_card(100);
+   card.forgets = WII_NAND_IMAGE_MAX_BLOCKS - 100u;
    wii_nand_image *image = new_image(&card);
    put_file(image, "/save", 1000, 1);
    WII_CHECK(wii_nand_image_commit(image) == WII_FS_OK);

@@ -76,6 +76,10 @@ struct wii_nand_image
    uint32_t cursor;
    bool changed;
    bool broken;
+   /* The block whose contents are in `data`, or 0, and whether they still
+    * have to be written. */
+   uint32_t held;
+   bool held_dirty;
    uint8_t data[BLOCK]; /* contents of files */
    uint8_t meta[BLOCK]; /* all other blocks */
 };
@@ -210,6 +214,10 @@ release(wii_nand_image *image, block_ref *ref)
 {
    if (ref->block != 0) {
       set_remove(&image->state.used, ref->block);
+      if (ref->block == image->held) {
+         image->held = 0;
+         image->held_dirty = false;
+      }
    }
    *ref = (block_ref) { 0, 0 };
 }
@@ -239,7 +247,7 @@ static bool
 read_meta(wii_nand_image *image, block_ref ref, uint32_t magic, uint32_t owner)
 {
    const uint8_t *p = image->meta;
-   return image->io.read(image->io.context, ref.block, image->meta) &&
+   return image->io.read(image->io.context, ref.block, 1, image->meta) &&
           wii_nand_image_crc(0, p, BLOCK) == ref.crc && get32(p + 4) == magic &&
           memcmp(p + 8, image->id, 16) == 0 && get32(p + 32) == ref.block &&
           get32(p + 36) == owner;
@@ -465,7 +473,7 @@ load_state(wii_nand_image *image, unsigned slot, image_state *state)
 {
    memset(state, 0, sizeof(*state));
    const uint8_t *p = image->meta;
-   if (!image->io.read(image->io.context, slot, image->meta) ||
+   if (!image->io.read(image->io.context, slot, 1, image->meta) ||
        get32(p) != wii_nand_image_crc(0, p + 4, BLOCK - 4u) || get32(p + 4) != MAGIC_HEADER ||
        get32(p + 32) != slot || get32(p + HEADER_SIZE) != WII_NAND_IMAGE_VERSION ||
        get32(p + HEADER_SIZE + 4u) != BLOCK) {
@@ -518,7 +526,7 @@ static uint64_t
 generation_in(wii_nand_image *image, unsigned slot, bool *damaged)
 {
    const uint8_t *p = image->meta;
-   if (!image->io.read(image->io.context, slot, image->meta)) {
+   if (!image->io.read(image->io.context, slot, 1, image->meta)) {
       *damaged = true;
       return 0;
    }
@@ -569,6 +577,8 @@ load(wii_nand_image *image, wii_nand_image_report *report)
    image->cursor = FIRST_FREE;
    image->changed = false;
    image->broken = false;
+   image->held = 0;
+   image->held_dirty = false;
    if (report) {
       report->generation = image->state.generation;
       report->rolled_back = rolled_back;
@@ -700,12 +710,26 @@ write_nodes(wii_nand_image *image, uint32_t index)
                      &state->node_refs[index].crc);
 }
 
+/* Write what is held in memory. */
+static bool
+write_held(wii_nand_image *image)
+{
+   if (image->held_dirty) {
+      if (!image->io.write(image->io.context, image->held, image->data)) {
+         image->broken = true;
+         return false;
+      }
+      image->held_dirty = false;
+   }
+   return true;
+}
+
 /* Whether a block written since the last commit reads back as it should. */
 static bool
 reads_back(wii_nand_image *image, block_ref ref)
 {
    return !is_fresh(image, ref.block) ||
-          (image->io.read(image->io.context, ref.block, image->data) &&
+          (image->io.read(image->io.context, ref.block, 1, image->data) &&
            wii_nand_image_crc(0, image->data, BLOCK) == ref.crc);
 }
 
@@ -745,6 +769,10 @@ static int32_t
 prepare_commit(wii_nand_image *image)
 {
    image_state *state = &image->state;
+   if (!write_held(image)) {
+      return WII_FS_EUNKNOWN;
+   }
+   image->held = 0; /* reading back uses `data` */
    for (uint32_t i = 0; i < node_count(state); i++) {
       if (state->nodes[i].dirty && !write_lists(image, i)) {
          return state->total >= MAX_BLOCKS ? WII_FS_ENOSPC : WII_FS_EUNKNOWN;
@@ -779,7 +807,7 @@ write_header(wii_nand_image *image, unsigned slot)
    uint32_t crc;
    return write_meta(image, slot, MAGIC_HEADER, 0, 0, &crc) &&
           image->io.flush(image->io.context) &&
-          image->io.read(image->io.context, slot, image->data) &&
+          image->io.read(image->io.context, slot, 1, image->data) &&
           wii_nand_image_crc(0, image->data, BLOCK) == crc;
 }
 
@@ -855,7 +883,7 @@ child_of(const wii_nand_image *image, uint32_t parent, const char *name, size_t 
    return 0;
 }
 
-/* The directory a checked path is in, and its last name. */
+/* What a checked path is in, which may be a file, and its last name. */
 static int32_t
 find_parent(const wii_nand_image *image, const char *path, uint32_t *parent, const char **name)
 {
@@ -867,7 +895,7 @@ find_parent(const wii_nand_image *image, const char *path, uint32_t *parent, con
          break;
       }
       node = child_of(image, node, path, (size_t) (slash - path));
-      if (node == 0 || image->state.nodes[node].kind != KIND_DIRECTORY) {
+      if (node == 0) { /* a file has no children either */
          return WII_FS_ENOENT;
       }
       path = slash;
@@ -924,6 +952,9 @@ wii_nand_image_create(wii_nand_image *image, const char *path, bool directory,
    result = find_parent(image, path, &parent, &name);
    if (result != WII_FS_OK) {
       return result;
+   }
+   if (image->state.nodes[parent].kind != KIND_DIRECTORY) {
+      return WII_FS_EINVAL;
    }
    if (child_of(image, parent, name, strlen(name)) != 0) {
       return WII_FS_EEXIST;
@@ -1039,8 +1070,9 @@ wii_nand_image_rename(wii_nand_image *image, const char *from, const char *to)
    if (result != WII_FS_OK || image->broken) {
       return result != WII_FS_OK ? result : WII_FS_EUNKNOWN;
    }
-   if (node == 0) {
-      return WII_FS_EINVAL;
+   const size_t length = strlen(from);
+   if (node == 0 || (strncmp(to, from, length) == 0 && to[length] == '/')) {
+      return WII_FS_EINVAL; /* the root, or into itself */
    }
    uint32_t parent;
    const char *name;
@@ -1049,11 +1081,12 @@ wii_nand_image_rename(wii_nand_image *image, const char *from, const char *to)
       return result;
    }
    image_node *nodes = image->state.nodes;
+   if (nodes[parent].kind != KIND_DIRECTORY) {
+      return WII_FS_EINVAL;
+   }
    unsigned depth = 1;
-   for (uint32_t at = parent; at != 0; at = nodes[at].parent, depth++) {
-      if (at == node) {
-         return WII_FS_EINVAL; /* into itself */
-      }
+   for (uint32_t at = parent; at != 0; at = nodes[at].parent) {
+      depth++;
    }
    if (nodes[node].kind == KIND_DIRECTORY && depth + height_of(image, node) > WII_NAND_MAX_DEPTH) {
       return WII_FS_ETOOMANYPATHCOMP;
@@ -1080,6 +1113,28 @@ wii_nand_image_rename(wii_nand_image *image, const char *from, const char *to)
    return WII_FS_OK;
 }
 
+void
+wii_nand_image_tree_usage(const wii_nand_image *image, uint32_t node, uint32_t *blocks,
+                          uint32_t *nodes)
+{
+   const image_state *state = &image->state;
+   *blocks = 0;
+   *nodes = 0;
+   for (uint32_t i = 0; i < node_count(state); i++) {
+      if (state->nodes[i].kind == KIND_FREE) {
+         continue;
+      }
+      uint32_t at = i;
+      while (at != node && at != 0) {
+         at = state->nodes[at].parent;
+      }
+      if (at == node) {
+         *blocks += blocks_of(state->nodes[i].size);
+         ++*nodes;
+      }
+   }
+}
+
 int32_t
 wii_nand_image_list(const wii_nand_image *image, uint32_t node, wii_nand_name_fn fn, void *context)
 {
@@ -1097,12 +1152,50 @@ wii_nand_image_list(const wii_nand_image *image, uint32_t node, wii_nand_name_fn
 
 /* ---- Contents ---- */
 
-/* Read a data block into image->data. */
+/* Have a data block in image->data. */
 static bool
-read_data(wii_nand_image *image, block_ref ref)
+hold(wii_nand_image *image, block_ref ref)
 {
-   return image->io.read(image->io.context, ref.block, image->data) &&
-          wii_nand_image_crc(0, image->data, BLOCK) == ref.crc;
+   if (image->held == ref.block) {
+      return true;
+   }
+   if (!write_held(image)) {
+      return false;
+   }
+   image->held = 0;
+   if (!image->io.read(image->io.context, ref.block, 1, image->data) ||
+       wii_nand_image_crc(0, image->data, BLOCK) != ref.crc) {
+      return false;
+   }
+   image->held = ref.block;
+   return true;
+}
+
+/* Read whole blocks, as many at once as follow each other on the card. */
+static bool
+read_run(wii_nand_image *image, const block_ref *refs, uint32_t count, uint8_t *out)
+{
+   if (!write_held(image)) { /* it can be one of them */
+      return false;
+   }
+   while (count > 0) {
+      uint32_t run = 1;
+      while (run < count && refs[run].block == refs[0].block + run) {
+         run++;
+      }
+      if (!image->io.read(image->io.context, refs[0].block, run, out)) {
+         return false;
+      }
+      for (uint32_t i = 0; i < run; i++) {
+         if (wii_nand_image_crc(0, out + i * BLOCK, BLOCK) != refs[i].crc) {
+            return false;
+         }
+      }
+      refs += run;
+      count -= run;
+      out += run * BLOCK;
+   }
+   return true;
 }
 
 static bool
@@ -1126,11 +1219,18 @@ wii_nand_image_read(wii_nand_image *image, uint32_t node, uint32_t position, voi
    uint8_t *out = data;
    for (uint32_t left = size; left > 0;) {
       const uint32_t offset = position % BLOCK;
-      const uint32_t count = left < BLOCK - offset ? left : BLOCK - offset;
-      if (!read_data(image, file->data[position / BLOCK])) {
-         return WII_FS_ECORRUPT;
+      uint32_t count = left < BLOCK - offset ? left : BLOCK - offset;
+      if (count == BLOCK) {
+         count = left / BLOCK * BLOCK;
+         if (!read_run(image, file->data + position / BLOCK, left / BLOCK, out)) {
+            return WII_FS_ECORRUPT;
+         }
+      } else {
+         if (!hold(image, file->data[position / BLOCK])) {
+            return WII_FS_ECORRUPT;
+         }
+         memcpy(out, image->data + offset, count);
       }
-      memcpy(out, image->data + offset, count);
       out += count;
       position += count;
       left -= count;
@@ -1172,31 +1272,37 @@ wii_nand_image_write(wii_nand_image *image, uint32_t node, uint32_t position, co
       }
       if (!exists) {
          file->data[index] = (block_ref) { 0, 0 };
-         memset(image->data, 0, BLOCK); /* what is past the end reads as zeros */
-      } else if (count < BLOCK && !read_data(image, file->data[index])) {
-         return WII_FS_ECORRUPT;
       }
-      memcpy(image->data + offset, in, count);
-      block_ref ref = file->data[index];
-      if (!is_fresh(image, ref.block)) {
-         ref.block = allocate(image);
-         if (ref.block == 0) {
+      if (exists && count < BLOCK) {
+         if (!hold(image, file->data[index])) {
+            return WII_FS_ECORRUPT;
+         }
+      } else if (image->held == 0 || image->held != file->data[index].block) {
+         if (!write_held(image)) {
+            return WII_FS_EUNKNOWN;
+         }
+         image->held = 0;
+         memset(image->data, 0, BLOCK); /* what is past the end reads as zeros */
+      }
+      uint32_t block = file->data[index].block;
+      if (!is_fresh(image, block)) {
+         block = allocate(image);
+         if (block == 0) {
             return WII_FS_ENOSPC;
          }
+         image->held = 0; /* the old block keeps what it has */
          release(image, &file->data[index]);
       }
-      ref.crc = wii_nand_image_crc(0, image->data, BLOCK);
-      file->data[index] = ref;
+      memcpy(image->data + offset, in, count);
+      image->held = block;
+      image->held_dirty = true;
+      file->data[index] = (block_ref) { block, wii_nand_image_crc(0, image->data, BLOCK) };
       position += count;
       if (position > file->size) {
          file->size = position;
       }
       file->dirty = true;
       touch(image, node);
-      if (!image->io.write(image->io.context, ref.block, image->data)) {
-         image->broken = true;
-         return WII_FS_EUNKNOWN;
-      }
       in += count;
       left -= count;
    }
@@ -1222,7 +1328,7 @@ wii_nand_image_check(wii_nand_image *image, uint32_t *first)
    for (uint32_t i = 0; i < node_count(&image->state); i++) {
       const image_node *node = &image->state.nodes[i];
       for (uint32_t j = 0; j < blocks_of(node->size); j++) {
-         if (!read_data(image, node->data[j]) && damaged++ == 0 && first) {
+         if (!hold(image, node->data[j]) && damaged++ == 0 && first) {
             *first = i;
          }
       }
