@@ -243,100 +243,14 @@ menu_next_icon(const menu *menu, const bool *tried)
    return menu->total;
 }
 
-static float
-settings_scroll_most(void)
-{
-   const float whole = menu_setting_top(wii_config_keys() - 1u) + MENU_SETTING_STEP;
-   return whole > menu_settings_area.height ? whole - menu_settings_area.height : 0.0f;
-}
-
-/* Scroll so that the selected setting is on the page, with its heading. */
-static void
-show_setting(menu *menu)
-{
-   const float top = menu_setting_top(menu->setting);
-   const float above = wii_config_heading(menu->setting) ? top - MENU_SETTING_STEP : top;
-   if (menu->settings_scroll_target > above) {
-      menu->settings_scroll_target = above;
-   }
-   if (menu->settings_scroll_target < top + MENU_SETTING_STEP - menu_settings_area.height) {
-      menu->settings_scroll_target = top + MENU_SETTING_STEP - menu_settings_area.height;
-   }
-   menu->settings_scroll_target =
-      clamp(menu->settings_scroll_target, 0.0f, settings_scroll_most());
-}
-
-void
-menu_settings(menu *menu, const wii_config *settings, const wii_config *general)
-{
-   menu->view = MENU_SETTINGS;
-   menu->settings = *settings;
-   menu->general = *general;
-   menu->settings_changed = false;
-   menu->setting = 0;
-   menu->settings_scroll = 0.0f;
-   menu->settings_scroll_target = 0.0f;
-}
-
-static menu_target
-settings_hit(const menu *menu, float x, float y)
-{
-   menu_target target = { MENU_TARGET_NONE, 0 };
-   if (!inside(&menu_panel, x, y)) {
-      target.kind = MENU_TARGET_OUTSIDE;
-      return target;
-   }
-   if (!inside(&menu_settings_area, x, y)) {
-      return target;
-   }
-   const float at = y - menu_settings_area.y + menu->settings_scroll;
-   for (uint32_t key = 0; key < wii_config_keys(); key++) {
-      const float top = menu_setting_top(key);
-      if (at >= top && at < top + MENU_SETTING_STEP) {
-         const float end = MENU_VALUE_LEFT + MENU_VALUE_WIDTH;
-         target.index = key;
-         target.kind = x >= MENU_VALUE_LEFT && x < MENU_VALUE_LEFT + MENU_ARROW_WIDTH
-                          ? MENU_TARGET_LESS
-                       : x >= end - MENU_ARROW_WIDTH && x < end ? MENU_TARGET_MORE
-                                                                : MENU_TARGET_SETTING;
-      }
-   }
-   return target;
-}
-
-static void
-change_setting(menu *menu, bool forward)
-{
-   wii_config_step(&menu->settings, menu->setting, forward);
-   menu->settings_changed = true;
-}
-
-/* Back to the details; the caller writes what changed. */
-static menu_event
-leave_settings(menu *menu)
-{
-   menu->view = MENU_DETAILS;
-   const bool changed = menu->settings_changed;
-   menu->settings_changed = false;
-   return changed ? MENU_SAVE : MENU_NONE;
-}
-
 menu_target
 menu_hit(const menu *menu, float x, float y)
 {
    menu_target target = { MENU_TARGET_NONE, 0 };
-   if (menu->view == MENU_SETTINGS) {
-      return settings_hit(menu, x, y);
-   }
    if (menu->view == MENU_DETAILS) {
-      const vm_area start = menu_button_area(menu->tab, MENU_BUTTON_START);
-      const vm_area settings = menu_button_area(menu->tab, MENU_BUTTON_SETTINGS);
-      const vm_area back = menu_button_area(menu->tab, MENU_BUTTON_BACK);
-      if (inside(&start, x, y)) {
+      if (inside(&menu_start_button, x, y)) {
          target.kind = MENU_TARGET_START;
-      } else if (menu->tab != MENU_PAGE_WADS && inside(&settings, x, y)) {
-         target.kind = MENU_TARGET_SETTINGS;
-      } else if (inside(&back, x, y)) {
+      } else if (inside(&menu_back_button, x, y)) {
          target.kind = MENU_TARGET_BACK;
       } else if (!inside(&menu_panel, x, y)) {
          target.kind = MENU_TARGET_OUTSIDE;
@@ -374,7 +288,7 @@ static void
 open_details(menu *menu)
 {
    menu->view = MENU_DETAILS;
-   menu->focused = MENU_BUTTON_START;
+   menu->back_focused = false;
    menu->details_scroll = 0.0f;
    menu->details_scroll_target = 0.0f;
    menu->message[0] = '\0';
@@ -476,25 +390,8 @@ tap(menu *menu, menu_target target)
       return MENU_NONE;
    case MENU_TARGET_START:
       return act(menu);
-   case MENU_TARGET_SETTINGS:
-      return MENU_CONFIGURE;
-   case MENU_TARGET_LESS:
-   case MENU_TARGET_MORE:
-      menu->setting = target.index;
-      show_setting(menu);
-      change_setting(menu, target.kind == MENU_TARGET_MORE);
-      return MENU_NONE;
-   case MENU_TARGET_SETTING:
-      menu->setting = target.index;
-      show_setting(menu);
-      return MENU_NONE;
-   case MENU_TARGET_OUTSIDE:
-      if (menu->view == MENU_SETTINGS) {
-         return leave_settings(menu);
-      }
-      menu->view = MENU_LIST;
-      return MENU_NONE;
    case MENU_TARGET_BACK:
+   case MENU_TARGET_OUTSIDE:
       menu->view = MENU_LIST;
       return MENU_NONE;
    case MENU_TARGET_RESCAN:
@@ -538,10 +435,6 @@ update_touch(menu *menu, const menu_input *input)
          menu->details_scroll_target =
             clamp(menu->details_scroll_target + moved, 0.0f, details_scroll_most(menu));
          menu->details_scroll = menu->details_scroll_target;
-      } else if (menu->view == MENU_SETTINGS) {
-         menu->settings_scroll_target =
-            clamp(menu->settings_scroll_target + moved, 0.0f, settings_scroll_most());
-         menu->settings_scroll = menu->settings_scroll_target;
       } else {
          menu->scroll_target = clamp(menu->scroll_target + moved, 0.0f, scroll_most(menu));
          menu->scroll = menu->scroll_target;
@@ -590,13 +483,10 @@ update_list(menu *menu, const menu_input *input, uint32_t direction, bool again)
 static menu_event
 update_details(menu *menu, const menu_input *input, uint32_t direction)
 {
-   const bool wad = menu->tab == MENU_PAGE_WADS;
-   if (direction == MENU_LEFT && menu->focused > MENU_BUTTON_START) {
-      menu->focused = wad ? MENU_BUTTON_START : (menu_button) (menu->focused - 1);
-   } else if (direction == MENU_RIGHT && menu->focused < MENU_BUTTON_BACK) {
-      menu->focused = wad ? MENU_BUTTON_BACK : (menu_button) (menu->focused + 1);
-   } else if ((direction & (MENU_LEFT | MENU_RIGHT)) != 0u) {
-      /* No further. */
+   if (direction == MENU_LEFT) {
+      menu->back_focused = false;
+   } else if (direction == MENU_RIGHT) {
+      menu->back_focused = true;
    } else if (direction != 0u) {
       const bool up = direction == MENU_UP || direction == MENU_PAGE_UP;
       const float step = up ? -2.0f * MENU_LINE_STEP : 2.0f * MENU_LINE_STEP;
@@ -611,45 +501,10 @@ update_details(menu *menu, const menu_input *input, uint32_t direction)
       return act(menu);
    }
    if ((input->pressed & MENU_ACCEPT) != 0u) {
-      if (menu->focused == MENU_BUTTON_START) {
+      if (!menu->back_focused) {
          return act(menu);
       }
-      if (menu->focused == MENU_BUTTON_SETTINGS) {
-         return MENU_CONFIGURE;
-      }
       menu->view = MENU_LIST;
-   }
-   return MENU_NONE;
-}
-
-static menu_event
-update_settings(menu *menu, const menu_input *input, uint32_t direction, bool again)
-{
-   if ((input->pressed & MENU_CANCEL) != 0u) {
-      return leave_settings(menu);
-   }
-   if ((input->pressed & MENU_ADD) != 0u &&
-       !wii_config_equal(&menu->settings, &menu->general, menu->setting)) {
-      wii_config_copy(&menu->settings, &menu->general, menu->setting);
-      menu->settings_changed = true;
-   }
-   const uint32_t last = wii_config_keys() - 1u;
-   if (direction == MENU_UP) {
-      menu->setting = menu->setting > 0 ? menu->setting - 1u : again ? 0u : last;
-   } else if (direction == MENU_DOWN) {
-      menu->setting = menu->setting < last ? menu->setting + 1u : again ? last : 0u;
-   } else if (direction == MENU_PAGE_UP) {
-      menu->setting = menu->setting > PAGE_ROWS ? menu->setting - PAGE_ROWS : 0u;
-   } else if (direction == MENU_PAGE_DOWN) {
-      menu->setting = last - menu->setting > PAGE_ROWS ? menu->setting + PAGE_ROWS : last;
-   }
-   if ((direction & (MENU_LEFT | MENU_RIGHT)) != 0u) {
-      change_setting(menu, direction == MENU_RIGHT);
-   } else if ((input->pressed & MENU_ACCEPT) != 0u) {
-      change_setting(menu, true);
-   }
-   if (direction != 0u) {
-      show_setting(menu);
    }
    return MENU_NONE;
 }
@@ -673,8 +528,7 @@ menu_update(menu *menu, const menu_input *input, float seconds)
       const uint32_t direction = repeat(menu, input, seconds, &again);
       event = update_touch(menu, input);
       if (event == MENU_NONE) {
-         event = menu->view == MENU_DETAILS    ? update_details(menu, input, direction)
-                 : menu->view == MENU_SETTINGS ? update_settings(menu, input, direction, again)
+         event = menu->view == MENU_DETAILS ? update_details(menu, input, direction)
                                             : update_list(menu, input, direction, again);
       }
    }
@@ -685,9 +539,8 @@ menu_update(menu *menu, const menu_input *input, float seconds)
    menu->tab_highlight =
       settle(menu->tab_highlight, (float) tab_at_top(menu) * MENU_TAB_STEP, seconds);
    menu->details_scroll = settle(menu->details_scroll, menu->details_scroll_target, seconds);
-   menu->settings_scroll = settle(menu->settings_scroll, menu->settings_scroll_target, seconds);
    const float change = seconds * 7.0f;
    menu->details_shown = clamp(
-      menu->details_shown + (menu->view == MENU_DETAILS || menu->view == MENU_SETTINGS ? change : -change), 0.0f, 1.0f);
+      menu->details_shown + (menu->view == MENU_DETAILS ? change : -change), 0.0f, 1.0f);
    return event;
 }

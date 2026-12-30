@@ -184,17 +184,6 @@ compile_main(int argc, void *argv)
          compiler->copy = shader;
       }
    }
-   if (compiler->extra_source[0] && compiler->extra_source[1]) {
-      GX2VertexShader *vertex = NULL;
-      GX2PixelShader *pixel = NULL;
-      if (CompileShaderPair(compiler->extra_source[0], compiler->extra_source[1],
-                            GLSL_COMPILE_BLOCK, &vertex, &pixel, compiler->log,
-                            (int) sizeof(compiler->log),
-                            GLSL_COMPILER_FLAG_NONE) != GLSL_SHADER_MODE_ERROR) {
-         compiler->extra_vertex = vertex;
-         compiler->extra_pixel = pixel;
-      }
-   }
    const uint32_t vertex_us = elapsed_us(vertex_start);
 
    const OSTime load_start = OSGetSystemTime();
@@ -281,8 +270,6 @@ vm_shader_compiler_start(vm_shader_compiler *compiler, gx_shader_cache *cache,
    compiler->vertex_us = 0;
    memset(compiler->vertex, 0, sizeof(compiler->vertex));
    compiler->copy = NULL;
-   compiler->extra_vertex = NULL;
-   compiler->extra_pixel = NULL;
    compiler->initialized = false;
    compiler->store_path = store_path;
    compiler->store = NULL;
@@ -444,9 +431,4 @@ vm_shader_compiler_free_vertex(vm_shader_compiler *compiler)
    }
    FreePixelShader(compiler->copy);
    compiler->copy = NULL;
-   if (compiler->extra_vertex && compiler->extra_pixel) {
-      FreeShaders(compiler->extra_vertex, compiler->extra_pixel);
-   }
-   compiler->extra_vertex = NULL;
-   compiler->extra_pixel = NULL;
 }

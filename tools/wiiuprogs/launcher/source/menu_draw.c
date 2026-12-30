@@ -509,11 +509,7 @@ draw_hints(vm_canvas *canvas, const menu *menu)
    vm_canvas_rect(canvas, &shade, clear, clear, dark, dark);
 
    float x = MENU_ROW_LEFT;
-   if (menu->view == MENU_SETTINGS) {
-      x = draw_hint(canvas, x, "Left / Right", "Change");
-      x = draw_hint(canvas, x, "Y / -", "Reset");
-      draw_hint(canvas, x, "B", "Save and go back");
-   } else if (menu->view == MENU_DETAILS) {
+   if (menu->view == MENU_DETAILS) {
       x = draw_hint(canvas, x, "A", "Select");
       x = draw_hint(canvas, x, "+", menu->tab == MENU_PAGE_WADS ? "Install" : "Start");
       x = draw_hint(canvas, x, "B", "Back");
@@ -542,7 +538,7 @@ draw_hints(vm_canvas *canvas, const menu *menu)
    } else if (menu->view == MENU_INSTALLING && !menu->stopping) {
       draw_hint(canvas, x, "B", "Stop");
    }
-   if (menu->view == MENU_LIST || menu->view == MENU_DETAILS || menu->view == MENU_SETTINGS) {
+   if (menu->view == MENU_LIST || menu->view == MENU_DETAILS) {
       draw_hint(canvas, 1050.0f, "HOME", "Exit");
    }
 }
@@ -676,96 +672,10 @@ draw_details(vm_canvas *canvas, menu *menu)
       vm_canvas_round_rect(canvas, &thumb, 3.0f, 0.0f, vm_color_hex(FOAM, 0.85f),
                            vm_color_hex(FOAM, 0.85f));
    }
-   const vm_area start = menu_button_area(item->tab, MENU_BUTTON_START);
-   const vm_area settings = menu_button_area(item->tab, MENU_BUTTON_SETTINGS);
-   const vm_area back = menu_button_area(item->tab, MENU_BUTTON_BACK);
-   draw_panel_button(canvas, &start, item->action ? item->action : "Start",
-                     menu->focused == MENU_BUTTON_START);
-   if (item->tab != MENU_PAGE_WADS) {
-      draw_panel_button(canvas, &settings, "Settings", menu->focused == MENU_BUTTON_SETTINGS);
-   }
-   draw_panel_button(canvas, &back, "Back", menu->focused == MENU_BUTTON_BACK);
+   draw_panel_button(canvas, &menu_start_button, item->action ? item->action : "Start",
+                     !menu->back_focused);
+   draw_panel_button(canvas, &menu_back_button, "Back", menu->back_focused);
    canvas->alpha = 1.0f;
-}
-
-static void
-draw_setting(vm_canvas *canvas, const menu *menu, uint32_t key, float top)
-{
-   const vm_area row = { MENU_SETTING_LEFT, top + 2.0f, MENU_SETTING_WIDTH,
-                         MENU_SETTING_STEP - 4.0f };
-   const bool selected = key == menu->setting;
-   const bool own = !wii_config_equal(&menu->settings, &menu->general, key);
-   if (selected) {
-      vm_canvas_round_rect(canvas, &row, 12.0f, 0.0f, vm_color_hex(0xF6FCFDu, 1.0f),
-                           vm_color_hex(0xCDEAEFu, 1.0f));
-      vm_canvas_round_frame(canvas, &row, 12.0f, 3.0f, vm_color_hex(DOLPHIN, 1.0f));
-   }
-   const vm_color ink = selected ? vm_color_hex(INK, 1.0f) : vm_color_hex(0xFFFFFFu, 1.0f);
-   /* The title's own values stand out from the general ones. */
-   const vm_color value_ink = selected ? ink : vm_color_hex(own ? 0xFFFFFFu : SOFT_TEXT, 1.0f);
-   const float middle = top + 0.5f * MENU_SETTING_STEP;
-   if (own) {
-      vm_canvas_disc(canvas, MENU_SETTING_LEFT + 18.0f, middle, 5.0f,
-                     vm_color_hex(selected ? DOLPHIN : 0x9BE6F0u, 1.0f),
-                     vm_color_hex(selected ? DOLPHIN : 0x9BE6F0u, 1.0f));
-   }
-   vm_canvas_text_fit(canvas, MENU_SETTING_LEFT + 36.0f, centred(middle, s_body), s_body,
-                      VM_TEXT_LEFT, ink, wii_config_label(key),
-                      MENU_VALUE_LEFT - MENU_SETTING_LEFT - 48.0f);
-   char value[32];
-   wii_config_value(&menu->settings, key, value, sizeof(value));
-   vm_canvas_text(canvas, MENU_VALUE_LEFT + 0.5f * MENU_VALUE_WIDTH, centred(middle, s_body),
-                  s_body, VM_TEXT_CENTER, value_ink, value, SIZE_MAX);
-   vm_canvas_text(canvas, MENU_VALUE_LEFT + 0.5f * MENU_ARROW_WIDTH, centred(middle, s_name),
-                  s_name, VM_TEXT_CENTER, value_ink, "<", SIZE_MAX);
-   vm_canvas_text(canvas, MENU_VALUE_LEFT + MENU_VALUE_WIDTH - 0.5f * MENU_ARROW_WIDTH,
-                  centred(middle, s_name), s_name, VM_TEXT_CENTER, value_ink, ">", SIZE_MAX);
-}
-
-static void
-draw_settings(vm_canvas *canvas, const menu *menu)
-{
-   const vm_color soft = vm_color_hex(SOFT_TEXT, 1.0f);
-   draw_shade(canvas, 0.55f);
-   vm_canvas_round_rect(canvas, &menu_panel, 28.0f, 0.0f, vm_color_hex(PANEL_TOP, 1.0f),
-                        vm_color_hex(PANEL_BOTTOM, 1.0f));
-   vm_canvas_round_frame(canvas, &menu_panel, 28.0f, 2.0f, vm_color_hex(0x5FB4C4u, 0.7f));
-   const float right = MENU_SETTING_LEFT + MENU_SETTING_WIDTH;
-   const float used = vm_canvas_text_fit(canvas, MENU_SETTING_LEFT, 146.0f, s_heading,
-                                         VM_TEXT_LEFT, vm_color_hex(0xFFFFFFu, 1.0f), "Settings",
-                                         300.0f);
-   vm_canvas_text_fit(canvas, right, 144.0f, s_body, VM_TEXT_RIGHT, soft,
-                      menu->items[menu->selected].name, MENU_SETTING_WIDTH - used - 32.0f);
-
-   vm_canvas_clip(canvas, &menu_settings_area);
-   const uint32_t keys = wii_config_keys();
-   for (uint32_t key = 0; key < keys; key++) {
-      const float top = menu_settings_area.y + menu_setting_top(key) - menu->settings_scroll;
-      const char *heading = wii_config_heading(key);
-      if (top - MENU_SETTING_STEP >= menu_settings_area.y + menu_settings_area.height ||
-          top + MENU_SETTING_STEP <= menu_settings_area.y) {
-         continue;
-      }
-      if (heading) {
-         vm_canvas_text(canvas, MENU_SETTING_LEFT, top - 14.0f, s_small, VM_TEXT_LEFT,
-                        vm_color_hex(0x9BE6F0u, 1.0f), heading, SIZE_MAX);
-      }
-      draw_setting(canvas, menu, key, top);
-   }
-   vm_canvas_clip(canvas, NULL);
-
-   const float whole = menu_setting_top(keys - 1u) + MENU_SETTING_STEP;
-   if (whole > menu_settings_area.height) {
-      const float length = menu_settings_area.height * menu_settings_area.height / whole;
-      const float share = menu->settings_scroll / (whole - menu_settings_area.height);
-      const vm_area thumb = { right + 16.0f,
-                              menu_settings_area.y + (menu_settings_area.height - length) * share,
-                              6.0f, length };
-      vm_canvas_round_rect(canvas, &thumb, 3.0f, 0.0f, vm_color_hex(FOAM, 0.85f),
-                           vm_color_hex(FOAM, 0.85f));
-   }
-   vm_canvas_text_fit(canvas, MENU_SETTING_LEFT, centred(MENU_HELP_Y, s_small), s_small,
-                      VM_TEXT_LEFT, soft, wii_config_help(menu->setting), MENU_SETTING_WIDTH);
 }
 
 static void
@@ -812,9 +722,7 @@ menu_draw(menu *menu, vm_canvas *canvas, const menu_images *images)
    if (menu->view == MENU_LIST) {
       draw_message(canvas, menu);
    }
-   if (menu->count > 0 && menu->view == MENU_SETTINGS) {
-      draw_settings(canvas, menu);
-   } else if (menu->count > 0 && menu->details_shown > 0.0f && !working) {
+   if (menu->count > 0 && menu->details_shown > 0.0f && !working) {
       draw_details(canvas, menu);
    }
    if (menu->count > 0 && menu->view == MENU_INSTALLING) { /* its hint is not in the shade */

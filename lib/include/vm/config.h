@@ -14,17 +14,13 @@
 /** @brief The settings file, relative to the SD card's mount path. */
 #define VM_CONFIG_FILE "/wiiu/vm/config.ini"
 
-/** @brief Where titles have settings of their own, one file each. */
-#define VM_CONFIG_TITLES_DIR "/wiiu/vm/titles"
-
 /** @brief What vm_config_load() found. */
 typedef enum vm_config_status
 {
    VM_CONFIG_LOADED = 0,  /**< The file was read; see its warnings. */
    VM_CONFIG_CREATED,     /**< There was none; one with the defaults is there now. */
    VM_CONFIG_NOT_CREATED, /**< There was none, and it could not be written. */
-   VM_CONFIG_UNREADABLE,  /**< There is something, but it could not be read. */
-   VM_CONFIG_NONE         /**< A title without settings of its own. */
+   VM_CONFIG_UNREADABLE   /**< There is something, but it could not be read. */
 } vm_config_status;
 
 /**
@@ -42,34 +38,6 @@ typedef enum vm_config_status
  */
 vm_config_status
 vm_config_load(wii_config *config, wii_config_warnings *warnings);
-
-/**
- * @brief Read a title's own settings over the general ones.
- *
- * @param[in,out] config The general settings; receives the title's.
- * @param id             The title (wii_config_title_id()).
- * @param[out] warnings  Receives its file's mistakes.
- *
- * @return ::VM_CONFIG_LOADED, ::VM_CONFIG_NONE or ::VM_CONFIG_UNREADABLE.
- */
-vm_config_status
-vm_config_load_title(wii_config *config, const char *id, wii_config_warnings *warnings);
-
-/**
- * @brief Write a title's own settings: what differs from the general ones.
- *        Without a difference its file is removed.
- *
- * @param config   The title's settings.
- * @param general  The general ones.
- * @param id       The title (wii_config_title_id()).
- * @param name     Its name, for a comment in the file.
- *
- * @return false if the card would not take it; the old file is then still
- *         there, unless the card failed while it was being replaced.
- */
-bool
-vm_config_save_title(const wii_config *config, const wii_config *general, const char *id,
-                     const char *name);
 
 /**
  * @brief Read a program's rules from VM_PERMISSIONS_FILE, or write that file

@@ -76,12 +76,8 @@
  *  that holds palettes, so the shadow covers that half. */
 #define GX_TMEM_TLUT_SIZE 0x80000u
 
-/** Draws one frame has room for. How many it takes is the builder's
- *  `draw_limit`, a setting. */
-#define GX_FRAME_MAX_DRAWS 4096u
-/** The usual `draw_limit`: above what a Wii U redraws 60 times a second at
- *  WPCE's cost per draw (about 1,800). Titles have needed more than 512. */
-#define GX_FRAME_DEFAULT_DRAWS 2048u
+/** Draws one frame can hold. */
+#define GX_FRAME_MAX_DRAWS 512u
 /** Vertices one frame can hold across all of its draws: a full screen of
  *  2x2-pixel quads (Wii Static draws about 87,000 quads a frame). */
 #define GX_FRAME_MAX_VERTICES 393216u
@@ -202,21 +198,7 @@ typedef struct gx_frame_builder
    bool lighting_current;    /**< No channel register or light changed since. */
    bool general_only;        /**< Never use gx/vertex_loop.h, to compare with it. */
    uint32_t states_built;    /**< Draw states built from the registers. */
-   uint32_t draw_limit;      /**< Most draws a frame takes (gx_frame_builder_set_draw_limit()). */
-   /** Most draws a frame wanted. Over the limit it is an upper bound: draws
-    *  that were dropped might have joined each other. */
-   uint32_t peak_draws;
 } gx_frame_builder;
-
-/**
- * Set how many draws a frame takes before the rest are dropped.
- *
- * @param builder Initialized builder; the limit counts from its next draw.
- * @param limit   1 to #GX_FRAME_MAX_DRAWS; what is outside is brought inside,
- *                and 0 means #GX_FRAME_DEFAULT_DRAWS.
- */
-void
-gx_frame_builder_set_draw_limit(gx_frame_builder *builder, uint32_t limit);
 
 /** Empty a frame. */
 void

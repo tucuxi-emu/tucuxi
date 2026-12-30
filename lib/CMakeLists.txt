@@ -112,12 +112,10 @@ if(cafeglsl_FOUND AND VM_UI_FOUND)
 		source/canvas.c
 		source/canvas_gx2.c
 		source/font.c
-		source/overlay.c
 		source/png.c
 		source/ttf.c
 	)
-	target_include_directories(tucuxi_ui PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include
-		${CPU_DIR}/include)
+	target_include_directories(tucuxi_ui PUBLIC ${CMAKE_CURRENT_LIST_DIR}/include)
 	target_include_directories(tucuxi_ui PRIVATE ${VM_UI_STATIC_INCLUDE_DIRS})
 	# Static: the libraries' own dependencies (zlib, bzip2, brotli) too.
 	target_link_directories(tucuxi_ui PUBLIC ${VM_UI_STATIC_LIBRARY_DIRS})

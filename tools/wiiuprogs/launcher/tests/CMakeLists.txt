@@ -11,7 +11,6 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
 set(LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../lib")
-set(CPU_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../cpu")
 
 add_library(menu_host STATIC
 	../source/compat.c
@@ -19,11 +18,8 @@ add_library(menu_host STATIC
 	../source/menu_draw.c
 	${LIB_DIR}/source/canvas.c
 	${LIB_DIR}/source/font.c
-	${LIB_DIR}/source/overlay.c
-	${CPU_DIR}/src/config.c
-	${CPU_DIR}/src/pad_map.c
 )
-target_include_directories(menu_host PUBLIC ${LIB_DIR}/include ${CPU_DIR}/include)
+target_include_directories(menu_host PUBLIC ${LIB_DIR}/include)
 target_compile_options(menu_host PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(menu_host PUBLIC m)
 
@@ -31,8 +27,7 @@ enable_testing()
 
 # The test runner is cpu/'s.
 set(RUNNER_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../../cpu/tests")
-add_executable(launcher_tests ${RUNNER_DIR}/test_main.c test_compat.c test_menu.c test_canvas.c
-	test_overlay.c)
+add_executable(launcher_tests ${RUNNER_DIR}/test_main.c test_compat.c test_menu.c test_canvas.c)
 target_include_directories(launcher_tests PRIVATE ${RUNNER_DIR})
 target_link_libraries(launcher_tests PRIVATE menu_host)
 target_compile_options(launcher_tests PRIVATE -Wall -Wextra -Werror)

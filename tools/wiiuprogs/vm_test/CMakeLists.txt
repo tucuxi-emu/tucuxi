@@ -40,12 +40,6 @@ if(TARGET tucuxi_vm_gx)
 	target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_vm_gx)
 	# The shader compile benchmark; empty unless CafeGLSL was found.
 	target_sources(${PROJECT_NAME} PRIVATE source/shader_bench.c)
-	# The debug overlay draws text with lib/'s canvas.
-	if(TARGET tucuxi_ui)
-		target_sources(${PROJECT_NAME} PRIVATE source/debug_overlay.c)
-		target_link_libraries(${PROJECT_NAME} PRIVATE tucuxi_ui)
-		target_compile_definitions(${PROJECT_NAME} PRIVATE VM_TEST_OVERLAY=1)
-	endif()
 
 	# The fixed position/colour shader shared with gx2_triangle.
 	dkp_add_asset_target(${PROJECT_NAME}_content

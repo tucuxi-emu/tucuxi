@@ -44,38 +44,8 @@ menu_row_step(menu_tab tab)
 static const vm_area menu_panel = { 140.0f, 92.0f, 1000.0f, 536.0f };
 static const vm_area menu_description = { 188.0f, 284.0f, 904.0f, 224.0f };
 #define MENU_LINE_STEP 32.0f
-/** One of the details' buttons: two for a WAD, else three. */
-static inline vm_area
-menu_button_area(menu_tab tab, menu_button button)
-{
-   const bool wad = tab == MENU_PAGE_WADS;
-   const float width = wad ? 440.0f : 285.0f;
-   const float place = wad && button == MENU_BUTTON_BACK ? 1.0f : (float) button;
-   const vm_area area = { 188.0f + place * (width + 24.5f), 532.0f, width, 68.0f };
-   return area;
-}
-
-/** The settings, in the same panel: rows that scroll, and a line of help. */
-static const vm_area menu_settings_area = { 164.0f, 172.0f, 952.0f, 384.0f };
-#define MENU_SETTING_STEP 48.0f
-#define MENU_SETTING_LEFT 188.0f
-#define MENU_SETTING_WIDTH 904.0f
-/** The arrows beside a value, and what is between them. */
-#define MENU_ARROW_WIDTH 64.0f
-#define MENU_VALUE_LEFT 700.0f
-#define MENU_VALUE_WIDTH 392.0f
-#define MENU_HELP_Y 594.0f
-
-/** Top of a setting's row, from the top of the first heading. */
-static inline float
-menu_setting_top(uint32_t setting)
-{
-   uint32_t rows = setting;
-   for (uint32_t key = 0; key <= setting; key++) {
-      rows += wii_config_heading(key) ? 1u : 0u;
-   }
-   return (float) rows * MENU_SETTING_STEP;
-}
+static const vm_area menu_start_button = { 188.0f, 532.0f, 440.0f, 68.0f };
+static const vm_area menu_back_button = { 652.0f, 532.0f, 440.0f, 68.0f };
 
 /** The hints under the list; those for B and Y can be touched. */
 #define MENU_HINTS_Y 668.0f

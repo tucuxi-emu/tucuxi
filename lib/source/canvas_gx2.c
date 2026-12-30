@@ -18,7 +18,7 @@
 /* Mesa's compiler recurses deeply (vm/shader_compiler.h). */
 #define COMPILE_STACK (1024u * 1024u)
 
-const char vm_canvas_vertex_glsl[] =
+static const char s_vertex_source[] =
    "#version 450\n"
    "layout(location = 0) in vec2 in_position;\n"
    "layout(location = 1) in vec2 in_coord;\n"
@@ -32,7 +32,7 @@ const char vm_canvas_vertex_glsl[] =
    "   coord = in_coord;\n"
    "}\n";
 
-const char vm_canvas_pixel_glsl[] =
+static const char s_pixel_source[] =
    "#version 450\n"
    "layout(location = 0) in vec4 color;\n"
    "layout(location = 1) in vec2 coord;\n"
@@ -57,7 +57,7 @@ compile_main(int argc, void *argv)
    (void) argc;
    compile_job *job = argv;
    InitGLSLCompiler();
-   job->compiled = CompileShaderPair(vm_canvas_vertex_glsl, vm_canvas_pixel_glsl, GLSL_COMPILE_BLOCK,
+   job->compiled = CompileShaderPair(s_vertex_source, s_pixel_source, GLSL_COMPILE_BLOCK,
                                      &job->gx2->vertex, &job->gx2->pixel, job->log,
                                      (int) sizeof(job->log),
                                      GLSL_COMPILER_FLAG_NONE) != GLSL_SHADER_MODE_ERROR;
@@ -91,6 +91,9 @@ compile(vm_canvas_gx2 *gx2, char *error, size_t error_size)
       snprintf(error, error_size, "shader: %s", job.log);
       return false;
    }
+   /* CafeGLSL leaves the programs in the data cache (lib/README.md). */
+   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, gx2->vertex->program, gx2->vertex->size);
+   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, gx2->pixel->program, gx2->pixel->size);
    return true;
 }
 
@@ -184,14 +187,15 @@ make_texture(vm_canvas_texture *out, uint32_t width, uint32_t height, GX2Surface
    return true;
 }
 
-/* The rest, once the shaders are there. */
-static bool
-set_up(vm_canvas_gx2 *gx2, uint32_t glyph_side, uint32_t image_width, uint32_t image_height,
-       char *error, size_t error_size)
+bool
+vm_canvas_gx2_init(vm_canvas_gx2 *gx2, uint32_t glyph_side, uint32_t image_width,
+                   uint32_t image_height, char *error, size_t error_size)
 {
-   /* CafeGLSL leaves the programs in the data cache (lib/README.md). */
-   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, gx2->vertex->program, gx2->vertex->size);
-   GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER, gx2->pixel->program, gx2->pixel->size);
+   memset(gx2, 0, sizeof(*gx2));
+   if (!compile(gx2, error, error_size)) {
+      vm_canvas_gx2_free(gx2);
+      return false;
+   }
    bool found = false;
    for (uint32_t i = 0; i < gx2->pixel->samplerVarCount; i++) {
       if (strcmp(gx2->pixel->samplerVars[i].name, "picture") == 0) {
@@ -216,29 +220,6 @@ set_up(vm_canvas_gx2 *gx2, uint32_t glyph_side, uint32_t image_width, uint32_t i
    }
    GX2InitSampler(&gx2->sampler, GX2_TEX_CLAMP_MODE_CLAMP, GX2_TEX_XY_FILTER_MODE_LINEAR);
    return true;
-}
-
-bool
-vm_canvas_gx2_init(vm_canvas_gx2 *gx2, uint32_t glyph_side, uint32_t image_width,
-                   uint32_t image_height, char *error, size_t error_size)
-{
-   memset(gx2, 0, sizeof(*gx2));
-   if (!compile(gx2, error, error_size)) {
-      vm_canvas_gx2_free(gx2);
-      return false;
-   }
-   return set_up(gx2, glyph_side, image_width, image_height, error, error_size);
-}
-
-bool
-vm_canvas_gx2_init_compiled(vm_canvas_gx2 *gx2, GX2VertexShader *vertex, GX2PixelShader *pixel,
-                            uint32_t glyph_side, uint32_t image_width, uint32_t image_height,
-                            char *error, size_t error_size)
-{
-   memset(gx2, 0, sizeof(*gx2));
-   gx2->vertex = vertex;
-   gx2->pixel = pixel;
-   return set_up(gx2, glyph_side, image_width, image_height, error, error_size);
 }
 
 vm_canvas_vertex *
@@ -288,7 +269,6 @@ vm_canvas_gx2_draw(vm_canvas_gx2 *gx2, vm_canvas *canvas)
    GX2SetDepthOnlyControl(FALSE, FALSE, GX2_COMPARE_FUNC_ALWAYS);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
    GX2SetColorControl(GX2_LOGIC_OP_COPY, 0x01, FALSE, TRUE);
-   GX2SetTargetChannelMasks(GX2_CHANNEL_MASK_RGBA, 0, 0, 0, 0, 0, 0, 0);
    GX2SetBlendControl(GX2_RENDER_TARGET_0, GX2_BLEND_MODE_SRC_ALPHA,
                       GX2_BLEND_MODE_INV_SRC_ALPHA, GX2_BLEND_COMBINE_MODE_ADD, TRUE,
                       GX2_BLEND_MODE_ONE, GX2_BLEND_MODE_INV_SRC_ALPHA,

@@ -33,7 +33,6 @@ first user.
 | `include/vm/wpad.h` | `vm_wpad_*`: the padscore backend that feeds connected Wii Remotes, or the GamePad through a `wii/pad_map.h` mapping, into the guest's `wii_wpad` model |
 | `include/vm/canvas.h` | `vm_canvas` (in `tucuxi_ui`): a list of 2D shapes, images and text for menus, laid out in the program's own units; portable |
 | `include/vm/canvas_gx2.h` | `vm_canvas_gx2` (in `tucuxi_ui`): draws canvases with GX2, with one shader compiled by CafeGLSL at start |
-| `include/vm/overlay.h` | `vm_overlay_text`, `vm_overlay_draw` (in `tucuxi_ui`): the debug numbers over a program's picture; portable |
 | `include/vm/font.h`, `include/vm/ttf.h` | `vm_font` and `vm_ttf` (in `tucuxi_ui`): UTF-8, measuring, cutting and wrapping text; glyphs of a TrueType font drawn by FreeType as they are needed; portable |
 | `include/vm/png.h` | `vm_png_fit` (in `tucuxi_ui`): an untrusted PNG, within limits, fitted into a small RGBA picture; portable |
 | `source/*.c` | The implementations, one per header |

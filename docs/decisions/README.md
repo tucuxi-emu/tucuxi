@@ -25,7 +25,6 @@ proposed, accepted, superseded, rejected.
 | [0018](0018-menu-drawn-with-gx2.md) | The menu is drawn with GX2, from code that also runs on the host | accepted |
 | [0019](0019-sd-card-permissions.md) | Each program sees its own part of the SD card | accepted |
 | [0020](0020-nand-file-and-installer.md) | The NAND is one checked file, managed from the menu | proposed |
-| [0021](0021-settings-per-title.md) | Titles have settings of their own, changed in the menu | accepted |
 
 When a decision changes, add a new ADR that supersedes the old one instead of
 rewriting history. Keep the context section honest about what was known at the

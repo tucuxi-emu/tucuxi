@@ -48,7 +48,6 @@
 #include "vm/build.h"
 #include "vm/canvas_gx2.h"
 #include "vm/file.h"
-#include "vm/config.h"
 #include "vm/launch.h"
 #include "vm/machine.h"
 #include "vm/png.h"
@@ -844,64 +843,6 @@ append_result(const char *line)
    fclose(file);
 }
 
-/* The path the VM host loads a program from. */
-static void
-program_path(const launcher_entry *program, char *path, size_t size)
-{
-   if (program->app >= 0) {
-      const wii_homebrew_app *app = &s_apps[program->app];
-      snprintf(path, size, "%s%s/apps/%s/%s", WHBGetSdCardMountPath(), VM_SD_CARD_DIR,
-               app->folder, app->program);
-   } else if (program->title >= 0) {
-      snprintf(path, size, WII_TITLE_NAND_PREFIX "%s", s_titles[program->title].program);
-   } else {
-      snprintf(path, size, "%s%s/%s", WHBGetSdCardMountPath(), LAUNCHER_DIR, program->file);
-   }
-}
-
-/* What the selected program's settings are kept under. */
-static bool
-settings_id(char *id, size_t size)
-{
-   char path[LAUNCHER_PATH_SIZE * 2u];
-   program_path(&s_programs[menu_selected(&s_menu)], path, sizeof(path));
-   return wii_config_title_id(path, id, size);
-}
-
-/* Open the settings page, with what the files on the card say now. */
-static void
-open_settings(void)
-{
-   static wii_config general;
-   static wii_config own;
-   static wii_config_warnings warnings;
-   char id[WII_CONFIG_TITLE_ID_MAX];
-   if (!settings_id(id, sizeof(id))) {
-      menu_failed(&s_menu, "This program cannot have settings of its own");
-      return;
-   }
-   (void) vm_config_load(&general, &warnings);
-   own = general;
-   const vm_config_status status = vm_config_load_title(&own, id, &warnings);
-   log_line("settings: %s file=%s warnings=%u", id, vm_config_status_name(status),
-            warnings.count);
-   menu_settings(&s_menu, &own, &general);
-}
-
-static void
-save_settings(void)
-{
-   char id[WII_CONFIG_TITLE_ID_MAX] = "";
-   const bool saved =
-      settings_id(id, sizeof(id)) &&
-      vm_config_save_title(&s_menu.settings, &s_menu.general, id,
-                           s_menu.items[s_menu.selected].name);
-   log_line("settings: %s %s", id, saved ? "saved" : "NOT SAVED");
-   if (!saved) {
-      menu_failed(&s_menu, "The settings could not be written to sd:" VM_CONFIG_TITLES_DIR);
-   }
-}
-
 /* Hand the chosen program to the VM host: write the launch request and
  * start vm_test, which comes back here when the program stops. On success
  * ProcUI asks this app to exit; the menu loop keeps running until it does. */
@@ -914,8 +855,9 @@ launch_program(const launcher_entry *program)
    const wii_homebrew_app *app = program->app >= 0 ? &s_apps[program->app] : NULL;
    const wii_title *title = program->title >= 0 ? &s_titles[program->title] : NULL;
    const char *name = app ? app->meta.name : title ? title->name : program->file;
-   program_path(program, request.program, sizeof(request.program));
    if (app) {
+      snprintf(request.program, sizeof(request.program), "%s%s/apps/%s/%s",
+               WHBGetSdCardMountPath(), VM_SD_CARD_DIR, app->folder, app->program);
       /* As the Homebrew Channel starts it: its own path, then meta.xml's
        * arguments. */
       char guest_path[WII_HOMEBREW_TEXT * 2u];
@@ -925,6 +867,12 @@ launch_program(const launcher_entry *program)
          snprintf(request.args[i], sizeof(request.args[i]), "%s", args[i]);
       }
       request.arg_count = count < WII_LAUNCH_MAX_ARGS ? count : WII_LAUNCH_MAX_ARGS;
+   } else if (title) {
+      snprintf(request.program, sizeof(request.program), WII_TITLE_NAND_PREFIX "%s",
+               title->program);
+   } else {
+      snprintf(request.program, sizeof(request.program), "%s%s/%s", WHBGetSdCardMountPath(),
+               LAUNCHER_DIR, program->file);
    }
    snprintf(request.return_to, sizeof(request.return_to), "%s", VM_LAUNCH_MENU_BUNDLE);
    log_line("launch: %s (%s, %u arguments)", name, request.program, request.arg_count);
@@ -1123,12 +1071,6 @@ menu_loop(void)
       case MENU_INSTALL:
          choose_install();
          break;
-      case MENU_CONFIGURE:
-         open_settings();
-         break;
-      case MENU_SAVE:
-         save_settings();
-         break;
       case MENU_STOP:
          if (s_install_waits) { /* it has not begun */
             s_install_waits = false;
@@ -1194,9 +1136,6 @@ main(void)
 
    KPADInit();
    menu_loop();
-   if (s_menu.view == MENU_SETTINGS && s_menu.settings_changed) {
-      save_settings(); /* HOME, with the page still open */
-   }
    KPADShutdown();
    log_line("exit: Wii Remotes released");
    wad_installer_stop(&s_installer); /* all four before the card goes away */

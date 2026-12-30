@@ -67,23 +67,6 @@ class SessionsTest(unittest.TestCase):
         self.assertAlmostEqual(m["gx_ms_mb"], 30)
         self.assertAlmostEqual(m["worker_us"], 0.4, places=3)
         self.assertEqual(m["room_waits"], 7)
-        self.assertNotIn("draws_peak", m)
-
-    def test_metrics_have_the_draws_a_frame_needed(self):
-        m = sessions.metrics("gx frames=2 vertices=8 dropped_draws=30\n"
-                             "gx_draws limit=2048 peak=2078\n", "")
-        self.assertEqual((m["draws_peak"], m["draws_limit"], m["draws_dropped"]),
-                         (2078, 2048, 30))
-
-    def test_an_index_from_before_a_metric_is_made_again(self):
-        (self.root / A).mkdir()
-        (self.root / A / "session.txt").write_text(session("ClassiCube"))
-        with self.store.db:
-            self.store.db.execute("DROP TABLE sessions")
-            self.store.db.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, started TEXT)")
-        store = sessions.Store(self.root)
-        self.addCleanup(store.db.close)
-        self.assertEqual([r["name"] for r in store.rows()], ["ClassiCube"])
 
     def test_a_window_with_the_home_menu_open_does_not_move_the_result(self):
         line = "window at_s=0 ms=10000 frames={} vertices=7000000 speed={}% publish={}%\n"

@@ -1142,41 +1142,6 @@ GX_TEST(frame_builder_merges_list_draws_past_the_draw_limit)
    GX_CHECK(s_frame.vertices[4u * (quads - 1u)].position[0] == (float) (quads - 1u));
 }
 
-GX_TEST(frame_builder_takes_as_many_draws_as_its_limit)
-{
-   gx_fifo_decoder decoder;
-   gx_frame_builder builder;
-   gx_fifo_callbacks callbacks;
-   init_merge_builder(&builder, &decoder, &callbacks);
-   GX_CHECK(builder.draw_limit == GX_FRAME_DEFAULT_DRAWS);
-
-   stream strip = { .length = 0 };
-   put_list_primitive(&strip, 0x98, 3, 0.0f); /* strips never merge */
-
-   /* 0 is the default, and too much is what a frame has room for. */
-   gx_frame_builder_set_draw_limit(&builder, 9);
-   gx_frame_builder_set_draw_limit(&builder, 0);
-   GX_CHECK(builder.draw_limit == GX_FRAME_DEFAULT_DRAWS);
-   gx_frame_builder_set_draw_limit(&builder, GX_FRAME_MAX_DRAWS + 1u);
-   GX_CHECK(builder.draw_limit == GX_FRAME_MAX_DRAWS);
-   for (uint32_t i = 0; i < GX_FRAME_MAX_DRAWS + 2u; i++) {
-      decode_more(&decoder, &strip);
-   }
-   GX_CHECK(s_frame.draw_count == GX_FRAME_MAX_DRAWS);
-   GX_CHECK(s_frame.dropped_draws == 2u);
-   GX_CHECK(s_frame.vertex_count == GX_FRAME_MAX_DRAWS * 3u);
-   GX_CHECK(builder.peak_draws == GX_FRAME_MAX_DRAWS + 2u);
-
-   /* A lower limit counts from the next frame; the peak stays. */
-   gx_frame_clear(&s_frame);
-   gx_frame_builder_set_draw_limit(&builder, 3);
-   for (unsigned i = 0; i < 5; i++) {
-      decode_more(&decoder, &strip);
-   }
-   GX_CHECK(s_frame.draw_count == 3u && s_frame.dropped_draws == 2u);
-   GX_CHECK(builder.peak_draws == GX_FRAME_MAX_DRAWS + 2u);
-}
-
 GX_TEST(frame_builder_merges_only_independent_primitives_in_order)
 {
    gx_fifo_decoder decoder;
