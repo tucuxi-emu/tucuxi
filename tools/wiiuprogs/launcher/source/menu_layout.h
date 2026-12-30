@@ -51,4 +51,4 @@ static const vm_area menu_back_button = { 652.0f, 532.0f, 440.0f, 68.0f };
 #define MENU_HINTS_Y 668.0f
 static const vm_area menu_rescan_hint = { 420.0f, 636.0f, 190.0f, 64.0f };
 /** On the NAND tab: opens the WAD page. */
-static const vm_area menu_add_hint = { 798.0f, 636.0f, 240.0f, 64.0f };
+static const vm_area menu_add_hint = { 830.0f, 636.0f, 208.0f, 64.0f };

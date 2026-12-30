@@ -165,8 +165,8 @@ natively, except what ADR 0009 lists.
 - [ ] Install channels from the menu, into a NAND kept in one checked file
   ([ADR 0020](decisions/0020-nand-file-and-installer.md)). The VM and the menu
   use the file, and the menu moves an existing folder into it. The console's Wii mode channels and keys can be read
-  (`vwii_probe`). The menu installs WADs (`cpu/src/wad.c`); not
-  yet run on a Wii U. Next:
+  (`vwii_probe`). The menu installs WADs (`cpu/src/wad.c`), 22 MB in
+  8 s on a Wii U. Next:
   Wii mode, removing, and taking saves out and in.
 - [ ] Find out what leaves out draws in a WiiWare title (WR9E): 1510 of about 7
   million shapes in 200 s on a Wii U. Probably the limit of 512 draws in a frame;
@@ -175,8 +175,11 @@ natively, except what ADR 0009 lists.
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI
   ROM device and a font of our own in the ROM's format, not Nintendo's.
-- [ ] Find what a WiiWare title (WPCE) waits for after its video setup: on the
-  host VM it reads the remote and sends almost nothing to GX, with no picture.
+- [ ] Make a WiiWare title (WPCE) faster: on a Wii U it reaches its title screen,
+  then runs at 2% speed. 25% of the time goes to `mtspr`, about 19 us each:
+  probably locked-cache DMA, which `locked_cache_dma()` copies 32 bytes at a
+  time through the checked memory functions. 11% goes to `psq_l` in the helper,
+  likely from the locked cache, and 125,000 vertices per frame are drawn.
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the

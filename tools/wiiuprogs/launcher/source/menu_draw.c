@@ -527,7 +527,7 @@ draw_hints(vm_canvas *canvas, const menu *menu)
       draw_hint(canvas, menu_rescan_hint.x + 14.0f, "B", wads ? "Back" : "Rescan");
       draw_hint(canvas, menu_rescan_hint.x + 190.0f, "Left / Right", "Tabs");
       if (menu->tab == MENU_TAB_NAND) { /* the tab says how many there are */
-         draw_hint(canvas, menu_add_hint.x + 14.0f, "Y / -", "Add channels");
+         draw_hint(canvas, menu_add_hint.x + 14.0f, "Y / -", "Add");
       } else if (menu->count > 0) {
          char place[32];
          snprintf(place, sizeof(place), "%u / %u", (unsigned) menu->selected + 1u,
