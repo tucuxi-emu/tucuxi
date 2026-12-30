@@ -169,18 +169,15 @@ natively, except what ADR 0009 lists.
   (`vwii_probe`). The menu installs WADs (`cpu/src/wad.c`), 22 MB in
   8 s on a Wii U. Next:
   Wii mode, removing, and taking saves out and in.
-- [ ] Find out what leaves out draws in a WiiWare title (WR9E): 1510 of about 7
-  million shapes in 200 s on a Wii U, and 14128 in a stage where the picture then shrank
-  into a corner. Probably the old limit of 512 draws in a frame. It is 2048 now:
-  play that stage again.
 - [ ] Provide the system font. Two WiiWare titles draw their save prompts with
   the font in the Wii's boot ROM, read over EXI, which is not emulated: they
   get a font header of garbage and the prompts are empty boxes. It needs an EXI
   ROM device and a font of our own in the ROM's format, not Nintendo's.
-- [ ] Make a WiiWare title (WPCE) faster: on a Wii U it reached its title
-  screen, then ran at 2% speed. The locked-cache DMA (25% of the time) and the
-  helper's `psq_l` (11%) are much cheaper now, measured on a Mac only: measure
-  again on the console. 125,000 vertices per frame are drawn.
+- [ ] Make a WiiWare title (WPCE) faster: on a Wii U its title screen went from
+  1.3 to about 1.75 frames a second with the cheaper locked-cache DMA and
+  `psq_l`, and helpers from 63% of the time to about 15%. The guest now waits for
+  the GX core: about 127,000 vertices a frame at 2.8 us each. Next: a direct
+  vertex loop for its draws (`gx/vertex_loop.h`).
 - [ ] End the run when a title asks for the Wii Menu (`ES_LaunchTitle`): it now
       stays on a black screen until HOME is pressed.
 - [ ] ES: a title that returns to the Wii Menu (`ES_LaunchTitle`) should end the

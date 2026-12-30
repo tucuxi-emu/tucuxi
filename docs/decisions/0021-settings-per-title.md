@@ -1,6 +1,7 @@
 # 0021: Titles have settings of their own, changed in the menu
 
-Status: accepted. Extends 0017. Not yet checked on a Wii U.
+Status: accepted. Extends 0017. A title's file was written by the menu and read by
+the VM on a Wii U, with the overlay on.
 
 ## Context
 
