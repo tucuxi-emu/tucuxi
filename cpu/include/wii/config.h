@@ -88,6 +88,7 @@ typedef struct wii_config
 {
    uint32_t draw_limit;  /**< `[graphics]`: draws a frame takes. */
    wii_overlay_config overlay;  /**< `[overlay]` */
+   bool frame_dump;      /**< `[debug]`: ZL, ZR and - save a frame. */
    wii_pad_map gamepad;  /**< `[gamepad]` */
 } wii_config;
 

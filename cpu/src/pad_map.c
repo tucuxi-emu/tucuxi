@@ -234,3 +234,20 @@ wii_pad_map_apply(const wii_pad_map *map, const wii_pad_state *pad,
    }
    turn_accel(map->orientation, pad->accel, remote->accel);
 }
+
+bool
+wii_pad_command(bool *held, uint32_t *buttons)
+{
+   const uint32_t command = 1u << WII_PAD_ZL | 1u << WII_PAD_ZR | 1u << WII_PAD_MINUS;
+   const uint32_t pressed = *buttons & command;
+   const bool given = !*held && pressed == command;
+   if (given) {
+      *held = true;
+   } else if (pressed == 0) {
+      *held = false;
+   }
+   if (*held) {
+      *buttons &= ~command;
+   }
+   return given;
+}

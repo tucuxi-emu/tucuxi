@@ -368,6 +368,19 @@ WII_TEST(config_overlay_lines_are_switches)
       wii_config_copy(&copy, &config, key);
    }
    WII_CHECK(same(&copy, &config));
-   WII_CHECK_U32(headings, 3u);
+   WII_CHECK_U32(headings, 4u);
    WII_CHECK(wii_config_heading(0) != NULL);
+}
+
+WII_TEST(config_frame_dump_is_off_until_asked_for)
+{
+   WII_CHECK(!parse("").frame_dump);
+   const wii_config config = parse("[debug]\nframe_dump = on\n");
+   WII_CHECK_U32(s_warnings.count, 0u);
+   WII_CHECK(config.frame_dump);
+   check_rejected("[debug]\nframe_dump = 1\n", 2, "'1' is not a value for frame_dump");
+   char text[WII_CONFIG_FILE_MAX];
+   WII_CHECK(wii_config_format(&config, text, sizeof(text)) != 0u);
+   WII_CHECK(strstr(text, "[debug]\n") != NULL);
+   WII_CHECK(parse(text).frame_dump);
 }

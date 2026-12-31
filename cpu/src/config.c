@@ -111,6 +111,7 @@ enum
    KEY_OVERLAY,
    KEY_CORNER = KEY_OVERLAY + WII_OVERLAY_ITEMS,
    KEY_SCREENS,
+   KEY_FRAME_DUMP,
    KEY_GAMEPAD,
    KEY_ORIENTATION = KEY_GAMEPAD,
    KEY_LEFT_STICK,
@@ -128,6 +129,7 @@ static const char *const s_keys[KEY_COUNT] = {
    [KEY_OVERLAY + WII_OVERLAY_TIME] = "time",
    [KEY_CORNER] = "corner",
    [KEY_SCREENS] = "screens",
+   [KEY_FRAME_DUMP] = "frame_dump",
    [KEY_ORIENTATION] = "orientation",
    [KEY_LEFT_STICK] = "left_stick",
    [KEY_RIGHT_STICK] = "right_stick",
@@ -155,6 +157,7 @@ static const char *const s_labels[KEY_COUNT] = {
    [KEY_OVERLAY + WII_OVERLAY_TIME] = "Where the time goes",
    [KEY_CORNER] = "Place",
    [KEY_SCREENS] = "Screens",
+   [KEY_FRAME_DUMP] = "ZL + ZR + - saves a frame",
    [KEY_ORIENTATION] = "Wii Remote is held",
    [KEY_LEFT_STICK] = "Left stick moves",
    [KEY_RIGHT_STICK] = "Right stick moves",
@@ -184,7 +187,8 @@ typedef struct key_section
 
 static const key_section s_sections[] = {
    {"graphics", "Graphics", KEY_DRAW_LIMIT, KEY_OVERLAY},
-   {"overlay", "Debug overlay", KEY_OVERLAY, KEY_GAMEPAD},
+   {"overlay", "Debug overlay", KEY_OVERLAY, KEY_FRAME_DUMP},
+   {"debug", "Debugging", KEY_FRAME_DUMP, KEY_GAMEPAD},
    {"gamepad", "GamePad", KEY_GAMEPAD, KEY_COUNT},
 };
 #define SECTIONS (sizeof(s_sections) / sizeof(s_sections[0]))
@@ -194,7 +198,7 @@ static const key_section s_sections[] = {
 static value_names
 key_values(unsigned key, bool shown)
 {
-   if (key < KEY_CORNER) {
+   if (key < KEY_CORNER || key == KEY_FRAME_DUMP) {
       return (value_names){shown ? s_shown_switch : s_switch, 2};
    }
    if (key == KEY_CORNER) {
@@ -230,6 +234,9 @@ get_value(const wii_config *config, unsigned key)
    if (key == KEY_SCREENS) {
       return (unsigned) config->overlay.screens;
    }
+   if (key == KEY_FRAME_DUMP) {
+      return config->frame_dump ? 1u : 0u;
+   }
    if (key == KEY_ORIENTATION) {
       return (unsigned) map->orientation;
    }
@@ -251,6 +258,8 @@ set_value(wii_config *config, unsigned key, unsigned value)
       config->overlay.corner = (wii_overlay_corner) value;
    } else if (key == KEY_SCREENS) {
       config->overlay.screens = (wii_overlay_screens) value;
+   } else if (key == KEY_FRAME_DUMP) {
+      config->frame_dump = value != 0u;
    } else if (key == KEY_ORIENTATION) {
       map->orientation = (wii_pad_orientation) value;
    } else if (key < KEY_BUTTONS) {
@@ -471,6 +480,7 @@ wii_config_defaults(wii_config *config)
 {
    config->draw_limit = WII_CONFIG_DRAW_LIMIT_DEFAULT;
    memset(&config->overlay, 0, sizeof(config->overlay));
+   config->frame_dump = false;
    wii_pad_map_defaults(&config->gamepad);
 }
 
@@ -537,6 +547,10 @@ key_comment(unsigned key)
              "; Wii, draws, vertices, and what the processor's time goes to.\n";
    case KEY_CORNER:
       return "\n; top_left, top_right, bottom_left or bottom_right; on both, tv or gamepad.\n";
+   case KEY_FRAME_DUMP:
+      return "; For finding out what is wrong with a picture, or slow: with on, hold ZL and ZR\n"
+             "; on the GamePad and press - to save how the next frame is drawn, step by step,\n"
+             "; to the SD card. The picture stands still meanwhile, for up to a minute or two.\n";
    case KEY_ORIENTATION:
       return "\n; How the Wii Remote is held: upright, or sideways like a NES controller.\n"
              "; Sideways turns the D-pad and the tilt to match.\n";
@@ -741,6 +755,8 @@ wii_config_help(unsigned key)
       return "The corner that the numbers are in.";
    case KEY_SCREENS:
       return "Which screens show the numbers.";
+   case KEY_FRAME_DUMP:
+      return "For debugging: how one picture is drawn, on the SD card. Takes a while.";
    case KEY_ORIENTATION:
       return "Sideways is for games held like a NES controller.";
    case KEY_LEFT_STICK:
