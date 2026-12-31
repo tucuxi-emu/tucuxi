@@ -43,6 +43,7 @@ METRICS = (
     ("draws_limit", "draw limit", "{:,.0f}"),
     ("draws_dropped", "draws dropped", "{:,.0f}"),
     ("worker_us", "worker, us per vertex", "{:.2f}"),
+    ("gpu_ms", "graphics chip, ms a refresh", "{:.1f}"),
     ("gx_ms_mb", "GX hand-over, ms per MB", "{:.2f}"),
     ("room_waits", "waits for ring room", "{:,.0f}"),
 ) + tuple(("p_" + p, f"{p}, % of the time", "{:.1f}") for p in PHASES)
@@ -101,6 +102,9 @@ def metrics(test, profile):
         out["speed"] = statistics.median(w.get("speed", 0) for w in slow)
         for phase in PHASES:
             out["p_" + phase] = statistics.median(w.get(phase, 0) for w in slow)
+        gpu = [w["gpu_ms"] for w in slow if "gpu_ms" in w]
+        if gpu:
+            out["gpu_ms"] = statistics.median(gpu)
         if all(w.get("ms") and "pictures" in w for w in slow):
             out["fps"] = statistics.median(w["pictures"] * 1000 / w["ms"] for w in slow)
             out["vertices_s"] = statistics.median(w["vertices"] * 1000 / w["ms"] for w in slow)

@@ -871,6 +871,8 @@ run_with_graphics(vm_machine *machine, bool loaded)
        .drawing = &display.drawing,
        .pictures = &display.pictures,
        .vertices = &display.gpu.counts.vertices,
+       .gpu_us = &display.gpu_us,
+       .drawn = &display.drawn,
    };
    if (!vm_runner_start(
            &runner, machine, &display, guest_core, VM_MAX_STEPS, log_interval, report_run, &run)) {

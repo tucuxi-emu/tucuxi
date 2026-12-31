@@ -83,6 +83,8 @@ typedef struct wii_profile_window
    uint32_t wall_us;                     /**< Real time passed. */
    uint32_t pictures;                    /**< Pictures the guest showed. */
    uint32_t vertices;                    /**< Vertices it drew. */
+   uint32_t gpu_us;                      /**< The host waited for its graphics chip. */
+   uint32_t drawn;                       /**< Refreshes it drew something in. */
 } wii_profile_window;
 
 /** @brief A profile. Large: give it static storage. */
@@ -121,11 +123,13 @@ wii_profile_add(wii_profile *profile, uint32_t phase, uint32_t detail);
  * @param wall_us      Real time it took.
  * @param pictures     Pictures the guest showed in it.
  * @param vertices     Vertices it drew.
+ * @param gpu_us       Time the host waited for its graphics chip to finish.
+ * @param drawn        Refreshes the host drew something in.
  */
 void
 wii_profile_end_window(wii_profile *profile, uint32_t instructions,
                        uint32_t ticks, uint32_t wall_us, uint32_t pictures,
-                       uint32_t vertices);
+                       uint32_t vertices, uint32_t gpu_us, uint32_t drawn);
 
 /**
  * @brief Write the profile as text.

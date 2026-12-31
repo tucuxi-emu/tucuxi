@@ -505,6 +505,8 @@ vm_display_present(vm_display *display, const float rgb[3])
    marks[3] = OSGetSystemTime();
    WHBGfxFinishRender();
    marks[4] = OSGetSystemTime();
+   display->gpu_us += (uint32_t) OSTicksToMicroseconds(marks[3] - marks[2]);
+   display->drawn++;
    for (unsigned p = 0; p < 4; p++) {
       const uint32_t us = (uint32_t) OSTicksToMicroseconds(marks[p + 1] - marks[p]);
       if (us > display->phase_max_us[p]) {
