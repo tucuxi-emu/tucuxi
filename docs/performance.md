@@ -105,14 +105,18 @@ the windows of `vm_profile.txt` is the time for a refresh, both screens together
       game with 600 a picture needs 12 ms, the menu has 368.
 - [x] Tried without a gain: textures of 64x64 and more in tiles instead of rows. The
       same menu took 58.4 ms with either, so the change was not kept.
-- [ ] **Integer pixel shaders.** The time goes by the pixels covered and the cost of
+- [x] **Integer pixel shaders.** The time goes by the pixels covered and the cost of
       each. GX's colour maths was done in integers, and the chip does one integer
       multiply, shift or conversion at a time where it does four or five float
       operations. The shaders use floats now, which hold every number involved
-      exactly. Not yet measured on a Wii U.
-- [ ] The TV picture is as large as the TV setting, up to 1920x1080, for a guest that
-      draws 640x480. A smaller one would cost less for each layer.
-- [ ] Every picture is drawn twice, for the TV and the GamePad.
+      exactly. The slowest picture of the same game went from 58.4 to 46.8 ms, its
+      golf game from 15.1 to 12.6 ms, and a WiiWare game's level, which took up to
+      11.8 ms, is steady at 5.9 ms.
+- [ ] **Every picture is drawn twice**, for the TV and the GamePad, and as large as
+      each screen. That menu covers the screen 5 to 11 times (`gx fill` of
+      `run_guest`), so it is the size that counts. Draw it once, at a size of our own,
+      and let the chip scale it for both. It halves the time the guest's core spends
+      on drawing too, 36% in that WiiWare game.
 
 ## Text and menu pictures (the XFB)
 

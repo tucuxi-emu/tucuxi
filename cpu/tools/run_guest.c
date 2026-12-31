@@ -7,6 +7,7 @@
 
 #include <errno.h>
 #include <stdbool.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -446,6 +447,62 @@ print_gx_texels(const gx_frame_builder *builder, uint32_t state, unsigned map_in
       printf("%s%02X%02X%02X%02X", x ? "," : "", t[0], t[1], t[2], t[3]);
    }
    printf("\n");
+}
+
+/* How many times the frame's draws cover the screen, by the TEV stages each
+ * pixel takes. Triangles are cut to the screen by their bounding box, so
+ * those across an edge count roughly; the scissor does not count. */
+static void
+print_gx_fill(const gx_frame *frame)
+{
+   double layers = 0.0;
+   double stages = 0.0;
+   double textures = 0.0;
+   for (uint32_t d = frame->shown_first; d < frame->draw_count; d++) {
+      const gx_frame_draw *draw = &frame->draws[d];
+      const gx_draw_state *state = &frame->states[draw->state];
+      const bool quads = draw->primitive == GX_PRIMITIVE_QUADS;
+      const bool strip = draw->primitive == GX_PRIMITIVE_TRIANGLE_STRIP;
+      const bool fan = draw->primitive == GX_PRIMITIVE_TRIANGLE_FAN;
+      if (!quads && !strip && !fan && draw->primitive != GX_PRIMITIVE_TRIANGLES) {
+         continue;
+      }
+      double area = 0.0;
+      const uint32_t step = quads ? 4u : strip || fan ? 1u : 3u;
+      for (uint32_t i = 0; i + (quads ? 4u : 3u) <= draw->count; i += step) {
+         for (unsigned half = 0; half < (quads ? 2u : 1u); half++) {
+            const uint32_t corner[3] = { fan ? 0u : i, i + 1u + half, i + 2u + half };
+            double x[3], y[3];
+            bool front = true;
+            for (unsigned c = 0; c < 3; c++) {
+               const float *v = frame->vertices[draw->first + corner[c]].position;
+               front = front && v[3] > 0.0f;
+               x[c] = v[0] / v[3];
+               y[c] = v[1] / v[3];
+            }
+            if (!front) {
+               continue;
+            }
+            const double left = fmin(x[0], fmin(x[1], x[2])), right = fmax(x[0], fmax(x[1], x[2]));
+            const double low = fmin(y[0], fmin(y[1], y[2])), high = fmax(y[0], fmax(y[1], y[2]));
+            const double box = (right - left) * (high - low);
+            const double seen = fmax(fmin(right, 1.0) - fmax(left, -1.0), 0.0) *
+                                fmax(fmin(high, 1.0) - fmax(low, -1.0), 0.0);
+            if (box > 0.0) {
+               area += fabs((x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0])) /
+                       2.0 * seen / box / 4.0;
+            }
+         }
+      }
+      unsigned samples = 0;
+      for (unsigned n = 0; n < state->gen.tev_stages && n < GX_TEV_STAGES; n++) {
+         samples += state->stages[n].texture_enabled;
+      }
+      layers += area;
+      stages += area * state->gen.tev_stages;
+      textures += area * samples;
+   }
+   printf("gx fill layers=%.1f stages=%.1f textures=%.1f\n", layers, stages, textures);
 }
 
 /* The frame's draws and the state each one names: active TEV stages, the
@@ -1444,6 +1501,7 @@ main(int argc, char **argv)
       printf(" rgba1=%u,%u,%u,%u\n", v->color1[0], v->color1[1], v->color1[2],
              v->color1[3]);
    }
+   print_gx_fill(frame);
    print_gx_draws(frame, &gpu.builder);
    printf("gx copies=%u dropped=%u\n", frame->copy_count, frame->dropped_copies);
    for (uint32_t i = 0; i < frame->copy_count; i++) {
