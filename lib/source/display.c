@@ -198,6 +198,7 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
    const OSTime copy_start = OSGetSystemTime();
    display->publish_wait += copy_start - wait_start;
    vm_display_slot *slot = message.message;
+   slot->dump = vm_frame_dump_take(&display->dump, &display->gpu);
    slot->frame = wii_gpu_exchange_frame(&display->gpu, slot->frame);
    const OSTime textures_start = OSGetSystemTime();
    display->publish_copy += textures_start - copy_start;
@@ -209,8 +210,15 @@ vm_display_publish(vm_display *display, const uint32_t *stop)
                                   &display->texture_cache);
    display->texture_failures += slot->textures.failed;
    display->texture_hits += slot->textures.cached;
-   display->publish_textures += OSGetSystemTime() - textures_start;
+   const OSTime textures_end = OSGetSystemTime();
+   display->publish_textures += textures_end - textures_start;
    OSUnlockMutex(&display->texture_lock);
+   if (slot->dump) {
+      display->dump.wait_ticks = copy_start - wait_start;
+      display->dump.exchange_ticks = textures_start - copy_start;
+      display->dump.texture_ticks = textures_end - textures_start;
+      vm_frame_dump_collect(&display->dump, &slot->textures, &display->gpu.builder);
+   }
    OSSendMessage(&display->ready_slots, &message, OS_MESSAGE_FLAGS_BLOCKING);
    display->published++;
    count_picture(display);
@@ -338,15 +346,39 @@ place_efb(const vm_display *display, uint32_t width, uint32_t height, float aspe
    return gx_screen_place(width, height, aspect, &shown, view);
 }
 
+bool
+vm_display_screen(const vm_display *display, bool tv, vm_display_target *target)
+{
+   /* The console's setting: a 4:3 TV gets the same wide buffer. */
+   const float aspect = !tv ? 854.0f / 480.0f
+                        : GX2GetSystemTVAspectRatio() == GX2_ASPECT_RATIO_16_9 ? 16.0f / 9.0f
+                                                                              : 4.0f / 3.0f;
+   target->color = tv ? WHBGfxGetTVColourBuffer() : WHBGfxGetDRCColourBuffer();
+   target->depth = tv ? WHBGfxGetTVDepthBuffer() : WHBGfxGetDRCDepthBuffer();
+   return place_efb(display, target->color->surface.width, target->color->surface.height,
+                    aspect, &target->view);
+}
+
 /* Draw the guest's frame on one screen. */
 static void
-draw_efb(vm_display *display, const GX2ColorBuffer *target, const GX2DepthBuffer *depth,
-         float aspect)
+draw_efb(vm_display *display, bool tv)
 {
-   gx_screen_view view;
-   if (place_efb(display, target->surface.width, target->surface.height, aspect, &view)) {
-      gx2_renderer_draw(&display->renderer, target, depth, &view);
+   vm_display_target target;
+   if (vm_display_screen(display, tv, &target)) {
+      gx2_renderer_draw(&display->renderer, target.color, target.depth, &target.view);
    }
+}
+
+bool
+vm_display_enable_dump(vm_display *display)
+{
+   return display->have_renderer && vm_frame_dump_init(&display->dump, &display->gpu);
+}
+
+bool
+vm_display_dump_frame(vm_display *display)
+{
+   return vm_frame_dump_request(&display->dump, &display->gpu);
 }
 
 bool
@@ -404,6 +436,11 @@ void
 vm_display_present(vm_display *display, const float rgb[3])
 {
    OSMessage message;
+   if (display->dump.busy) {
+      vm_frame_dump_continue(display);
+      __atomic_add_fetch(&display->presented, 1u, __ATOMIC_RELEASE);
+      return;
+   }
    bool changed = display->layer.changed ||
                   memcmp(display->shown_rgb, rgb, sizeof(display->shown_rgb)) != 0;
    /* The next frame waits while this one's copies are still to be made. */
@@ -419,9 +456,14 @@ vm_display_present(vm_display *display, const float rgb[3])
                              &display->texture_cache);
          display->drawing = 0;
          OSUnlockMutex(&display->texture_lock);
-         const uint32_t us = (uint32_t) OSTicksToMicroseconds(OSGetSystemTime() - start);
+         const OSTime taken = OSGetSystemTime() - start;
+         const uint32_t us = (uint32_t) OSTicksToMicroseconds(taken);
          if (us > display->max_upload_us) {
             display->max_upload_us = us;
+         }
+         if (slot->dump) {
+            vm_frame_dump_begin(display, &message, rgb, taken);
+            return;
          }
       }
       /* The renderer copied what it needs: the slot can be refilled. */
@@ -441,6 +483,8 @@ vm_display_present(vm_display *display, const float rgb[3])
       display->xfb_generation++;
       display->xfb_mode = true;
       changed = true;
+      vm_frame_dump_xfb(display, display->xfb_current->pixels, display->xfb_current->width,
+                        display->xfb_current->height);
    }
    /* Drawing takes time from the guest, which shares this core. With nothing
     * new the last picture stays up; an occasional redraw shows a shader that
@@ -473,7 +517,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    if (show_xfb) {
       shown |= present_xfb(display, &display->xfb_targets[1], WHBGfxGetDRCColourBuffer());
    } else if (display->have_renderer) {
-      draw_efb(display, WHBGfxGetDRCColourBuffer(), WHBGfxGetDRCDepthBuffer(), 854.0f / 480.0f);
+      draw_efb(display, false);
    }
    if (display->layer.draw) {
       WHBGfxBeginRenderDRC(); /* the GPU state again: copying an XFB changes it */
@@ -486,10 +530,7 @@ vm_display_present(vm_display *display, const float rgb[3])
    if (show_xfb) {
       shown |= present_xfb(display, &display->xfb_targets[0], WHBGfxGetTVColourBuffer());
    } else if (display->have_renderer) {
-      /* The console's setting: a 4:3 TV gets the same wide buffer. */
-      const bool wide = GX2GetSystemTVAspectRatio() == GX2_ASPECT_RATIO_16_9;
-      draw_efb(display, WHBGfxGetTVColourBuffer(), WHBGfxGetTVDepthBuffer(),
-               wide ? 16.0f / 9.0f : 4.0f / 3.0f);
+      draw_efb(display, true);
    }
    if (display->layer.draw) {
       WHBGfxBeginRenderTV();
@@ -571,6 +612,7 @@ vm_display_free(vm_display *display)
          display->xfb_targets[i].memory = NULL;
       }
    }
+   vm_frame_dump_free(&display->dump);
    if (display->have_renderer) {
       gx2_renderer_free(&display->renderer);
       display->have_renderer = false;

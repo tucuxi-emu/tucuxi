@@ -31,6 +31,11 @@ static uint32_t s_gamepad_shown;
 static wii_pad_map s_gamepad_map;
 static wii_pad_memory s_gamepad_memory;
 
+/* A command to Tucuxi itself (the same thread). */
+static bool s_command_watched;
+static bool s_command_held;
+static bool s_command_given;
+
 static uint32_t
 gamepad_buttons(uint32_t hold)
 {
@@ -98,6 +103,22 @@ vm_wpad_set_gamepad_map(const wii_pad_map *map)
 }
 
 void
+vm_wpad_watch_command(bool on)
+{
+   s_command_watched = on;
+   s_command_held = false;
+   s_command_given = false;
+}
+
+bool
+vm_wpad_take_command(void)
+{
+   const bool given = s_command_given;
+   s_command_given = false;
+   return given;
+}
+
+void
 vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture)
 {
    if (!s_ready) {
@@ -109,8 +130,12 @@ vm_wpad_set_gamepad(const VPADStatus *status, const vm_rect *picture)
       /* VPAD's axes, as KPAD's: x to the right, y out of the screen's back,
        * z towards the player. An upright remote's: x to the left, y towards
        * its front, z out of its buttons; at rest it reads +1 g upwards. */
+      uint32_t buttons = gamepad_buttons(status->hold);
+      if (s_command_watched && wii_pad_command(&s_command_held, &buttons)) {
+         s_command_given = true;
+      }
       const wii_pad_state pad = {
-         .buttons = gamepad_buttons(status->hold),
+         .buttons = buttons,
          .dpad = gamepad_dpad(status->hold),
          .stick = { { status->leftStick.x, status->leftStick.y },
                     { status->rightStick.x, status->rightStick.y } },

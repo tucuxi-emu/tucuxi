@@ -881,6 +881,54 @@ gx2_renderer_copies_ready(const gx2_renderer *renderer)
    return true;
 }
 
+bool
+gx2_renderer_shaders_ready(const gx2_renderer *renderer)
+{
+   if (!renderer->tev) {
+      return false;
+   }
+   for (uint32_t s = 0; s < renderer->state_count; s++) {
+      if (shader_waits(renderer->shaders[s]) || shader_waits(renderer->color_shaders[s])) {
+         return false;
+      }
+   }
+   return true;
+}
+
+void
+gx2_renderer_make_copies_watched(gx2_renderer *renderer,
+                                 void (*watch)(void *user, gx2_renderer_step step,
+                                               uint32_t index, bool done),
+                                 void *user)
+{
+   if (!gx2_renderer_copies_due(renderer)) {
+      return;
+   }
+   const uint32_t needed = copies_needed(renderer);
+   uint32_t next = 0;
+   if (renderer->copies_continue) {
+      efb_begin(renderer);
+   } else {
+      efb_clear(renderer);
+   }
+   while (renderer->copies_done < needed) {
+      const uint32_t end = renderer->copies[renderer->copies_done].draw_index;
+      for (; next < end && next < renderer->draw_count; next++) {
+         watch(user, GX2_RENDERER_STEP_DRAW, next, false);
+         efb_begin(renderer);
+         draw_draws(renderer, next, next + 1u, &k_efb_view);
+         watch(user, GX2_RENDERER_STEP_DRAW, next, true);
+      }
+      const uint32_t copy = renderer->copies_done;
+      watch(user, GX2_RENDERER_STEP_COPY, copy, false);
+      efb_begin(renderer);
+      do_copy(renderer);
+      watch(user, GX2_RENDERER_STEP_COPY, copy, true);
+      efb_begin(renderer);
+   }
+   GX2DrawDone();
+}
+
 void
 gx2_renderer_make_copies(gx2_renderer *renderer)
 {
@@ -1023,6 +1071,21 @@ apply_pass(const gx_draw_state *state, const gx_blend_pass *pass)
    GX2SetTargetChannelMasks(mask, 0, 0, 0, 0, 0, 0, 0);
 }
 
+const GX2Texture *
+gx2_renderer_texture(const gx2_renderer *renderer, uint32_t state, unsigned map)
+{
+   const uint8_t slot = renderer->texture_of[state][map];
+   if (slot < GX2_RENDERER_TEXTURES) {
+      const GX2Texture *texture = &renderer->textures[slot];
+      return texture->surface.width != 0 ? texture : NULL;
+   }
+   if (slot < GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES) {
+      const GX2Texture *texture = &renderer->efb_textures[slot - GX2_RENDERER_TEXTURES];
+      return texture->surface.width != 0 ? texture : NULL;
+   }
+   return NULL;
+}
+
 /* Bind a state's textures to the sampler slots its shader expects. */
 static void
 bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader *shader)
@@ -1045,15 +1108,9 @@ bind_textures(gx2_renderer *renderer, uint32_t state_index, const GX2PixelShader
       if (location < 0) {
          continue;
       }
-      const uint8_t slot = renderer->texture_of[state_index][map];
-      const GX2Texture *texture = &renderer->white;
-      if (slot < GX2_RENDERER_TEXTURES && renderer->textures[slot].surface.width != 0) {
-         texture = &renderer->textures[slot];
-      } else if (slot >= GX2_RENDERER_TEXTURES &&
-                 slot < GX2_RENDERER_TEXTURES + GX_EFB_TEXTURES &&
-                 renderer->efb_textures[slot - GX2_RENDERER_TEXTURES].surface.width != 0) {
-         texture = &renderer->efb_textures[slot - GX2_RENDERER_TEXTURES];
-      } else {
+      const GX2Texture *texture = gx2_renderer_texture(renderer, state_index, map);
+      if (!texture) {
+         texture = &renderer->white;
          renderer->missing_textures++;
       }
       /* GX wrap: 0 clamp, 1 repeat, 2 mirror. */
@@ -1190,6 +1247,17 @@ void
 gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
                   const GX2DepthBuffer *depth, const gx_screen_view *view)
 {
+   if (renderer) {
+      gx2_renderer_draw_range(renderer, target, depth, view, renderer->shown_first,
+                              renderer->draw_count);
+   }
+}
+
+void
+gx2_renderer_draw_range(gx2_renderer *renderer, const GX2ColorBuffer *target,
+                        const GX2DepthBuffer *depth, const gx_screen_view *view,
+                        uint32_t first, uint32_t end)
+{
    if (!renderer || !renderer->ready || renderer->draw_count == 0 || !target || !depth ||
        !view) {
       return;
@@ -1205,7 +1273,7 @@ gx2_renderer_draw(gx2_renderer *renderer, const GX2ColorBuffer *target,
    /* Clip-space depth is [-w, w] (see gx_xf_transform_position). */
    GX2SetRasterizerClipControlEx(TRUE, TRUE, FALSE);
    GX2SetCullOnlyControl(GX2_FRONT_FACE_CCW, FALSE, FALSE);
-   draw_draws(renderer, renderer->shown_first, renderer->draw_count, view);
+   draw_draws(renderer, first, end, view);
 }
 
 void

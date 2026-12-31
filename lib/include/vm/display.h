@@ -67,6 +67,7 @@
 #include "gx/frame_textures.h"
 #include "gx/gx2_renderer.h"
 #include "gx/texture_cache.h"
+#include "vm/frame_dump.h"
 #include "vm/gx_worker.h"
 #include "vm/machine.h"
 #include "vm/perf.h"
@@ -123,12 +124,21 @@ typedef struct vm_display_layer
    bool changed; /**< Draw again even if the guest's picture did not change. */
 } vm_display_layer;
 
+/** @brief A screen's buffers, and where the guest's picture goes in them. */
+typedef struct vm_display_target
+{
+   const GX2ColorBuffer *color;
+   const GX2DepthBuffer *depth;
+   gx_screen_view view;
+} vm_display_target;
+
 /** A completed frame on its way to the presenting thread. */
 typedef struct vm_display_slot
 {
    gx_frame *frame;            /**< One of the display's; it changes owner. */
    gx_frame_textures textures; /**< Its decoded textures. */
    uint8_t pool[VM_TEXTURE_POOL_SIZE]; /**< Their texels. */
+   bool dump;                  /**< The frame dump takes it (vm/frame_dump.h). */
 } vm_display_slot;
 
 /**
@@ -212,6 +222,7 @@ typedef struct vm_display
    uint32_t gx_frames_taken;         /**< With a GX worker: frames seen (guest thread). */
    vm_gx_worker gx;                  /**< The optional decoding thread. */
    vm_display_layer layer;           /**< Set by the presenting thread. */
+   vm_frame_dump dump;               /**< See vm_display_enable_dump(). */
 } vm_display;
 
 /**
@@ -255,6 +266,33 @@ vm_display_stop_gx_worker(vm_display *display);
  */
 bool
 vm_display_init(vm_display *display, vm_machine *machine, const char *shader_path);
+
+/**
+ * @brief Make frame dumps possible (vm/frame_dump.h).
+ *
+ * After vm_display_init(), before the guest thread and the GX worker start.
+ *
+ * @return false without a picture or without memory.
+ */
+bool
+vm_display_enable_dump(vm_display *display);
+
+/**
+ * @brief Save how the next frame is drawn to the SD card. Presenting thread.
+ *
+ * @return false if it cannot, or is at one already.
+ */
+bool
+vm_display_dump_frame(vm_display *display);
+
+/**
+ * @brief The buffers of the TV or the GamePad. Presenting thread.
+ *
+ * @param[out] target Receives them; the view only if there is a picture.
+ * @return false if the guest has no picture to place.
+ */
+bool
+vm_display_screen(const vm_display *display, bool tv, vm_display_target *target);
 
 /**
  * @brief Draw with TEV shaders from now on (gx2_renderer_set_tev()).

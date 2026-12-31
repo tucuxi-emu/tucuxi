@@ -12,7 +12,8 @@
  * cannot be made, reports are written there directly.
  *
  * Not thread safe: begin before the guest starts, end after it stopped. Only
- * vm_session_path() may be called in between, from any thread.
+ * vm_session_path() and vm_session_file() may be called in between, from any
+ * thread.
  */
 #pragma once
 
@@ -35,6 +36,15 @@ vm_session_begin(const char *program, uint32_t size, uint32_t crc32, const char 
 /** @brief Where to write a report, e.g. "vm_test" for `vm_test.txt`. */
 void
 vm_session_path(const char *report, char *path, size_t size);
+
+/**
+ * @brief Where to write another file of the run: in the session's folder, or
+ *        at the card's root without one.
+ *
+ * @param file Its name, with the extension.
+ */
+void
+vm_session_file(const char *file, char *path, size_t size);
 
 /**
  * @brief Complete the record, and copy the reports to the card's root.

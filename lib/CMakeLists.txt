@@ -138,11 +138,13 @@ endif()
 if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	add_library(tucuxi_vm_gx STATIC
 		source/display.c
+		source/frame_dump.c
 		source/gx_worker.c
 		source/runner.c
 		${CPU_DIR}/src/gpu.c
 		${GXTOGX2_DIR}/src/capture/capture.c
 		${GXTOGX2_DIR}/src/capture/ring.c
+		${GXTOGX2_DIR}/src/capture/command_log.c
 		${GXTOGX2_DIR}/src/decode/bp_state.c
 		${GXTOGX2_DIR}/src/decode/cp_state.c
 		${GXTOGX2_DIR}/src/decode/fifo.c
@@ -153,6 +155,7 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 		${GXTOGX2_DIR}/src/decode/xf_state.c
 		${GXTOGX2_DIR}/src/decode/lighting.c
 		${GXTOGX2_DIR}/src/draw/packet.c
+		${GXTOGX2_DIR}/src/draw/dump.c
 		${GXTOGX2_DIR}/src/draw/vertex_batch.c
 		${GXTOGX2_DIR}/src/draw/vertex_loop.c
 		${GXTOGX2_DIR}/src/draw/efb_textures.c
@@ -173,6 +176,17 @@ if(EXISTS ${GXTOGX2_DIR}/src/render/gx2_renderer.c)
 	target_compile_definitions(tucuxi_vm_gx PUBLIC WII_HAVE_GXTOGX2=1)
 	target_link_libraries(tucuxi_vm_gx PUBLIC tucuxi_vm)
 	target_compile_options(tucuxi_vm_gx PRIVATE -Wall)
+
+	# Frame dumps are packed when zlib is there, as it is in the build image.
+	if(PKG_CONFIG_FOUND)
+		pkg_check_modules(VM_ZLIB QUIET zlib)
+	endif()
+	if(VM_ZLIB_FOUND)
+		target_include_directories(tucuxi_vm_gx PRIVATE ${VM_ZLIB_STATIC_INCLUDE_DIRS})
+		target_link_directories(tucuxi_vm_gx PUBLIC ${VM_ZLIB_STATIC_LIBRARY_DIRS})
+		target_link_libraries(tucuxi_vm_gx PUBLIC ${VM_ZLIB_STATIC_LIBRARIES})
+		target_compile_definitions(tucuxi_vm_gx PRIVATE VM_HAVE_ZLIB=1)
+	endif()
 
 	# The shader compile thread needs CafeGLSL, which the build image ships
 	# (tools/container). It is C++ inside, so programs linking it enable CXX.

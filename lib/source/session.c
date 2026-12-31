@@ -103,6 +103,12 @@ vm_session_path(const char *report, char *path, size_t size)
 }
 
 void
+vm_session_file(const char *file, char *path, size_t size)
+{
+   snprintf(path, size, "%s/%s", s_folder[0] ? s_folder : WHBGetSdCardMountPath(), file);
+}
+
+void
 vm_session_end(const char *halt, const wii_sd_sync_stats *sync)
 {
    if (!s_folder[0]) {
