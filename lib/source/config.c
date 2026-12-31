@@ -137,10 +137,11 @@ vm_config_move_title(const char *from, const char *to)
 {
    char old[512];
    char fresh[512];
-   struct stat info;
    title_path(old, sizeof(old), from, ".ini");
    title_path(fresh, sizeof(fresh), to, ".ini");
-   return stat(old, &info) == 0 && stat(fresh, &info) != 0 && rename(old, fresh) == 0;
+   /* Fails if there is nothing to move, and if the new name is taken: the
+    * card's file system does not rename over a file. */
+   return rename(old, fresh) == 0;
 }
 
 vm_config_status
