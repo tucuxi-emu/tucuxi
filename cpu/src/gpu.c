@@ -157,6 +157,40 @@ note_xfb_copy(wii_gpu *gpu)
    }
 }
 
+/* The log of the frame being built, while there is one. */
+static gx_command_log *
+building_log(wii_gpu *gpu)
+{
+   return gpu->logging ? &gpu->logs[gpu->building] : NULL;
+}
+
+static void
+start_log(wii_gpu *gpu)
+{
+   gx_command_log_start(&gpu->logs[gpu->building], &gpu->decoder.cp, &gpu->builder.bp,
+                        &gpu->builder.xf, gpu->log_clock());
+}
+
+/* The logs go with the frames: the one that was built was added to the one
+ * before it, or gave way to it, or is complete itself. */
+static void
+complete_log(wii_gpu *gpu, unsigned built, uint32_t draws_before, bool added)
+{
+   if (gpu->logging) {
+      gx_command_log *log = &gpu->logs[built];
+      log->ended = gpu->log_clock();
+      if (added) {
+         gx_command_log_append(&gpu->logs[built ^ 1u], log, draws_before);
+      }
+      start_log(gpu);
+   } else if (__atomic_load_n(&gpu->log_wanted, __ATOMIC_ACQUIRE)) {
+      __atomic_store_n(&gpu->log_wanted, 0u, __ATOMIC_RELAXED);
+      gpu->logging = true;
+      gpu->logs[gpu->building ^ 1u].whole = false;
+      start_log(gpu);
+   }
+}
+
 static void
 complete_frame(wii_gpu *gpu)
 {
@@ -167,8 +201,11 @@ complete_frame(wii_gpu *gpu)
    gpu->dropped_draws += frame->dropped_draws;
    gx_frame *untaken = gpu->frame_ready ? gpu->frames[gpu->building ^ 1u] : NULL;
    const bool keep = untaken && gx_frame_copies_to_texture(untaken);
+   const unsigned built = gpu->building;
+   const uint32_t draws_before = untaken ? untaken->draw_count : 0;
+   bool added = false;
    if ((keep || (untaken && gx_frame_copies_previous(frame))) &&
-       (gx_frame_append(untaken, frame) ||
+       ((added = gx_frame_append(untaken, frame)) ||
         (keep && !gx_frame_copies_to_texture(frame)))) {
       /* A picture nobody took is no loss, but a texture made from it is drawn
        * with later. The two are one frame now; or, if they do not fit in
@@ -179,6 +216,7 @@ complete_frame(wii_gpu *gpu)
       gx_frame_clear(building_frame(gpu));
       gpu->builder.frame = building_frame(gpu);
    }
+   complete_log(gpu, built, draws_before, added);
    gpu->frame_ready = true;
    gpu->frame_shown = false;
    count(&gpu->frames_completed);
@@ -247,8 +285,10 @@ static void
 on_cp(void *user, uint8_t command, uint32_t value)
 {
    wii_gpu *gpu = user;
-   (void) command;
-   (void) value;
+   gx_command_log *log = building_log(gpu);
+   if (log) {
+      gx_command_log_cp(log, command, value);
+   }
    count(&gpu->counts.cp);
 }
 
@@ -256,6 +296,10 @@ static void
 on_xf(void *user, uint16_t address, const uint8_t *values, unsigned words)
 {
    wii_gpu *gpu = user;
+   gx_command_log *log = building_log(gpu);
+   if (log) {
+      gx_command_log_xf(log, address, values, words);
+   }
    count(&gpu->counts.xf);
    gx_frame_builder_on_xf(&gpu->builder, address, values, words);
 }
@@ -271,6 +315,10 @@ on_indexed_xf(void *user, gx_indexed_array array, uint32_t index, uint16_t addre
    const uint32_t source = cp->array_base[array] + index * cp->array_stride[array];
    const uint8_t *bytes = guest_span(gpu->memory, source, words * 4u);
    if (bytes) {
+      gx_command_log *log = building_log(gpu);
+      if (log) {
+         gx_command_log_xf(log, address, bytes, words);
+      }
       gx_frame_builder_on_xf(&gpu->builder, address, bytes, words);
    }
 }
@@ -279,6 +327,10 @@ static void
 on_bp(void *user, uint8_t command, uint32_t value)
 {
    wii_gpu *gpu = user;
+   gx_command_log *log = building_log(gpu);
+   if (log) {
+      gx_command_log_bp(log, command, value);
+   }
    count(&gpu->counts.bp);
    gx_frame_builder_on_bp(&gpu->builder, command, value);
    switch (command) {
@@ -312,7 +364,23 @@ on_primitive(void *user, const gx_primitive_command *command, const uint8_t *ver
    wii_gpu *gpu = user;
    count(&gpu->counts.primitives);
    gpu->counts.vertices += command->count;
+   gx_command_log *log = building_log(gpu);
+   if (!log) {
+      gx_frame_builder_on_primitive(&gpu->builder, command, vertices);
+      return;
+   }
+   const gx_frame *frame = building_frame(gpu);
+   const uint32_t dropped = frame->dropped_draws;
+   gx_command_time time = {
+      .kind = GX_COMMAND_PRIMITIVE, .offset = log->length, .size = command->count
+   };
+   gx_command_log_primitive(log, command, vertices);
+   const uint64_t start = gpu->log_clock();
    gx_frame_builder_on_primitive(&gpu->builder, command, vertices);
+   time.ticks = (uint32_t) (gpu->log_clock() - start);
+   time.what = frame->dropped_draws != dropped || frame->draw_count == 0
+                  ? GX_COMMAND_NO_DRAW : frame->draw_count - 1u;
+   gx_command_log_time(log, &time);
 }
 
 static gx_list_action
@@ -325,7 +393,21 @@ on_display_list(void *user, gx_fifo_decoder *decoder, uint32_t address, uint32_t
       count(&gpu->lists_missing);
       return GX_LIST_CONTINUE;
    }
+   gx_command_log *log = building_log(gpu);
+   if (!log) {
+      gx_fifo_decode_list(decoder, bytes, size);
+      return GX_LIST_CONTINUE;
+   }
+   gx_command_time time = {
+      .kind = GX_COMMAND_LIST, .offset = log->length, .what = address, .size = size
+   };
+   const uint64_t start = gpu->log_clock();
    gx_fifo_decode_list(decoder, bytes, size);
+   time.ticks = (uint32_t) (gpu->log_clock() - start);
+   /* Unless the frame ended in the list. */
+   if (building_log(gpu) == log && log->started <= start) {
+      gx_command_log_time(log, &time);
+   }
    return GX_LIST_CONTINUE;
 }
 
@@ -624,6 +706,32 @@ cp_mmio(wii_gpu *gpu, uint32_t address, unsigned size, bool write, uint32_t *val
       }
       update_link(gpu);
    }
+}
+
+void
+wii_gpu_set_logs(wii_gpu *gpu, gx_command_log logs[2], uint64_t (*clock)(void))
+{
+   gpu->logs = logs;
+   gpu->log_clock = clock;
+}
+
+void
+wii_gpu_want_log(wii_gpu *gpu)
+{
+   if (gpu->logs && gpu->log_clock) {
+      __atomic_store_n(&gpu->log_wanted, 1u, __ATOMIC_RELEASE);
+   }
+}
+
+const gx_command_log *
+wii_gpu_take_log(wii_gpu *gpu)
+{
+   const gx_command_log *log = gpu->logging ? &gpu->logs[gpu->building ^ 1u] : NULL;
+   if (!log || !log->whole) {
+      return NULL;
+   }
+   gpu->logging = false;
+   return log;
 }
 
 void

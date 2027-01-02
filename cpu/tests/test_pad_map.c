@@ -328,3 +328,30 @@ WII_TEST(pad_map_tv_as_another_button_acts_at_once)
    WII_CHECK_U32(hold(&map, &memory, 0, 0), 0);
    WII_CHECK_U32(hold(&map, &memory, 1u << WII_PAD_X, UP), WII_WPAD_BUTTON_HOME | UP);
 }
+
+WII_TEST(pad_command_acts_once_and_hides_its_buttons)
+{
+   const uint32_t zl = 1u << WII_PAD_ZL, zr = 1u << WII_PAD_ZR, minus = 1u << WII_PAD_MINUS;
+   const uint32_t a = 1u << WII_PAD_A;
+   bool held = false;
+   uint32_t buttons = zl | zr | a;
+   WII_CHECK(!wii_pad_command(&held, &buttons));
+   WII_CHECK_U32(buttons, zl | zr | a); /* the program's, until it is complete */
+   buttons = zl | zr | minus | a;
+   WII_CHECK(wii_pad_command(&held, &buttons));
+   WII_CHECK_U32(buttons, a);
+   buttons = zl | zr | minus;
+   WII_CHECK(!wii_pad_command(&held, &buttons));
+   WII_CHECK_U32(buttons, 0u);
+   /* Letting go one after the other presses nothing. */
+   buttons = zl;
+   WII_CHECK(!wii_pad_command(&held, &buttons));
+   WII_CHECK_U32(buttons, 0u);
+   buttons = 0u;
+   WII_CHECK(!wii_pad_command(&held, &buttons));
+   buttons = zl;
+   WII_CHECK(!wii_pad_command(&held, &buttons));
+   WII_CHECK_U32(buttons, zl);
+   buttons = zl | zr | minus;
+   WII_CHECK(wii_pad_command(&held, &buttons));
+}

@@ -93,6 +93,11 @@ Files: `gxToGx2/src/draw/frame_textures.c`, `gxToGx2/src/decode/texture.c`.
 
 ## Drawing on the graphics chip
 
+To see where one picture's time goes, save it with `frame_dump` (see
+[configuration.md](configuration.md#the-debug-section)): `tools/frame_dump.py`
+lists what each draw takes on the processor and on the chip, and which draws
+change nothing.
+
 Files: `gxToGx2/src/render/gx2_renderer.c`, `lib/source/display.c`.
 
 A guest that is told to publish while both slots are full waits, and it shows as

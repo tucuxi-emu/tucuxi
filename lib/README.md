@@ -28,6 +28,7 @@ first user.
 | `include/vm/audio.h` | `vm_audio_*`: the guest's audio DMA on the TV and GamePad, through two looping AX voices fed from the portable `wii/audio_ring.h` and `wii/audio_stretch.h`; `vm_machine_init()` starts it |
 | `include/vm/memory.h` | `vm_memory`: guest MEM1/MEM2, mapped at `0xA0000000`/`0xA2000000` with `OSAllocVirtAddr` + `OSMapMemory`, or flat heap buffers if the mapping is refused |
 | `include/vm/perf.h` | `vm_perf`: guest MIPS, guest frame rate and busy time, as a run summary and two-second interval reports |
+| `include/vm/frame_dump.h` | `vm_frame_dump`: saves how one frame is drawn, step by step, for `tools/frame_dump.py` (setting `frame_dump`) |
 | `include/vm/profiler.h` | `vm_profiler`: a thread on another core that samples what the guest's core is doing (`wii/profile.h` counts the samples) |
 | `include/vm/raw_device.h` | `vm_raw_device`: the sectors of a USB drive or the SD card, for reading only, through Aroma's Mocha |
 | `include/vm/usb_files.h` | `vm_usb_files_mount`: the files of a FAT32 or exFAT USB drive under `usb:/`, for `fopen()` and `opendir()`, reading only; `wii/drive_files.h` reads the file system with FatFs |

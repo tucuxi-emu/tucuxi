@@ -170,6 +170,18 @@ void
 wii_pad_map_apply(const wii_pad_map *map, const wii_pad_state *pad,
                   wii_pad_memory *memory, wii_pad_remote *remote);
 
+/**
+ * @brief Watch for ZL, ZR and - held together: a command to Tucuxi itself.
+ *
+ * Once they are, the program sees none of the three until all are let go.
+ *
+ * @param[in,out] held    False before the first sample, then kept.
+ * @param[in,out] buttons Bits of ::wii_pad_button; loses those of the command.
+ * @return true at the sample that completes it, once.
+ */
+bool
+wii_pad_command(bool *held, uint32_t *buttons);
+
 #ifdef __cplusplus
 }
 #endif

@@ -227,6 +227,43 @@ gx2_renderer_copies_ready(const gx2_renderer *renderer);
 void
 gx2_renderer_make_copies(gx2_renderer *renderer);
 
+/**
+ * As gx2_renderer_draw(), for the draws from @p first to @p end (not included)
+ * only. For a frame dump, which looks at the picture after each.
+ */
+void
+gx2_renderer_draw_range(gx2_renderer *renderer, const GX2ColorBuffer *target,
+                        const GX2DepthBuffer *depth, const gx_screen_view *view,
+                        uint32_t first, uint32_t end);
+
+/** What gx2_renderer_make_copies_watched() is about to do, or has done. */
+typedef enum gx2_renderer_step
+{
+   GX2_RENDERER_STEP_DRAW, /**< Draw `index` into the offscreen EFB. */
+   GX2_RENDERER_STEP_COPY  /**< Copy `index` of the frame, and its clear. */
+} gx2_renderer_step;
+
+/**
+ * As gx2_renderer_make_copies(), one draw or copy at a time.
+ *
+ * @param watch Called before (`done` false) and after each. It may use the GPU:
+ *              the state is set again afterwards.
+ */
+void
+gx2_renderer_make_copies_watched(gx2_renderer *renderer,
+                                 void (*watch)(void *user, gx2_renderer_step step,
+                                               uint32_t index, bool done),
+                                 void *user);
+
+/** Whether the shaders of all the uploaded frame's states are ready, or will
+ *  never be; false until gx2_renderer_set_tev(). */
+bool
+gx2_renderer_shaders_ready(const gx2_renderer *renderer);
+
+/** The texture a state's map samples, or NULL if that is the white one. */
+const GX2Texture *
+gx2_renderer_texture(const gx2_renderer *renderer, uint32_t state, unsigned map);
+
 /** Release the shader group, buffers, fetch shaders and textures. */
 void
 gx2_renderer_free(gx2_renderer *renderer);

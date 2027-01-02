@@ -61,6 +61,18 @@ void
 vm_wpad_set_gamepad_map(const wii_pad_map *map);
 
 /**
+ * @brief Watch the GamePad for ZL, ZR and - held together (wii_pad_command()).
+ *
+ * Off at first. From the thread that calls vm_wpad_set_gamepad().
+ */
+void
+vm_wpad_watch_command(bool on);
+
+/** @brief Whether the command was given since the last call. The same thread. */
+bool
+vm_wpad_take_command(void);
+
+/**
  * @brief Hand the GamePad's state to the guest's Wii Remote (ADR 0014).
  *
  * Call from the thread that reads the GamePad (VPADRead), once per new

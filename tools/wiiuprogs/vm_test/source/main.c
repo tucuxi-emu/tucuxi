@@ -852,6 +852,11 @@ run_with_graphics(vm_machine *machine, bool loaded)
    }
    /* 0, when no card was there to read settings from, is the default. */
    gx_frame_builder_set_draw_limit(&display.gpu.builder, s_config.draw_limit);
+   if (s_config.frame_dump) {
+      const bool ready = vm_display_enable_dump(&display);
+      vm_wpad_watch_command(ready);
+      WHBLogPrintf("vm_test: frame dump with ZL + ZR + -: %s", ready ? "ready" : "unavailable");
+   }
    WHBLogPrint("vm_test: display ready");
    run.machine = machine;
    run.display = &display;
@@ -933,6 +938,18 @@ run_with_graphics(vm_machine *machine, bool loaded)
                                                                                   : NULL);
       } else if (vpad_error == VPAD_READ_INVALID_CONTROLLER) {
          vm_wpad_set_gamepad(NULL, NULL);
+      }
+      /* Felt, since the screens keep their picture: short when it begins, long
+       * when it is done. */
+      static uint8_t rumble[15];
+      memset(rumble, 0xFF, sizeof(rumble));
+      if (vm_wpad_take_command() && vm_display_dump_frame(&display)) {
+         VPADControlMotor(VPAD_CHAN_0, rumble, 12);
+      }
+      static uint32_t dumps;
+      if (display.dump.finished != dumps) {
+         dumps = display.dump.finished;
+         VPADControlMotor(VPAD_CHAN_0, rumble, 60);
       }
       float rgb[3];
       vm_status_colour(loaded, vm_runner_running(&runner), vm_runner_reason(&runner), rgb);

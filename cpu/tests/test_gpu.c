@@ -836,3 +836,142 @@ WII_TEST(pipe_direct_path_takes_only_the_pipe)
    WII_CHECK(!wii_mem_write(&pair.direct->memory, PIPE, 4, 1));
    pipe_pair_free(&pair);
 }
+
+static uint64_t s_log_time;
+
+static uint64_t
+log_clock(void)
+{
+   return ++s_log_time;
+}
+
+typedef struct log_fixture
+{
+   gx_command_log logs[2];
+   uint8_t bytes[2][4096];
+   gx_command_time times[2][8];
+} log_fixture;
+
+static void
+log_setup(gpu_fixture *f, log_fixture *l)
+{
+   for (unsigned i = 0; i < 2; i++) {
+      gx_command_log_init(&l->logs[i], l->bytes[i], sizeof(l->bytes[i]), l->times[i], 8);
+   }
+   wii_gpu_set_logs(&f->gpu, l->logs, log_clock);
+}
+
+WII_TEST(gpu_logs_the_next_whole_frame)
+{
+   static log_fixture l;
+   gpu_fixture *f = fixture_new();
+   log_setup(f, &l);
+   pipe_setup(f);
+   pipe_triangle(f);
+   wii_gpu_service(&f->gpu);
+   wii_gpu_want_log(&f->gpu);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   /* It was asked for in the middle of this one. */
+   WII_CHECK(wii_gpu_take_frame(&f->gpu) != NULL);
+   WII_CHECK(wii_gpu_take_log(&f->gpu) == NULL);
+
+   pipe_bp(f, 0x41000018u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   pipe_triangle(f); /* the frame after it is not part of it */
+   wii_gpu_service(&f->gpu);
+   const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
+   const gx_command_log *log = wii_gpu_take_log(&f->gpu);
+   WII_CHECK(frame != NULL && log != NULL);
+   const uint8_t *b = log->bytes;
+   WII_CHECK_U32(log->length, 5u + 3u + 3u * 16u + 5u);
+   WII_CHECK(memcmp(b, "\x61\x41\x00\x00\x18\x90\x00\x03", 8) == 0);
+   WII_CHECK(memcmp(b + 56, "\x61\x52\x00\x48\x00", 5) == 0);
+   WII_CHECK_U32(log->lost, 0u);
+   WII_CHECK_U32(log->time_count, 1u);
+   WII_CHECK_U32(log->times[0].offset, 5u);
+   WII_CHECK_U32(log->times[0].what, 0u);
+   WII_CHECK_U32(log->times[0].size, 3u);
+   WII_CHECK_U32(log->times[0].ticks, 1u);
+   WII_CHECK_U32(log->cp.vcd_lo, 0x2200u);
+   WII_CHECK(log->ended > log->started);
+   /* It ended there: what follows changes nothing. */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK_U32(log->length, 61u);
+   WII_CHECK(wii_gpu_take_log(&f->gpu) == NULL);
+   fixture_free(f);
+}
+
+WII_TEST(gpu_log_follows_frames_that_are_joined_or_replaced)
+{
+   static log_fixture l;
+   gpu_fixture *f = fixture_new();
+   log_setup(f, &l);
+   pipe_setup(f);
+   wii_gpu_want_log(&f->gpu);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   wii_gpu_take_frame(&f->gpu);
+   /* Replaced before anybody took it. */
+   pipe_triangle(f);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   /* Kept for its copy to a texture, then joined. */
+   pipe_triangle(f);
+   pipe_bp(f, 0x52000060u);
+   pipe_bp(f, 0x52004800u);
+   pipe_bp(f, 0x41000018u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   const gx_frame *frame = wii_gpu_take_frame(&f->gpu);
+   const gx_command_log *log = wii_gpu_take_log(&f->gpu);
+   WII_CHECK(frame != NULL && log != NULL);
+   WII_CHECK_U32(frame->draw_count, 2u);
+   WII_CHECK_U32(log->length, 51u + 5u + 5u + 5u + 51u + 5u);
+   WII_CHECK_U32(log->time_count, 2u);
+   WII_CHECK_U32(log->times[1].offset, 66u);
+   WII_CHECK_U32(log->times[1].what, 1u);
+   WII_CHECK(log->bytes[log->times[1].offset] == 0x90u);
+   fixture_free(f);
+}
+
+WII_TEST(gpu_log_needs_no_guest_memory)
+{
+   static log_fixture l;
+   gpu_fixture *f = fixture_new();
+   log_setup(f, &l);
+   pipe_setup(f);
+   wii_gpu_want_log(&f->gpu);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   /* An indexed matrix load, and a list that sets a register. */
+   WII_CHECK(wii_mem_write(&f->memory, 0x80002000u, 4, 0x40000000u));
+   pipe_cp(f, 0xAC, 0x00002000u);
+   pipe_u8(f, 0x20);
+   pipe_u32(f, 0x0000000Cu); /* one word, to 0x000C */
+   static const uint8_t list[32] = { 0x61, 0x41, 0x00, 0x00, 0x18 };
+   WII_CHECK(wii_mem_write_bytes(&f->memory, 0x90000400u, list, sizeof(list)));
+   pipe_u8(f, 0x40);
+   pipe_u32(f, 0x10000400u);
+   pipe_u32(f, 32u);
+   pipe_triangle(f);
+   pipe_bp(f, 0x52004800u);
+   wii_gpu_service(&f->gpu);
+   WII_CHECK(wii_gpu_take_frame(&f->gpu) != NULL);
+   const gx_command_log *log = wii_gpu_take_log(&f->gpu);
+   WII_CHECK(log != NULL);
+   WII_CHECK(memcmp(log->bytes, "\x08\xAC\x00\x00\x20\x00"
+                                "\x10\x00\x00\x00\x0C\x40\x00\x00\x00"
+                                "\x61\x41\x00\x00\x18\x90", 21) == 0);
+   WII_CHECK_U32(log->time_count, 2u);
+   WII_CHECK_U32(log->times[0].kind, GX_COMMAND_LIST);
+   WII_CHECK_U32(log->times[0].offset, 15u);
+   WII_CHECK_U32(log->times[0].what, 0x10000400u);
+   WII_CHECK_U32(log->times[0].size, 32u);
+   fixture_free(f);
+}

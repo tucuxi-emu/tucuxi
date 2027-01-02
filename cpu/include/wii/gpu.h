@@ -39,6 +39,7 @@
 #include <stdint.h>
 
 #include "gx/capture.h"
+#include "gx/command_log.h"
 #include "gx/draw.h"
 #include "gx/ring.h"
 #include "wii/irq.h"
@@ -173,6 +174,11 @@ typedef struct wii_gpu
     *  colour-indexed textures read them (gx_frame_builder_decode_texture()). */
    uint8_t tmem[GX_TMEM_TLUT_SIZE];
    wii_gpu_worker worker; /**< Unused while decoding is synchronous. */
+   /** Two for the frame dump, in step with `frames`, or NULL. */
+   gx_command_log *logs;
+   uint64_t (*log_clock)(void);
+   uint32_t log_wanted;  /**< Log from the next frame on (atomic). */
+   bool logging;         /**< Commands are being logged. */
 } wii_gpu;
 
 /**
@@ -312,6 +318,31 @@ wii_gpu_frames(const wii_gpu *gpu);
 /** Pipe bytes refused or dropped. Sync first with a worker attached. */
 uint32_t
 wii_gpu_lost_bytes(const wii_gpu *gpu);
+
+/**
+ * Give the device room to log the commands of a frame (gx/command_log.h).
+ * Call it before the guest and a worker run.
+ *
+ * @param logs  Two initialized logs, which must outlive the device's use.
+ * @param clock Any clock that only goes up.
+ */
+void
+wii_gpu_set_logs(wii_gpu *gpu, gx_command_log logs[2], uint64_t (*clock)(void));
+
+/** Log commands from the start of the next frame, until a logged frame is
+ *  taken. Any thread. Does nothing without wii_gpu_set_logs(). */
+void
+wii_gpu_want_log(wii_gpu *gpu);
+
+/**
+ * The log of the frame just taken, if it has all of it. Logging then ends, and
+ * the log stays as it is until wii_gpu_want_log(). The guest's thread, with
+ * the worker idle, before wii_gpu_exchange_frame().
+ *
+ * @return NULL if the frame began before the log did, or none was wanted.
+ */
+const gx_command_log *
+wii_gpu_take_log(wii_gpu *gpu);
 
 /**
  * Take the most recently completed frame, if there is one not taken yet.

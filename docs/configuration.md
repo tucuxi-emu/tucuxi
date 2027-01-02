@@ -12,8 +12,8 @@ text (UTF-8). It is read each time a program starts, so a change needs no
 reinstall. Tucuxi never changes a file that is already there. To get the
 defaults back, delete it.
 
-The settings are about three things: how much a program may draw, numbers over
-the picture for debugging, and what the GamePad's buttons and sticks do while it
+The settings are about four things: how much a program may draw, numbers over
+the picture for debugging, saving how a picture is drawn, and what the GamePad's buttons and sticks do while it
 stands in for a Wii Remote. Real Wii Remotes are not affected.
 
 ## Settings for one title
@@ -97,6 +97,36 @@ In `time`, *code* is the title's own code, *helpers* are instructions that are
 not recompiled, *waiting* is for real time or for the graphics core, and
 *drawing* is the Wii U showing the picture. If the graphics core is near 100%,
 it holds the title back.
+
+## The `[debug]` section
+
+| Key | Default | Values |
+|---|---|---|
+| `frame_dump` | `off` | `on`, `off` |
+
+With `frame_dump = on`, hold ZL and ZR on the GamePad and press - to save how the
+next picture is drawn to the SD card. The GamePad rumbles shortly when you press,
+and longer when it is done. Until then both screens keep the picture before, and
+the program waits: seconds for a simple picture, a minute or two for one with
+hundreds of draws. The HOME Menu works meanwhile, and leaving keeps what was
+saved so far. The program does not get the three buttons once they are held
+together, and gets them again when you let go of all three.
+
+The file is `frame-01.tfd` (then `-02`, ...) in the session's folder for a
+development build, and at the root of the card for a release. It takes up to
+192 MB. It has the graphics commands the program sent and how long each took,
+its textures, the shaders, and the picture after every step on each screen with
+the time the Wii U's processor and graphics chip needed. To look at it:
+
+```sh
+tools/frame_dump.py pull <address>   # from the sessions on the SD card, over FTP
+tools/frame_dump.py summary last     # times, and the slowest draws
+tools/frame_dump.py report last      # writes a page with every picture
+```
+
+Drawing one step at a time takes longer than drawing the picture at once, so
+compare steps with each other; the line `at once` has the true time. A dump of a
+game contains its pictures: use it to find a fault, but do not publish it.
 
 ## The `[gamepad]` section
 

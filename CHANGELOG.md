@@ -16,6 +16,10 @@ semantic versioning.
 - The **Discs** tab also lists the images on a USB drive formatted as FAT32 or exFAT,
   in `usb:/wbfs` (as USB Loader GX keeps them) and `usb:/wiiu/vm/discs`. Tucuxi only
   reads the drive.
+- `frame_dump`, a setting for debugging: ZL + ZR + - on the GamePad saves how the next
+  picture is drawn to the SD card. That is the graphics commands with their times, the
+  textures and shaders, and the TV's and the GamePad's picture after every draw.
+  `tools/frame_dump.py` makes a page of it.
 
 ### Fixed
 
